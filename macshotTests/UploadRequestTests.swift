@@ -43,8 +43,7 @@ final class UploadRequestTests: XCTestCase {
     override func setUpWithError() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        suite = "macshot-upload-tests-" + UUID().uuidString
-        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        (defaults, suite) = try ScratchDefaults.make(prefix: "macshot-upload-tests")
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [UploadFixtureProtocol.self]
         session = URLSession(configuration: configuration)
@@ -52,7 +51,7 @@ final class UploadRequestTests: XCTestCase {
     override func tearDownWithError() throws {
         session.invalidateAndCancel()
         UploadFixtureProtocol.lock.lock(); UploadFixtureProtocol.handler = nil; UploadFixtureProtocol.lock.unlock()
-        defaults.removePersistentDomain(forName: suite)
+        ScratchDefaults.discard(suite)
         try FileManager.default.removeItem(at: directory)
     }
     private func respond(_ handler: @escaping (URLRequest, Data) throws -> UploadFixtureProtocol.Reply) {

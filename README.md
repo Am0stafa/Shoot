@@ -54,6 +54,15 @@ brew install --cask macshot
 
 **Manual:** Download the latest `.dmg` from [Releases](https://github.com/sw33tLie/macshot/releases), open it, drag to `/Applications`.
 
+**Build from source:** with Xcode installed, run
+
+```bash
+scripts/create-local-signing-identity.sh   # once per Mac; optional but recommended
+scripts/build-local.sh                     # build, sign and install /Applications/macshot.app
+```
+
+macOS ties Screen Recording and the other permissions to the app's signature. Without the signing identity the build is signed ad hoc, and macOS asks for those permissions again after every rebuild; with it they survive rebuilds. The identity is a self-signed certificate in your login keychain, used for code signing only. A build made from source doesn't update itself: pull and run `scripts/build-local.sh` again. `scripts/build-local.sh --help` lists the options (offline variant, build only, uninstall).
+
 ---
 
 ## Quick Start

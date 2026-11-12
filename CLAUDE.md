@@ -398,10 +398,17 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 ## Build & Run
 
 - Open `macshot.xcodeproj` in Xcode
-- Build & Run (Cmd+R)
+- Build & Run (Cmd+R). The app target has no development team, so Xcode signs it to run locally on any Mac.
 - Grant Screen Recording permission when prompted
 - App appears as icon in menu bar (no dock icon)
 - Click menu bar icon → "Capture Screen" or use global hotkey (default: Cmd+Shift+X)
+
+### Building from source for daily use
+
+- `scripts/build-local.sh` builds Release, signs it inside-out like the release workflow (no hardened runtime: a self-signed certificate has no Team ID, so library validation would refuse Sparkle), and installs `/Applications/macshot.app`. `--offline`, `--build-only`, `--no-open` and `--uninstall` are supported.
+- `scripts/create-local-signing-identity.sh` creates a self-signed "macshot Local Signing" code-signing identity once. TCC keys ad hoc grants to the cdhash, which changes with every build; a certificate-based designated requirement keeps Screen Recording and the other grants across rebuilds. It changes the user's keychain, so it is never run implicitly.
+- `BuildOrigin.isDistributedRelease` (Developer ID signature) gates Sparkle. Any other build never starts the updater and shows no "Check for Updates", because the feed ships the upstream release, which would replace the local build.
+- Command-line package resolution uses `-scmProvider system -packageAuthorizationProvider netrc`: Xcode's built-in Git client can block indefinitely on a keychain prompt while checking out the public packages.
 
 ## Releasing
 

@@ -233,6 +233,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Hotkeys still work. To show the icon again, re-launch macshot.";
 "Check for updates automatically" = "Check for updates automatically";
 "Check for beta updates" = "Check for beta updates";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "This copy was built from source, so it does not update itself. Pull the latest code and build again to update.";
 "Thumbnail" = "Thumbnail";
 "  Dismiss after:" = "  Dismiss after:";
 "seconds before auto-dismiss (0 = never)" = "seconds before auto-dismiss (0 = never)";

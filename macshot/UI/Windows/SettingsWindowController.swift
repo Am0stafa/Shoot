@@ -519,11 +519,19 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
 
         autoUpdateCheckbox = NSButton(checkboxWithTitle: L("Check for updates automatically"), target: self, action: #selector(autoUpdateChanged(_:)))
-        stack.addArrangedSubview(indented(autoUpdateCheckbox))
-        stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
-
         betaUpdateCheckbox = NSButton(checkboxWithTitle: L("Check for beta updates"), target: self, action: #selector(betaUpdateChanged(_:)))
-        stack.addArrangedSubview(indented(betaUpdateCheckbox))
+        if BuildOrigin.isDistributedRelease {
+            stack.addArrangedSubview(indented(autoUpdateCheckbox))
+            stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
+            stack.addArrangedSubview(indented(betaUpdateCheckbox))
+        } else {
+            // Sparkle is not started for a build made from source (see
+            // BuildOrigin); the checkboxes stay created for loadSettings.
+            let sourceBuildNote = NSTextField(wrappingLabelWithString: L("This copy was built from source, so it does not update itself. Pull the latest code and build again to update."))
+            sourceBuildNote.font = NSFont.systemFont(ofSize: 10)
+            sourceBuildNote.textColor = .secondaryLabelColor
+            stack.addArrangedSubview(indented(sourceBuildNote))
+        }
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
         // ── Appearance ───────────────────────────────────────

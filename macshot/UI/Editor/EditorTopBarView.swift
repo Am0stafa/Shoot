@@ -278,7 +278,9 @@ class EditorTopBarView: NSView {
         onSaveProject?()
     }
 
-    @objc private func addCaptureClicked() { overlayView?.overlayDelegate?.overlayViewDidRequestAddCapture() }
+    // Through the toolbar path, so a label still being typed is committed
+    // before the editor hides for the new capture.
+    @objc private func addCaptureClicked() { overlayView?.handleToolbarAction(.addCapture) }
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .arrow)

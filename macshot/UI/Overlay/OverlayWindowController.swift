@@ -871,6 +871,8 @@ extension OverlayWindowController: OverlayViewDelegate {
 
     func overlayViewDidRequestDetach() {
         guard let view = overlayView else { return }
+        // The editor gets the annotations as they are now, typing included.
+        view.commitTextFieldIfNeeded()
         let sel = view.selectionRect
 
         // Use stitched cross-screen image if available, otherwise crop from single screen.
@@ -1128,6 +1130,9 @@ extension OverlayWindowController: OverlayViewDelegate {
     }
 
     private func captureImageForSave() -> NSImage? {
+        // Before the annotation snapshot below, not only in captureRegion():
+        // the window-snap Beautify composite draws from that snapshot.
+        overlayView?.commitTextFieldIfNeeded()
         let hasEffects = overlayView?.effectsActive ?? false
         let effectsCfg = overlayView?.effectsConfig ?? ImageEffectsConfig()
         let hasBeautify = overlayView?.beautifyEnabled ?? false

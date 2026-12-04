@@ -57,13 +57,20 @@ class TextEditingController {
     var isEditing: Bool { textView != nil }
 
     /// The annotation being re-edited (removed from canvas, restored on cancel).
-    var editingAnnotation: Annotation?
+    private(set) var editingAnnotation: Annotation?
     /// Where `editingAnnotation` sat in the canvas's list, so it goes back at
     /// the same depth instead of jumping above everything drawn after it.
-    var editingAnnotationIndex: Int?
+    private(set) var editingAnnotationIndex: Int?
 
-    /// Lift an existing text annotation off the canvas for editing.
+    /// Lift an existing text annotation off the canvas for editing, with its
+    /// formatting loaded. Every way into a re-edit (double-click, the
+    /// label's edit button) goes through here, so cancel and commit always
+    /// know what to put back.
     func beginEditing(_ annotation: Annotation, canvas: TextEditingCanvas) {
+        // Only one label is ever off the canvas: finish an open box first,
+        // in its own formatting, rather than lose whatever it was holding.
+        if isEditing { commit(canvas: canvas) }
+        restoreState(from: annotation)
         editingAnnotation = annotation
         editingAnnotationIndex = canvas.annotations.firstIndex { $0 === annotation }
         if let index = editingAnnotationIndex {
@@ -273,7 +280,8 @@ class TextEditingController {
     func show(in parentView: NSView, at canvasPoint: NSPoint, color: NSColor,
               existingText: NSAttributedString? = nil, existingFrame: NSRect = .zero,
               canvas: TextEditingCanvas) {
-        dismiss()
+        // Keep `editingAnnotation`: a re-edit sets it just before showing.
+        removeTextView()
 
         let viewPt = canvas.canvasToView(canvasPoint)
         let viewFrame: NSRect
@@ -369,8 +377,12 @@ class TextEditingController {
     // MARK: - Commit / Cancel
 
     /// Commit the current text editing to an annotation on the canvas.
-    func commit(canvas: TextEditingCanvas) {
-        guard let tv = textView, let sv = scrollView else { return }
+    /// Returns the label now on the canvas (the re-edited one, or the new
+    /// one), or nil when the box was empty.
+    @discardableResult
+    func commit(canvas: TextEditingCanvas) -> Annotation? {
+        guard let tv = textView, let sv = scrollView else { return nil }
+        var committed: Annotation?
         let text = tv.string
         if !text.isEmpty {
             // Ensure scrollView frame matches actual text height before snapshotting
@@ -423,6 +435,7 @@ class TextEditingController {
                     canvas.undoStack.append(.propertyChange(annotation: original, snapshot: before))
                     canvas.redoStack.removeAll()
                 }
+                committed = original
             } else {
                 let annotation = Annotation(
                     tool: .text,
@@ -434,6 +447,7 @@ class TextEditingController {
                 canvas.annotations.append(annotation)
                 canvas.undoStack.append(.added(annotation))
                 canvas.redoStack.removeAll()
+                committed = annotation
             }
         } else if let original = editingAnnotation {
             // Emptying a label deletes it — as an undoable deletion, not by
@@ -442,10 +456,9 @@ class TextEditingController {
             canvas.undoStack.append(.deleted(original, index))
             canvas.redoStack.removeAll()
         }
-        editingAnnotation = nil
-        editingAnnotationIndex = nil
         sv.removeFromSuperview()
         dismiss()
+        return committed
     }
 
     private func apply(_ attrStr: NSAttributedString, text: String, image: NSImage, frame canvasFrame: NSRect,
@@ -488,14 +501,21 @@ class TextEditingController {
     func cancel(canvas: TextEditingCanvas) {
         if let ann = editingAnnotation {
             restoreEditedAnnotation(ann, canvas: canvas)
-            editingAnnotation = nil
-            editingAnnotationIndex = nil
         }
-        scrollView?.removeFromSuperview()
         dismiss()
     }
 
+    /// Close the box without touching the canvas, and forget any re-edit.
+    /// The canvas is being thrown away (a pooled overlay resetting for the
+    /// next capture, an editor closing): a label kept here would otherwise
+    /// be put back into the NEXT capture by its first Escape.
     func dismiss() {
+        removeTextView()
+        editingAnnotation = nil
+        editingAnnotationIndex = nil
+    }
+
+    private func removeTextView() {
         // Do not leave text operations pointing at a view that is about to be
         // removed. The scoped manager normally dies with the view; clearing it
         // explicitly also makes repeated show/dismiss calls safe.

@@ -3816,6 +3816,9 @@ class OverlayView: NSView {
     // MARK: - Editor Image Transforms
 
     func flipImageHorizontally() {
+        // A label still being typed (or lifted out for re-editing) has to be
+        // on the canvas to move with it and be part of the undo snapshot.
+        commitTextFieldIfNeeded()
         guard let original = screenshotImage,
             let cgImage = original.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else { return }
@@ -3872,6 +3875,7 @@ class OverlayView: NSView {
     }
 
     func flipImageVertically() {
+        commitTextFieldIfNeeded()
         guard let original = screenshotImage,
             let cgImage = original.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else { return }
@@ -8755,7 +8759,7 @@ class OverlayView: NSView {
         // Copy/Save/Pin/… produced the image without the text, and a
         // re-edited label — already lifted out of `annotations` — vanished
         // from history for good.
-        if Self.actionReadsCanvas(action) { commitTextFieldIfNeeded() }
+        if Self.actionNeedsCommittedText(action) { commitTextFieldIfNeeded() }
         switch action {
         case .tool(let tool):
             commitTextFieldIfNeeded()
@@ -9267,14 +9271,7 @@ class OverlayView: NSView {
                 needsDisplay = true
                 // If double-click, immediately enter edit mode
                 if let event = NSApp.currentEvent, event.clickCount >= 2 {
-                    textEditor.restoreState(from: existingAnn)
-                    textEditor.beginEditing(existingAnn, canvas: self)
-                    selectedAnnotation = nil
-                    showTextField(
-                        at: existingAnn.textDrawRect.origin,
-                        existingText: existingAnn.attributedText,
-                        existingFrame: existingAnn.textDrawRect)
-                    cachedCompositedImage = nil
+                    editTextAnnotation(existingAnn)
                 }
             } else if !justDismissedTextEditor {
                 // Click on empty space → new text annotation, immediately enter
@@ -9380,17 +9377,10 @@ class OverlayView: NSView {
             needsDisplay = true
             return true
         }
-        // Check edit button (text annotations only)
+        // Check edit button (text annotations only). Same re-edit as a
+        // double-click: Escape puts the label back, committing is one undo step.
         if selected.tool == .text && annotationEditButtonRect != .zero && annotationEditButtonRect.contains(point) {
-            textEditor.restoreState(from: selected)
-            if let idx = annotations.firstIndex(where: { $0 === selected }) {
-                annotations.remove(at: idx)
-                selectedAnnotation = nil
-            }
-            showTextField(
-                at: selected.textDrawRect.origin, existingText: selected.attributedText,
-                existingFrame: selected.textDrawRect)
-            needsDisplay = true
+            editTextAnnotation(selected)
             return true
         }
         // Check delete button
@@ -9407,13 +9397,7 @@ class OverlayView: NSView {
         // Double-click on text annotation — enter edit mode
         if selected.tool == .text && selected.hitTest(point: point) {
             if let event = NSApp.currentEvent, event.clickCount >= 2 {
-                textEditor.restoreState(from: selected)
-                textEditor.beginEditing(selected, canvas: self)
-                selectedAnnotation = nil
-                showTextField(
-                    at: selected.textDrawRect.origin, existingText: selected.attributedText,
-                    existingFrame: selected.textDrawRect)
-                cachedCompositedImage = nil
+                editTextAnnotation(selected)
                 return true
             }
         }
@@ -9463,6 +9447,22 @@ class OverlayView: NSView {
         needsDisplay = true
     }
 
+    /// Re-edit an existing label in place (double-click or its edit button).
+    /// It leaves the canvas while the box is open; Escape puts it back where
+    /// it was, and committing changes the same label as one undo step.
+    func editTextAnnotation(_ annotation: Annotation) {
+        guard annotation.tool == .text else { return }
+        commitTextFieldIfNeeded()
+        // Cancel puts the label back, so it must be one of this canvas's.
+        guard annotations.contains(where: { $0 === annotation }) else { return }
+        textEditor.beginEditing(annotation, canvas: self)
+        selectedAnnotation = nil
+        showTextField(
+            at: annotation.textDrawRect.origin, existingText: annotation.attributedText,
+            existingFrame: annotation.textDrawRect)
+        cachedCompositedImage = nil
+    }
+
     func cancelTextEditing() {
         textToolDoubleClickCopyDeadline = 0
         textEditor.cancel(canvas: self)
@@ -9482,24 +9482,31 @@ class OverlayView: NSView {
         rebuildToolbarLayout()
     }
 
-    /// Actions that render the canvas or hand it somewhere else.
-    private static func actionReadsCanvas(_ action: ToolbarButtonAction) -> Bool {
+    /// Actions that render the canvas, hand it somewhere else, or replay the
+    /// annotation list (undo/redo would skip a label lifted out for
+    /// re-editing, then commit would put it back out of step).
+    private static func actionNeedsCommittedText(_ action: ToolbarButtonAction) -> Bool {
         switch action {
         case .copy, .save, .upload, .share, .pin, .ocr, .autoRedact, .removeBackground,
-             .invertColors, .translate, .detach, .scrollCapture, .addCapture, .record, .startRecord:
+             .invertColors, .translate, .detach, .scrollCapture, .addCapture, .record, .startRecord,
+             .undo, .redo:
             return true
         default:
             return false
         }
     }
 
-    func commitTextFieldIfNeeded() {
-        guard textEditor.isEditing else { return }
+    /// Turn the open text box into a label. Returns the label it committed
+    /// (nil when nothing was being typed or the box was empty).
+    @discardableResult
+    func commitTextFieldIfNeeded() -> Annotation? {
+        guard textEditor.isEditing else { return nil }
         textToolDoubleClickCopyDeadline = 0
-        textEditor.commit(canvas: self)
+        let committed = textEditor.commit(canvas: self)
         window?.makeFirstResponder(self)
         rebuildToolbarLayout()
         needsDisplay = true
+        return committed
     }
 
     // MARK: - Mic Permission & Toggle
@@ -9681,11 +9688,15 @@ class OverlayView: NSView {
         return hypot(point.x - proj.x, point.y - proj.y)
     }
 
+    // The Save button's right-click menu skips handleToolbarAction, so these
+    // commit typing themselves, like every other output.
     @objc private func saveAsMenuAction() {
+        commitTextFieldIfNeeded()
         overlayDelegate?.overlayViewDidRequestSaveAs()
     }
 
     @objc private func saveToFolderMenuAction() {
+        commitTextFieldIfNeeded()
         overlayDelegate?.overlayViewDidRequestFileSave()
     }
 
@@ -9732,10 +9743,11 @@ class OverlayView: NSView {
                     tv.copy(nil)
                 } else {
                     // No text selected — commit, copy annotation, then deselect
-                    // so the purple selection chrome doesn't flash.
-                    commitTextFieldIfNeeded()
-                    if selectedAnnotations.isEmpty, let last = annotations.last, last.tool == .text {
-                        selectedAnnotation = last
+                    // so the purple selection chrome doesn't flash. A re-edited
+                    // label goes back at its old depth, not at the end.
+                    let committed = commitTextFieldIfNeeded()
+                    if selectedAnnotations.isEmpty, let committed {
+                        selectedAnnotation = committed
                     }
                     copySelectedAnnotations()
                     selectedAnnotations = []

@@ -1,8 +1,11 @@
 import AVFoundation
 
-/// Drives preview playback. Timing edits (cuts, speed, freezes) swap in a
-/// new player item; visual edits only replace the item's composition, which
-/// is flicker-free. All times exposed to the UI are source-asset seconds.
+/// Drives preview playback. Only a change to the timeline's structure (cuts,
+/// speed, freezes) swaps in a new player item; every other edit, trim
+/// included, only replaces the item's composition, which is flicker-free.
+/// While a gesture drags a cut, speed or freeze, swaps are spaced out and
+/// the last one lands when the gesture ends. All times exposed to the UI
+/// are source-asset seconds.
 @MainActor
 final class VideoEditorPlayback {
     let player = AVPlayer()
@@ -11,11 +14,16 @@ final class VideoEditorPlayback {
 
     /// Preview render scale relative to the native canvas.
     var previewScale: CGFloat = 0.5 {
-        didSet { if abs(previewScale - oldValue) > 0.001 { scheduleRebuild(item: false) } }
+        didSet { if abs(previewScale - oldValue) > 0.001 { scheduleRebuild() } }
     }
     var options = VideoRenderPlanner.Options() {
-        didSet { scheduleRebuild(item: false) }
+        didSet { scheduleRebuild() }
     }
+    /// Shortest time between two item swaps while a gesture is changing the
+    /// timeline's structure. Each swap rebuilds the compositor and seeks.
+    var gestureSwapInterval: TimeInterval = 0.15
+    /// Bumped by every player item swap (tests watch it).
+    private(set) var itemGeneration = 0
     /// Rate of the preview player, independent of timeline speed edits.
     var previewRate: Float = 1 {
         didSet {
@@ -39,7 +47,11 @@ final class VideoEditorPlayback {
     private var timeObserver: Any?
     private var rateObservation: NSKeyValueObservation?
     private var rebuildScheduled = false
-    private var rebuildItem = false
+    /// Uptime of the last item swap; spaces out swaps during gestures.
+    private var lastItemSwap: TimeInterval = -.infinity
+    /// A swap held back by `gestureSwapInterval`.
+    private var deferredItemSwap: DispatchWorkItem?
+    private var isTornDown = false
     private var seekTarget: CMTime?
     private var pendingSeek: CMTime?
     private var requestedSourceTime: Double?
@@ -69,14 +81,23 @@ final class VideoEditorPlayback {
         }
         observerID = document.observe { [weak self] change in
             guard let self else { return }
-            if change.contains(.timing) { self.scheduleRebuild(item: true) }
-            else if change.contains(.render) || change.contains(.segments) { self.scheduleRebuild(item: false) }
+            // rebuild() compares the structure itself, so no edit forces a
+            // swap: trim and visual edits keep the current item.
+            if change.contains(.timing) || change.contains(.render) || change.contains(.segments) {
+                self.scheduleRebuild()
+            } else if change.contains(.history), self.deferredItemSwap != nil, !self.document.isInGesture {
+                // The gesture that held a swap back ended: show its result now.
+                self.scheduleRebuild()
+            }
             if change.contains(.render) { self.player.isMuted = self.document.project.muted }
         }
         rebuild(forceItem: true)
     }
 
     func tearDown() {
+        isTornDown = true
+        deferredItemSwap?.cancel()
+        deferredItemSwap = nil
         if let observerID { document.removeObserver(observerID) }
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
@@ -87,17 +108,27 @@ final class VideoEditorPlayback {
 
     // MARK: Composition
 
-    private func scheduleRebuild(item: Bool) {
-        rebuildItem = rebuildItem || item
+    private func scheduleRebuild() {
         guard !rebuildScheduled else { return }
         rebuildScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.rebuildScheduled = false
-            let forceItem = self.rebuildItem
-            self.rebuildItem = false
-            self.rebuild(forceItem: forceItem)
+            self.rebuild()
         }
+    }
+
+    /// Holds a structural change back until `gestureSwapInterval` has passed
+    /// since the last swap. Edits in between are picked up by that rebuild.
+    private func deferItemSwap(by delay: TimeInterval) {
+        guard deferredItemSwap == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.deferredItemSwap = nil
+            self.rebuild()
+        }
+        deferredItemSwap = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func topologyKey() -> String {
@@ -109,19 +140,33 @@ final class VideoEditorPlayback {
     }
 
     /// Rebuilds the preview. Keeps the current item unless the timeline's
-    /// structure changed.
+    /// structure changed; during a gesture, swaps at most every
+    /// `gestureSwapInterval` and keeps showing the current item meanwhile
+    /// (its composition can't describe the new structure).
     func rebuild(forceItem: Bool = false) {
+        guard !isTornDown else { return }
         let project = document.project
         let key = topologyKey()
         let needsComposition = !project.cuts.isEmpty || !project.speeds.isEmpty || !project.freezes.isEmpty
             || planner.hasCamera
+        let needsItem = forceItem || player.currentItem == nil || needsComposition != usesComposition || key != topology
+        if needsItem, !forceItem, player.currentItem != nil, document.isInGesture {
+            let wait = lastItemSwap + gestureSwapInterval - ProcessInfo.processInfo.systemUptime
+            if wait > 0 {
+                deferItemSwap(by: wait)
+                return
+            }
+        }
+        // A swap held back earlier happens now, or is no longer needed.
+        deferredItemSwap?.cancel()
+        deferredItemSwap = nil
         let resumeTime = requestedSourceTime ?? currentSourceTime
         do {
             if needsComposition {
                 let processed = try planner.processed(project: project, from: 0, to: document.duration, includeAudio: true)
                 let composition = try planner.videoComposition(project: project, processed: processed,
-                    options: previewOptions, onTrackReady: { [weak self] in self?.scheduleRebuild(item: false) })
-                if key != topology || !usesComposition || forceItem || player.currentItem == nil {
+                    options: previewOptions, onTrackReady: { [weak self] in self?.scheduleRebuild() })
+                if needsItem {
                     replaceItem(asset: processed.composition, composition: composition,
                                 mapping: VideoTimelineMapping(entries: processed.timeMap), resumeAt: resumeTime)
                     usesComposition = true
@@ -135,8 +180,8 @@ final class VideoEditorPlayback {
                 let identity = [EffectsCompositionInstruction.TimeMapEntry(compStart: 0, compEnd: document.duration,
                                                                            sourceStart: 0, factor: 1)]
                 let composition = try planner.sourceComposition(project: project, track: track, timeMap: identity,
-                    options: previewOptions, onTrackReady: { [weak self] in self?.scheduleRebuild(item: false) })
-                if usesComposition || forceItem || player.currentItem == nil {
+                    options: previewOptions, onTrackReady: { [weak self] in self?.scheduleRebuild() })
+                if needsItem {
                     replaceItem(asset: document.asset, composition: composition,
                                 mapping: VideoTimelineMapping(entries: identity), resumeAt: resumeTime)
                     usesComposition = false
@@ -159,6 +204,8 @@ final class VideoEditorPlayback {
 
     private func replaceItem(asset: AVAsset, composition: AVVideoComposition, mapping: VideoTimelineMapping,
                              resumeAt sourceTime: Double) {
+        itemGeneration += 1
+        lastItemSwap = ProcessInfo.processInfo.systemUptime
         let wasPlaying = isPlaying
         let item = AVPlayerItem(asset: asset)
         item.videoComposition = composition
@@ -169,6 +216,7 @@ final class VideoEditorPlayback {
         self.mapping = mapping
         seekTarget = nil
         pendingSeek = nil
+        seekRetries = 0
         // Apply the selected rate after the replacement item reaches the seek target.
         playAfterSeek = wasPlaying
         seek(toSource: sourceTime)

@@ -763,10 +763,19 @@ final class VideoTimelineView: NSView {
         return best
     }
 
+    /// What dragging an item changes: only cuts, speed and freezes reshape
+    /// the edited timeline; zooms, text, blurs and captions just move.
+    static func dragChange(for selection: VideoSelection) -> VideoEditChange {
+        switch selection {
+        case .cut, .speed, .freeze: return [.segments, .render, .timing]
+        case .zoom, .censor, .text, .caption: return [.segments, .render]
+        }
+    }
+
     /// Writes a dragged range back to the model, preventing overlaps where
     /// the renderer requires exclusivity (zooms, speeds).
     private func apply(selection: VideoSelection, start: Double, end: Double, edge: Edge) {
-        document.edit([.segments, .render, .timing]) { project in
+        document.edit(Self.dragChange(for: selection)) { project in
             switch selection {
             case .zoom(let id):
                 guard let z = project.zooms.first(where: { $0.id == id }) else { return }

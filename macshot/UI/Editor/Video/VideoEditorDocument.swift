@@ -87,9 +87,13 @@ final class VideoEditorDocument {
 
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
+    /// A continuous interaction (dragging, slider tracking) is in progress.
+    var isInGesture: Bool { gestureDepth > 0 }
     var isDirty: Bool { project.encoded() != savedState }
 
-    init(prepared: PreparedVideoSource, asset: AVAsset) {
+    /// - Parameter externalProjectsRoot: Where projects for files outside the
+    ///   recording library are kept; tests pass a temporary folder.
+    init(prepared: PreparedVideoSource, asset: AVAsset, externalProjectsRoot: URL? = nil) {
         source = prepared.snapshot
         self.asset = asset
         duration = prepared.duration
@@ -106,7 +110,8 @@ final class VideoEditorDocument {
         if sessionOwned {
             directory = original.resolvingSymlinksInPath().deletingLastPathComponent()
         } else {
-            directory = Self.externalProjectDirectory(for: original)
+            directory = Self.externalProjectDirectory(for: original,
+                                                      root: externalProjectsRoot ?? Self.externalProjectsRoot)
         }
         projectDirectory = directory
         projectURL = directory?.appendingPathComponent(original.deletingPathExtension().lastPathComponent + ".project.json")
@@ -150,11 +155,13 @@ final class VideoEditorDocument {
 
     /// Projects for files outside the recording library live in Application
     /// Support, keyed by the file's path.
-    private static func externalProjectDirectory(for url: URL) -> URL? {
+    private static var externalProjectsRoot: URL {
+        RecordingSessionStore.rootURL.deletingLastPathComponent().appendingPathComponent("VideoProjects", isDirectory: true)
+    }
+
+    private static func externalProjectDirectory(for url: URL, root: URL) -> URL? {
         let digest = SHA256.hash(data: Data(url.standardizedFileURL.path.utf8))
         let key = digest.prefix(12).map { String(format: "%02x", $0) }.joined()
-        let root = RecordingSessionStore.rootURL.deletingLastPathComponent()
-            .appendingPathComponent("VideoProjects", isDirectory: true)
         return root.appendingPathComponent(key, isDirectory: true)
     }
 
@@ -194,6 +201,8 @@ final class VideoEditorDocument {
         gestureDepth += 1
     }
 
+    /// Ending a gesture notifies `.history`; observers that held work back
+    /// while `isInGesture` was true catch up then.
     func endGesture() {
         guard gestureDepth > 0 else { return }
         gestureDepth -= 1

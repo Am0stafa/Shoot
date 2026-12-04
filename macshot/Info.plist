@@ -110,5 +110,7 @@
 	<true/>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
+	<key>MacshotDockShowsOpenEditors</key>
+	<true/>
 </dict>
 </plist>

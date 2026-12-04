@@ -1180,7 +1180,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             // the previous app regains focus, so we mustn't downgrade.
             let hasStashedWindows = !(self?.stashedBackgroundWindows.isEmpty ?? true)
             guard !hasVisibleWindows else { return }
-            if !hasStashedWindows {
+            // A minimized window, or any open editor, keeps the Dock icon
+            // too: scripts/build-local.sh asks before quitting a copy in the
+            // Dock, since quitting drops an editor's unsaved capture.
+            let openEditors = DetachedEditorWindowController.openEditorCount
+                + VideoEditorWindowController.openEditorCount
+            if !DockPresence.keepsDockIcon(titledWindows: DockPresence.titledWindows(NSApp.windows),
+                                           hasStashedWindows: hasStashedWindows, openEditors: openEditors) {
                 NSApp.setActivationPolicy(.accessory)
             }
             if let prev = appToActivate, !prev.isTerminated,

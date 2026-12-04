@@ -92,10 +92,14 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         controller.screenshotNeverOutput = fromCapture && historyEntryID == nil
         controller.show(image: image, tool: tool, color: color, strokeWidth: strokeWidth, annotations: annotations)
         activeControllers.append(controller)
-        if activeControllers.count == 1 {
-            NSApp.setActivationPolicy(.regular)
-        }
+        // Every time, not only for the first editor: whatever was open
+        // before, an open editor shows in the Dock (DockPresence).
+        NSApp.setActivationPolicy(.regular)
     }
+
+    /// Image editors open now, minimized or not. Each keeps macshot in the
+    /// Dock (DockPresence).
+    static var openEditorCount: Int { activeControllers.count }
 
     private func show(image: NSImage, tool: AnnotationTool?, color: NSColor?, strokeWidth: CGFloat?, annotations: [Annotation]) {
         let imgSize = image.size

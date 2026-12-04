@@ -43,9 +43,14 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         let controller = VideoEditorWindowController(window: nil)
         if let exportFormat { controller.exportSettings.format = exportFormat }
         activeControllers.append(controller)
-        if activeControllers.count == 1 { NSApp.setActivationPolicy(.regular) }
+        // Every time, not only for the first editor (DockPresence).
+        NSApp.setActivationPolicy(.regular)
         controller.prepare(url: url, deleteOnClose: deleteOnClose)
     }
+
+    /// Video editors open or still preparing their video, minimized or not.
+    /// Each keeps macshot in the Dock (DockPresence).
+    static var openEditorCount: Int { activeControllers.count }
 
     private func prepare(url: URL, deleteOnClose: Bool) {
         var prepared: PreparedVideoSource?

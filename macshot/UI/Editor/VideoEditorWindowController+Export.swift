@@ -81,17 +81,17 @@ extension VideoEditorWindowController {
         let snapshot = editorDocument.source
         let sourceURL = editorDocument.source.mediaURL
         let sourceLease = editorDocument.source.lease
+        // Completions hold only these values and a weak editor: closing the
+        // window mid-export must not discard the result.
+        let reporter = VideoExportReporter(owner: self)
         do {
             if settings.format == .gif {
-                let staged = destination.deletingLastPathComponent()
-                    .appendingPathComponent(".\(UUID().uuidString).gif")
-                _ = staged
                 let request = try exporter.gifRequest(settings, outputURL: destination)
                 startExport(status: L("Processing GIF…"), title: destination.lastPathComponent, operation: { cancellation, progress in
                     try await GIFExporter.export(request, cancellation: cancellation, progress: progress)
-                }, completion: { [weak self, directoryLease] result in
+                }, completion: { [directoryLease] result in
                     defer { withExtendedLifetime(directoryLease) {} }
-                    self?.finishSave(result, destination: destination, revision: revision, snapshot: snapshot)
+                    reporter.finishSave(result, destination: destination, revision: revision, snapshot: snapshot)
                 })
                 return
             }
@@ -113,29 +113,12 @@ extension VideoEditorWindowController {
                     try await MediaExportIO.perform {
                         try save.commit(beforePublish: { try cancellation.beginPublication() })
                     }
-                }, completion: { [weak self, directoryLease, sourceLease] result in
+                }, completion: { [directoryLease, sourceLease] result in
                     defer { withExtendedLifetime(directoryLease) {}; withExtendedLifetime(sourceLease) {} }
-                    self?.finishSave(result, destination: destination, revision: revision, snapshot: snapshot)
+                    reporter.finishSave(result, destination: destination, revision: revision, snapshot: snapshot)
                 })
         } catch {
             showStatus(L("Export failed") + ": " + error.localizedDescription, isError: true)
-        }
-    }
-
-    private func finishSave(_ result: Result<Void, Error>, destination: URL, revision: UInt64, snapshot: VideoSourceSnapshot) {
-        switch result {
-        case .success:
-            snapshot.didSave(at: destination)
-            if editorDocument.revision == revision {
-                savedURL = destination
-                savedRevision = revision
-            }
-            showStatus(String(format: L("Saved to %@"), destination.lastPathComponent))
-        case .failure(let error):
-            guard !(error is CancellationError) else { return }
-            let message = L("Save failed") + ": " + error.localizedDescription
-            if window?.isVisible == true { showStatus(message, isError: true) }
-            else { (NSApp.delegate as? AppDelegate)?.showFailureToast(message) }
         }
     }
 
@@ -151,18 +134,24 @@ extension VideoEditorWindowController {
         PopoverHelper.dismiss()
         guard !isExporting else { return }
         let settings = exportSettings
+        let reporter = VideoExportReporter(owner: self)
         if let savedURL, savedRevision == editorDocument.revision,
            savedURL.pathExtension.lowercased() == (settings.format == .gif ? "gif" : "mp4") {
-            settings.format == .gif ? copyGIFData(from: savedURL) : copyMP4Data(from: savedURL, contentIsMP4: true)
+            VideoExportClipboard.copy(savedURL, isGIF: settings.format == .gif)
+            reporter.succeeded(L("Copied to clipboard!"))
             return
         }
-        renderTemporary(settings) { [weak self] url in
-            settings.format == .gif ? self?.copyGIFData(from: url) : self?.copyMP4Data(from: url, contentIsMP4: true)
+        renderTemporary(settings, reporter: reporter) { url, _ in
+            VideoExportClipboard.copy(url, isGIF: settings.format == .gif)
+            reporter.succeeded(L("Copied to clipboard!"))
         }
     }
 
     /// Renders the edited video to a temporary file that outlives the editor.
-    private func renderTemporary(_ settings: VideoExportSettings, completion: @escaping (URL) -> Void) {
+    /// `then` receives the file and its private folder, even after the editor
+    /// has closed; a failure removes the folder and is reported.
+    private func renderTemporary(_ settings: VideoExportSettings, reporter: VideoExportReporter,
+                                 then: @escaping @MainActor (_ file: URL, _ folder: URL) -> Void) {
         let ext = settings.format == .gif ? "gif" : "mp4"
         let base = editorDocument.source.originalURL.deletingPathExtension().lastPathComponent
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("macshot-share/\(UUID().uuidString)", isDirectory: true)
@@ -175,8 +164,8 @@ extension VideoEditorWindowController {
                 let request = try exporter.gifRequest(settings, outputURL: output)
                 startExport(status: L("Processing GIF…"), title: output.lastPathComponent, operation: { cancellation, progress in
                     try await GIFExporter.export(request, cancellation: cancellation, progress: progress)
-                }, completion: { [weak self] result in
-                    self?.handleTemporary(result, output: output, completion: completion)
+                }, completion: { result in
+                    reporter.finishTemporary(result, folder: folder) { then(output, folder) }
                 })
                 return
             }
@@ -193,55 +182,14 @@ extension VideoEditorWindowController {
                         try save.commit(overwritingExisting: false, beforePublish: cancellation.beginPublication)
                     }
                 }
-            }, completion: { [weak self, sourceLease] result in
+            }, completion: { [sourceLease] result in
                 defer { withExtendedLifetime(sourceLease) {} }
-                self?.handleTemporary(result, output: output, completion: completion)
+                reporter.finishTemporary(result, folder: folder) { then(output, folder) }
             })
         } catch {
+            try? FileManager.default.removeItem(at: folder)
             showStatus(L("Export failed") + ": " + error.localizedDescription, isError: true)
         }
-    }
-
-    private func handleTemporary(_ result: Result<Void, Error>, output: URL, completion: (URL) -> Void) {
-        switch result {
-        case .success:
-            completion(output)
-        case .failure(let error):
-            try? FileManager.default.removeItem(at: output)
-            if !(error is CancellationError) { showStatus(L("Export failed") + ": " + error.localizedDescription, isError: true) }
-        }
-    }
-
-    private func copyGIFData(from url: URL) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64) ?? UInt64.max
-        if bytes <= 150_000_000, let data = try? Data(contentsOf: url) {
-            let item = NSPasteboardItem()
-            item.setData(data, forType: NSPasteboard.PasteboardType("com.compuserve.gif"))
-            item.setString(url.absoluteString, forType: .fileURL)
-            pasteboard.writeObjects([item])
-        } else {
-            pasteboard.writeObjects([url as NSURL])
-        }
-        showStatus(L("Copied to clipboard!"))
-    }
-
-    /// Inline MP4 bytes (for apps that paste video data) plus the file URL.
-    private func copyMP4Data(from url: URL, contentIsMP4: Bool) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        let isMP4 = contentIsMP4 || (UTType(filenameExtension: url.pathExtension)?.conforms(to: .mpeg4Movie) ?? false)
-        let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64) ?? 0
-        if isMP4, bytes <= 150_000_000, let data = try? Data(contentsOf: url) {
-            let item = NSPasteboardItem()
-            item.setData(data, forType: NSPasteboard.PasteboardType(UTType.mpeg4Movie.identifier))
-            item.setString(url.absoluteString, forType: .fileURL)
-            pasteboard.writeObjects([item])
-        } else {
-            pasteboard.writeObjects([url as NSURL])
-        }
-        showStatus(L("Copied to clipboard!"))
     }
 
     // MARK: Upload
@@ -264,17 +212,15 @@ extension VideoEditorWindowController {
         let progress: @MainActor @Sendable (Double) -> Void = { [weak self] fraction in
             self?.showStatus(String(format: L("Uploading to %@... %d%%"), label, Int(fraction * 100)), persist: true)
         }
-        let finish: (Result<String, Error>) -> Void = { [weak self] result in
-            switch result {
-            case .success(let link):
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(link, forType: .string)
-                self?.showStatus(L("Uploaded! Link copied."))
-            case .failure(let error):
-                self?.showStatus(String(format: L("Upload failed: %@"), error.localizedDescription), isError: true)
+        // Held by the render and upload jobs, not the editor: the upload
+        // starts, and its link or error is reported, even after it closes.
+        let reporter = VideoExportReporter(owner: self)
+        let upload: @MainActor (URL, URL?) -> Void = { url, temporaryFolder in
+            let finish: (Result<String, Error>) -> Void = { result in
+                // The uploader keeps its own copy of the body for retries.
+                if let temporaryFolder { try? FileManager.default.removeItem(at: temporaryFolder) }
+                reporter.finishUpload(result)
             }
-        }
-        let upload: (URL) -> Void = { url in
             if provider == "s3" {
                 S3Uploader.shared.uploadVideo(url: url, progress: progress, completion: finish)
             } else {
@@ -282,11 +228,11 @@ extension VideoEditorWindowController {
             }
         }
         if let savedURL, savedRevision == editorDocument.revision {
-            upload(savedURL)
+            upload(savedURL, nil)
             return
         }
         showStatus(String(format: L("Uploading to %@... %d%%"), label, 0), persist: true)
-        renderTemporary(exportSettings) { url in upload(url) }
+        renderTemporary(exportSettings, reporter: reporter) { url, folder in upload(url, folder) }
     }
     #endif
 
@@ -328,6 +274,20 @@ extension VideoEditorWindowController {
         })
         activeExportJob = job
         MediaExportProgressController.show(for: job)
+    }
+}
+
+// MARK: - Results
+
+extension VideoEditorWindowController: VideoExportOwner {
+    var showsExportStatus: Bool { window?.isVisible == true }
+
+    func showExportStatus(_ message: String, isError: Bool) { showStatus(message, isError: isError) }
+
+    func exportDidSave(to url: URL, revision: UInt64) {
+        guard editorDocument?.revision == revision else { return }
+        savedURL = url
+        savedRevision = revision
     }
 }
 

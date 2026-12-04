@@ -10,6 +10,7 @@ class UploadToastController {
     private var spinner: NSProgressIndicator?
     private var dismissTask: DispatchWorkItem?
     private var currentLink: String?
+    private var messageAction: (() -> Void)?
     var onDismiss: (() -> Void)?
 
     private let toastWidth: CGFloat = 380
@@ -213,6 +214,64 @@ class UploadToastController {
         scheduleDismiss(seconds: 6)
     }
 
+    /// A finished result in plain text ("Saved to …"), optionally with one
+    /// action button on the right, such as Show in Finder.
+    func showMessage(_ message: String, actionTitle: String? = nil, action: (() -> Void)? = nil) {
+        spinner?.stopAnimation(nil)
+        spinner?.removeFromSuperview()
+        spinner = nil
+        iconView?.isHidden = false
+        guard let panel = window, let contentView = panel.contentView else { return }
+
+        var button: NSButton?
+        if let actionTitle, action != nil {
+            let btn = NSButton(title: actionTitle, target: self, action: #selector(performMessageAction))
+            btn.bezelStyle = .rounded
+            btn.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+            btn.sizeToFit()
+            btn.frame.size.width = min(max(btn.frame.width, 62), 150)
+            contentView.addSubview(btn)
+            button = btn
+            messageAction = action
+        }
+        let labelFont = NSFont.systemFont(ofSize: 13, weight: .medium)
+        let maxLabelW = toastWidth - 66 - (button.map { $0.frame.width + 8 } ?? 0)
+        let textSize = (message as NSString).boundingRect(
+            with: NSSize(width: maxLabelW, height: 200),
+            options: [.usesLineFragmentOrigin],
+            attributes: [.font: labelFont]
+        ).size
+        let toastHeight = max(56, ceil(textSize.height) + 28)
+
+        guard let screen = NSScreen.preferred else { return }
+        let x = screen.frame.midX - toastWidth / 2
+        let y = screen.visibleFrame.maxY - toastHeight - 12
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.15
+            panel.animator().setFrame(NSRect(x: x, y: y, width: toastWidth, height: toastHeight), display: true)
+        }
+        contentView.frame = NSRect(origin: .zero, size: NSSize(width: toastWidth, height: toastHeight))
+        contentView.needsDisplay = true
+
+        statusLabel?.stringValue = message
+        statusLabel?.textColor = .labelColor
+        statusLabel?.lineBreakMode = .byWordWrapping
+        statusLabel?.maximumNumberOfLines = 0
+        statusLabel?.frame = NSRect(x: 50, y: (toastHeight - ceil(textSize.height)) / 2, width: maxLabelW,
+                                    height: ceil(textSize.height) + 2)
+        iconView?.frame = NSRect(x: 14, y: (toastHeight - 28) / 2, width: 28, height: 28)
+        if let button {
+            button.frame.origin = NSPoint(x: toastWidth - 14 - button.frame.width,
+                                          y: (toastHeight - button.frame.height) / 2)
+        }
+        scheduleDismiss(seconds: button == nil ? 4 : 8)
+    }
+
+    @objc private func performMessageAction() {
+        messageAction?()
+        dismiss()
+    }
+
     private func scheduleDismiss(seconds: Double) {
         dismissTask?.cancel()
         let task = DispatchWorkItem { [weak self] in
@@ -237,6 +296,7 @@ class UploadToastController {
         statusLabel = nil
         linkLabel = nil
         openButton = nil
+        messageAction = nil
         iconView = nil
         spinner = nil
         onDismiss?()

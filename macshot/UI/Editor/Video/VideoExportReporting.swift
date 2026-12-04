@@ -39,8 +39,8 @@ protocol VideoUploadToast: AnyObject {
 
 /// Reports an export's result whether or not its editor is still open. It
 /// holds captured values and a weak editor, so a job never keeps a closed
-/// editor alive, and a closed editor never swallows a result: the status line
-/// while the window is on screen, a toast otherwise.
+/// editor alive, and a closed editor never swallows a result: the editor's
+/// status line while it exists, plus a toast when its window isn't on screen.
 @MainActor
 struct VideoExportReporter {
     weak var owner: VideoExportOwner?

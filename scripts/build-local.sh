@@ -1,9 +1,9 @@
 #!/bin/bash
 # Build macshot from this checkout, sign it, and install it in /Applications.
 #
-#   scripts/build-local.sh               build, sign, install and open macshot
+#   scripts/build-local.sh               build, sign, verify, install and open macshot
 #   scripts/build-local.sh --offline     the same for "macshot Offline" (no upload code)
-#   scripts/build-local.sh --build-only  build and sign into build/local only
+#   scripts/build-local.sh --build-only  build, sign and verify into build/local only
 #   scripts/build-local.sh --no-open     install without opening the app
 #   scripts/build-local.sh --uninstall   remove the installed app (add --offline for that variant)
 #
@@ -14,63 +14,37 @@
 # scripts/create-local-signing-identity.sh once to create a stable
 # "macshot Local Signing" certificate; this script then signs with it and the
 # permissions survive rebuilds. MACSHOT_SIGN_IDENTITY (a certificate name or
-# SHA-1) picks another identity.
+# SHA-1, or - for ad hoc) picks another identity.
+#
+# Verification: before installing, the signed app is checked: its bundle id,
+# the embedded macshotOCR.xpc service and its id, the app's sandbox, no
+# sandboxed XPC service, and no Google sign-in URL type in the offline app.
 #
 # Updates: a build made from source never updates itself (see
 # macshot/Services/BuildOrigin.swift). Pull the latest code and run this again.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
-
-variant=normal
-install=1
-open_app=1
-uninstall=0
-for arg in "$@"; do
-  case "$arg" in
-    --offline) variant=offline ;;
-    --build-only) install=0 ;;
-    --no-open) open_app=0 ;;
-    --uninstall) uninstall=1 ;;
-    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "Unknown option: $arg (see --help)" >&2; exit 2 ;;
-  esac
-done
-
-if [[ $variant == offline ]]; then
-  bundle_id=com.sw33tlie.macshot.offline
-  app_name="macshot Offline"
-  derived=build/local-offline
-else
-  bundle_id=com.sw33tlie.macshot.macshot
-  app_name=macshot
-  derived=build/local
-fi
-installed="/Applications/$app_name.app"
-
-require_not_running() {
-  if pgrep -f "$installed/Contents/MacOS/" >/dev/null 2>&1; then
-    echo "$app_name is running. Quit it from its menu bar icon (Quit macshot), then run this again." >&2
-    echo "(Quitting first lets a recording or history save finish.)" >&2
-    exit 1
-  fi
+usage() {
+  awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "${BASH_SOURCE[0]}"
 }
 
-if (( uninstall )); then
-  require_not_running
-  if [[ -d $installed ]]; then
-    rm -rf "${installed:?}"
-    echo "Removed $installed"
+# ── Variant ───────────────────────────────────────────────────────────────────
+# Sets bundle_id, app_name and derived for $variant. The variant's identity
+# comes from MACSHOT_BUNDLE_ID / MACSHOT_PRODUCT_NAME: command-line build
+# settings apply to every target, so overriding the product name or bundle id
+# themselves would also rename the embedded OCR service (CLAUDE.md, Build
+# Variants), and OCRServiceClient would no longer find macshotOCR.xpc.
+configure_variant() {
+  if [[ $variant == offline ]]; then
+    bundle_id=com.sw33tlie.macshot.offline
+    app_name="macshot Offline"
+    derived=build/local-offline
   else
-    echo "$installed is not installed."
+    bundle_id=com.sw33tlie.macshot.macshot
+    app_name=macshot
+    derived=build/local
   fi
-  echo
-  echo "Left in place (remove them yourself if you want them gone):"
-  echo "  settings, history and recordings: ~/Library/Containers/$bundle_id"
-  echo "  privacy permissions:              tccutil reset All $bundle_id"
-  echo "  if Launch at login was on, also remove macshot in System Settings › General › Login Items."
-  exit 0
-fi
+}
 
 # ── Signing identity ──────────────────────────────────────────────────────────
 resolve_identity() {
@@ -80,10 +54,10 @@ resolve_identity() {
   fi
   # Without -v: an untrusted self-signed identity is not listed as "valid".
   # Sign by SHA-1 so two certificates with the same name can't be ambiguous.
-  local listing sha
+  local listing sha name
   listing=$(security find-identity -p codesigning 2>/dev/null || true)
   for name in "macshot Local Signing" "Developer ID Application:" "Apple Development:"; do
-    sha=$(printf '%s\n' "$listing" | awk -v n="\"$name" 'index($0, n) { print $2; exit }')
+    sha=$(awk -v n="\"$name" 'index($0, n) { print $2; exit }' <<<"$listing")
     if [[ -n $sha ]]; then
       printf '%s\n' "$sha"
       return
@@ -91,51 +65,62 @@ resolve_identity() {
   done
   printf '%s\n' "-"
 }
-identity=$(resolve_identity)
 
 # ── Build ─────────────────────────────────────────────────────────────────────
-version=$(sed -nE 's/^## \[([0-9][^]]*)\].*/\1/p' CHANGELOG.md | head -1)
-build_number=$(git rev-list --count HEAD 2>/dev/null || echo 1)
-args=(
-  -project macshot.xcodeproj
-  -scheme macshot
-  -configuration Release
-  -destination 'platform=macOS'
-  -derivedDataPath "$derived"
-  # The system git needs no keychain access for public packages; Xcode's own
-  # Git client can stall on a keychain prompt while resolving them.
-  -scmProvider system
-  -packageAuthorizationProvider netrc
-  CODE_SIGNING_ALLOWED=NO
-  MARKETING_VERSION="${version:-0.0.0}"
-  CURRENT_PROJECT_VERSION="$build_number"
-)
-if [[ $variant == offline ]]; then
-  args+=(
-    'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) OFFLINE'
-    PRODUCT_BUNDLE_IDENTIFIER="$bundle_id"
-    PRODUCT_NAME="$app_name"
-    INFOPLIST_KEY_CFBundleDisplayName="$app_name"
-    INFOPLIST_KEY_CFBundleName="$app_name"
-    INFOPLIST_KEY_SUFeedURL="https://raw.githubusercontent.com/sw33tLie/macshot/main/appcast-offline.xml"
+build_app() {
+  local version build_number log
+  # The first "## [x.y.z…]" heading of the changelog. No pipe into head:
+  # with pipefail, a writer cut off early would fail the whole script.
+  version=$(awk -F'[][]' '/^## \[[0-9]/ { print $2; exit }' CHANGELOG.md)
+  build_number=$(git rev-list --count HEAD 2>/dev/null || echo 1)
+  local args=(
+    -project macshot.xcodeproj
+    -scheme macshot
+    -configuration Release
+    -destination 'platform=macOS'
+    -derivedDataPath "$derived"
+    # The system git needs no keychain access for public packages; Xcode's own
+    # Git client can stall on a keychain prompt while resolving them.
+    -scmProvider system
+    -packageAuthorizationProvider netrc
+    CODE_SIGNING_ALLOWED=NO
+    MARKETING_VERSION="${version:-0.0.0}"
+    CURRENT_PROJECT_VERSION="$build_number"
   )
-fi
+  if [[ $variant == offline ]]; then
+    # shellcheck disable=SC2016 # $(inherited) is for Xcode, not the shell
+    args+=(
+      'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) OFFLINE'
+      MACSHOT_BUNDLE_ID="$bundle_id"
+      MACSHOT_PRODUCT_NAME="$app_name"
+      INFOPLIST_KEY_CFBundleDisplayName="$app_name"
+      INFOPLIST_KEY_CFBundleName="$app_name"
+      INFOPLIST_KEY_SUFeedURL="https://raw.githubusercontent.com/sw33tLie/macshot/main/appcast-offline.xml"
+    )
+  fi
 
-mkdir -p "$derived"
-log="$derived/build.log"
-echo "Building $app_name ${version:-?} (build $build_number)…"
-if ! xcodebuild "${args[@]}" build >"$log" 2>&1; then
-  grep -E "error:" "$log" | sort -u | head -20 >&2 || true
-  echo "Build failed. Full log: $log" >&2
-  exit 1
-fi
-app="$derived/Build/Products/Release/$app_name.app"
+  mkdir -p "$derived"
+  log="$derived/build.log"
+  echo "Building $app_name ${version:-?} (build $build_number)…"
+  if ! xcodebuild "${args[@]}" build >"$log" 2>&1; then
+    grep -E "error:" "$log" | sort -u | head -20 >&2 || true
+    echo "Build failed. Full log: $log" >&2
+    return 1
+  fi
+  app="$derived/Build/Products/Release/$app_name.app"
+  [[ -d $app ]] || { echo "The build produced no app at $app" >&2; return 1; }
+}
 
-entitlements=macshot/macshot.entitlements
-if [[ $variant == offline ]]; then
+# Variant-specific Info.plist and entitlements, before signing. Sets
+# $entitlements to the file the app is signed with.
+prepare_bundle() {
+  local plist="$app/Contents/Info.plist" index url_name key
+  entitlements=macshot/macshot.entitlements
+  if [[ $variant != offline ]]; then
+    return 0
+  fi
   # Match the release workflow: the offline app has no Google sign-in URL
   # scheme, and Sparkle's services are named after its bundle id.
-  plist="$app/Contents/Info.plist"
   for index in 3 2 1 0; do
     url_name=$(/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:$index:CFBundleURLName" "$plist" 2>/dev/null || true)
     if [[ $url_name == "Google OAuth" ]]; then
@@ -150,7 +135,7 @@ if [[ $variant == offline ]]; then
   /usr/libexec/PlistBuddy -c "Add $key:0 string com.apple.axserver" "$entitlements"
   /usr/libexec/PlistBuddy -c "Add $key:1 string $bundle_id-spks" "$entitlements"
   /usr/libexec/PlistBuddy -c "Add $key:2 string $bundle_id-spki" "$entitlements"
-fi
+}
 
 # ── Sign, innermost first (as the release workflow does) ──────────────────────
 # No hardened runtime: a self-signed certificate has no Team ID, and library
@@ -162,46 +147,175 @@ sign() {
     return 1
   fi
 }
-echo "Signing with ${identity/#-/an ad hoc signature}…"
-while IFS= read -r -d '' item; do sign "$item"; done < <(find "$app/Contents" -name '*.xpc' -print0)
-while IFS= read -r -d '' item; do sign "$item"; done < <(find "$app/Contents" -name '*.app' -print0)
-autoupdate="$app/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate"
-[[ -f $autoupdate ]] && sign "$autoupdate"
-while IFS= read -r -d '' item; do sign "$item"; done < <(find "$app/Contents" -name '*.dylib' -print0)
-while IFS= read -r -d '' item; do sign "$item"; done < <(find "$app/Contents" -name '*.framework' -print0)
-sign --entitlements "$entitlements" "$app"
-codesign --verify --deep --strict "$app"
 
-if codesign -d -r- "$app" 2>&1 | grep -q cdhash; then
-  echo
-  echo "Note: signed ad hoc, so macOS will ask for Screen Recording (and other"
-  echo "permissions) again after every rebuild. Run"
-  echo "scripts/create-local-signing-identity.sh once to keep them."
-  echo
-fi
+sign_app() {
+  local item autoupdate
+  echo "Signing with ${identity/#-/an ad hoc signature}…"
+  while IFS= read -r -d '' item; do sign "$item"; done < <(find "$app/Contents" -name '*.xpc' -print0)
+  while IFS= read -r -d '' item; do sign "$item"; done < <(find "$app/Contents" -name '*.app' -print0)
+  autoupdate="$app/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate"
+  if [[ -f $autoupdate ]]; then sign "$autoupdate"; fi
+  while IFS= read -r -d '' item; do sign "$item"; done < <(find "$app/Contents" -name '*.dylib' -print0)
+  while IFS= read -r -d '' item; do sign "$item"; done < <(find "$app/Contents" -name '*.framework' -print0)
+  sign --entitlements "$entitlements" "$app"
+  codesign --verify --deep --strict "$app"
 
-if (( ! install )); then
-  echo "Built $app"
-  exit 0
-fi
+  if grep -q cdhash <<<"$(codesign -d -r- "$app" 2>&1)"; then
+    echo
+    echo "Note: signed ad hoc, so macOS will ask for Screen Recording (and other"
+    echo "permissions) again after every rebuild. Run"
+    echo "scripts/create-local-signing-identity.sh once to keep them."
+    echo
+  fi
+}
+
+# ── Verify ────────────────────────────────────────────────────────────────────
+plist_value() { # <plist> <key path>; prints nothing when the file or key is missing
+  local value
+  # For a missing file PlistBuddy prints "File Doesn't Exist" on stdout.
+  if [[ -f $1 ]] && value=$(/usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null); then
+    printf '%s\n' "$value"
+  fi
+}
+
+# Prints the value of an entitlement of signed code ("true"), or nothing.
+entitlement_value() { # <code> <entitlement>
+  local directory value
+  directory=$(mktemp -d "${TMPDIR:-/tmp}/macshot-entitlements.XXXXXX")
+  # codesign writes the file only when the code has entitlements.
+  codesign -d --entitlements "$directory/entitlements.plist" --xml "$1" >/dev/null 2>&1 || true
+  value=$(plist_value "$directory/entitlements.plist" "$2")
+  rm -rf "$directory"
+  printf '%s' "$value"
+}
+
+# Checks the signed bundle before it is installed, using PlistBuddy and
+# codesign only. Reports every problem, then fails if there was any.
+verify_bundle() { # <app> <bundle id> <variant>
+  local app=$1 expected_id=$2 variant=$3
+  local plist="$1/Contents/Info.plist" problems=() value xpc index url_name
+  local ocr="$app/Contents/XPCServices/macshotOCR.xpc"
+
+  value=$(plist_value "$plist" CFBundleIdentifier)
+  if [[ $value != "$expected_id" ]]; then
+    problems+=("the app's bundle id is '$value', expected $expected_id")
+  fi
+  if [[ ! -d $ocr ]]; then
+    problems+=("Contents/XPCServices/macshotOCR.xpc is missing: text recognition would run in the app process, which macOS 27 can wedge")
+  else
+    value=$(plist_value "$ocr/Contents/Info.plist" CFBundleIdentifier)
+    if [[ $value != "$expected_id.ocr" ]]; then
+      problems+=("macshotOCR.xpc has bundle id '$value', expected $expected_id.ocr")
+    fi
+  fi
+  if [[ $(entitlement_value "$app" com.apple.security.app-sandbox) != true ]]; then
+    problems+=("the app is not signed with the App Sandbox entitlement")
+  fi
+  while IFS= read -r -d '' xpc; do
+    if [[ -n $(entitlement_value "$xpc" com.apple.security.app-sandbox) ]]; then
+      problems+=("${xpc#"$app/"} carries the App Sandbox entitlement; XPC services must not")
+    fi
+  done < <(find "$app/Contents" -name '*.xpc' -print0)
+  if [[ $variant == offline ]]; then
+    index=0
+    while url_name=$(/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:$index:CFBundleURLName" "$plist" 2>/dev/null); do
+      if [[ $url_name == "Google OAuth" ]]; then
+        problems+=("the offline app still declares the Google OAuth URL type")
+      fi
+      index=$((index + 1))
+    done
+  fi
+
+  if (( ${#problems[@]} )); then
+    echo "The built app failed verification:" >&2
+    printf '  - %s\n' "${problems[@]}" >&2
+    return 1
+  fi
+}
 
 # ── Install ───────────────────────────────────────────────────────────────────
-require_not_running
-staged="/Applications/.$app_name.app.installing"
-previous="/Applications/.$app_name.app.previous"
-rm -rf "${staged:?}" "${previous:?}"
-ditto "$app" "$staged"
-if [[ -d $installed ]]; then
-  mv "$installed" "$previous"
-fi
-if ! mv "$staged" "$installed"; then
-  [[ -d $previous ]] && mv "$previous" "$installed"
-  echo "Could not install into /Applications." >&2
-  exit 1
-fi
-rm -rf "${previous:?}"
-echo "Installed $installed"
+require_not_running() {
+  if pgrep -f "$installed/Contents/MacOS/" >/dev/null 2>&1; then
+    echo "$app_name is running. Quit it from its menu bar icon (Quit macshot), then run this again." >&2
+    echo "(Quitting first lets a recording or history save finish.)" >&2
+    exit 1
+  fi
+}
 
-if (( open_app )); then
-  open "$installed"
+install_app() {
+  require_not_running
+  local staged="/Applications/.$app_name.app.installing"
+  local previous="/Applications/.$app_name.app.previous"
+  rm -rf "${staged:?}" "${previous:?}"
+  ditto "$app" "$staged"
+  if [[ -d $installed ]]; then
+    mv "$installed" "$previous"
+  fi
+  if ! mv "$staged" "$installed"; then
+    if [[ -d $previous ]]; then mv "$previous" "$installed"; fi
+    echo "Could not install into /Applications." >&2
+    return 1
+  fi
+  rm -rf "${previous:?}"
+  echo "Installed $installed"
+}
+
+uninstall_app() {
+  require_not_running
+  if [[ -d $installed ]]; then
+    rm -rf "${installed:?}"
+    echo "Removed $installed"
+  else
+    echo "$installed is not installed."
+  fi
+  echo
+  echo "Left in place (remove them yourself if you want them gone):"
+  echo "  settings, history and recordings: ~/Library/Containers/$bundle_id"
+  echo "  privacy permissions:              tccutil reset All $bundle_id"
+  echo "  if Launch at login was on, also remove macshot in System Settings › General › Login Items."
+}
+
+main() {
+  variant=normal
+  local install=1 open_app=1 uninstall=0 arg
+  for arg in "$@"; do
+    case "$arg" in
+      --offline) variant=offline ;;
+      --build-only) install=0 ;;
+      --no-open) open_app=0 ;;
+      --uninstall) uninstall=1 ;;
+      -h|--help) usage; return 0 ;;
+      *) echo "Unknown option: $arg (see --help)" >&2; return 2 ;;
+    esac
+  done
+
+  cd "$(dirname "${BASH_SOURCE[0]}")/.."
+  configure_variant
+  installed="/Applications/$app_name.app"
+
+  if (( uninstall )); then
+    uninstall_app
+    return 0
+  fi
+
+  identity=$(resolve_identity)
+  build_app
+  prepare_bundle
+  sign_app
+  verify_bundle "$app" "$bundle_id" "$variant"
+
+  if (( ! install )); then
+    echo "Built $app"
+    return 0
+  fi
+  install_app
+  if (( open_app )); then
+    open "$installed"
+  fi
+}
+
+# Sourcing the script (scripts/test-build-local.sh does) defines the functions
+# without building anything.
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  main "$@"
 fi

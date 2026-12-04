@@ -32,6 +32,30 @@ final class BuildConfigurationTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(unpinned, 6, "The scan no longer finds the team settings it guards")
     }
 
+    /// Command-line build settings apply to every target, so a script that
+    /// overrode the product name or bundle id for the offline variant also
+    /// renamed the embedded OCR service; OCRServiceClient then can't find
+    /// macshotOCR.xpc. Scripts pick a variant with MACSHOT_BUNDLE_ID and
+    /// MACSHOT_PRODUCT_NAME instead.
+    func testNoScriptOverridesTheProductIdentityForEveryTarget() throws {
+        var offenders: [String] = []
+        var scanned = 0
+        for folder in ["scripts", ".github/workflows"] {
+            let url = Self.repoRoot.appendingPathComponent(folder)
+            for file in try FileManager.default.contentsOfDirectory(atPath: url.path).sorted()
+            where file.hasSuffix(".sh") || file.hasSuffix(".yml") {
+                scanned += 1
+                for (index, line) in try lines(of: "\(folder)/\(file)").enumerated()
+                where line.range(of: #"(^|[^A-Z_])PRODUCT_(BUNDLE_IDENTIFIER|NAME)="#,
+                                 options: .regularExpression) != nil {
+                    offenders.append("\(folder)/\(file):\(index + 1)")
+                }
+            }
+        }
+        XCTAssertGreaterThan(scanned, 3, "The scan no longer finds the build scripts")
+        XCTAssertEqual(offenders, [], "Use MACSHOT_BUNDLE_ID / MACSHOT_PRODUCT_NAME")
+    }
+
     /// Releases find their updates through the feed in the source Info.plist,
     /// and BuildOrigin only treats a bundle with a feed as a release. Builds
     /// made from source lose the feed in scripts/build-local.sh, never here.

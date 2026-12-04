@@ -2715,8 +2715,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         let videoExtensions: Set<String> = ["mp4", "mov", "m4v"]
         for url in urls {
             if url.scheme == "macshot" {
-                let urlSchemeEnabled = UserDefaults.standard.object(forKey: "urlSchemeEnabled") as? Bool ?? true
-                guard urlSchemeEnabled else { continue }
+                guard URLSchemeAccess.isEnabled else {
+                    noteIgnoredURLSchemeRequest()
+                    continue
+                }
                 if Self.screenCaptureURLActions.contains(url.host ?? "") {
                     if !isReadyForScreenCapture,
                        PermissionOnboardingController.hasScreenRecordingPermission() {
@@ -2747,6 +2749,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 openVideoFile(url: url)
             }
         }
+    }
+
+    /// macshot:// links used to be on by default, so a Raycast or Alfred
+    /// command that stops working after the update needs a word. Once per
+    /// launch: a page that keeps opening links mustn't keep showing it.
+    private var didNoteIgnoredURLSchemeRequest = false
+
+    private func noteIgnoredURLSchemeRequest() {
+        guard !didNoteIgnoredURLSchemeRequest else { return }
+        didNoteIgnoredURLSchemeRequest = true
+        showFailureToast(L("macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them."))
     }
 
     /// Handle macshot:// URL scheme actions from external tools (Raycast, Alfred, etc.).

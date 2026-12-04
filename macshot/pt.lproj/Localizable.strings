@@ -932,3 +932,5 @@
 /* daily-driver-quick-wins */
 "macOS refused this shortcut. Choose one with ⌘ or ⌃." = "O macOS recusou este atalho. Escolha um com ⌘ ou ⌃.";
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "O macOS recusou o atalho de %@. Escolha um com ⌘ ou ⌃ em Definições › Atalhos.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Permite que outras apps, e as páginas web que autorizar, iniciem capturas e gravações com estas ligações. Deixe desativado se não as utilizar.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "As ligações macshot:// estão desativadas, por isso esta foi ignorada. Ative-as em Definições › Geral para as utilizar.";

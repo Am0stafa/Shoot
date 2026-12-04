@@ -497,7 +497,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
 
         let urlSchemeCheckbox = NSButton(checkboxWithTitle: L("Enable macshot:// URL scheme"), target: self, action: #selector(urlSchemeChanged(_:)))
-        urlSchemeCheckbox.state = (UserDefaults.standard.object(forKey: "urlSchemeEnabled") as? Bool ?? true) ? .on : .off
+        urlSchemeCheckbox.state = URLSchemeAccess.isEnabled ? .on : .off
 
         let urlSchemeInfoIcon = HoverPopoverIconView(
             image: NSImage(systemSymbolName: "info.circle", accessibilityDescription: L("URL scheme info")),
@@ -516,6 +516,12 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         urlSchemeRow.spacing = 4
         urlSchemeRow.alignment = .centerY
         stack.addArrangedSubview(indented(urlSchemeRow))
+        stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
+
+        let urlSchemeNote = NSTextField(wrappingLabelWithString: L("Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them."))
+        urlSchemeNote.font = NSFont.systemFont(ofSize: 10)
+        urlSchemeNote.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(indented(urlSchemeNote))
         stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
 
         autoUpdateCheckbox = NSButton(checkboxWithTitle: L("Check for updates automatically"), target: self, action: #selector(autoUpdateChanged(_:)))
@@ -3588,7 +3594,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     }
 
     @objc private func urlSchemeChanged(_ sender: NSButton) {
-        UserDefaults.standard.set(sender.state == .on, forKey: "urlSchemeEnabled")
+        UserDefaults.standard.set(sender.state == .on, forKey: URLSchemeAccess.enabledKey)
     }
 
     fileprivate var urlSchemeInfoPopover: NSPopover?

@@ -151,6 +151,7 @@ macOS ties Screen Recording and the other permissions to the app's signature. Wi
 - **Snap alignment guides** — annotations snap to midlines and edges
 - **Liquid Glass theme** (macOS 26 Tahoe) — render toolbars, popovers, and HUDs as Apple's translucent Liquid Glass material
 - **Custom menu bar icon** — use the default, a built-in preset, or any SF Symbol
+- **macshot:// links** — start captures, recordings and OCR from Raycast, Alfred, Shortcuts or a script (`open macshot://capture`). Off by default, because any app, and any web page you allow, can open them: turn them on in **Settings › General**, where the ⓘ next to the checkbox lists every link
 - **Auto-updates** via Sparkle
 
 </details>

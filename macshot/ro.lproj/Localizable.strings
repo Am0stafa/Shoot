@@ -932,3 +932,5 @@
 /* daily-driver-quick-wins */
 "macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS a refuzat această scurtătură. Alege una cu ⌘ sau ⌃.";
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS a refuzat scurtătura pentru %@. Alege una cu ⌘ sau ⌃ în Setări › Scurtături.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Permite altor aplicații și paginilor web pe care le permiți să pornească capturi și înregistrări cu aceste linkuri. Lasă opțiunea dezactivată dacă nu le folosești.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Linkurile macshot:// sunt dezactivate, așa că acesta a fost ignorat. Activează-le în Setări › General pentru a le folosi.";

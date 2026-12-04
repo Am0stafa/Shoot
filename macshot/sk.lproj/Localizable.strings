@@ -932,3 +932,5 @@
 /* daily-driver-quick-wins */
 "macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS túto skratku odmietol. Vyberte skratku s ⌘ alebo ⌃.";
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS odmietol skratku pre %@. Vyberte skratku s ⌘ alebo ⌃ (Nastavenia › Skratky).";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Umožní iným aplikáciám a webovým stránkam, ktorým to povolíte, spúšťať zachytávanie a nahrávanie pomocou týchto odkazov. Ak ich nepoužívate, nechajte to vypnuté.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Odkazy macshot:// sú vypnuté, preto bol tento ignorovaný. Ak ich chcete používať, zapnite ich v časti Nastavenia › Všeobecné.";

@@ -932,3 +932,5 @@
 /* daily-driver-quick-wins */
 "macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS je odbio ovaj prečac. Odaberite prečac s ⌘ ili ⌃.";
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS je odbio prečac za %@. Odaberite prečac s ⌘ ili ⌃ (Postavke › Prečaci).";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Omogućuje drugim aplikacijama i web-stranicama kojima to dopustite da putem ovih poveznica pokreću snimanje zaslona i videa. Ostavite isključeno ako ih ne koristite.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Poveznice macshot:// su isključene pa je ova zanemarena. Uključite ih (Postavke › Općenito) da biste ih koristili.";

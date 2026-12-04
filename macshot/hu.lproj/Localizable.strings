@@ -932,3 +932,5 @@
 /* daily-driver-quick-wins */
 "macOS refused this shortcut. Choose one with ⌘ or ⌃." = "A macOS elutasította ezt a gyorsbillentyűt. Válasszon egyet ⌘ vagy ⌃ billentyűvel.";
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "A macOS elutasította a(z) %@ gyorsbillentyűjét. Válasszon egyet ⌘ vagy ⌃ billentyűvel (Beállítások › Gyorsbillentyűk).";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Lehetővé teszi, hogy más alkalmazások és az Ön által engedélyezett weboldalak ezekkel a hivatkozásokkal rögzítést és felvételt indítsanak. Hagyja kikapcsolva, ha nem használja őket.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "A macshot:// hivatkozások ki vannak kapcsolva, ezért ezt figyelmen kívül hagytuk. A használatukhoz kapcsolja be őket itt: Beállítások › Általános.";

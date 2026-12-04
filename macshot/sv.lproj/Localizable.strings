@@ -928,3 +928,5 @@
 /* daily-driver-quick-wins */
 "macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS nekade den här genvägen. Välj en med ⌘ eller ⌃.";
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS nekade genvägen för %@. Välj en med ⌘ eller ⌃ under Inställningar › Genvägar.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Låter andra appar, och webbsidor du tillåter, starta fångster och inspelningar med de här länkarna. Låt det vara avstängt om du inte använder dem.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot://-länkar är avstängda, så den här ignorerades. Slå på dem under Inställningar › Allmänt för att använda dem.";

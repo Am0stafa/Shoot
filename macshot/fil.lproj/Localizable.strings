@@ -932,3 +932,5 @@
 /* daily-driver-quick-wins */
 "macOS refused this shortcut. Choose one with ⌘ or ⌃." = "Tinanggihan ng macOS ang shortcut na ito. Pumili ng shortcut na may ⌘ o ⌃.";
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "Tinanggihan ng macOS ang shortcut para sa %@. Pumili ng shortcut na may ⌘ o ⌃ sa Settings › Mga Shortcut.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Pinapayagan ang ibang app, at ang mga web page na papayagan mo, na magsimula ng mga capture at recording gamit ang mga link na ito. Iwanan itong naka-off maliban kung ginagamit mo ang mga ito.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Naka-off ang mga macshot:// link, kaya hindi pinansin ang link na ito. I-on ang mga ito sa Settings › Pangkalahatan para magamit.";

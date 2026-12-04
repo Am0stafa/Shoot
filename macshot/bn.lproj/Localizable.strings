@@ -934,3 +934,5 @@
 /* daily-driver-quick-wins */
 "macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS এই শর্টকাটটি প্রত্যাখ্যান করেছে। ⌘ বা ⌃ সহ একটি শর্টকাট নির্বাচন করুন।";
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS %@-এর শর্টকাট প্রত্যাখ্যান করেছে। সেটিংস › শর্টকাট থেকে ⌘ বা ⌃ সহ একটি শর্টকাট নির্বাচন করুন।";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "অন্য অ্যাপ এবং আপনার অনুমতি দেওয়া ওয়েব পেজগুলোকে এই লিঙ্কগুলো দিয়ে ক্যাপচার ও রেকর্ডিং শুরু করতে দেয়। ব্যবহার না করলে এটি বন্ধ রাখুন।";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot:// লিঙ্ক বন্ধ আছে, তাই এই লিঙ্কটি উপেক্ষা করা হয়েছে। ব্যবহার করতে সেটিংস › সাধারণ থেকে এগুলো চালু করুন।";

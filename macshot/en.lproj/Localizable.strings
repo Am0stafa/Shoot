@@ -927,3 +927,6 @@
 "The project's image could not be read." = "The project's image could not be read.";
 "This line is %d px long. How long is it in real life?" = "This line is %d px long. How long is it in real life?";
 "e.g. 90 mm or 3 1/2 in" = "e.g. 90 mm or 3 1/2 in";
+
+/* recording-durability */
+"Recording finished with a problem: %@" = "Recording finished with a problem: %@";

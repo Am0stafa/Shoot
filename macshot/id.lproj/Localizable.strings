@@ -926,3 +926,6 @@
 "Return to stack when editor closes" = "Kembali ke tumpukan saat editor ditutup";
 "  Click on preview:" = "  Klik pada pratinjau:";
 "  When opened in Editor:" = "  Saat dibuka di Editor:";
+
+/* recording-durability */
+"Recording finished with a problem: %@" = "Perekaman selesai dengan masalah: %@";

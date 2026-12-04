@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "এডিটর বন্ধ হলে স্ট্যাকে ফেরান";
 "  Click on preview:" = "  প্রিভিউতে ক্লিক:";
 "  When opened in Editor:" = "  এডিটরে খোলার সময়:";
+
+/* recording-durability */
+"Recording finished with a problem: %@" = "রেকর্ডিং একটি সমস্যা নিয়ে শেষ হয়েছে: %@";

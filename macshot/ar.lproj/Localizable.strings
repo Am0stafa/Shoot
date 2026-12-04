@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "إعادة إلى المكدس عند إغلاق المحرر";
 "  Click on preview:" = "  النقر على المعاينة:";
 "  When opened in Editor:" = "  عند الفتح في المحرر:";
+
+/* recording-durability */
+"Recording finished with a problem: %@" = "انتهى التسجيل مع وجود مشكلة: %@";

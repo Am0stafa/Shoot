@@ -35,6 +35,39 @@ final class RecordingSessionStoreTests: XCTestCase {
         XCTAssertNotNil(metadata["error"])
     }
 
+    /// A finalization failure can leave a session without its movie. The
+    /// camera recording, its placement track and the pointer data are still
+    /// the take's: only a folder holding nothing but its manifest goes.
+    func testCameraPlacementOrPointerDataKeepsAFolderWithoutAMovie() throws {
+        for sidecar in [VideoCameraRecorder.filename, CameraPlacementTrack.filename, CursorTelemetry.filename, "Take.mp4"] {
+            let session = try RecordingSessionStore(filename: "Take", root: root)
+            let file = session.directoryURL.appendingPathComponent(sidecar)
+            try Data("recorded".utf8).write(to: file)
+            try session.update(status: RecordingSessionStore.Status.interrupted, error: CocoaError(.fileWriteUnknown))
+            session.removeIfEmpty()
+            XCTAssertEqual(try Data(contentsOf: file), Data("recorded".utf8), sidecar)
+            let manifest = try Data(contentsOf: session.directoryURL.appendingPathComponent(RecordingSessionStore.manifestFilename))
+            let metadata = try XCTUnwrap(PropertyListSerialization.propertyList(from: manifest, format: nil) as? [String: Any])
+            XCTAssertEqual(metadata["status"] as? String, "interrupted", sidecar)
+        }
+    }
+
+    /// The failure toast points at the recording library only when the
+    /// take's movie is actually there.
+    func testTheLibraryIsMentionedOnlyWhenTheMovieExists() throws {
+        let movie = root.appendingPathComponent("take.mp4")
+        let cause = MP4WriterSession.WriterError.finalizationTimedOut
+        let kept = RecordingEngine.completionError(cause, mediaURL: movie, mediaExists: true) as NSError
+        XCTAssertTrue(kept.localizedDescription.hasPrefix(cause.localizedDescription))
+        XCTAssertTrue(kept.localizedDescription.hasSuffix(" Original recording data is kept in Show Recordings in Finder."))
+        XCTAssertEqual(kept.userInfo[NSURLErrorKey] as? URL, movie)
+        XCTAssertEqual(kept.userInfo[NSUnderlyingErrorKey] as? MP4WriterSession.WriterError, cause)
+        let missing = RecordingEngine.completionError(cause, mediaURL: movie, mediaExists: false)
+        XCTAssertEqual(missing as? MP4WriterSession.WriterError, cause)
+        XCTAssertFalse(missing.localizedDescription.contains("Show Recordings in Finder"))
+        XCTAssertFalse(cause.localizedDescription.contains("retained"), "the timeout must not claim data was kept")
+    }
+
     func testNamesAreDisplayNamesAndFitTheFilesystem() throws {
         for name in ["Vacation / Demo", String(repeating: "🎬", count: 500), "", "  "] {
             let session = try RecordingSessionStore(filename: name, root: root)

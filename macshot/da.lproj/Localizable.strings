@@ -924,3 +924,6 @@
 "Return to stack when editor closes" = "Tilbage i stakken når editoren lukkes";
 "  Click on preview:" = "  Klik på forhåndsvisning:";
 "  When opened in Editor:" = "  Når den åbnes i editoren:";
+
+/* recording-durability */
+"Recording finished with a problem: %@" = "Optagelsen blev afsluttet med et problem: %@";

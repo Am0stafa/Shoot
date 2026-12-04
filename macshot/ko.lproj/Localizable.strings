@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "편집기를 닫으면 스택으로 복귀";
 "  Click on preview:" = "  미리보기 클릭 시:";
 "  When opened in Editor:" = "  편집기에서 열 때:";
+
+/* recording-durability */
+"Recording finished with a problem: %@" = "녹화가 완료되었지만 문제가 있습니다: %@";

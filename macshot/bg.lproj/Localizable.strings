@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Върни в купчината след затваряне на редактора";
 "  Click on preview:" = "  Щракване върху прегледа:";
 "  When opened in Editor:" = "  При отваряне в редактора:";
+
+/* recording-durability */
+"Recording finished with a problem: %@" = "Записването завърши с проблем: %@";

@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "החזר לערימה כשהעורך נסגר";
 "  Click on preview:" = "  לחיצה על התצוגה המקדימה:";
 "  When opened in Editor:" = "  בעת פתיחה בעורך:";
+
+/* recording-durability */
+"Recording finished with a problem: %@" = "ההקלטה הסתיימה עם בעיה: %@";

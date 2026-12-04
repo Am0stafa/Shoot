@@ -444,13 +444,15 @@ final class RecordingEngine: NSObject {
             return
         }
         do {
-            try await writer.finish()
+            let finished = try await writer.finish()
             writerSession = nil
-            complete(sessionID: sessionID, url: outputURL, error: captureError)
+            // The movie completed: deliver it, with the problem (if any) that
+            // cut the take short or that the writer reported along the way.
+            complete(sessionID: sessionID, url: outputURL, error: captureError ?? finished.warning)
         } catch {
             writerSession = nil
-            // Preserve partial media for the session-recovery path. Never
-            // delete the user's only recording merely because finish failed.
+            // The partial movie stays in the session folder. Never delete
+            // the user's only recording merely because finish failed.
             complete(sessionID: sessionID, url: nil, error: captureError ?? error)
         }
     }
@@ -503,14 +505,22 @@ final class RecordingEngine: NSObject {
             }
         }
         if let error = error, let stored = stored {
-            onCompletion?(url, NSError(domain: "macshot.recording", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: error.localizedDescription + " Original recording data is kept in Show Recordings in Finder.",
-                NSUnderlyingErrorKey: error,
-                NSURLErrorKey: stored.mediaURL,
-            ]))
+            onCompletion?(url, Self.completionError(error, mediaURL: stored.mediaURL,
+                mediaExists: FileManager.default.fileExists(atPath: stored.mediaURL.path)))
         } else {
             onCompletion?(url, error)
         }
+    }
+
+    /// The error a take reports. It points at the recording library only
+    /// when the take's movie is actually there to find.
+    static func completionError(_ error: Error, mediaURL: URL, mediaExists: Bool) -> Error {
+        guard mediaExists else { return error }
+        return NSError(domain: "macshot.recording", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: error.localizedDescription + " Original recording data is kept in Show Recordings in Finder.",
+            NSUnderlyingErrorKey: error,
+            NSURLErrorKey: mediaURL,
+        ])
     }
 
     enum RecordingError: LocalizedError {

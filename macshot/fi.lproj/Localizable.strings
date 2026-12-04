@@ -924,3 +924,6 @@
 "Return to stack when editor closes" = "Palauta pinoon, kun editori suljetaan";
 "  Click on preview:" = "  Esikatselun napsautus:";
 "  When opened in Editor:" = "  Kun avataan editorissa:";
+
+/* recording-durability */
+"Recording finished with a problem: %@" = "Nauhoitus valmistui, mutta siinä ilmeni ongelma: %@";

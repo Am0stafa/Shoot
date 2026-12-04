@@ -926,3 +926,6 @@
 "Return to stack when editor closes" = "กลับเข้ากองเมื่อปิดตัวแก้ไข";
 "  Click on preview:" = "  คลิกที่ภาพตัวอย่าง:";
 "  When opened in Editor:" = "  เมื่อเปิดในตัวแก้ไข:";
+
+/* recording-durability */
+"Recording finished with a problem: %@" = "การอัดเสร็จสิ้นแต่มีปัญหา: %@";

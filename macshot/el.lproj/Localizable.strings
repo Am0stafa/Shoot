@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "Επιστροφή στη στοίβα όταν κλείσει ο επεξεργαστής";
 "  Click on preview:" = "  Κλικ στην προεπισκόπηση:";
 "  When opened in Editor:" = "  Όταν ανοίγει στον επεξεργαστή:";
+
+/* recording-durability */
+"Recording finished with a problem: %@" = "Η εγγραφή ολοκληρώθηκε με πρόβλημα: %@";

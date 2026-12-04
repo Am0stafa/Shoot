@@ -3136,7 +3136,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             if let error = error {
                 // Interrupted capture can still have a playable partial file.
                 // Explain the interruption while delivering that file below.
-                self.showFailureToast(String(format: L("Recording failed: %@"), error.localizedDescription))
+                let format = url == nil ? L("Recording failed: %@") : L("Recording finished with a problem: %@")
+                self.showFailureToast(String(format: format, error.localizedDescription))
             }
 
             if let url = url {

@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Vrátiť do zásobníka po zatvorení editora";
 "  Click on preview:" = "  Kliknutie na náhľad:";
 "  When opened in Editor:" = "  Pri otvorení v editore:";
+
+/* recording-durability */
+"Recording finished with a problem: %@" = "Nahrávanie sa skončilo s problémom: %@";

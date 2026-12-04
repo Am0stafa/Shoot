@@ -924,3 +924,6 @@
 "Return to stack when editor closes" = "Tillbaka till stapeln när redigeraren stängs";
 "  Click on preview:" = "  Klick på förhandsvisning:";
 "  When opened in Editor:" = "  När den öppnas i redigeraren:";
+
+/* recording-durability */
+"Recording finished with a problem: %@" = "Inspelningen slutfördes med ett problem: %@";

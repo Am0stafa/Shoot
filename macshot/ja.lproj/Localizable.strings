@@ -926,3 +926,6 @@
 "Return to stack when editor closes" = "エディタを閉じたらスタックに戻す";
 "  Click on preview:" = "  プレビューをクリック:";
 "  When opened in Editor:" = "  エディタで開いたとき:";
+
+/* recording-durability */
+"Recording finished with a problem: %@" = "録画は完了しましたが、問題がありました: %@";

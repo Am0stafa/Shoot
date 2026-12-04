@@ -909,3 +909,6 @@
 "Return to stack when editor closes" = "Torna nella pila alla chiusura dell’editor";
 "  Click on preview:" = "  Clic sull’anteprima:";
 "  When opened in Editor:" = "  All’apertura nell’editor:";
+
+/* recording-durability */
+"Recording finished with a problem: %@" = "Registrazione terminata con un problema: %@";

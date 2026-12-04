@@ -343,8 +343,8 @@ final class RecordingWriterTests: XCTestCase {
         let (writer, url) = try makeWriter()
         try await append(writer, time: 100, buffer: RecordingMediaFixture.pixels())
         writer.requestStop(atSourceTime: CMTime(value: 101, timescale: 1))
-        async let first: Void = writer.finish()
-        async let second: Void = writer.finish()
+        async let first = writer.finish()
+        async let second = writer.finish()
         _ = try await (first, second)
         try await writer.finish()
         XCTAssertEqual(try decodedTimes(url).count, 2)
@@ -783,4 +783,104 @@ final class RecordingWriterTests: XCTestCase {
         XCTAssertEqual(Double(contiguous.count - pcm.count), drift, accuracy: 1)
     }
 
+    // MARK: Finalization keeps the take
+
+    /// A writer warning still leaves a complete movie. It must come back with
+    /// the warning, not be withheld.
+    private func assertWarningFinishesThePlayableMovie(_ writer: MP4WriterSession, url: URL,
+                                                       warning: MP4WriterSession.WriterError) async throws {
+        writer.requestStop(atSourceTime: CMTime(value: 103, timescale: 1))
+        let finished = try await writer.finish()
+        XCTAssertEqual(finished.warning as? MP4WriterSession.WriterError, warning)
+        let duration = try await AVURLAsset(url: url).load(.duration)
+        XCTAssertGreaterThanOrEqual(duration.seconds, 2.9)
+        XCTAssertFalse(try decodedTimes(url).isEmpty)
+        XCTAssertFalse(try decodedMicrophone(url).isEmpty, "audio written before the warning is kept")
+    }
+
+    /// The encoder stops taking audio for longer than the queue can hold:
+    /// the writer drops the oldest audio until it gives up on the take.
+    func testAudioOverloadStillFinishesAPlayableMovieWithAWarning() async throws {
+        let url = directory.appendingPathComponent("overload.mp4")
+        var failure: Error? // read and written only on the writer queue
+        let writer = try MP4WriterSession.make(queue: queue, url: url, width: 64, height: 64, fps: 30,
+            recordSystemAudio: false, recordMicAudio: true, onFailure: { failure = $0 })
+        let pixels = try RecordingMediaFixture.pixels()
+        func mic(_ tick: Int) throws -> CMSampleBuffer {
+            try RecordingMediaFixture.audio(samples: 960,
+                pts: CMTime(value: Int64(4_800_000 + tick * 960), timescale: 48_000), phaseSample: tick * 960)
+        }
+        for tick in 0..<50 {
+            if tick % 5 == 0 { try await append(writer, time: 100 + Double(tick) / 50, buffer: pixels) }
+            let sample = try mic(tick)
+            queue.sync { writer.handleMicSample(sample) }
+        }
+        queue.sync { writer.encoderStalledForTesting = true }
+        // 10 s fill the queue, then 30 s of dropped audio end the take.
+        var tick = 50
+        while tick < 3_000, queue.sync(execute: { failure == nil }) {
+            let sample = try mic(tick)
+            queue.sync { writer.handleMicSample(sample) }
+            tick += 1
+        }
+        let reported = try XCTUnwrap(queue.sync { failure }, "the stalled take never reported an overload")
+        XCTAssertEqual(reported as? MP4WriterSession.WriterError, .audioOverload)
+        XCTAssertGreaterThan(tick, 50 + 40 * 50 - 10, "overload reported before 30 s of audio were dropped")
+        queue.sync { writer.encoderStalledForTesting = false }
+        try await assertWarningFinishesThePlayableMovie(writer, url: url, warning: .audioOverload)
+    }
+
+    func testAFormatChangeStillFinishesAPlayableMovieWithAWarning() async throws {
+        let url = directory.appendingPathComponent("format-warning.mp4")
+        var failures = 0 // read and written only on the writer queue
+        let writer = try MP4WriterSession.make(queue: queue, url: url, width: 64, height: 64, fps: 30,
+            recordSystemAudio: false, recordMicAudio: true, onFailure: { _ in failures += 1 })
+        let pixels = try RecordingMediaFixture.pixels()
+        for frame in 0..<30 {
+            try await append(writer, time: 100 + Double(frame) / 30, buffer: pixels)
+            let mic = try RecordingMediaFixture.audio(samples: 1600,
+                pts: CMTime(value: Int64(4_800_000 + frame * 1600), timescale: 48_000), phaseSample: frame * 1600)
+            queue.sync { writer.handleMicSample(mic) }
+        }
+        let changed = try RecordingMediaFixture.audio(rate: 44_100, pts: CMTime(value: 101, timescale: 1))
+        queue.sync {
+            writer.handleMicSample(changed)
+            XCTAssertEqual(failures, 1)
+        }
+        try await assertWarningFinishesThePlayableMovie(writer, url: url, warning: .audioFormatChanged)
+    }
+
+    /// A finalization that outlives its deadline reports the take as not
+    /// finished but never deletes it, as `cancelWriting()` did. The writer
+    /// stays alive so AVFoundation can still complete the movie.
+    func testAFinalizationTimeoutLeavesTheMovieOnDisk() async throws {
+        let url = directory.appendingPathComponent("stalled.mp4")
+        let writer = try MP4WriterSession.make(queue: queue, url: url, width: 64, height: 64, fps: 30,
+            recordSystemAudio: false, recordMicAudio: true, finalizationTimeout: 0.1)
+        let pixels = try RecordingMediaFixture.pixels()
+        for frame in 0..<60 {
+            try await append(writer, time: 100 + Double(frame) / 30, buffer: pixels)
+            let mic = try RecordingMediaFixture.audio(samples: 1600,
+                pts: CMTime(value: Int64(4_800_000 + frame * 1600), timescale: 48_000), phaseSample: frame * 1600)
+            queue.sync { writer.handleMicSample(mic) }
+        }
+        let parkedBefore = MP4WriterSession.parkedWriterCount
+        queue.sync { writer.encoderStalledForTesting = true }
+        writer.requestStop(atSourceTime: CMTime(value: 102, timescale: 1))
+        do {
+            try await writer.finish()
+            XCTFail("A finalization that never drained must not report a finished take")
+        } catch {
+            XCTAssertEqual(error as? MP4WriterSession.WriterError, .finalizationTimedOut)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "the take was deleted")
+        let deadline = ProcessInfo.processInfo.systemUptime + 10
+        while MP4WriterSession.parkedWriterCount > parkedBefore, ProcessInfo.processInfo.systemUptime < deadline {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(MP4WriterSession.parkedWriterCount, parkedBefore, "the parked writer was never released")
+        let duration = try await AVURLAsset(url: url).load(.duration)
+        XCTAssertGreaterThan(duration.seconds, 1.5)
+        XCTAssertGreaterThanOrEqual(try decodedTimes(url).count, 50)
+    }
 }

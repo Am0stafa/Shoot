@@ -266,6 +266,26 @@ final class HotkeyRegistrationFailureTests: XCTestCase {
         }
     }
 
+    func testAShortcutFieldBuiltAfterARefusalShowsIt() {
+        // A settings import rebuilds the Shortcuts tab after the hotkeys have
+        // registered again: the new fields must carry the marking themselves.
+        withSlotBound {
+            let held = holdChord()
+            defer { if let held { UnregisterEventHotKey(held) } }
+            HotkeyManager.shared.register(slot: slot, callback: {})
+
+            let refusedField = SettingsWindowController.makeHotkeyField(for: slot)
+            XCTAssertEqual(refusedField.stringValue, HotkeyManager.displayString(for: slot))
+            XCTAssertEqual(refusedField.textColor, .systemRed)
+            XCTAssertEqual(refusedField.toolTip, HotkeyManager.refusedShortcutHelp(for: slot))
+
+            let workingField = SettingsWindowController.makeHotkeyField(for: .captureFullScreen)
+            XCTAssertEqual(workingField.stringValue, HotkeyManager.displayString(for: .captureFullScreen))
+            XCTAssertEqual(workingField.textColor, .controlTextColor)
+            XCTAssertNil(workingField.toolTip)
+        }
+    }
+
     // MARK: - What to do about it
 
     private var addCommandOrControlHelp: String { L("macOS refused this shortcut. Choose one with ⌘ or ⌃.") }

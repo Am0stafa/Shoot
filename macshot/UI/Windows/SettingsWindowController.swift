@@ -740,6 +740,10 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         tabContentViews["uploads"] = makeUploadsTabView()
         #endif
         tabContentViews["about"] = makeAboutTabView()
+        // The new controls start out blank, like at init: fill them from the
+        // imported values (checkboxes, popups, refused shortcuts in red), or
+        // they show defaults until Settings is closed and opened again.
+        loadSettings()
         showTab(id: previouslySelected)
     }
 
@@ -1323,13 +1327,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
 
         for slot in HotkeyManager.HotkeySlot.allCases {
-            let field = NSTextField()
-            field.isEditable = false
-            field.isSelectable = false
-            field.alignment = .center
-            field.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-            field.widthAnchor.constraint(equalToConstant: 80).isActive = true
-            field.stringValue = HotkeyManager.displayString(for: slot)
+            let field = Self.makeHotkeyField(for: slot)
 
             let btn = NSButton(title: L("Set"), target: self, action: #selector(recordShortcut(_:)))
             btn.bezelStyle = .rounded
@@ -1574,6 +1572,20 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         for (slot, field) in hotkeyFields where slot != recordingSlot {
             Self.showHotkey(for: slot, in: field, refused: refused.contains(slot))
         }
+    }
+
+    /// A global hotkey's chord field, marked if macOS refused the chord. The
+    /// Shortcuts tab is rebuilt after a settings import, after the hotkeys
+    /// registered again, so a new field must show the current state itself.
+    static func makeHotkeyField(for slot: HotkeyManager.HotkeySlot) -> NSTextField {
+        let field = NSTextField()
+        field.isEditable = false
+        field.isSelectable = false
+        field.alignment = .center
+        field.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        field.widthAnchor.constraint(equalToConstant: 80).isActive = true
+        showHotkey(for: slot, in: field, refused: HotkeyManager.shared.failedSlots.contains(slot))
+        return field
     }
 
     static func showHotkey(for slot: HotkeyManager.HotkeySlot, in field: NSTextField, refused: Bool) {

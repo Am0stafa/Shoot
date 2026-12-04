@@ -46,6 +46,7 @@ class KeystrokeOverlay: NSPanel {
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
+    private var tapContext: Unmanaged<EventTapContext>?
 
     /// Check if Input Monitoring permission is granted.
     static var hasInputMonitoringPermission: Bool {
@@ -66,7 +67,7 @@ class KeystrokeOverlay: NSPanel {
         let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.flagsChanged.rawValue)
 
         // Store a weak reference via a helper so the C callback can access self
-        let context = Unmanaged.passRetained(EventTapContext(overlay: self, recordsTyping: mode.includesTyping)).toOpaque()
+        let context = Unmanaged.passRetained(EventTapContext(overlay: self, recordsTyping: mode.includesTyping))
 
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -76,12 +77,24 @@ class KeystrokeOverlay: NSPanel {
             callback: { _, type, event, refcon -> Unmanaged<CGEvent>? in
                 guard let refcon = refcon else { return Unmanaged.passUnretained(event) }
                 let ctx = Unmanaged<EventTapContext>.fromOpaque(refcon).takeUnretainedValue()
-                ctx.overlay?.handleCGEvent(type: type, event: event, recordsTyping: ctx.recordsTyping)
+                switch type {
+                case .tapDisabledByTimeout, .tapDisabledByUserInput:
+                    // macOS switches a tap off when it seems stuck. Switch it
+                    // back on, or the rest of the take loses its keystrokes.
+                    if let tap = ctx.tap { CGEvent.tapEnable(tap: tap, enable: true) }
+                default:
+                    ctx.overlay?.handleCGEvent(type: type, event: event, recordsTyping: ctx.recordsTyping)
+                }
                 return Unmanaged.passUnretained(event)
             },
-            userInfo: context
-        ) else { return }
+            userInfo: context.toOpaque()
+        ) else {
+            context.release()
+            return
+        }
 
+        context.takeUnretainedValue().tap = tap
+        tapContext = context
         eventTap = tap
         let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
         runLoopSource = source
@@ -95,9 +108,15 @@ class KeystrokeOverlay: NSPanel {
             if let source = runLoopSource {
                 CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
             }
+            // Removes the tap from the session right away.
+            CFMachPortInvalidate(tap)
         }
         eventTap = nil
         runLoopSource = nil
+        // The callback runs on the main run loop, which no longer has the
+        // tap's source, so nothing can use the context after this.
+        tapContext?.release()
+        tapContext = nil
         keystrokeView.clear()
     }
 
@@ -229,11 +248,13 @@ class KeystrokeOverlay: NSPanel {
 // MARK: - Event Tap Context
 
 /// What the event tap's C callback needs. The overlay is weak, so the tap
-/// never keeps it alive.
+/// never keeps it alive; the tap itself is kept so a tap macOS switched off
+/// can be switched back on. Used on the main thread only.
 private class EventTapContext {
     weak var overlay: KeystrokeOverlay?
     /// The take's keystroke mode is All Keystrokes.
     let recordsTyping: Bool
+    var tap: CFMachPort?
     init(overlay: KeystrokeOverlay, recordsTyping: Bool) {
         self.overlay = overlay
         self.recordsTyping = recordsTyping

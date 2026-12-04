@@ -437,6 +437,25 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         showOnboarding(returningUser: returningUser)
     }
 
+    /// A ScreenCaptureKit capture worked, which proves Screen Recording is
+    /// granted: forget a refusal remembered earlier in this process. If
+    /// captures were still waiting for the grant (the preflight can lag
+    /// behind it, e4329e3, and after a refusal onboarding asks for a
+    /// relaunch), finish onboarding: it would otherwise keep asking, come
+    /// back after every capture and keep focus from returning to the
+    /// previous app.
+    private func screenCaptureKitProvedTheGrant() {
+        ScreenRecordingPermission.shared.clearDenial()
+        guard !isReadyForScreenCapture else { return }
+        PermissionOnboardingController.rememberGranted()
+        // This capture supersedes actions queued behind onboarding; replaying
+        // them later would surprise, as when onboarding is closed.
+        pendingScreenCaptureURLs.removeAll()
+        // Its callback marks capture ready, as a grant seen there does.
+        onboardingController?.finishBecauseCaptureWorked()
+        markScreenCaptureReady()
+    }
+
     /// A reinstall signed differently from the copy that registered the login
     /// item (the release and a build from source, an ad hoc and a locally
     /// signed build) leaves this copy unregistered while Settings still says
@@ -1681,9 +1700,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 captures = batch?.captures
                 permissionDenied = batch?.permissionDenied ?? false
                 if !permissionDenied, progressive.shownAny || !(batch?.captures.isEmpty ?? true) {
-                    // ScreenCaptureKit captured, so a refusal remembered earlier
-                    // in this process no longer applies.
-                    ScreenRecordingPermission.shared.clearDenial()
+                    await MainActor.run { self?.screenCaptureKitProvedTheGrant() }
                 }
             }
             // Without Screen Recording, the window-list fallback returns macOS's

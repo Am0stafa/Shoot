@@ -479,6 +479,24 @@ class PermissionOnboardingController: NSWindowController {
         ScreenRecordingPermission.shared.clearDenial()
         onPermissionGranted?()
     }
+
+    /// A ScreenCaptureKit capture went through. That proves the grant even
+    /// while this window still polls a lagging preflight or, after a refusal,
+    /// asks for a relaunch: finish the way a seen grant does. The window is
+    /// closed, not ordered out, so the capture that hid it can't bring it
+    /// back afterwards.
+    func finishBecauseCaptureWorked() {
+        Self.rememberGranted()
+        ScreenRecordingPermission.shared.clearDenial()
+        pollTimer?.invalidate()
+        pollTimer = nil
+        permissionGranted = true
+        let granted = onPermissionGranted
+        onPermissionGranted = nil
+        onClose = nil
+        close()
+        granted?()
+    }
 }
 
 extension PermissionOnboardingController: NSWindowDelegate {

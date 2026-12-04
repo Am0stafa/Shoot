@@ -98,6 +98,37 @@ final class ScreenRecordingPermissionTests: XCTestCase {
         }
     }
 
+    /// After a refusal onboarding asks for a relaunch. When a capture then
+    /// works anyway (the grant applied without one), onboarding used to keep
+    /// saying so, came back after every capture and kept focus from returning
+    /// to the previous app.
+    func testACaptureThatWorksFinishesOnboardingAsGranted() throws {
+        try withDefaults(["screenRecordingGrantedBefore": nil]) {
+            let controller = PermissionOnboardingController(returningUser: true)
+            defer { controller.close() }
+            let window = try XCTUnwrap(controller.window)
+            var granted = 0, abandoned = 0
+            controller.onPermissionGranted = { granted += 1 }
+            controller.onClose = { abandoned += 1 }
+            // A capture that hid the window brings it back afterwards unless it closes.
+            let closes = XCTNSNotificationExpectation(name: NSWindow.willCloseNotification, object: window)
+
+            PermissionOnboardingController.noteCaptureRefused()
+            XCTAssertFalse(controller.resetStatus())
+            controller.finishBecauseCaptureWorked()
+
+            wait(for: [closes], timeout: 1)
+            XCTAssertEqual(granted, 1, "capture becomes ready, as when the grant is seen")
+            XCTAssertEqual(abandoned, 0, "not an abandoned onboarding")
+            XCTAssertFalse(ScreenRecordingPermission.shared.wasDenied)
+            XCTAssertTrue(UserDefaults.standard.bool(forKey: "screenRecordingGrantedBefore"))
+
+            controller.close()
+            XCTAssertEqual(granted, 1, "reported once")
+            XCTAssertEqual(abandoned, 0)
+        }
+    }
+
     /// The status box is one line tall for short text; long instructions and
     /// translations wrap onto a second line rather than running past it.
     func testEveryTranslationOfTheStatusInstructionsFitsTheBox() throws {

@@ -267,6 +267,8 @@ final class VideoExportReportingTests: XCTestCase {
         editor.onScreen = true
         upload.progress(0.9)
         XCTAssertEqual(editor.statuses.last?.message, uploading(0.9, to: "S3"))
+        XCTAssertEqual(toast.progress, [0.3, 0.9], "a shown toast keeps following the upload")
+        XCTAssertEqual(toasts.progressToasts.count, 1)
         upload.finish(.failure(URLError(.timedOut)), pasteboard: scratchPasteboard())
         XCTAssertEqual(toast.failure, URLError(.timedOut).localizedDescription,
                        "a toast left showing progress must end with the result")

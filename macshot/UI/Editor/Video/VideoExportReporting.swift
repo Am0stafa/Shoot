@@ -120,8 +120,11 @@ final class VideoUploadReporter {
         let fraction = fraction.isFinite ? max(0, min(1, fraction)) : 0
         let message = String(format: L("Uploading to %@... %d%%"), destination, Int(fraction * 100))
         reporter.owner?.showExportStatus(message, isError: false, persist: true)
-        guard reporter.owner?.showsExportStatus != true, !toastWasClosed else { return }
-        if toast == nil { toast = reporter.notifier.uploadProgressToast() }
+        // A toast appears while the editor is away and, once shown, follows
+        // the upload to its result even if the editor comes back.
+        if toast == nil, !toastWasClosed, reporter.owner?.showsExportStatus != true {
+            toast = reporter.notifier.uploadProgressToast()
+        }
         guard let toast else { return }
         guard toast.isShowing else {
             self.toast = nil

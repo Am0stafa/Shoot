@@ -931,3 +931,12 @@
 
 /* studio-timeline-and-cleanup */
 "Preview playback speed. Exports are not affected." = "Скорость воспроизведения превью. На экспорт не влияет.";
+"Finding pauses…" = "Поиск пауз…";
+"No pauses to remove" = "Нет пауз для удаления";
+"Removed %d pauses (%d s shorter)" = "Удалено пауз: %d (короче на %d с)";
+"Pauses restored" = "Паузы восстановлены";
+"Pauses" = "Паузы";
+"Remove Pauses Again" = "Удалить паузы снова";
+"Remove Pauses & Filler Words" = "Удалить паузы и слова-паразиты";
+"Restore Removed Pauses" = "Вернуть удалённые паузы";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Вырезает паузы длиннее 0,7 с и запинки вроде «э-э», оставляя немного воздуха. «Отменить» вернёт их.";

@@ -912,3 +912,12 @@
 
 /* studio-timeline-and-cleanup */
 "Preview playback speed. Exports are not affected." = "Velocità di riproduzione dell'anteprima. Non influisce sulle esportazioni.";
+"Finding pauses…" = "Ricerca delle pause…";
+"No pauses to remove" = "Nessuna pausa da rimuovere";
+"Removed %d pauses (%d s shorter)" = "%d pause rimosse (%d s in meno)";
+"Pauses restored" = "Pause ripristinate";
+"Pauses" = "Pause";
+"Remove Pauses Again" = "Rimuovi di nuovo le pause";
+"Remove Pauses & Filler Words" = "Rimuovi pause e intercalari";
+"Restore Removed Pauses" = "Ripristina le pause rimosse";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Taglia i silenzi più lunghi di 0,7 s e le esitazioni come «ehm», lasciando un po' di respiro. Annulla li ripristina.";

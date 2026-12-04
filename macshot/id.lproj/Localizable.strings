@@ -929,3 +929,12 @@
 
 /* studio-timeline-and-cleanup */
 "Preview playback speed. Exports are not affected." = "Kecepatan putar pratinjau. Tidak memengaruhi ekspor.";
+"Finding pauses…" = "Mencari jeda…";
+"No pauses to remove" = "Tidak ada jeda untuk dihapus";
+"Removed %d pauses (%d s shorter)" = "%d jeda dihapus (%d dtk lebih pendek)";
+"Pauses restored" = "Jeda dipulihkan";
+"Pauses" = "Jeda";
+"Remove Pauses Again" = "Hapus Jeda Lagi";
+"Remove Pauses & Filler Words" = "Hapus Jeda & Kata Pengisi";
+"Restore Removed Pauses" = "Pulihkan Jeda yang Dihapus";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Memotong jeda hening lebih dari 0,7 dtk dan keraguan seperti “eh”, dengan sedikit ruang untuk bernapas. Urungkan akan mengembalikannya.";

@@ -933,3 +933,12 @@
 
 /* studio-timeline-and-cleanup */
 "Preview playback speed. Exports are not affected." = "முன்னோட்டத்தின் இயக்க வேகம். ஏற்றுமதியைப் பாதிக்காது.";
+"Finding pauses…" = "இடைநிறுத்தங்களைத் தேடுகிறது…";
+"No pauses to remove" = "அகற்ற இடைநிறுத்தங்கள் இல்லை";
+"Removed %d pauses (%d s shorter)" = "%d இடைநிறுத்தங்கள் அகற்றப்பட்டன (%d வி குறைவு)";
+"Pauses restored" = "இடைநிறுத்தங்கள் மீட்டமைக்கப்பட்டன";
+"Pauses" = "இடைநிறுத்தங்கள்";
+"Remove Pauses Again" = "இடைநிறுத்தங்களை மீண்டும் அகற்று";
+"Remove Pauses & Filler Words" = "இடைநிறுத்தங்களையும் நிரப்புச் சொற்களையும் அகற்று";
+"Restore Removed Pauses" = "அகற்றிய இடைநிறுத்தங்களை மீட்டமை";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "0.7 வினாடிக்கு மேலான அமைதியையும் “உம்” போன்ற தயக்க ஒலிகளையும் வெட்டுகிறது, மூச்சுவிட சிறிது இடம் விட்டு. செயல்தவிர் அவற்றை மீட்டுத் தரும்.";

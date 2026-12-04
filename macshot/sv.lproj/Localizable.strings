@@ -927,3 +927,12 @@
 
 /* studio-timeline-and-cleanup */
 "Preview playback speed. Exports are not affected." = "Uppspelningshastighet för förhandsvisningen. Påverkar inte exporter.";
+"Finding pauses…" = "Letar efter pauser…";
+"No pauses to remove" = "Inga pauser att ta bort";
+"Removed %d pauses (%d s shorter)" = "Tog bort %d pauser (%d s kortare)";
+"Pauses restored" = "Pauser återställda";
+"Pauses" = "Pauser";
+"Remove Pauses Again" = "Ta bort pauser igen";
+"Remove Pauses & Filler Words" = "Ta bort pauser och utfyllnadsord";
+"Restore Removed Pauses" = "Återställ borttagna pauser";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Klipper bort tystnad över 0,7 s och tvekljud som ”öh”, med lite andrum kvar. Ångra tar tillbaka dem.";

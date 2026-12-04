@@ -927,3 +927,12 @@
 
 /* studio-timeline-and-cleanup */
 "Preview playback speed. Exports are not affected." = "Esikatselun toistonopeus. Ei vaikuta vientiin.";
+"Finding pauses…" = "Etsitään taukoja…";
+"No pauses to remove" = "Ei poistettavia taukoja";
+"Removed %d pauses (%d s shorter)" = "Poistettiin %d taukoa (%d s lyhyempi)";
+"Pauses restored" = "Tauot palautettu";
+"Pauses" = "Tauot";
+"Remove Pauses Again" = "Poista tauot uudelleen";
+"Remove Pauses & Filler Words" = "Poista tauot ja täytesanat";
+"Restore Removed Pauses" = "Palauta poistetut tauot";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Leikkaa yli 0,7 sekunnin hiljaisuudet ja epäröinnit, kuten ”öö”, jättäen hieman hengitystilaa. Kumoa palauttaa ne.";

@@ -933,3 +933,12 @@
 
 /* studio-timeline-and-cleanup */
 "Preview playback speed. Exports are not affected." = "سرعة تشغيل المعاينة. لا يتأثر التصدير.";
+"Finding pauses…" = "جارٍ البحث عن الوقفات…";
+"No pauses to remove" = "لا توجد وقفات لإزالتها";
+"Removed %d pauses (%d s shorter)" = "تمت إزالة %d من الوقفات (أقصر بمقدار %d ث)";
+"Pauses restored" = "تمت استعادة الوقفات";
+"Pauses" = "الوقفات";
+"Remove Pauses Again" = "إزالة الوقفات مجددًا";
+"Remove Pauses & Filler Words" = "إزالة الوقفات وكلمات الحشو";
+"Restore Removed Pauses" = "استعادة الوقفات المحذوفة";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "يقطع فترات الصمت الأطول من 0.7 ثانية وأصوات التردد مثل «إمم»، مع ترك هامش صغير للتنفس. التراجع يعيدها.";

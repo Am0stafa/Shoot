@@ -929,3 +929,12 @@
 
 /* studio-timeline-and-cleanup */
 "Preview playback speed. Exports are not affected." = "ความเร็วในการเล่นภาพตัวอย่าง ไม่มีผลต่อการส่งออก";
+"Finding pauses…" = "กำลังค้นหาช่วงเงียบ…";
+"No pauses to remove" = "ไม่มีช่วงเงียบให้ลบ";
+"Removed %d pauses (%d s shorter)" = "ลบช่วงเงียบ %d ช่วงแล้ว (สั้นลง %d วินาที)";
+"Pauses restored" = "คืนช่วงเงียบแล้ว";
+"Pauses" = "ช่วงเงียบ";
+"Remove Pauses Again" = "ลบช่วงเงียบอีกครั้ง";
+"Remove Pauses & Filler Words" = "ลบช่วงเงียบและคำเติม";
+"Restore Removed Pauses" = "คืนช่วงเงียบที่ลบไป";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "ตัดช่วงเงียบที่นานกว่า 0.7 วินาทีและเสียงลังเลอย่าง “เอ่อ” โดยเว้นช่วงหายใจไว้เล็กน้อย เลิกทำจะนำกลับมา";

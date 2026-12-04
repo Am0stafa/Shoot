@@ -48,6 +48,7 @@ sources=(
   macshot/Capture/GIFExporter.swift
   macshot/Capture/KeystrokeTimeline.swift
   macshot/Capture/MediaExportPump.swift
+  macshot/Capture/PauseTrimmer.swift
   macshot/Capture/PreparedVideoSource.swift
   macshot/Capture/RecordingSessionStore.swift
   macshot/Capture/SafeNumerics.swift

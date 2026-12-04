@@ -931,3 +931,12 @@
 
 /* studio-timeline-and-cleanup */
 "Preview playback speed. Exports are not affected." = "Bilis ng pag-play ng preview. Hindi nito binabago ang mga export.";
+"Finding pauses…" = "Hinahanap ang mga paghinto…";
+"No pauses to remove" = "Walang paghintong aalisin";
+"Removed %d pauses (%d s shorter)" = "Inalis ang %d paghinto (mas maikli nang %d s)";
+"Pauses restored" = "Naibalik ang mga paghinto";
+"Pauses" = "Mga Paghinto";
+"Remove Pauses Again" = "Alisin Muli ang mga Paghinto";
+"Remove Pauses & Filler Words" = "Alisin ang mga Paghinto at Filler na Salita";
+"Restore Removed Pauses" = "Ibalik ang mga Inalis na Paghinto";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Pinuputol ang mga katahimikang mas mahaba sa 0.7 s at mga pag-aalangan gaya ng “uhm”, na nag-iiwan ng kaunting puwang para huminga. Ibinabalik ito ng I-undo.";

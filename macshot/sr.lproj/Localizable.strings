@@ -933,3 +933,12 @@
 
 /* studio-timeline-and-cleanup */
 "Preview playback speed. Exports are not affected." = "Брзина репродукције прегледа. Не утиче на извоз.";
+"Finding pauses…" = "Тражење пауза…";
+"No pauses to remove" = "Нема пауза за уклањање";
+"Removed %d pauses (%d s shorter)" = "Уклоњено пауза: %d (краће за %d с)";
+"Pauses restored" = "Паузе враћене";
+"Pauses" = "Паузе";
+"Remove Pauses Again" = "Поново уклони паузе";
+"Remove Pauses & Filler Words" = "Уклони паузе и поштапалице";
+"Restore Removed Pauses" = "Врати уклоњене паузе";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Изрезује тишину дужу од 0,7 с и оклевања попут „ммм“, остављајући мало простора за дах. Опозови их враћа.";

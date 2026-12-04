@@ -931,3 +931,12 @@
 
 /* studio-timeline-and-cleanup */
 "Preview playback speed. Exports are not affected." = "Afspeelsnelheid van het voorbeeld. Heeft geen invloed op exports.";
+"Finding pauses…" = "Pauzes zoeken…";
+"No pauses to remove" = "Geen pauzes om te verwijderen";
+"Removed %d pauses (%d s shorter)" = "%d pauzes verwijderd (%d s korter)";
+"Pauses restored" = "Pauzes hersteld";
+"Pauses" = "Pauzes";
+"Remove Pauses Again" = "Pauzes opnieuw verwijderen";
+"Remove Pauses & Filler Words" = "Pauzes en stopwoorden verwijderen";
+"Restore Removed Pauses" = "Verwijderde pauzes herstellen";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Knipt stiltes langer dan 0,7 s en aarzelingen zoals ‘eh’ weg, met wat ademruimte. Ongedaan maken zet ze terug.";

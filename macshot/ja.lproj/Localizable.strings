@@ -929,3 +929,12 @@
 
 /* studio-timeline-and-cleanup */
 "Preview playback speed. Exports are not affected." = "プレビューの再生速度です。書き出しには影響しません。";
+"Finding pauses…" = "無音区間を検出中…";
+"No pauses to remove" = "削除する無音区間はありません";
+"Removed %d pauses (%d s shorter)" = "%d 件の無音区間を削除しました（%d 秒短縮）";
+"Pauses restored" = "無音区間を元に戻しました";
+"Pauses" = "無音区間";
+"Remove Pauses Again" = "無音区間をもう一度削除";
+"Remove Pauses & Filler Words" = "無音区間とフィラーを削除";
+"Restore Removed Pauses" = "削除した無音区間を元に戻す";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "0.7 秒を超える無音と「えー」などの言いよどみをカットし、息継ぎの余白を少し残します。取り消すと元に戻ります。";

@@ -931,3 +931,12 @@
 
 /* studio-timeline-and-cleanup */
 "Preview playback speed. Exports are not affected." = "Rychlost přehrávání náhledu. Export to neovlivní.";
+"Finding pauses…" = "Hledání pauz…";
+"No pauses to remove" = "Žádné pauzy k odstranění";
+"Removed %d pauses (%d s shorter)" = "Odstraněné pauzy: %d (o %d s kratší)";
+"Pauses restored" = "Pauzy obnoveny";
+"Pauses" = "Pauzy";
+"Remove Pauses Again" = "Znovu odstranit pauzy";
+"Remove Pauses & Filler Words" = "Odstranit pauzy a vycpávková slova";
+"Restore Removed Pauses" = "Obnovit odstraněné pauzy";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Vystřihne ticho delší než 0,7 s a zaváhání jako „ehm“ a ponechá trochu prostoru na nádech. Zpět je vrátí.";

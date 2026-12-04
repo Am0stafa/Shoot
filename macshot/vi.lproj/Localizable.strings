@@ -929,3 +929,12 @@
 
 /* studio-timeline-and-cleanup */
 "Preview playback speed. Exports are not affected." = "Tốc độ phát bản xem trước. Không ảnh hưởng đến việc xuất.";
+"Finding pauses…" = "Đang tìm khoảng lặng…";
+"No pauses to remove" = "Không có khoảng lặng nào để xóa";
+"Removed %d pauses (%d s shorter)" = "Đã xóa %d khoảng lặng (ngắn hơn %d giây)";
+"Pauses restored" = "Đã khôi phục khoảng lặng";
+"Pauses" = "Khoảng lặng";
+"Remove Pauses Again" = "Xóa khoảng lặng lần nữa";
+"Remove Pauses & Filler Words" = "Xóa khoảng lặng và từ đệm";
+"Restore Removed Pauses" = "Khôi phục khoảng lặng đã xóa";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Cắt các khoảng lặng dài hơn 0,7 giây và những tiếng ngập ngừng như “ờ”, chừa lại một chút khoảng thở. Hoàn tác sẽ khôi phục chúng.";

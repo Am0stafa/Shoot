@@ -930,3 +930,12 @@
 
 /* studio-timeline-and-cleanup */
 "Preview playback speed. Exports are not affected." = "Preview playback speed. Exports are not affected.";
+"Finding pauses…" = "Finding pauses…";
+"No pauses to remove" = "No pauses to remove";
+"Removed %d pauses (%d s shorter)" = "Removed %d pauses (%d s shorter)";
+"Pauses restored" = "Pauses restored";
+"Pauses" = "Pauses";
+"Remove Pauses Again" = "Remove Pauses Again";
+"Remove Pauses & Filler Words" = "Remove Pauses & Filler Words";
+"Restore Removed Pauses" = "Restore Removed Pauses";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back.";

@@ -933,3 +933,12 @@
 
 /* studio-timeline-and-cleanup */
 "Preview playback speed. Exports are not affected." = "Ταχύτητα αναπαραγωγής της προεπισκόπησης. Δεν επηρεάζει τις εξαγωγές.";
+"Finding pauses…" = "Αναζήτηση παύσεων…";
+"No pauses to remove" = "Δεν υπάρχουν παύσεις για αφαίρεση";
+"Removed %d pauses (%d s shorter)" = "Αφαιρέθηκαν %d παύσεις (%d δευτ. συντομότερο)";
+"Pauses restored" = "Οι παύσεις επανήλθαν";
+"Pauses" = "Παύσεις";
+"Remove Pauses Again" = "Αφαίρεση παύσεων ξανά";
+"Remove Pauses & Filler Words" = "Αφαίρεση παύσεων και λέξεων-γεμισμάτων";
+"Restore Removed Pauses" = "Επαναφορά αφαιρεμένων παύσεων";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Αφαιρεί σιωπές μεγαλύτερες από 0,7 δ. και διστακτικούς ήχους όπως «εμ», αφήνοντας λίγο χώρο για ανάσα. Η αναίρεση τις επαναφέρει.";

@@ -29,6 +29,25 @@ nonisolated enum BuildOrigin {
         nonEmptyInfoValue("SUFeedURL", in: bundle) != nil
     }
 
+    /// Info.plist key scripts/build-local.sh stamps into a build made from
+    /// source: "<branch>@<commit>", with "-dirty" when the working tree had
+    /// uncommitted changes. Releases don't have it.
+    static let sourceRevisionKey = "MacshotSourceRevision"
+
+    /// The revision a copy was built from; nil for a release.
+    static func sourceRevision(of bundle: Bundle) -> String? {
+        nonEmptyInfoValue(sourceRevisionKey, in: bundle)
+    }
+
+    /// The build number as About shows it, inside "Version %@ (%@)": "1058"
+    /// for a release, "1058, production-ready@19fd309b2e" for a build made
+    /// from source.
+    static func buildDescription(of bundle: Bundle) -> String {
+        let build = nonEmptyInfoValue("CFBundleVersion", in: bundle) ?? "?"
+        guard let revision = sourceRevision(of: bundle) else { return build }
+        return "\(build), \(revision)"
+    }
+
     /// The shape of every Developer ID Application signature: an Apple-rooted
     /// chain whose intermediate is the Developer ID CA and whose leaf is a
     /// Developer ID Application certificate.

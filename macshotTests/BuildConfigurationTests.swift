@@ -42,5 +42,6 @@ final class BuildConfigurationTests: XCTestCase {
         let feed = try XCTUnwrap(plist["SUFeedURL"] as? String)
         XCTAssertTrue(feed.hasPrefix("https://"), feed)
         XCTAssertFalse((plist["SUPublicEDKey"] as? String ?? "").isEmpty)
+        XCTAssertNil(plist[BuildOrigin.sourceRevisionKey], "Only scripts/build-local.sh stamps the revision")
     }
 }

@@ -100,4 +100,30 @@ final class BuildOriginTests: XCTestCase {
     func testTheTestProcessIsNotADistributedRelease() {
         XCTAssertFalse(BuildOrigin.isDistributedRelease)
     }
+
+    // MARK: - Source revision
+
+    func testABuildFromSourceShowsItsRevisionAfterTheBuildNumber() throws {
+        let bundle = try makeBundle(["CFBundleVersion": "1058",
+                                     BuildOrigin.sourceRevisionKey: "production-ready@19fd309b2e-dirty"])
+        XCTAssertEqual(BuildOrigin.sourceRevision(of: bundle), "production-ready@19fd309b2e-dirty")
+        XCTAssertEqual(BuildOrigin.buildDescription(of: bundle), "1058, production-ready@19fd309b2e-dirty")
+        // The About tab's existing format string takes it as its build part.
+        XCTAssertEqual(String(format: "Version %@ (%@)", "4.5.0", BuildOrigin.buildDescription(of: bundle)),
+                       "Version 4.5.0 (1058, production-ready@19fd309b2e-dirty)")
+    }
+
+    func testAReleaseShowsOnlyItsBuildNumber() throws {
+        let bundle = try makeBundle(["CFBundleVersion": "121", "SUFeedURL": feed])
+        XCTAssertNil(BuildOrigin.sourceRevision(of: bundle))
+        XCTAssertEqual(BuildOrigin.buildDescription(of: bundle), "121")
+    }
+
+    func testABlankOrMissingStampIsIgnored() throws {
+        let blank = try makeBundle(["CFBundleVersion": "7", BuildOrigin.sourceRevisionKey: " "])
+        XCTAssertNil(BuildOrigin.sourceRevision(of: blank))
+        XCTAssertEqual(BuildOrigin.buildDescription(of: blank), "7")
+        let bare = try makeBundle([:])
+        XCTAssertEqual(BuildOrigin.buildDescription(of: bare), "?")
+    }
 }

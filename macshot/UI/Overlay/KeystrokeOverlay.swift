@@ -38,12 +38,15 @@ class KeystrokeOverlay: NSPanel {
     }
 
     /// Receives every key press (key code, device-independent modifier
-    /// flags, display text) for the editor's keystroke track. Called on the
+    /// flags, display text) for the editor's keystroke track, as
+    /// `KeystrokeCapturePolicy` allows it for the take's keystroke mode: in
+    /// Shortcuts Only mode typing arrives without its text. Called on the
     /// main thread.
     var onKey: ((UInt16, UInt32, String) -> Void)?
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
+    private var tapContext: Unmanaged<EventTapContext>?
 
     /// Check if Input Monitoring permission is granted.
     static var hasInputMonitoringPermission: Bool {
@@ -55,13 +58,16 @@ class KeystrokeOverlay: NSPanel {
         CGRequestListenEventAccess()
     }
 
-    func startMonitoring() {
+    /// - Parameter mode: The take's keystroke mode, fixed when it starts. It
+    ///   decides what `onKey` receives; the live pill keeps following the
+    ///   current setting.
+    func startMonitoring(mode: CursorTelemetry.KeystrokeMode) {
         guard eventTap == nil else { return }
 
         let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.flagsChanged.rawValue)
 
         // Store a weak reference via a helper so the C callback can access self
-        let context = Unmanaged.passRetained(EventTapContext(overlay: self)).toOpaque()
+        let context = Unmanaged.passRetained(EventTapContext(overlay: self, mode: mode))
 
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -71,12 +77,24 @@ class KeystrokeOverlay: NSPanel {
             callback: { _, type, event, refcon -> Unmanaged<CGEvent>? in
                 guard let refcon = refcon else { return Unmanaged.passUnretained(event) }
                 let ctx = Unmanaged<EventTapContext>.fromOpaque(refcon).takeUnretainedValue()
-                ctx.overlay?.handleCGEvent(type: type, event: event)
+                switch type {
+                case .tapDisabledByTimeout, .tapDisabledByUserInput:
+                    // macOS switches a tap off when it seems stuck. Switch it
+                    // back on, or the rest of the take loses its keystrokes.
+                    if let tap = ctx.tap { CGEvent.tapEnable(tap: tap, enable: true) }
+                default:
+                    ctx.overlay?.handleCGEvent(type: type, event: event, mode: ctx.mode)
+                }
                 return Unmanaged.passUnretained(event)
             },
-            userInfo: context
-        ) else { return }
+            userInfo: context.toOpaque()
+        ) else {
+            context.release()
+            return
+        }
 
+        context.takeUnretainedValue().tap = tap
+        tapContext = context
         eventTap = tap
         let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
         runLoopSource = source
@@ -90,18 +108,24 @@ class KeystrokeOverlay: NSPanel {
             if let source = runLoopSource {
                 CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
             }
+            // Removes the tap from the session right away.
+            CFMachPortInvalidate(tap)
         }
         eventTap = nil
         runLoopSource = nil
+        // The callback runs on the main run loop, which no longer has the
+        // tap's source, so nothing can use the context after this.
+        tapContext?.release()
+        tapContext = nil
         keystrokeView.clear()
     }
 
-    nonisolated private func handleCGEvent(type: CGEventType, event: CGEvent) {
+    nonisolated private func handleCGEvent(type: CGEventType, event: CGEvent, mode: CursorTelemetry.KeystrokeMode) {
+        // The pill follows the current setting; the record follows the take's mode.
+        let showAll = UserDefaults.standard.bool(forKey: "keystrokeShowAll")
         if type == .flagsChanged {
-            let flags = NSEvent.ModifierFlags(rawValue: UInt(event.flags.rawValue))
-            let showAll = UserDefaults.standard.bool(forKey: "keystrokeShowAll")
-            if !showAll { return }
-            let mods = Self.modifierSymbols(for: flags)
+            guard showAll else { return }
+            let mods = Self.modifierSymbols(for: NSEvent.ModifierFlags(rawValue: UInt(event.flags.rawValue)))
             DispatchQueue.main.async { [weak self] in
                 self?.keystrokeView.updateModifiers(mods)
             }
@@ -109,40 +133,51 @@ class KeystrokeOverlay: NSPanel {
         }
 
         guard type == .keyDown else { return }
-        let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
-        if isRepeat { return }
+        let press = Self.press(from: event, mode: mode, pillShowsAll: showAll)
+        if let key = press.recorded {
+            DispatchQueue.main.async { [weak self] in self?.onKey?(key.keyCode, key.modifiers, key.characters) }
+        }
+        if let pill = press.pill {
+            DispatchQueue.main.async { [weak self] in
+                self?.keystrokeView.showKeystroke(pill)
+            }
+        }
+    }
 
-        // Get the key code and flags directly from CGEvent
-        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+    /// What one key-down event leaves behind: the press for the take's
+    /// keystroke track, as `KeystrokeCapturePolicy` allows it for the take's
+    /// `mode`, and the text of the live pill. The pill shows key caps: every
+    /// key when `pillShowsAll` is on, otherwise only key combinations
+    /// (`KeystrokeTimeline.isShortcut`), so a character typed with ⌥ never
+    /// shows. Takes that don't open with an editable pointer keep the pill in
+    /// their pixels. An autorepeat leaves nothing, and a bare modifier press
+    /// is never recorded. Reads only the event's own fields, so it is safe
+    /// off the main thread.
+    nonisolated static func press(from event: CGEvent, mode: CursorTelemetry.KeystrokeMode,
+                                  pillShowsAll: Bool) -> (recorded: KeystrokeCapturePolicy.RecordedKey?, pill: String?) {
+        guard event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return (nil, nil) }
+        let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         let flags = NSEvent.ModifierFlags(rawValue: UInt(event.flags.rawValue))
 
-        // Recorded keystrokes keep the typed case; the live overlay shows
-        // key caps. Both skip bare modifier presses.
-        let recorded = Self.typedText(keyCode, event: event)
-        if !recorded.isEmpty {
-            let mods = UInt32(truncatingIfNeeded: flags.intersection([.command, .control, .option, .shift]).rawValue)
-            DispatchQueue.main.async { [weak self] in self?.onKey?(keyCode, mods, recorded) }
-        }
+        // Recorded keystrokes keep the typed case; the live pill shows key
+        // caps. In Shortcuts Only mode typing is recorded for its timing
+        // alone, never its text.
+        let mods = UInt32(truncatingIfNeeded: flags.intersection([.command, .control, .option, .shift]).rawValue)
+        let recorded = KeystrokeCapturePolicy.recordable(keyCode: keyCode, modifiers: mods,
+                                                         text: typedText(keyCode, event: event),
+                                                         allKeys: mode.includesTyping)
 
-        let showAll = UserDefaults.standard.bool(forKey: "keystrokeShowAll")
-        let hasModifier = !flags.intersection([.command, .control, .option]).isEmpty
-        if !showAll && !hasModifier { return }
-
-        // Build display string from CGEvent fields (avoid NSEvent(cgEvent:) which can crash off main thread)
+        let keyCap = keyNameFromCode(keyCode, event: event)
+        guard pillShowsAll || KeystrokeTimeline.isShortcut(modifiers: mods, key: keyCap) else { return (recorded, nil) }
+        // Built from CGEvent fields: NSEvent(cgEvent:) can crash off the main thread.
         var parts: [String] = []
         if flags.contains(.control) { parts.append("⌃") }
         if flags.contains(.option) { parts.append("⌥") }
         if flags.contains(.shift) { parts.append("⇧") }
         if flags.contains(.command) { parts.append("⌘") }
-
-        let keyStr = Self.keyNameFromCode(keyCode, event: event)
-        if !keyStr.isEmpty { parts.append(keyStr) }
-        let display = parts.joined(separator: " ")
-        guard !display.isEmpty else { return }
-
-        DispatchQueue.main.async { [weak self] in
-            self?.keystrokeView.showKeystroke(display)
-        }
+        if !keyCap.isEmpty { parts.append(keyCap) }
+        let pill = parts.joined(separator: " ")
+        return (recorded, pill.isEmpty ? nil : pill)
     }
 
     // MARK: - Key Display Formatting
@@ -157,17 +192,20 @@ class KeystrokeOverlay: NSPanel {
         return parts.joined(separator: " ")
     }
 
-    /// Display text for a recorded key: symbols for special keys, the typed
-    /// character (with its case) otherwise.
+    /// Display text for a recorded key: the name of a named key (Return,
+    /// arrows, function keys, Space), the typed character (with its case)
+    /// otherwise.
     nonisolated private static func typedText(_ keyCode: UInt16, event: CGEvent) -> String {
         let name = keyNameFromCode(keyCode, event: event)
-        guard name.count == 1 else { return name }
+        // Named keys keep their name whatever they type (Forward Delete types
+        // U+007F, which isn't below U+0020).
+        guard !name.isEmpty, !KeystrokeTimeline.namedKeys.contains(name) else { return name }
         var length = 0
         var chars = [UniChar](repeating: 0, count: 4)
         event.keyboardGetUnicodeString(maxStringLength: 4, actualStringLength: &length, unicodeString: &chars)
         let typed = length > 0 ? String(utf16CodeUnits: chars, count: length) : name
         // Control characters (from ⌃-combinations) fall back to the key cap.
-        return typed.unicodeScalars.allSatisfy({ $0.value >= 0x20 }) ? typed : name
+        return typed.unicodeScalars.contains { $0.properties.generalCategory == .control } ? name : typed
     }
 
     /// Convert a key code to a display name. For printable keys, uses CGEvent's
@@ -211,20 +249,35 @@ class KeystrokeOverlay: NSPanel {
             var length = 0
             var chars = [UniChar](repeating: 0, count: 4)
             event.keyboardGetUnicodeString(maxStringLength: 4, actualStringLength: &length, unicodeString: &chars)
-            if length > 0 {
-                return String(utf16CodeUnits: chars, count: length).uppercased()
+            guard length > 0 else { return "" }
+            // ⌃ turns a key into a control character (⌃C types U+0003); the
+            // key cap is the character 64 above it.
+            if length == 1, chars[0] < 0x20, event.flags.contains(.maskControl),
+               let cap = Unicode.Scalar(chars[0] | 0x40) {
+                return String(Character(cap))
             }
-            return ""
+            let typed = String(utf16CodeUnits: chars, count: length)
+            // A key cap stays one character: "ß" doesn't become "SS".
+            let cap = typed.uppercased()
+            return cap.count == typed.count ? cap : typed
         }
     }
 }
 
 // MARK: - Event Tap Context
 
-/// Prevents retain cycle between the C callback and the overlay.
+/// What the event tap's C callback needs. The overlay is weak, so the tap
+/// never keeps it alive; the tap itself is kept so a tap macOS switched off
+/// can be switched back on. Used on the main thread only.
 private class EventTapContext {
     weak var overlay: KeystrokeOverlay?
-    init(overlay: KeystrokeOverlay) { self.overlay = overlay }
+    /// The take's keystroke mode, fixed when it starts.
+    let mode: CursorTelemetry.KeystrokeMode
+    var tap: CFMachPort?
+    init(overlay: KeystrokeOverlay, mode: CursorTelemetry.KeystrokeMode) {
+        self.overlay = overlay
+        self.mode = mode
+    }
 }
 
 // MARK: - Keystroke View

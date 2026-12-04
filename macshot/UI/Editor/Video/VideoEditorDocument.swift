@@ -84,6 +84,8 @@ final class VideoEditorDocument {
     var overlaysAreEditable: Bool { recording?.header.overlaysInTelemetry == true }
     var hasPointerData: Bool { recording?.isEmpty == false }
     var hasKeystrokes: Bool { !(recording?.keys.isEmpty ?? true) }
+    /// A Shortcuts Only take kept typing out of its keystrokes.
+    var keystrokesExcludeTyping: Bool { recording?.header.keystrokesIncludeTyping == false }
 
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
@@ -124,20 +126,10 @@ final class VideoEditorDocument {
             saved.sanitizeSegments()
             project = saved
         } else {
-            var look: VideoLook
-            if sessionOwned {
-                if let remembered = VideoLook.remembered() {
-                    look = remembered
-                } else {
-                    var first = VideoLook.recordingDefault
-                    first.frame.background.gradientID = VideoGradientCatalog.defaultID
-                    look = first
-                }
-            } else {
-                look = VideoLook()
-            }
-            // A new take starts with the camera where it was while recording.
-            look.camera.followsRecording = cameraPlacement != nil
+            let look = Self.initialLook(sessionOwned: sessionOwned,
+                                        remembered: sessionOwned ? VideoLook.remembered() : nil,
+                                        keystrokeMode: recording?.header.keystrokeMode,
+                                        hasCameraPlacement: cameraPlacement != nil)
             project = VideoProject(sourceDuration: prepared.duration, look: look)
         }
         savedState = project.encoded()
@@ -146,6 +138,30 @@ final class VideoEditorDocument {
                                                                      object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.saveNow(synchronously: true) }
         }
+    }
+
+    /// The look a new project starts with. A take (`sessionOwned`) starts
+    /// from the remembered look, or the first-run recording look; any other
+    /// file from the plain look. The camera follows where it was while
+    /// recording when the take has a placement track, and a Shortcuts Only
+    /// take (`keystrokeMode`, nil for files that don't state it) shows
+    /// shortcuts only.
+    static func initialLook(sessionOwned: Bool, remembered: VideoLook?,
+                            keystrokeMode: CursorTelemetry.KeystrokeMode?, hasCameraPlacement: Bool) -> VideoLook {
+        var look: VideoLook
+        if sessionOwned {
+            if let remembered {
+                look = remembered
+            } else {
+                look = VideoLook.recordingDefault
+                look.frame.background.gradientID = VideoGradientCatalog.defaultID
+            }
+        } else {
+            look = VideoLook()
+        }
+        look.camera.followsRecording = hasCameraPlacement
+        look.keystrokes.adopt(recordedMode: keystrokeMode)
+        return look
     }
 
     /// Projects for files outside the recording library live in Application

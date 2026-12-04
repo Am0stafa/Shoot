@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Vrátiť do zásobníka po zatvorení editora";
 "  Click on preview:" = "  Kliknutie na náhľad:";
 "  When opened in Editor:" = "  Pri otvorení v editore:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Nahrané v režime „Len skratky“: napísaný text sa neuložil. Ak chcete zobraziť písanie, pred nahrávaním vyberte „Všetky stlačenia kláves“.";

@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "Επιστροφή στη στοίβα όταν κλείσει ο επεξεργαστής";
 "  Click on preview:" = "  Κλικ στην προεπισκόπηση:";
 "  When opened in Editor:" = "  Όταν ανοίγει στον επεξεργαστή:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Εγγράφηκε με «Μόνο συντομεύσεις»: το πληκτρολογημένο κείμενο δεν αποθηκεύτηκε. Για να εμφανίζεται η πληκτρολόγηση, επιλέξτε «Όλα τα πλήκτρα» πριν από την εγγραφή.";

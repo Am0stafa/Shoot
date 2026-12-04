@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "关闭编辑器后返回堆叠";
 "  Click on preview:" = "  点击预览:";
 "  When opened in Editor:" = "  在编辑器中打开时:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "以“仅快捷键”模式录制：未保存输入的文字。要显示键入内容，请在录制前选择“所有按键”。";

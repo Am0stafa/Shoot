@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "بازگشت به پشته پس از بستن ویرایشگر";
 "  Click on preview:" = "  کلیک روی پیش‌نمایش:";
 "  When opened in Editor:" = "  هنگام باز شدن در ویرایشگر:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "با «فقط میانبرها» ضبط شد: متن تایپ‌شده ذخیره نشد. برای نمایش تایپ، پیش از ضبط «همه کلیدها» را انتخاب کنید.";

@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "편집기를 닫으면 스택으로 복귀";
 "  Click on preview:" = "  미리보기 클릭 시:";
 "  When opened in Editor:" = "  편집기에서 열 때:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "'단축키만'으로 녹화되어 입력한 텍스트는 저장되지 않았습니다. 입력 내용을 표시하려면 녹화 전에 '모든 키 입력'을 선택하세요.";

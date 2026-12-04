@@ -22,7 +22,8 @@ final class RecordingEngine: NSObject {
     /// it waits for setup to hand them to the single finalization path.
     private var setupTask: Task<Void, Never>?
     private var captureError: Error?
-    private var recordingActivity: NSObjectProtocol?
+    /// Keeps the Mac (and, while recording, the display) awake for the take.
+    private let power = RecordingPowerActivity()
     private var diskMonitor: DispatchSourceTimer?
     private var sleepObserver: NSObjectProtocol?
 
@@ -93,9 +94,11 @@ final class RecordingEngine: NSObject {
 
     /// Start recording the given rect (in NSScreen/AppKit coordinates, bottom-left origin).
     /// Optional overrides take precedence over UserDefaults for this session.
-    /// `appName` fills the filename template's `{app}` token.
+    /// `appName` fills the filename template's `{app}` token. `keystrokeMode`
+    /// is the Show Keystrokes mode the take's key records follow.
     func startRecording(rect: NSRect, screen: NSScreen, fpsOverride: Int? = nil, excludeWindowNumbers: [CGWindowID] = [],
-                        editablePointer: Bool = false, cameraWindowID: CGWindowID? = nil, appName: String? = nil) {
+                        editablePointer: Bool = false, cameraWindowID: CGWindowID? = nil, appName: String? = nil,
+                        keystrokeMode: CursorTelemetry.KeystrokeMode = .shortcutsOnly) {
         guard state == .idle else { return }
         var configuration: RecordingConfiguration
         do {
@@ -110,10 +113,11 @@ final class RecordingEngine: NSObject {
                 microphone: defaults.bool(forKey: "recordMicAudio"), systemAudio: defaults.bool(forKey: "recordSystemAudio"),
                 microphoneDeviceID: defaults.string(forKey: "selectedMicDeviceUID"), excludedWindows: excludeWindowNumbers,
                 filename: Self.takeFilename(template: template, appName: appName))
-            configuration.pointerRegion = CursorTelemetryRecorder.globalRegion(forAppKitRect: rect)
+            configuration.pointerRegion = CursorTelemetryRecorder.globalRegion(forAppKitRect: configuration.capturedRect)
             configuration.hidesCursor = editablePointer
             configuration.overlaysInTelemetry = editablePointer
             configuration.cameraWindowID = cameraWindowID
+            configuration.keystrokeMode = keystrokeMode
         } catch {
             guard lifecycle.begin() != nil else { return }
             stopRecording(error: error)
@@ -173,6 +177,7 @@ final class RecordingEngine: NSObject {
         writerSession?.pause()
         cursorTelemetry?.pause()
         cameraRecorder?.pause()
+        power.setPaused(true)
         progressTimer?.invalidate()
         progressTimer = nil
         onPauseChanged?(true)
@@ -184,6 +189,7 @@ final class RecordingEngine: NSObject {
         writerSession?.resume(addingPausedDuration: pausedFor)
         cursorTelemetry?.resume(pausedDuration: pausedFor)
         cameraRecorder?.resume(pausedDuration: pausedFor)
+        power.setPaused(false)
         startProgressTimer()
         onPauseChanged?(false)
     }
@@ -298,8 +304,7 @@ final class RecordingEngine: NSObject {
             storedSession = stored
             let outURL = stored.mediaURL
             outputURL = outURL
-            recordingActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
-                reason: "Screen recording")
+            power.begin()
             startDiskMonitor(directory: stored.directoryURL, sessionID: sessionID)
             sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification,
                 object: nil, queue: .main) { [weak self] _ in
@@ -310,11 +315,9 @@ final class RecordingEngine: NSObject {
                 }
 
             if let region = configuration.pointerRegion {
-                let header = CursorTelemetry.Header(sourcePointSize: region.size,
-                    pixelSize: CGSize(width: pixelW, height: pixelH), frameRate: configuration.frameRate,
-                    cursorHiddenInVideo: configuration.hidesCursor, overlaysInTelemetry: configuration.overlaysInTelemetry)
                 cursorTelemetry = try? CursorTelemetryRecorder(
-                    url: stored.directoryURL.appendingPathComponent(CursorTelemetry.filename), region: region, header: header)
+                    url: stored.directoryURL.appendingPathComponent(CursorTelemetry.filename), region: region,
+                    header: configuration.telemetryHeader(pointerRegion: region))
             }
             let telemetry = cursorTelemetry
             let camera = cameraRecorder
@@ -486,8 +489,7 @@ final class RecordingEngine: NSObject {
         diskMonitor = nil
         if let observer = sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         sleepObserver = nil
-        if let activity = recordingActivity { ProcessInfo.processInfo.endActivity(activity) }
-        recordingActivity = nil
+        power.end()
         progressTimer?.invalidate()
         progressTimer = nil
         setupTask = nil

@@ -3113,6 +3113,11 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                                  onStopOverride: String?,
                                  existingWebcam: WebcamOverlay? = nil,
                                  hideHUD: Bool = false) {
+        // The border, overlays, HUD, camera placement and the take all use
+        // the exact area the video holds: whole pixels with even sides.
+        let rect = RecordingConfiguration.capturedRect(for: rect, displayBounds: screen.frame,
+                                                       backingScale: screen.backingScaleFactor) ?? rect
+        recordingScreenRect = rect
         let engine = RecordingEngine()
         let output = pendingRecordingOutput
         pendingRecordingOutput = RecordingOutput()
@@ -3122,6 +3127,9 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         // Capture audio settings before recording starts (they may change during)
         let hadSystemAudio = UserDefaults.standard.bool(forKey: "recordSystemAudio")
         let hadMicAudio = UserDefaults.standard.bool(forKey: "recordMicAudio")
+        // Shortcuts Only (the default) keeps typed text out of the take's data.
+        let keystrokeMode: CursorTelemetry.KeystrokeMode =
+            UserDefaults.standard.bool(forKey: "keystrokeShowAll") ? .allKeystrokes : .shortcutsOnly
 
         engine.onCompletion = { [weak self] url, error in
             guard let self = self else { return }
@@ -3213,7 +3221,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             let overlay = KeystrokeOverlay(screen: screen)
             overlay.setRecordingRect(rect)
             overlay.orderFrontRegardless()
-            overlay.startMonitoring()
+            overlay.startMonitoring(mode: keystrokeMode)
             keystrokeOverlay = overlay
         }
 
@@ -3222,7 +3230,9 @@ extension AppDelegate: OverlayWindowControllerDelegate {
            AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
             if let existing = existingWebcam {
                 // Reuse the live preview; it stays movable and resizable
-                // inside the recorded area while recording (#425).
+                // inside the recorded area while recording (#425). It was
+                // set up for the selection, before snapping.
+                existing.setRecordingRect(rect)
                 existing.setDraggable(true)
                 existing.orderFrontRegardless()
                 webcamOverlay = existing
@@ -3288,7 +3298,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
         // Start recording
         engine.startRecording(rect: rect, screen: screen, fpsOverride: fpsOverride, excludeWindowNumbers: excludeIDs,
-                              editablePointer: editable, cameraWindowID: cameraWindowID, appName: output.appName)
+                              editablePointer: editable, cameraWindowID: cameraWindowID, appName: output.appName,
+                              keystrokeMode: keystrokeMode)
     }
 
     func overlayDidRequestStopRecording(_ controller: OverlayWindowController) {

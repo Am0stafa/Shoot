@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "Düzenleyici kapanınca yığına geri dön";
 "  Click on preview:" = "  Önizlemeye tıklama:";
 "  When opened in Editor:" = "  Düzenleyicide açıldığında:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "“Yalnızca Kısayollar” ile kaydedildi: yazılan metin saklanmadı. Yazılanları göstermek için kayıttan önce “Tüm Tuş Vuruşları” seçeneğini seçin.";

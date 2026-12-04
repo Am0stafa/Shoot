@@ -241,6 +241,17 @@ nonisolated struct VideoKeystrokeStyle: Codable, Equatable, Sendable {
         size = VideoProjectLimits.clamp(c.decode(.size, or: 1), 0.5...2.5, 1)
         lightAppearance = c.decode(.lightAppearance, or: false)
     }
+
+    /// Starts a new take's keystrokes no more revealing than they were
+    /// recorded. A Shortcuts Only take starts with shortcuts only: it holds
+    /// no typing, and its bare Return and arrow presses stay hidden too.
+    /// Every other take keeps the remembered (or default) choice, which only
+    /// ever hides more: a remembered "Shortcuts only" keeps the typing of an
+    /// All Keystrokes take, or of a take from an older build, out of the
+    /// preview and every export until the user turns it off.
+    mutating func adopt(recordedMode: CursorTelemetry.KeystrokeMode?) {
+        if recordedMode == .shortcutsOnly { shortcutsOnly = true }
+    }
 }
 
 nonisolated struct VideoCameraStyle: Codable, Equatable, Sendable {

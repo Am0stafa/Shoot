@@ -53,19 +53,30 @@ nonisolated enum CursorTelemetry {
         /// Whether click-highlight and keystroke overlays were excluded from
         /// the video and are therefore rendered by the editor.
         var overlaysInTelemetry: Bool
+        /// The keystroke mode the take was recorded with. Shortcuts Only key
+        /// records hold no typed text (`KeystrokeCapturePolicy`). Nil in
+        /// files written before the mode was stored, or by a newer build
+        /// with a mode this one doesn't know.
+        var keystrokeMode: KeystrokeMode?
+
+        /// Whether key records may hold plain typing. Files that don't state
+        /// a mode may: builds before the mode was stored recorded every key.
+        var keystrokesIncludeTyping: Bool { keystrokeMode?.includesTyping ?? true }
 
         init(sourcePointSize: CGSize, pixelSize: CGSize, frameRate: Int, createdAt: Date = Date(),
-             cursorHiddenInVideo: Bool, overlaysInTelemetry: Bool) {
+             cursorHiddenInVideo: Bool, overlaysInTelemetry: Bool, keystrokeMode: KeystrokeMode? = nil) {
             self.sourcePointSize = sourcePointSize
             self.pixelSize = pixelSize
             self.frameRate = frameRate
             self.createdAt = createdAt
             self.cursorHiddenInVideo = cursorHiddenInVideo
             self.overlaysInTelemetry = overlaysInTelemetry
+            self.keystrokeMode = keystrokeMode
         }
 
         private enum CodingKeys: String, CodingKey {
             case sourcePointSize, pixelSize, frameRate, createdAt, cursorHiddenInVideo, overlaysInTelemetry
+            case keystrokeMode
         }
 
         init(from decoder: Decoder) throws {
@@ -76,7 +87,19 @@ nonisolated enum CursorTelemetry {
             createdAt = c.decode(.createdAt, or: Date(timeIntervalSince1970: 0))
             cursorHiddenInVideo = c.decode(.cursorHiddenInVideo, or: false)
             overlaysInTelemetry = c.decode(.overlaysInTelemetry, or: false)
+            keystrokeMode = c.decodeOptional(.keystrokeMode)
         }
+    }
+
+    /// The Show Keystrokes mode a take was recorded with.
+    enum KeystrokeMode: String, Codable, Sendable {
+        /// Key combinations and special keys; typing is kept for its timing
+        /// only.
+        case shortcutsOnly
+        /// Every key, with its typed text.
+        case allKeystrokes
+
+        var includesTyping: Bool { self == .allKeystrokes }
     }
 
     enum Button: UInt8, Codable, Sendable { case left = 0, right = 1, other = 2 }

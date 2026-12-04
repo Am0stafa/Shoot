@@ -25,6 +25,19 @@ nonisolated enum KeystrokeTimeline {
     static let commandSymbols: Set<String> = ["↩", "⇥", "⌫", "⌦", "⎋", "↑", "↓", "←", "→", "↖", "↘", "⇞", "⇟",
                                               "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"]
 
+    /// Keys recorded and shown by name rather than by the character they
+    /// type: the special keys and Space.
+    static let namedKeys: Set<String> = commandSymbols.union(["Space"])
+
+    /// Whether a press is a key combination rather than typing. ⌘ or ⌃
+    /// makes one. ⌥ alone, or with ⇧, types ordinary characters on many
+    /// layouts (⌥L is "@" on German, ⌥A is "ą" on Polish Pro, ⌥⇧- is "—"
+    /// on US), so with ⌥ only a named key counts: ⌥←, ⌥⌫, ⌥Space.
+    static func isShortcut(modifiers: UInt32, key: String) -> Bool {
+        if modifiers & (commandMask | controlMask) != 0 { return true }
+        return modifiers & optionMask != 0 && namedKeys.contains(key)
+    }
+
     static func labels(from keys: [CursorRecording.Key], shortcutsOnly: Bool) -> [Label] {
         var labels: [Label] = []
         var typing: (start: Double, last: Double, text: String)?
@@ -37,17 +50,17 @@ nonisolated enum KeystrokeTimeline {
 
         for key in keys.sorted(by: { $0.time < $1.time }) {
             let mods = key.modifiers
-            let hasCommandModifier = mods & (commandMask | controlMask | optionMask) != 0
             let name = key.characters
             guard !name.isEmpty else { continue }
-            let isSpecial = commandSymbols.contains(name)
-            if hasCommandModifier || isSpecial {
+            let isCombination = isShortcut(modifiers: mods, key: name)
+            if isCombination || commandSymbols.contains(name) {
                 flushTyping()
                 // "Shortcuts only" hides bare Return/arrow presses too.
-                if shortcutsOnly && !hasCommandModifier { continue }
+                if shortcutsOnly && !isCombination { continue }
                 labels.append(Label(start: key.time, end: key.time + hold, text: shortcutText(modifiers: mods, key: name)))
                 continue
             }
+            // Typing, including characters typed with ⌥ ("@" on German).
             guard !shortcutsOnly else { continue }
             let character = name == "Space" ? " " : name
             if var current = typing, key.time - current.last <= typingJoin {

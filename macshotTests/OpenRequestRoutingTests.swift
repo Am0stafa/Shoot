@@ -74,3 +74,70 @@ final class OpenedFileKindTests: XCTestCase {
         XCTAssertEqual(link("/Users/me/Desktop/scan.pdf"), .image, "anything else is still tried as an image, as before")
     }
 }
+
+/// Every URL macshot is asked to open goes through `OpenRoute` before any
+/// action runs, so these pin down what each request does.
+final class OpenRouteTests: XCTestCase {
+
+    private func link(_ string: String) -> URL { URL(string: string)! }
+    private func file(_ path: String) -> URL { URL(fileURLWithPath: path) }
+
+    func testALinkIsIgnoredWhenTheSettingWasNeverStored() {
+        withDefaults([URLSchemeAccess.enabledKey: nil]) {
+            // capture-fullscreen copies the whole screen without a click:
+            // a fresh install must not do it for any app or web page.
+            XCTAssertEqual(OpenRoute(url: link("macshot://capture-fullscreen")), .ignoredLink)
+            XCTAssertEqual(OpenRoute(url: link("macshot://open?file=/Users/me/Movies/take.mp4")), .ignoredLink)
+        }
+    }
+
+    func testALinkIsIgnoredWhenTheUserTurnedLinksOff() {
+        withDefaults([URLSchemeAccess.enabledKey: false]) {
+            XCTAssertEqual(OpenRoute(url: link("macshot://capture")), .ignoredLink)
+            XCTAssertEqual(OpenRoute(url: link("macshot://history")), .ignoredLink)
+        }
+    }
+
+    func testALinkRunsItsActionOnceTurnedOn() {
+        withDefaults([URLSchemeAccess.enabledKey: true]) {
+            XCTAssertEqual(OpenRoute(url: link("macshot://capture-fullscreen")), .linkAction("capture-fullscreen"))
+            XCTAssertEqual(OpenRoute(url: link("macshot://ocr-translate?target=de")), .linkAction("ocr-translate"))
+            XCTAssertEqual(OpenRoute(url: link("macshot://edit?id=1234")), .linkAction("edit"))
+        }
+    }
+
+    func testTheSwitchIgnoresTheCaseOfTheScheme() {
+        XCTAssertEqual(OpenRoute(url: link("MACSHOT://capture-fullscreen"), linksEnabled: false), .ignoredLink)
+        XCTAssertEqual(OpenRoute(url: link("Macshot://capture"), linksEnabled: true), .linkAction("capture"))
+    }
+
+    func testOpenFileLinkOpensAVideoInTheVideoEditor() {
+        XCTAssertEqual(OpenRoute(url: link("macshot://open?file=/Users/me/Movies/take.mp4"), linksEnabled: true),
+                       .file(.video, file("/Users/me/Movies/take.mp4")))
+        XCTAssertEqual(OpenRoute(url: link("macshot://open?file=/Users/me/Movies/My%20Demo.mov"), linksEnabled: true),
+                       .file(.video, file("/Users/me/Movies/My Demo.mov")))
+    }
+
+    func testOpenFileLinkOpensProjectsAndImagesInTheirEditors() {
+        XCTAssertEqual(OpenRoute(url: link("macshot://open?file=/Users/me/mockup.macshot"), linksEnabled: true),
+                       .file(.project, file("/Users/me/mockup.macshot")))
+        XCTAssertEqual(OpenRoute(url: link("macshot://open?file=/Users/me/shot.png"), linksEnabled: true),
+                       .file(.image, file("/Users/me/shot.png")))
+    }
+
+    func testAnOpenLinkWithoutAFileDoesNothing() {
+        XCTAssertEqual(OpenRoute(url: link("macshot://open"), linksEnabled: true), .unsupported)
+        XCTAssertEqual(OpenRoute(url: link("macshot://open?file="), linksEnabled: true), .unsupported)
+        XCTAssertEqual(OpenRoute(url: link("macshot:"), linksEnabled: true), .unsupported)
+    }
+
+    func testFilesFromFinderDoNotDependOnTheLinkSwitch() {
+        for enabled in [false, true] {
+            XCTAssertEqual(OpenRoute(url: file("/Users/me/Movies/take.mp4"), linksEnabled: enabled),
+                           .file(.video, file("/Users/me/Movies/take.mp4")))
+            XCTAssertEqual(OpenRoute(url: file("/Users/me/shot.png"), linksEnabled: enabled),
+                           .file(.image, file("/Users/me/shot.png")))
+            XCTAssertEqual(OpenRoute(url: file("/Users/me/notes.txt"), linksEnabled: enabled), .unsupported)
+        }
+    }
+}

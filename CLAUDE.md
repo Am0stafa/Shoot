@@ -11,7 +11,7 @@ Native macOS screenshot & annotation tool inspired by Flameshot. Built with Swif
 - **Sandbox:** Enabled (entitlements: network.client, files.user-selected.read-write, files.bookmarks.app-scope)
 - **LSUIElement:** YES (menu bar only app, no dock icon — switches to `.regular` when editor windows are open)
 - **Permissions:** Screen Recording (Info.plist has Privacy - Screen Capture Usage Description)
-- **Document types:** only the `.macshot` project type is Editor/Owner. Image and video types are Viewer at Alternate rank, so macshot appears under Open With but never becomes their default app (#546: an Editor claim made macOS 27 open every .mp4 in macshot). `InfoPlistTests` enforces this; route opened files through `OpenedFileKind`.
+- **Document types:** only the `.macshot` project type is Editor/Owner. Image and video types are Viewer at Alternate rank, so macshot appears under Open With but never becomes their default app (#546: an Editor claim made macOS 27 open every .mp4 in macshot). `InfoPlistTests` enforces this. Route every opened URL (files and macshot:// links) through `OpenRoute`, which applies the link switch and picks the editor with `OpenedFileKind`.
 - **Xcode:** File system synchronized groups — just create .swift files in `macshot/` and Xcode picks them up automatically
 
 ## Build Variants
@@ -86,7 +86,7 @@ macshot/
 │   ├── SettingsPortability.swift       # Settings export/import + the secret filter
 │   ├── PresetColorPalette.swift        # User-editable preset swatch list for the color picker
 │   ├── LanguageManager.swift           # Locale resolution + L("…") lookup
-│   ├── OpenRequestRouting.swift        # macshot:// opt-in (URLSchemeAccess) + which editor opens a file (OpenedFileKind)
+│   ├── OpenRequestRouting.swift        # OpenRoute: what an opened URL does (macshot:// opt-in via URLSchemeAccess, editor via OpenedFileKind)
 │   ├── UIFonts.swift                   # Cached monospaced system fonts (macOS 27 nil-font abort guard)
 │   ├── RelaunchHandoff.swift           # Lets a "Restart macshot" replacement pass the single-instance check
 │   ├── ScreenshotHistory.swift         # Local history in ~/Library/Application Support/

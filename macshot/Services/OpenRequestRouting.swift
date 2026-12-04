@@ -42,3 +42,53 @@ enum OpenedFileKind: Equatable {
         self = OpenedFileKind(fileURL: linkedFileURL) ?? .image
     }
 }
+
+/// What macshot does with a URL it is asked to open: a file from Finder's Open
+/// With, the Dock or `open -a`, or a macshot:// link. Every URL is routed here
+/// first, so no path can act on a link without passing the switch.
+enum OpenRoute: Equatable {
+    /// A macshot:// link while links are off.
+    case ignoredLink
+    /// A macshot:// action such as `capture` or `history`, by its name.
+    case linkAction(String)
+    /// A file to open in the editor for its kind: from Finder, or named by
+    /// `macshot://open?file=`.
+    case file(OpenedFileKind, URL)
+    /// Nothing to do: a file type macshot doesn't open, or a link without an
+    /// action or a file.
+    case unsupported
+
+    static let linkScheme = "macshot"
+
+    init(url: URL, linksEnabled: Bool = URLSchemeAccess.isEnabled) {
+        // URL schemes are case-insensitive, so MACSHOT:// is a link too and
+        // meets the same switch.
+        guard url.scheme?.lowercased() == Self.linkScheme else {
+            if let kind = OpenedFileKind(fileURL: url) {
+                self = .file(kind, url)
+            } else {
+                self = .unsupported
+            }
+            return
+        }
+        guard linksEnabled else {
+            self = .ignoredLink
+            return
+        }
+        guard let action = url.host, !action.isEmpty else {
+            self = .unsupported
+            return
+        }
+        guard action == "open" else {
+            self = .linkAction(action)
+            return
+        }
+        guard let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "file" })?.value, !path.isEmpty else {
+            self = .unsupported
+            return
+        }
+        let fileURL = URL(fileURLWithPath: path)
+        self = .file(OpenedFileKind(linkedFileURL: fileURL), fileURL)
+    }
+}

@@ -2743,12 +2743,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     private func handleOpenURLs(_ urls: [URL]) {
         for url in urls {
-            if url.scheme == "macshot" {
-                guard URLSchemeAccess.isEnabled else {
-                    noteIgnoredURLSchemeRequest()
-                    continue
-                }
-                if Self.screenCaptureURLActions.contains(url.host ?? "") {
+            switch OpenRoute(url: url) {
+            case .ignoredLink:
+                noteIgnoredURLSchemeRequest()
+            case .linkAction(let action):
+                if Self.screenCaptureURLActions.contains(action) {
                     if !isReadyForScreenCapture,
                        PermissionOnboardingController.hasScreenRecordingPermission() {
                         markScreenCaptureReady()
@@ -2764,13 +2763,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                     }
                 }
                 handleURLSchemeAction(url)
-                continue
-            }
-            switch OpenedFileKind(fileURL: url) {
-            case .project?: openProjectFile(url: url)
-            case .image?: openImageFile(url: url)
-            case .video?: openVideoFile(url: url)
-            case nil: break
+            case .file(let kind, let fileURL):
+                switch kind {
+                case .project: openProjectFile(url: fileURL)
+                case .image: openImageFile(url: fileURL)
+                case .video: openVideoFile(url: fileURL)
+                }
+            case .unsupported:
+                break
             }
         }
     }
@@ -2816,16 +2816,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         case "settings":            openSettings()
         case "stop-recording":      stopRecording()
         case "capture-last":        captureLastArea()
-        case "open":
-            if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-               let path = components.queryItems?.first(where: { $0.name == "file" })?.value {
-                let fileURL = URL(fileURLWithPath: path)
-                switch OpenedFileKind(linkedFileURL: fileURL) {
-                case .project: openProjectFile(url: fileURL)
-                case .video: openVideoFile(url: fileURL)
-                case .image: openImageFile(url: fileURL)
-                }
-            }
+        // `open?file=` never gets here: OpenRoute turns it into a file to open.
         case "edit":
             if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
                let id = components.queryItems?.first(where: { $0.name == "id" })?.value {

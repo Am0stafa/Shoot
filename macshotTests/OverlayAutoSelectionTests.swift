@@ -239,6 +239,31 @@ final class OverlayAutoSelectionTests: XCTestCase {
         drainMainQueue()
         XCTAssertEqual(controller.selectionRect, next, "a stale result must not dismiss the next capture")
     }
+
+    // MARK: - Recording setup on the live screen (#206)
+
+    /// Setting up a take used to keep the frozen capture on screen, so a
+    /// playing video looked paused until the recording started.
+    func testRecordingSetupShowsTheLiveScreenNotTheFrozenCapture() throws {
+        try XCTSkipIf(NSScreen.main == nil, "no main screen in this environment")
+        try withDefaults(["recordMicAudio": false, "recordWebcam": false,
+                          "recordMouseHighlight": false, "recordKeystroke": false]) {
+            let controller = try pooledController()
+            defer { controller.tearDown() }
+            XCTAssertFalse(controller.showsLiveScreen, "a screenshot session shows the frozen capture")
+
+            controller.applySelection(NSRect(x: 10, y: 10, width: 40, height: 30))
+            controller.enterRecordingMode()
+            XCTAssertTrue(controller.showsLiveScreen,
+                          "recording setup must clear the frozen capture and let the live screen through")
+
+            // The pooled panel serves the next capture with its screenshot again.
+            controller.dismiss()
+            let image = ImageProbe.quadrantImage(width: 64, height: 48)
+            controller.setScreenshot(try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil)))
+            XCTAssertFalse(controller.showsLiveScreen)
+        }
+    }
 }
 
 /// Counts the delegate calls the auto-selection tests care about.

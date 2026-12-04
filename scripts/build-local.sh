@@ -394,32 +394,60 @@ mark_installed_dsyms() {
 }
 
 # ── Locks ─────────────────────────────────────────────────────────────────────
-# mkdir is atomic, so a folder is the lock; it records its holder's pid. A
-# lock whose holder is no longer a build-local.sh process is taken over.
+# A lock is a symbolic link whose target is its holder's pid. ln creates it
+# and names the holder in one step, and fails when it exists, so a lock never
+# exists without its holder and two runs can't both take a free one. A lock
+# whose holder is no longer a build-local.sh process is taken over, by one
+# run only: the takeover holds a second lock, <lock>.takeover, and removes
+# the lock only if it still names the holder that is gone.
 held_locks=()
 
-acquire_lock() { # <lock folder> <what it guards, for the message>
+is_build_local_process() { # <pid>
+  [[ $1 =~ ^[0-9]+$ ]] && grep -q build-local <<<"$(ps -p "$1" -o command= 2>/dev/null)"
+}
+
+acquire_lock() { # <lock> <what it guards, for the messages>
   local lock=$1 holder
-  if ! mkdir "$lock" 2>/dev/null; then
-    holder=$(cat "$lock/pid" 2>/dev/null || true)
-    if [[ -n $holder ]] && grep -q build-local <<<"$(ps -p "$holder" -o command= 2>/dev/null)"; then
-      echo "Another scripts/build-local.sh (pid $holder) is using $2. Wait for it to finish." >&2
-      return 1
-    fi
-    rm -rf "${lock:?}"
-    if ! mkdir "$lock" 2>/dev/null; then
-      echo "Could not lock $2 ($lock)." >&2
-      return 1
-    fi
+  if [[ -d $lock && ! -L $lock ]]; then
+    # An earlier version's lock folder: ln would put the link inside it.
+    echo "$lock is a folder, not a lock; remove it if no scripts/build-local.sh is running." >&2
+    return 1
   fi
-  echo "$$" > "$lock/pid"
+  if ln -sn "$$" "$lock" 2>/dev/null; then
+    held_locks+=("$lock")
+    return 0
+  fi
+  holder=$(readlink "$lock" 2>/dev/null || true)
+  if is_build_local_process "$holder"; then
+    echo "Another scripts/build-local.sh (pid $holder) is using $2. Wait for it to finish." >&2
+    return 1
+  fi
+  if ! take_over_lock "$lock" "$holder"; then
+    echo "Could not lock $2 ($lock): another scripts/build-local.sh took it first." >&2
+    return 1
+  fi
   held_locks+=("$lock")
+}
+
+take_over_lock() { # <lock> <the holder it named, no longer running>
+  local lock=$1 guard="$1.takeover" taken=0
+  if ! ln -sn "$$" "$guard" 2>/dev/null; then
+    # Another run is taking it over, which takes milliseconds, unless the
+    # guard is over a minute old: left by a run that died meanwhile.
+    if [[ -z $(find "$guard" -prune -mmin +1 2>/dev/null) ]]; then return 1; fi
+    rm -f "$guard"
+    ln -sn "$$" "$guard" 2>/dev/null || return 1
+  fi
+  if [[ $(readlink "$lock" 2>/dev/null || true) == "$2" ]]; then rm -f "$lock"; fi
+  if ln -sn "$$" "$lock" 2>/dev/null; then taken=1; fi
+  rm -f "$guard"
+  (( taken ))
 }
 
 release_locks() {
   local lock
   for lock in ${held_locks[@]+"${held_locks[@]}"}; do
-    if [[ $(cat "$lock/pid" 2>/dev/null) == "$$" ]]; then rm -rf "${lock:?}"; fi
+    if [[ $(readlink "$lock" 2>/dev/null) == "$$" ]]; then rm -f "$lock"; fi
   done
   held_locks=()
 }

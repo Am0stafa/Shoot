@@ -397,27 +397,86 @@ test_verify_bundle_architectures() {
 
 # ── Locks ─────────────────────────────────────────────────────────────────────
 test_locks() {
-  local lock="$scratch/locks/build.lock" other="$scratch/locks/other.lock" dead
+  local lock="$scratch/locks/build.lock" other="$scratch/locks/other.lock" dead output
   mkdir -p "$scratch/locks"
   held_locks=()
   check "a free lock is taken" acquire_lock "$lock" "build/local"
-  check_equal "the lock records this run" "$$" "$(cat "$lock/pid")"
-  if acquire_lock "$lock" "build/local" 2>/dev/null; then fail "a lock held by a live run is taken twice"; else pass; fi
+  check_equal "the lock names this run" "$$" "$(readlink "$lock")"
+  if output=$(acquire_lock "$lock" "build/local" 2>&1); then fail "a lock held by a live run is taken twice"; else pass; fi
+  check_contains "the run holding it is named" "(pid $$) is using build/local" "$output"
   release_locks
-  check "release removes the lock" test ! -e "$lock"
+  check "release removes the lock" test ! -L "$lock"
 
   ( exit 0 ) & dead=$!
   wait "$dead"
-  mkdir "$lock" && echo "$dead" > "$lock/pid"
+  ln -s "$dead" "$lock"
   check "a lock left by a run that died is taken over" acquire_lock "$lock" "build/local"
+  check_equal "and then names this run" "$$" "$(readlink "$lock")"
+  check "the takeover leaves no guard behind" test ! -L "$lock.takeover"
   release_locks
-  mkdir "$lock" && echo 1 > "$lock/pid"
+  ln -s 1 "$lock"
   check "a lock whose pid now belongs to another program is taken over" acquire_lock "$lock" "build/local"
   release_locks
 
-  mkdir "$other" && echo 1 > "$other/pid"
+  # Another run found the same stale lock and is taking it over.
+  ln -s "$dead" "$lock"
+  ln -s 1 "$lock.takeover"
+  if output=$(acquire_lock "$lock" "build/local" 2>&1); then fail "a lock is taken over during another takeover"; else pass; fi
+  check_contains "says another run took it" "took it first" "$output"
+  check_equal "the stale lock is left to that takeover" "$dead" "$(readlink "$lock")"
+  # A guard left behind by a run that died during its takeover expires.
+  touch -h -t 202601010000 "$lock.takeover"
+  check "a takeover guard over a minute old doesn't block" acquire_lock "$lock" "build/local"
+  check "and is removed" test ! -L "$lock.takeover"
   release_locks
-  check "release leaves other runs' locks alone" test -d "$other"
+
+  # A run that took the lock while this one was deciding keeps it.
+  ln -s "$$" "$lock"
+  if take_over_lock "$lock" "$dead"; then fail "a takeover replaces a lock taken meanwhile"; else pass; fi
+  check_equal "the lock still names the run that took it" "$$" "$(readlink "$lock")"
+  rm -f "$lock"
+
+  # ln would put the link inside a folder and seem to succeed.
+  mkdir "$lock"
+  if output=$(acquire_lock "$lock" "build/local" 2>&1); then fail "a folder at the lock path counts as a free lock"; else pass; fi
+  check_contains "a folder at the lock path is reported" "is a folder, not a lock" "$output"
+  check_equal "nothing is put inside it" "" "$(ls -A "$lock")"
+  rmdir "$lock"
+
+  ln -s 1 "$other"
+  held_locks=("$other")
+  release_locks
+  check "release leaves other runs' locks alone" test -L "$other"
+}
+
+# Eight runs find the same stale lock at once. Each records whether it got
+# the lock; the one that did holds it until all have tried.
+test_locks_under_contention() {
+  local lock="$scratch/locks/contended.lock" results="$scratch/locks/results" dead n
+  mkdir -p "$scratch/locks"
+  : > "$results"
+  ( exit 0 ) & dead=$!
+  wait "$dead"
+  ln -s "$dead" "$lock"
+  for n in 1 2 3 4 5 6 7 8; do
+    (
+      held_locks=()
+      if acquire_lock "$lock" "build/local" 2>/dev/null; then
+        echo won >> "$results"
+        for _ in $(seq 300); do
+          if (( $(grep -c . "$results") >= 8 )); then break; fi
+          command sleep 0.1
+        done
+        release_locks
+      else
+        echo lost >> "$results"
+      fi
+    ) &
+  done
+  wait
+  check_equal "one of eight runs taking over a stale lock at once gets it" 1 "$(grep -c won "$results" || true)"
+  check_equal "the other seven are turned away" 7 "$(grep -c lost "$results" || true)"
+  check "the run that got it released it" test ! -L "$lock"
 }
 
 # ── Running copies, quitting and installing ───────────────────────────────────

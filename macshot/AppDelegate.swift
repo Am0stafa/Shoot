@@ -216,6 +216,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// Transient toast for failures that would otherwise be invisible — a save
     /// that couldn't be written, a recording that produced no file.
     private var errorToastController: UploadToastController?
+    /// Who gets that toast next: a failure at once, a notice once it's free.
+    private var failureToastQueue = FailureToastQueue()
     private var recordingEngine: RecordingEngine?
     private var terminatingAfterRecording = false
     private let terminationCoordinator = ApplicationTerminationCoordinator()
@@ -949,6 +951,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     private func rebuildStatusBarMenu() {
+        statusMenuRefusedHotkeys = HotkeyManager.shared.failedSlots
         let menu = NSMenu()
         menu.autoenablesItems = false
 
@@ -1104,7 +1107,38 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     // MARK: - Hotkey
 
+    /// Refused shortcuts already reported, so re-registering doesn't repeat it.
+    private var hotkeyFailureReporter = HotkeyFailureReporter()
+
+    /// The refused slots the status menu was last built with.
+    private var statusMenuRefusedHotkeys: Set<HotkeyManager.HotkeySlot> = []
+
+    /// A chord macOS refused never fires: keep it out of the status menu, mark
+    /// it in Settings if that's open, and say so once. HotkeyManager calls
+    /// this whenever registration takes effect, including when Settings
+    /// resumes the hotkeys after recording a shortcut, so a menu rebuilt while
+    /// they were suspended is brought up to date too.
+    private func hotkeysDidRegister() {
+        let hotkeys = HotkeyManager.shared
+        guard !hotkeys.isSuspended else { return }
+        if hotkeys.failedSlots != statusMenuRefusedHotkeys, statusItem != nil {
+            rebuildStatusBarMenu()
+        }
+        settingsController?.refreshHotkeyFields()
+        let refused = hotkeyFailureReporter.slotsToReport(failed: hotkeys.failedSlots)
+        if !refused.isEmpty {
+            showNoticeToast {
+                // Worded when it goes up: a shortcut fixed while it waited
+                // behind a failure toast is left out.
+                let stillRefused = refused.filter { HotkeyManager.shared.failedSlots.contains($0) }
+                return stillRefused.isEmpty ? nil : HotkeyManager.failureMessage(for: stillRefused)
+            }
+        }
+    }
+
     private func registerHotkey() {
+        // Also called after resume(), which Settings triggers without coming here.
+        HotkeyManager.shared.onDidRegister = { [weak self] in self?.hotkeysDidRegister() }
         // Stamp entry time at the very FIRST instruction of each callback so
         // any runloop wake-up cost before startCapture is attributed.
         let stamp: () -> Void = { [weak self] in
@@ -2141,7 +2175,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         textView.drawsBackground = true
         textView.backgroundColor = .textBackgroundColor
         textView.textColor = .textColor
-        textView.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        textView.font = UIFonts.monospaced(ofSize: 12, weight: .regular)
         textView.string = report
         textView.minSize = NSSize(width: 0, height: scrollView.contentSize.height)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -2213,15 +2247,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         controller.onPin = { [weak self, weak controller] in
             guard let self = self, let controller = controller else { return }
-            let image = controller.image
-            let data = controller.annotationData
-            ScreenshotHistory.shared.add(
-                image: image,
-                rawImage: data?.rawImage,
-                annotations: data?.annotations,
-                editState: data?.editState
-            )
-            self.showPin(image: image)
+            self.recordThumbnailInHistory(controller)
+            self.showPin(image: controller.image)
         }
         controller.onEdit = { [weak self, weak controller] in
             guard let controller else { return }
@@ -2266,19 +2293,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         #if !OFFLINE
         controller.onUpload = { [weak self, weak controller] in
             guard let self = self, let controller = controller else { return }
-            let image = controller.image
-            let data = controller.annotationData
-            ScreenshotHistory.shared.add(
-                image: image,
-                rawImage: data?.rawImage,
-                annotations: data?.annotations,
-                editState: data?.editState
-            )
-            self.showUploadProgress(image: image)
+            self.recordThumbnailInHistory(controller)
+            self.showUploadProgress(image: controller.image)
         }
         #endif
-        controller.onTransform = { transformed in
-            if let id = historyEntryID {
+        controller.onTransform = { [weak controller] transformed in
+            if let id = controller?.historyEntryID ?? historyEntryID {
                 ScreenshotHistory.shared.updateEntry(id: id, compositedImage: transformed, rawImage: nil, annotations: nil)
             }
         }
@@ -2286,8 +2306,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             guard let image = controller?.image else { return }
             self?.runOCR(on: image)
         }
-        controller.onDelete = {
-            if let id = historyEntryID {
+        controller.onDelete = { [weak controller] in
+            // The card's current entry: Pin, Upload or an editor save may
+            // have given it one since it was shown.
+            if let id = controller?.historyEntryID ?? historyEntryID {
                 ScreenshotHistory.shared.removeEntry(id: id)
             }
         }
@@ -2424,6 +2446,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         corner.isLeft ? frame.minX + padding : frame.maxX - width - padding
     }
 
+    /// Pin and Upload keep what they act on in history, under the card's own
+    /// entry while it has one, so rotating or deleting the card later acts on
+    /// the right entry.
+    private func recordThumbnailInHistory(_ controller: FloatingThumbnailController) {
+        controller.historyEntryID = ScreenshotHistory.shared.previewEntryID(
+            existing: controller.historyEntryID, image: controller.image, annotationData: controller.annotationData)
+    }
+
     /// Update a floating thumbnail's image if it matches the given history entry.
     func refreshThumbnail(for entryID: String, image: NSImage, annotationData: CaptureAnnotationData? = nil) {
         for tc in thumbnailControllers where tc.historyEntryID == entryID {
@@ -2510,14 +2540,37 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// Reports a failure the user needs to know about. Losing a capture without
     /// any indication is worse than any error message.
     func showFailureToast(_ message: String) {
-        errorToastController?.dismiss()
+        failureToastQueue.postFailure()
+        putUpFailureToast(message)
+    }
+
+    /// Tells the user something that lost nothing: a link that was ignored, a
+    /// shortcut macOS refused. It never covers a failure toast; it waits until
+    /// that one is gone and is worded then (nil: nothing left to say).
+    func showNoticeToast(_ notice: @escaping () -> String?) {
+        guard let text = failureToastQueue.postNotice(notice) else { return }
+        putUpFailureToast(text)
+    }
+
+    private func putUpFailureToast(_ message: String) {
+        if let replaced = errorToastController {
+            // Replaced, not gone: the queue already knows what shows next.
+            replaced.onDismiss = nil
+            replaced.dismiss()
+        }
         let toast = UploadToastController()
         errorToastController = toast
-        toast.onDismiss = { [weak self] in
-            self?.errorToastController = nil
+        toast.onDismiss = { [weak self, weak toast] in
+            guard let self, let toast, self.errorToastController === toast else { return }
+            self.errorToastController = nil
+            if let next = self.failureToastQueue.toastDidGoAway() {
+                self.putUpFailureToast(next)
+            }
         }
         toast.show(status: message)
         toast.showError(message: message, asUploadFailure: false)
+        // No screen to show it on: count it as gone, or notices would wait forever.
+        if !toast.isOnScreen { toast.dismiss() }
     }
 
     func showPin(image: NSImage) {
@@ -2803,13 +2856,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     private func handleOpenURLs(_ urls: [URL]) {
-        let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "tiff", "tif", "bmp", "gif", "heic", "heif", "webp", "icns"]
-        let videoExtensions: Set<String> = ["mp4", "mov", "m4v"]
         for url in urls {
-            if url.scheme == "macshot" {
-                let urlSchemeEnabled = UserDefaults.standard.object(forKey: "urlSchemeEnabled") as? Bool ?? true
-                guard urlSchemeEnabled else { continue }
-                if Self.screenCaptureURLActions.contains(url.host ?? "") {
+            switch OpenRoute(url: url) {
+            case .ignoredLink:
+                noteIgnoredURLSchemeRequest()
+            case .linkAction(let action):
+                if Self.screenCaptureURLActions.contains(action) {
                     if !isReadyForScreenCapture,
                        PermissionOnboardingController.hasScreenRecordingPermission() {
                         markScreenCaptureReady()
@@ -2825,19 +2877,29 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                     }
                 }
                 handleURLSchemeAction(url)
-                continue
+            case .file(let kind, let fileURL):
+                switch kind {
+                case .project: openProjectFile(url: fileURL)
+                case .image: openImageFile(url: fileURL)
+                case .video: openVideoFile(url: fileURL)
+                }
+            case .unsupported:
+                break
             }
-            let ext = url.pathExtension.lowercased()
-            // GIFs can be opened in either the image editor or the video
-            // editor. Default to image editor (matches prior behavior) — users
-            // wanting to trim a GIF use "Open Video..." explicitly.
-            if ext == MacshotProjectFile.fileExtension {
-                openProjectFile(url: url)
-            } else if imageExtensions.contains(ext) {
-                openImageFile(url: url)
-            } else if videoExtensions.contains(ext) {
-                openVideoFile(url: url)
-            }
+        }
+    }
+
+    /// macshot:// links used to be on by default, so a Raycast or Alfred
+    /// command that stops working after the update needs a word. Once per
+    /// launch: a page that keeps opening links mustn't keep showing it.
+    private var didNoteIgnoredURLSchemeRequest = false
+
+    private func noteIgnoredURLSchemeRequest() {
+        guard !didNoteIgnoredURLSchemeRequest else { return }
+        didNoteIgnoredURLSchemeRequest = true
+        showNoticeToast {
+            URLSchemeAccess.isEnabled ? nil
+                : L("macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them.")
         }
     }
 
@@ -2868,16 +2930,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         case "settings":            openSettings()
         case "stop-recording":      stopRecording()
         case "capture-last":        captureLastArea()
-        case "open":
-            if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-               let path = components.queryItems?.first(where: { $0.name == "file" })?.value {
-                let fileURL = URL(fileURLWithPath: path)
-                if MacshotProjectFile.isProjectURL(fileURL) {
-                    openProjectFile(url: fileURL)
-                } else {
-                    openImageFile(url: fileURL)
-                }
-            }
+        // `open?file=` never gets here: OpenRoute turns it into a file to open.
         case "edit":
             if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
                let id = components.queryItems?.first(where: { $0.name == "id" })?.value {
@@ -3957,7 +4010,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             saveImageToConfiguredFolder(image, copyPathToClipboard: delivery.copyPath)
         }
         playCopySound()
-        showFloatingThumbnail(image: image)
+        showFloatingThumbnail(image: image, historyEntryID: entryID)
 
         if UserDefaults.standard.bool(forKey: "quickCaptureOpenEditor") {
             DetachedEditorWindowController.open(image: image, historyEntryID: entryID, disableBeautify: true)

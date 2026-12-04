@@ -936,3 +936,11 @@
 "Open Login Items" = "Open Login Items";
 "Launch at login failed: %@" = "Launch at login failed: %@";
 "macshot isn't in Login Items, so it won't open at login." = "macshot isn't in Login Items, so it won't open at login.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS refused this shortcut. Choose one with ⌘ or ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them.";
+"Open a video file in the video editor" = "Open a video file in the video editor";
+"macOS refused this shortcut. Choose a different one." = "macOS refused this shortcut. Choose a different one.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts.";

@@ -937,3 +937,11 @@
 "Open Login Items" = "Відкрити «Елементи входу»";
 "Launch at login failed: %@" = "Не вдалося налаштувати запуск під час входу: %@";
 "macshot isn't in Login Items, so it won't open at login." = "macshot немає в розділі «Елементи входу», тому він не відкриватиметься під час входу.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS відхилила це скорочення. Оберіть скорочення з ⌘ або ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS відхилила скорочення для %@. Оберіть скорочення з ⌘ або ⌃ у розділі «Налаштування › Скорочення».";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Дозволяє іншим програмам і вебсторінкам, яким ви це дозволите, запускати захоплення та запис за допомогою цих посилань. Залиште вимкненим, якщо не користуєтеся ними.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Посилання macshot:// вимкнено, тому це посилання проігноровано. Щоб користуватися ними, увімкніть їх у розділі «Налаштування › Загальні».";
+"Open a video file in the video editor" = "Відкрити відеофайл у відеоредакторі";
+"macOS refused this shortcut. Choose a different one." = "macOS відхилила це скорочення. Оберіть інше.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS відхилила скорочення для %@. Оберіть інше у розділі «Налаштування › Скорочення».";

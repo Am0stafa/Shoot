@@ -939,3 +939,11 @@
 "Open Login Items" = "Obrir els ítems d'inici de sessió";
 "Launch at login failed: %@" = "No s'ha pogut canviar l'inici en iniciar sessió: %@";
 "macshot isn't in Login Items, so it won't open at login." = "macshot no és als ítems d'inici de sessió, així que no s'obrirà en iniciar sessió.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS ha rebutjat aquesta drecera. Trieu-ne una amb ⌘ o ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS ha rebutjat la drecera de %@. Trieu-ne una amb ⌘ o ⌃ a Configuració › Dreceres.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Permet que altres apps, i les pàgines web que autoritzeu, iniciïn captures i gravacions amb aquests enllaços. Deixeu-ho desactivat si no els feu servir.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Els enllaços macshot:// estan desactivats, així que s'ha ignorat aquest. Activeu-los a Configuració › General per fer-los servir.";
+"Open a video file in the video editor" = "Obrir un fitxer de vídeo a l'editor de vídeo";
+"macOS refused this shortcut. Choose a different one." = "macOS ha rebutjat aquesta drecera. Trieu-ne una altra.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS ha rebutjat la drecera de %@. Trieu-ne una altra a Configuració › Dreceres.";

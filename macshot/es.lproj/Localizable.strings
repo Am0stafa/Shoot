@@ -937,3 +937,11 @@
 "Open Login Items" = "Abrir Ítems de inicio de sesión";
 "Launch at login failed: %@" = "No se pudo cambiar «Abrir al iniciar sesión»: %@";
 "macshot isn't in Login Items, so it won't open at login." = "macshot no está en Ítems de inicio de sesión, así que no se abrirá al iniciar sesión.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS ha rechazado este atajo. Elige uno con ⌘ o ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS ha rechazado el atajo de %@. Elige uno con ⌘ o ⌃ en Ajustes › Atajos.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Permite que otras apps, y las páginas web que autorices, inicien capturas y grabaciones con estos enlaces. Déjalo desactivado si no los usas.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Los enlaces macshot:// están desactivados, así que se ignoró este. Actívalos en Ajustes › General para usarlos.";
+"Open a video file in the video editor" = "Abrir un archivo de video en el editor de video";
+"macOS refused this shortcut. Choose a different one." = "macOS ha rechazado este atajo. Elige otro.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS ha rechazado el atajo de %@. Elige otro en Ajustes › Atajos.";

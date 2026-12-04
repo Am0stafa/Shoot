@@ -937,3 +937,11 @@
 "Open Login Items" = "Открыть «Объекты входа»";
 "Launch at login failed: %@" = "Не удалось настроить запуск при входе: %@";
 "macshot isn't in Login Items, so it won't open at login." = "macshot нет в разделе «Объекты входа», поэтому он не откроется при входе.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS отклонила это сочетание клавиш. Выберите сочетание с ⌘ или ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS отклонила сочетание клавиш для %@. Выберите сочетание с ⌘ или ⌃ в разделе «Настройки › Быстрые клавиши».";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Позволяет другим приложениям и веб-страницам, которым вы это разрешите, запускать захват и запись с помощью этих ссылок. Оставьте выключенным, если не пользуетесь ими.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Ссылки macshot:// выключены, поэтому эта ссылка проигнорирована. Чтобы пользоваться ими, включите их в разделе «Настройки › Основные».";
+"Open a video file in the video editor" = "Открыть видеофайл в видеоредакторе";
+"macOS refused this shortcut. Choose a different one." = "macOS отклонила это сочетание клавиш. Выберите другое.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS отклонила сочетание клавиш для %@. Выберите другое в разделе «Настройки › Быстрые клавиши».";

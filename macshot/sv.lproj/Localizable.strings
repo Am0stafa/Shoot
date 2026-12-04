@@ -933,3 +933,11 @@
 "Open Login Items" = "Öppna Inloggningsobjekt";
 "Launch at login failed: %@" = "Start vid inloggning misslyckades: %@";
 "macshot isn't in Login Items, so it won't open at login." = "macshot finns inte under Inloggningsobjekt, så det öppnas inte vid inloggning.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS nekade den här genvägen. Välj en med ⌘ eller ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS nekade genvägen för %@. Välj en med ⌘ eller ⌃ under Inställningar › Genvägar.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Låter andra appar, och webbsidor du tillåter, starta fångster och inspelningar med de här länkarna. Låt det vara avstängt om du inte använder dem.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot://-länkar är avstängda, så den här ignorerades. Slå på dem under Inställningar › Allmänt för att använda dem.";
+"Open a video file in the video editor" = "Öppna en videofil i videoredigeraren";
+"macOS refused this shortcut. Choose a different one." = "macOS nekade den här genvägen. Välj en annan.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS nekade genvägen för %@. Välj en annan under Inställningar › Genvägar.";

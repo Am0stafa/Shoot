@@ -937,3 +937,11 @@
 "Open Login Items" = "Buka Item Log Masuk";
 "Launch at login failed: %@" = "Lancar semasa log masuk gagal: %@";
 "macshot isn't in Login Items, so it won't open at login." = "macshot tiada dalam Item Log Masuk, jadi ia tidak akan dibuka semasa log masuk.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS menolak pintasan ini. Pilih pintasan dengan ⌘ atau ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS menolak pintasan untuk %@. Pilih pintasan dengan ⌘ atau ⌃ dalam Tetapan › Pintasan.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Membenarkan apl lain, dan halaman web yang anda benarkan, memulakan tangkapan dan rakaman dengan pautan ini. Biarkan dimatikan melainkan anda menggunakannya.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Pautan macshot:// dimatikan, jadi pautan ini diabaikan. Hidupkan dalam Tetapan › Umum untuk menggunakannya.";
+"Open a video file in the video editor" = "Buka fail video dalam editor video";
+"macOS refused this shortcut. Choose a different one." = "macOS menolak pintasan ini. Pilih pintasan lain.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS menolak pintasan untuk %@. Pilih pintasan lain dalam Tetapan › Pintasan.";

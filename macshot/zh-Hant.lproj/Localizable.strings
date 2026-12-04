@@ -937,3 +937,11 @@
 "Open Login Items" = "開啟登入項目";
 "Launch at login failed: %@" = "登入時啟動失敗：%@";
 "macshot isn't in Login Items, so it won't open at login." = "macshot 不在「登入項目」中，因此不會在登入時開啟。";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS 拒絕了此快捷鍵。請選擇包含 ⌘ 或 ⌃ 的快捷鍵。";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS 拒絕了「%@」的快捷鍵。請在「設定 › 快捷鍵」中選擇包含 ⌘ 或 ⌃ 的快捷鍵。";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "允許其他應用程式以及你允許的網頁透過這些連結開始擷取與錄製。如果不使用，請保持關閉。";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot:// 連結已關閉，因此已忽略此連結。如需使用，請在「設定 › 一般」中開啟。";
+"Open a video file in the video editor" = "在影片編輯器中開啟影片檔案";
+"macOS refused this shortcut. Choose a different one." = "macOS 拒絕了此快捷鍵。請選擇其他快捷鍵。";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS 拒絕了「%@」的快捷鍵。請在「設定 › 快捷鍵」中選擇其他快捷鍵。";

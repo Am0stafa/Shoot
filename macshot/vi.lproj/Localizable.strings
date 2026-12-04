@@ -935,3 +935,11 @@
 "Open Login Items" = "Mở Mục đăng nhập";
 "Launch at login failed: %@" = "Khởi chạy khi đăng nhập thất bại: %@";
 "macshot isn't in Login Items, so it won't open at login." = "macshot không có trong Mục đăng nhập nên sẽ không mở khi đăng nhập.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS đã từ chối phím tắt này. Hãy chọn phím tắt có ⌘ hoặc ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS đã từ chối phím tắt cho %@. Hãy chọn phím tắt có ⌘ hoặc ⌃ trong Cài đặt › Phím tắt.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Cho phép các ứng dụng khác và các website bạn cho phép bắt đầu chụp và quay bằng các liên kết này. Hãy để tắt nếu bạn không dùng chúng.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Liên kết macshot:// đang tắt nên liên kết này đã bị bỏ qua. Hãy bật chúng trong Cài đặt để sử dụng.";
+"Open a video file in the video editor" = "Mở tệp video trong trình chỉnh sửa video";
+"macOS refused this shortcut. Choose a different one." = "macOS đã từ chối phím tắt này. Hãy chọn phím tắt khác.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS đã từ chối phím tắt cho %@. Hãy chọn phím tắt khác trong Cài đặt › Phím tắt.";

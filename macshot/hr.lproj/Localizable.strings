@@ -937,3 +937,11 @@
 "Open Login Items" = "Otvori stavke prijave";
 "Launch at login failed: %@" = "Pokretanje pri prijavi nije uspjelo: %@";
 "macshot isn't in Login Items, so it won't open at login." = "macshot nije u stavkama prijave pa se neće otvarati pri prijavi.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS je odbio ovaj prečac. Odaberite prečac s ⌘ ili ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS je odbio prečac za %@. Odaberite prečac s ⌘ ili ⌃ (Postavke › Prečaci).";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Omogućuje drugim aplikacijama i web-stranicama kojima to dopustite da putem ovih poveznica pokreću snimanje zaslona i videa. Ostavite isključeno ako ih ne koristite.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Poveznice macshot:// su isključene pa je ova zanemarena. Uključite ih (Postavke › Općenito) da biste ih koristili.";
+"Open a video file in the video editor" = "Otvori videodatoteku u uređivaču videa";
+"macOS refused this shortcut. Choose a different one." = "macOS je odbio ovaj prečac. Odaberite drugi.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS je odbio prečac za %@. Odaberite drugi (Postavke › Prečaci).";

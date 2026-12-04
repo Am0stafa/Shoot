@@ -3820,7 +3820,7 @@ class OverlayView: NSView {
         // on the canvas to move with it and be part of the undo snapshot.
         commitTextFieldIfNeeded()
         guard let original = screenshotImage,
-            let cgImage = original.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            let cgImage = original.backingCGImage
         else { return }
 
         // Save state for undo
@@ -3877,7 +3877,7 @@ class OverlayView: NSView {
     func flipImageVertically() {
         commitTextFieldIfNeeded()
         guard let original = screenshotImage,
-            let cgImage = original.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            let cgImage = original.backingCGImage
         else { return }
 
         let prevImage = original.copy() as! NSImage
@@ -3972,7 +3972,7 @@ class OverlayView: NSView {
     /// Only runs the expensive pixel scan when add-capture stamps are present.
     func expandCanvasToFitAnnotations() {
         guard isEditorMode, let original = screenshotImage,
-              let oldCG = original.cgImage(forProposedRect: nil, context: nil, hints: nil)
+              let oldCG = original.backingCGImage
         else { return }
 
         // Only resize canvas when there are add-capture image stamps that might be outside bounds.
@@ -4006,18 +4006,27 @@ class OverlayView: NSView {
             maxY = max(maxY, r.maxY)
         }
 
-        let targetRect = NSRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
-
         // If canvas already matches, nothing to do
         if abs(minX) < 1 && abs(minY) < 1
             && abs(maxX - selectionRect.width) < 1 && abs(maxY - selectionRect.height) < 1 {
             return
         }
 
-        let newPtW = targetRect.width
-        let newPtH = targetRect.height
-        let newPxW = max(1, Int(newPtW * scale))
-        let newPxH = max(1, Int(newPtH * scale))
+        // Grow (or shrink) by whole pixels. Annotation bounds are fractional:
+        // an edge between pixels shifted the old image by part of a pixel,
+        // resampling every pixel of it, and truncating the size dropped a
+        // column. The tolerance keeps float noise on edges already on the
+        // grid from adding an empty one.
+        let tolerance: CGFloat = 1e-6
+        let pxMinX = (minX * scale + tolerance).rounded(.down)
+        let pxMinY = (minY * scale + tolerance).rounded(.down)
+        let pxMaxX = (maxX * scale - tolerance).rounded(.up)
+        let pxMaxY = (maxY * scale - tolerance).rounded(.up)
+        let newPxW = max(1, Int(pxMaxX - pxMinX))
+        let newPxH = max(1, Int(pxMaxY - pxMinY))
+        let newPtW = CGFloat(newPxW) / scale
+        let newPtH = CGFloat(newPxH) / scale
+        let targetRect = NSRect(x: pxMinX / scale, y: pxMinY / scale, width: newPtW, height: newPtH)
 
         let cs = oldCG.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
         guard let ctx = CGContext(
@@ -4026,10 +4035,10 @@ class OverlayView: NSView {
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return }
 
-        // Draw old image offset so that targetRect.origin maps to (0,0)
-        let drawX = -targetRect.origin.x * scale
-        let drawY = -targetRect.origin.y * scale
-        ctx.draw(oldCG, in: CGRect(x: drawX, y: drawY, width: CGFloat(oldCG.width), height: CGFloat(oldCG.height)))
+        // Draw old image offset so that targetRect.origin maps to (0,0): a
+        // whole-pixel offset, so its pixels are copied as they are.
+        ctx.interpolationQuality = .none
+        ctx.draw(oldCG, in: CGRect(x: -pxMinX, y: -pxMinY, width: CGFloat(oldCG.width), height: CGFloat(oldCG.height)))
 
         guard let newCG = ctx.makeImage() else { return }
         let prevImage = original.copy() as! NSImage
@@ -10542,10 +10551,12 @@ class OverlayView: NSView {
     /// native resolution instead of relying on lockFocus() which always
     /// picks the highest backing scale of any connected display.  This
     /// prevents interpolation-upscaling when a 1x external monitor is
-    /// captured while a Retina display is also connected.
+    /// captured while a Retina display is also connected. Read from the
+    /// image's own bitmap: AppKit's screen-matched copy of an image that
+    /// isn't 1x or 2x (a 300 dpi file) would halve the export.
     private var captureRenderScale: CGFloat {
-        if let screenshot = captureSourceImage ?? screenshotImage,
-            let cg = screenshot.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        if let screenshot = captureSourceImage ?? screenshotImage, screenshot.size.width > 0,
+            let cg = screenshot.backingCGImage
         {
             return CGFloat(cg.width) / screenshot.size.width
         }
@@ -10556,13 +10567,13 @@ class OverlayView: NSView {
     /// `captureSelectedRegion()` renders. Overlay coordinates only: in the
     /// editor the selection is the document, not a place on screen.
     var pixelSnappedSelectionRect: NSRect {
-        pixelSnapped(selectionRect, scale: captureRenderScale)
+        Self.pixelSnapped(selectionRect, scale: captureRenderScale)
     }
 
     // Snap selection rect to pixel boundaries to prevent sub-pixel
     // interpolation blur (especially visible on 1x non-Retina displays
     // where fractional mouse coordinates aren't absorbed by 2x scaling).
-    private func pixelSnapped(_ rect: NSRect, scale: CGFloat) -> NSRect {
+    nonisolated static func pixelSnapped(_ rect: NSRect, scale: CGFloat) -> NSRect {
         NSRect(
             x: round(rect.origin.x * scale) / scale,
             y: round(rect.origin.y * scale) / scale,
@@ -10571,20 +10582,31 @@ class OverlayView: NSView {
         )
     }
 
+    /// Pixels in `length` points of a pixel-snapped rect at `scale`.
+    nonisolated static func pixelCount(_ length: CGFloat, scale: CGFloat) -> Int {
+        let pixels = (length * scale).rounded()
+        guard pixels.isFinite, pixels > 0, pixels < CGFloat(Int32.max) else { return 0 }
+        return Int(pixels)
+    }
+
     private func renderSelectedRegion(includeAnnotations: Bool) -> NSImage? {
         guard selectionRect.width > 0, selectionRect.height > 0 else { return nil }
 
         let scale = captureRenderScale
-        let snappedRect = pixelSnapped(selectionRect, scale: scale)
+        let snappedRect = Self.pixelSnapped(selectionRect, scale: scale)
 
-        let pixelW = Int(snappedRect.width * scale)
-        let pixelH = Int(snappedRect.height * scale)
+        // The snapped rect spans whole pixels, so its pixel size is a whole
+        // number up to float error. Round it: truncating turns 0.99999… into
+        // 0 (no image at all at some scales) and drops a column or row from
+        // editor exports of images that aren't 72 or 144 dpi.
+        let pixelW = Self.pixelCount(snappedRect.width, scale: scale)
+        let pixelH = Self.pixelCount(snappedRect.height, scale: scale)
         guard pixelW > 0, pixelH > 0 else { return nil }
         // Use the source image's color space to avoid expensive color conversion on render.
         // Fall back to sRGB if unavailable.
         let cs: CGColorSpace
         if let screenshot = captureSourceImage ?? screenshotImage,
-           let cg = screenshot.cgImage(forProposedRect: nil, context: nil, hints: nil),
+           let cg = screenshot.backingCGImage,
            let srcCS = cg.colorSpace {
             cs = srcCS
         } else {

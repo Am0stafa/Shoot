@@ -228,6 +228,9 @@ final class OverlayAutoSelectionTests: XCTestCase {
 
         controller.applySelection(NSRect(x: 10, y: 10, width: 40, height: 30))
         controller.overlayViewDidRequestOCR()
+        // Without a recognizer call there is no late result to deliver, and
+        // the assertion below would pass without testing anything.
+        XCTAssertNotNil(finish, "the recognizer must have been asked")
         controller.dismiss()  // Escape while Vision is still working
 
         let next = NSRect(x: 5, y: 5, width: 20, height: 20)

@@ -427,6 +427,10 @@ lsappinfo() {
 osascript() {
   cat > "$scratch/osascript.script"
   printf '%s\n' "$*" >> "$scratch/osascript.calls"
+  if [[ -f $scratch/automation-denied ]]; then
+    echo "execution error: Not authorized to send Apple events to macshot. (-1743)" >&2
+    return 1
+  fi
   touch "$scratch/quit-requested"
 }
 
@@ -510,6 +514,19 @@ test_quit_gives_up_without_killing() {
   if output=$(MACSHOT_QUIT_TIMEOUT=12 install_app 2>&1); then fail "installs while the app is still running"; else pass; fi
   check_contains "explains the timeout" "still running after 12 s" "$output"
   check_equal "asks again every five seconds" 3 "$(calls_to_osascript)"
+  check "installs nothing" test ! -e "$installed"
+}
+
+test_quit_stops_when_automation_is_refused() {
+  local output
+  setup_install
+  quit_consent=1
+  fake_app_state never
+  touch "$scratch/automation-denied"
+  if output=$(MACSHOT_QUIT_TIMEOUT=60 install_app 2>&1); then fail "installs although the quit request was refused"; else pass; fi
+  rm -f "$scratch/automation-denied"
+  check_contains "points at the Automation setting" "Privacy & Security › Automation" "$output"
+  check_equal "gives up at once instead of waiting out the timeout" 1 "$(calls_to_osascript)"
   check "installs nothing" test ! -e "$installed"
 }
 

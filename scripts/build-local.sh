@@ -463,7 +463,7 @@ quit_running_copies() {
     fi
     # Asking again is harmless (a copy already finishing its work ignores it)
     # and reaches a second copy if there is one.
-    if (( waited % 5 == 0 )); then send_quit; fi
+    if (( waited % 5 == 0 )); then send_quit || return 1; fi
     if (( waited > 0 && waited % 15 == 0 )); then
       echo "  still saving (${waited} s; gives up after $timeout s)…"
     fi
@@ -472,11 +472,16 @@ quit_running_copies() {
   done
 }
 
+# Fails only when macOS refuses to let this terminal send the request
+# (Automation permission); any other error (the app quit meanwhile) just
+# means polling goes on.
 send_quit() {
+  local errors status=0
+  errors=$(mktemp "${TMPDIR:-/tmp}/macshot-quit.XXXXXX")
   # The bundle id is an argument, not part of the script text. "is running"
   # never launches the app; "ignoring application responses" doesn't wait
   # for a quit that first finishes a recording.
-  osascript - "$bundle_id" >/dev/null 2>&1 <<'APPLESCRIPT' || true
+  osascript - "$bundle_id" >/dev/null 2>"$errors" <<'APPLESCRIPT' || status=$?
 on run argv
 	set targetID to item 1 of argv
 	if application id targetID is running then
@@ -486,6 +491,13 @@ on run argv
 	end if
 end run
 APPLESCRIPT
+  if (( status )) && grep -q -e '-1743' "$errors"; then
+    rm -f "$errors"
+    echo "macOS didn't let this terminal ask $app_name to quit. Allow it under System Settings ›" >&2
+    echo "Privacy & Security › Automation, or quit $app_name from its menu bar icon; nothing was installed." >&2
+    return 1
+  fi
+  rm -f "$errors"
 }
 
 # ── LaunchServices ────────────────────────────────────────────────────────────

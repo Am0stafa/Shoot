@@ -51,7 +51,10 @@ final class VideoExportJobTests: XCTestCase {
             try save.commit()
             let result = AVAsset(url: output)
             XCTAssertEqual(result.duration.seconds, 1, accuracy: 1.0 / 30)
-            XCTAssertEqual(result.tracks(withMediaType: .audio).count, 2)
+            // The transcoder mixes the fixture's two sources into one track. A
+            // bare HighestQuality session keeps both; the editor's High job
+            // adds the mix (VideoExportAudioTests).
+            XCTAssertEqual(result.tracks(withMediaType: .audio).count, high ? 2 : 1)
             let reader = try AVAssetReader(asset: result)
             let video = AVAssetReaderTrackOutput(track: try XCTUnwrap(result.tracks(withMediaType: .video).first),
                 outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])

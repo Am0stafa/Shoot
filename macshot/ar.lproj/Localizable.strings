@@ -947,3 +947,5 @@
 "Open a video file in the video editor" = "فتح ملف فيديو في محرر الفيديو";
 "macOS refused this shortcut. Choose a different one." = "رفض macOS هذا الاختصار. اختر اختصارًا آخر.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "رفض macOS اختصار %@. اختر اختصارًا آخر من الإعدادات › الاختصارات.";
+/* studio-export-and-motion */
+"On-screen size" = "الحجم على الشاشة";

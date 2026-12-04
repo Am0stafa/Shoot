@@ -20,19 +20,34 @@ nonisolated struct CursorTrack: Sendable {
     /// of the last movement in each burst. Used for idle hiding.
     let burstStarts: [Double]
     let burstEnds: [Double]
+    /// Where the smoothed path gives way to the real pointer around clicks.
+    /// Empty without smoothing: the raw path is already exact.
+    var clickSnap = CursorClickSnap()
 
     var isEmpty: Bool { rawTimes.isEmpty }
 
     func position(at t: Double) -> CGPoint? {
         if !xs.isEmpty {
-            let f = (t - start) / interval
-            if f <= 0 { return CGPoint(x: CGFloat(xs[0]), y: CGFloat(ys[0])) }
-            let i = Int(f)
-            if i >= xs.count - 1 { return CGPoint(x: CGFloat(xs[xs.count - 1]), y: CGFloat(ys[ys.count - 1])) }
-            let w = Float(f - Double(i))
-            return CGPoint(x: CGFloat(xs[i] + (xs[i + 1] - xs[i]) * w), y: CGFloat(ys[i] + (ys[i + 1] - ys[i]) * w))
+            let smoothed = sampled(at: t)
+            let w = clickSnap.weight(at: t)
+            guard w > 0, let raw = CursorTrack.interpolate(times: rawTimes, xs: rawXs, ys: rawYs, at: t) else {
+                return smoothed
+            }
+            if w >= 1 { return raw }
+            let k = CGFloat(w)
+            return CGPoint(x: smoothed.x + (raw.x - smoothed.x) * k, y: smoothed.y + (raw.y - smoothed.y) * k)
         }
         return CursorTrack.interpolate(times: rawTimes, xs: rawXs, ys: rawYs, at: t)
+    }
+
+    /// The uniformly sampled smoothed path, linearly interpolated.
+    private func sampled(at t: Double) -> CGPoint {
+        let f = (t - start) / interval
+        guard f > 0 else { return CGPoint(x: CGFloat(xs[0]), y: CGFloat(ys[0])) }
+        guard f < Double(xs.count - 1) else { return CGPoint(x: CGFloat(xs[xs.count - 1]), y: CGFloat(ys[ys.count - 1])) }
+        let i = Int(f)
+        let w = Float(f - Double(i))
+        return CGPoint(x: CGFloat(xs[i] + (xs[i + 1] - xs[i]) * w), y: CGFloat(ys[i] + (ys[i + 1] - ys[i]) * w))
     }
 
     static func interpolate(times: [Double], xs: [Float], ys: [Float], at t: Double) -> CGPoint? {
@@ -66,6 +81,65 @@ nonisolated struct CursorTrack: Sendable {
     }
 }
 
+/// Where the drawn pointer must be the recorded one: while a button is down,
+/// and easing onto it over `leadIn` seconds before each press. The click
+/// ripple, the press and the app's reaction then all happen at the real
+/// pointer instead of where a trailing spring had got to. Pure; built with
+/// the track.
+nonisolated struct CursorClickSnap: Sendable {
+    /// A substep this close to a hold boundary counts as inside it.
+    static let timeTolerance: Double = 1e-9
+    /// Press times, sorted.
+    private(set) var pressTimes: [Double] = []
+    /// Disjoint, sorted press-to-release intervals. Each ends on the track's
+    /// first sample at or after the release; that sample is pinned too, so
+    /// the smoothed samples after it start exactly on the real pointer.
+    private(set) var holdStarts: [Double] = []
+    private(set) var holdEnds: [Double] = []
+    private(set) var leadIn: Double = 0
+
+    init() {}
+
+    init(clicks: [CursorRecording.Click], leadIn: Double, gridStart: Double, gridInterval: Double) {
+        self.leadIn = leadIn.isFinite ? max(0, leadIn) : 0
+        let valid = clicks.filter { $0.time.isFinite }.sorted { $0.time < $1.time }
+        pressTimes = valid.map(\.time)
+        for click in valid {
+            // A press without a recorded release is honored at its instant.
+            let up = click.upTime.flatMap { $0.isFinite ? $0 : nil } ?? click.time
+            let release = max(click.time, up)
+            var end = release
+            if gridInterval > 0, gridInterval.isFinite, gridStart.isFinite {
+                let steps = ((release - gridStart) / gridInterval - Self.timeTolerance).rounded(.up)
+                if steps.isFinite { end = max(release, gridStart + max(0, steps) * gridInterval) }
+            }
+            if let lastEnd = holdEnds.last, click.time <= lastEnd {
+                holdEnds[holdEnds.count - 1] = max(lastEnd, end)
+            } else {
+                holdStarts.append(click.time)
+                holdEnds.append(end)
+            }
+        }
+    }
+
+    var isEmpty: Bool { pressTimes.isEmpty }
+
+    /// How far the drawn pointer is pulled onto the real one at `t`: 1 while
+    /// a button is down, rising from 0 over the `leadIn` before a press, and
+    /// 0 elsewhere.
+    func weight(at t: Double) -> Double {
+        guard !pressTimes.isEmpty, t.isFinite else { return 0 }
+        if let i = CursorRecording.index(in: holdStarts, atOrBefore: t), t <= holdEnds[i] + Self.timeTolerance {
+            return 1
+        }
+        let next = CursorRecording.index(in: pressTimes, atOrBefore: t).map { $0 + 1 } ?? 0
+        guard next < pressTimes.count, leadIn > 0 else { return 0 }
+        let ahead = pressTimes[next] - t
+        guard ahead < leadIn else { return 0 }
+        return CameraPathBuilder.smootherstep(1 - ahead / leadIn)
+    }
+}
+
 nonisolated enum CursorMotion {
     /// Movement below this (normalized) is jitter, not intent.
     static let movementEpsilon: Float = 0.0008
@@ -80,12 +154,32 @@ nonisolated enum CursorMotion {
         return 34 - 27 * a
     }
 
+    /// How long before a press the smoothed pointer starts easing onto the
+    /// real one. A looser spring trails further behind, so it needs longer to
+    /// catch up without darting ahead faster than the hand moved: 0.24 s at
+    /// the default smoothing, 0.71 s at the floatiest. (Measured over
+    /// minimum-jerk moves that click on arrival: 3/ω peaked at 1.6x the
+    /// hand's speed, 5/ω stays under 1.45x.)
+    static func clickLeadIn(angularFrequency omega: Double) -> Double {
+        max(0.12, 5 / max(omega, 1))
+    }
+
+    /// Window of real pointer motion whose average speed carries the smoothed
+    /// pointer on after a button is released.
+    static let releaseVelocityWindow: Double = 0.05
+
     static func buildTrack(from recording: CursorRecording, smoothing: Double) -> CursorTrack {
         // Without a cancellation source this always completes.
         buildTrack(from: recording, smoothing: smoothing, isCancelled: { false })!
     }
 
     /// Returns nil when `isCancelled` reports cancellation (long takes).
+    ///
+    /// Clicks are honored exactly: the drawn pointer eases onto the recorded
+    /// one before each press (`CursorClickSnap`), and while a button is held
+    /// the spring is pinned to it, so drags follow the real path and the
+    /// glide resumes from where the button came up instead of jumping back
+    /// to a spring that kept trailing behind.
     static func buildTrack(from recording: CursorRecording, smoothing: Double,
                            isCancelled: () -> Bool) -> CursorTrack? {
         let (starts, ends) = bursts(times: recording.times, xs: recording.xs, ys: recording.ys)
@@ -97,8 +191,10 @@ nonisolated enum CursorMotion {
         }
         let omega = angularFrequency(forSmoothing: smoothing)
         let interval = 1 / outputRate
+        let snap = CursorClickSnap(clicks: recording.clicks, leadIn: clickLeadIn(angularFrequency: omega),
+                                   gridStart: first, gridInterval: interval)
         // A short settle tail lets the glide finish after the final sample.
-        let end = last + 4 / omega
+        let end = max(last, snap.holdEnds.last ?? last) + 4 / omega
         let count = Int(((end - first) / interval).rounded(.up)) + 1
         var xs = [Float](repeating: 0, count: count)
         var ys = [Float](repeating: 0, count: count)
@@ -107,6 +203,8 @@ nonisolated enum CursorMotion {
         var px = Double(recording.xs[0]), py = Double(recording.ys[0])
         var vx = 0.0, vy = 0.0
         var cursor = 0
+        var hold = 0
+        var pinned = false
         let times = recording.times, rawX = recording.xs, rawY = recording.ys
         for n in 0..<count {
             if n & 0x3FFF == 0, isCancelled() { return nil }
@@ -124,6 +222,23 @@ nonisolated enum CursorMotion {
                     } else {
                         target = (Double(rawX[cursor]), Double(rawY[cursor]))
                     }
+                    while hold < snap.holdEnds.count, snap.holdEnds[hold] < t - CursorClickSnap.timeTolerance { hold += 1 }
+                    if hold < snap.holdStarts.count, snap.holdStarts[hold] <= t {
+                        // Button down: exactly where the app saw the pointer.
+                        (px, py) = target
+                        pinned = true
+                        continue
+                    }
+                    if pinned {
+                        // Released: carry on from the real pointer at its
+                        // recent speed, so the glide neither lags nor jumps.
+                        pinned = false
+                        let window = releaseVelocityWindow
+                        if let earlier = CursorTrack.interpolate(times: times, xs: rawX, ys: rawY, at: t - dt - window) {
+                            vx = (px - Double(earlier.x)) / window
+                            vy = (py - Double(earlier.y)) / window
+                        }
+                    }
                     (px, vx) = criticallyDamped(position: px, velocity: vx, target: target.0, omega: omega, dt: dt)
                     (py, vy) = criticallyDamped(position: py, velocity: vy, target: target.1, omega: omega, dt: dt)
                 }
@@ -132,7 +247,7 @@ nonisolated enum CursorMotion {
         }
         return CursorTrack(start: first, interval: interval, xs: xs, ys: ys,
                            rawTimes: recording.times, rawXs: recording.xs, rawYs: recording.ys,
-                           burstStarts: starts, burstEnds: ends)
+                           burstStarts: starts, burstEnds: ends, clickSnap: snap)
     }
 
     /// Exact step of a critically damped spring toward a fixed target.

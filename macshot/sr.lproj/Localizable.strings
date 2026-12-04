@@ -947,3 +947,5 @@
 "Open a video file in the video editor" = "Отвори видео датотеку у видео уређивачу";
 "macOS refused this shortcut. Choose a different one." = "macOS је одбио ову пречицу. Изаберите другу.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS је одбио пречицу за %@. Изаберите другу (Подешавања › Пречице).";
+/* studio-export-and-motion */
+"On-screen size" = "Величина на екрану";

@@ -943,3 +943,5 @@
 "Open a video file in the video editor" = "Mở tệp video trong trình chỉnh sửa video";
 "macOS refused this shortcut. Choose a different one." = "macOS đã từ chối phím tắt này. Hãy chọn phím tắt khác.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS đã từ chối phím tắt cho %@. Hãy chọn phím tắt khác trong Cài đặt › Phím tắt.";
+/* studio-export-and-motion */
+"On-screen size" = "Kích thước trên màn hình";

@@ -945,3 +945,5 @@
 "Open a video file in the video editor" = "Відкрити відеофайл у відеоредакторі";
 "macOS refused this shortcut. Choose a different one." = "macOS відхилила це скорочення. Оберіть інше.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS відхилила скорочення для %@. Оберіть інше у розділі «Налаштування › Скорочення».";
+/* studio-export-and-motion */
+"On-screen size" = "Розмір на екрані";

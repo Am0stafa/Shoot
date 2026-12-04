@@ -947,3 +947,5 @@
 "Open a video file in the video editor" = "Άνοιγμα αρχείου βίντεο στον επεξεργαστή βίντεο";
 "macOS refused this shortcut. Choose a different one." = "Το macOS απέρριψε αυτή τη συντόμευση. Επιλέξτε μια άλλη.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "Το macOS απέρριψε τη συντόμευση για %@. Επιλέξτε μια άλλη στις Ρυθμίσεις › Συντομεύσεις.";
+/* studio-export-and-motion */
+"On-screen size" = "Μέγεθος στην οθόνη";

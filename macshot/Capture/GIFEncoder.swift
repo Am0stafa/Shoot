@@ -6,8 +6,7 @@ import CoreVideo
 import CoreMedia
 import Darwin
 
-/// Writes an animation incrementally. ImageIO only sees one image at a time;
-/// the animation, its decoded frames and scratch PNGs are never accumulated.
+/// Writes an animation incrementally with a bounded queue of independent ImageIO jobs.
 /// Unchanged pixels extend the pending frame's hold instead of being quantized
 /// again. Calls are serialized by a lock; the exporter uses one worker queue.
 final class GIFEncoder: @unchecked Sendable {
@@ -24,21 +23,30 @@ final class GIFEncoder: @unchecked Sendable {
         }
     }
 
+    /// Frames quantized at once, and the changed pixels they may hold.
+    nonisolated static let defaultConcurrentFrames = 4
+    nonisolated private static let concurrentPixelBudget = 4 * 1024 * 1024
+    private let maximumConcurrentFrames: Int
     private let url: URL
     private let lock = NSLock()
     private let writeData: @Sendable (FileHandle, Data) throws -> Void
     nonisolated(unsafe) private var file: FileHandle?
     nonisolated(unsafe) private var ownsFile = false
     nonisolated(unsafe) private var complete = false
-    nonisolated(unsafe) private var pending: GIFFramePacket?
+    private let encodingQueue = DispatchQueue(label: "macshot.gif.frames", qos: .userInitiated, attributes: .concurrent)
+    private let jobsCancelled = GIFJobCancellation()
+    nonisolated(unsafe) private var pending: [(start: Int64, pixelCount: Int, job: GIFEncodingJob)] = []
     nonisolated(unsafe) private var previousPixels: GIFPixels?
-    nonisolated(unsafe) private var pendingTick: Int64 = 0
     nonisolated(unsafe) private var lastTick: Int64 = -1
     nonisolated(unsafe) private var lastPresentationTime = CMTime.invalid
 
-    nonisolated init(url: URL, writeData: @escaping @Sendable (FileHandle, Data) throws -> Void = {
+    /// `maximumConcurrentFrames` 1 quantizes one frame at a time; the output
+    /// bytes are the same at any setting (tests compare them).
+    nonisolated init(url: URL, maximumConcurrentFrames: Int = GIFEncoder.defaultConcurrentFrames,
+                     writeData: @escaping @Sendable (FileHandle, Data) throws -> Void = {
         try $0.write(contentsOf: $1)
     }) throws {
+        self.maximumConcurrentFrames = max(1, maximumConcurrentFrames)
         self.url = url
         self.writeData = writeData
         guard url.isFileURL else { throw CocoaError(.fileWriteInvalidFileName) }
@@ -51,10 +59,7 @@ final class GIFEncoder: @unchecked Sendable {
         file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     }
 
-    deinit {
-        try? file?.close()
-        if ownsFile && !complete { try? FileManager.default.removeItem(at: url) }
-    }
+    deinit { abortLocked() }
 
     /// Presentation time is relative to the exported timeline. The first frame
     /// must start at zero; subsequent frames must advance on GIF's 100 Hz clock.
@@ -65,25 +70,23 @@ final class GIFEncoder: @unchecked Sendable {
             guard let file, !complete else { throw EncodingError.closed }
             let tick = try Self.tick(presentationTime)
             guard tick > lastTick, lastTick >= 0 || tick == 0 else { throw EncodingError.invalidTime }
-            let pixels = try GIFPixels(buffer)
-            if let previousPixels {
-                guard previousPixels.width == pixels.width, previousPixels.height == pixels.height else {
-                    throw EncodingError.invalidFrame
-                }
-                if pixels.bytes == previousPixels.bytes {
-                    lastTick = tick
-                    lastPresentationTime = presentationTime
-                    return
-                }
+            guard let changed = try GIFPixels.update(buffer, previous: &previousPixels) else {
+                lastTick = tick
+                lastPresentationTime = presentationTime
+                return
             }
-            let changed = previousPixels.map { pixels.changedRegion(since: $0) }
-                ?? (pixels: pixels, x: 0, y: 0)
-            let packet = try GIFFramePacket.encode(changed.pixels, x: changed.x, y: changed.y)
-            if let pending {
-                try write(pending, ticks: tick - pendingTick, to: file)
-            } else {
+            let width = CVPixelBufferGetWidth(buffer)
+            let height = CVPixelBufferGetHeight(buffer)
+            // Bound ImageIO working sets by the changed rectangles, so even a
+            // Retina recording can encode several small cursor patches at once.
+            let pixelCount = changed.pixels.width * changed.pixels.height
+            while !pending.isEmpty && (pending.count >= maximumConcurrentFrames ||
+                   pending.reduce(pixelCount, { $0 + $1.pixelCount }) > Self.concurrentPixelBudget) {
+                try flushFirst(nextTick: tick, to: file)
+            }
+            if lastTick < 0 {
                 var header = Data("GIF89a".utf8)
-                header.append(contentsOf: Self.littleEndian(pixels.width) + Self.littleEndian(pixels.height))
+                header.append(contentsOf: Self.littleEndian(width) + Self.littleEndian(height))
                 // No global palette; each frame carries the palette generated
                 // for its own pixels. Full opaque frames use disposal method 1.
                 header.append(contentsOf: [0x70, 0, 0])
@@ -92,9 +95,11 @@ final class GIFEncoder: @unchecked Sendable {
                 header.append(contentsOf: [3, 1, 0, 0, 0]) // Infinite loop.
                 try writeData(file, header)
             }
-            pending = packet
-            previousPixels = pixels
-            pendingTick = tick
+            let job = GIFEncodingJob(queue: encodingQueue) { [jobsCancelled] in
+                guard !jobsCancelled.isCancelled else { throw CancellationError() }
+                return try GIFFramePacket.encode(changed.pixels, x: changed.x, y: changed.y)
+            }
+            pending.append((tick, pixelCount, job))
             lastTick = tick
             lastPresentationTime = presentationTime
         } catch {
@@ -111,22 +116,29 @@ final class GIFEncoder: @unchecked Sendable {
         if complete { return }
         do {
             guard let file else { throw EncodingError.closed }
-            guard let pending else { throw EncodingError.noFrames }
+            guard !pending.isEmpty else { throw EncodingError.noFrames }
             let rounded = try Self.tick(endTime)
             guard CMTimeCompare(endTime, lastPresentationTime) > 0 else { throw EncodingError.invalidTime }
             let tick = max(rounded, lastTick + 1)
-            try write(pending, ticks: tick - pendingTick, to: file)
+            while !pending.isEmpty {
+                try flushFirst(nextTick: tick, to: file)
+            }
             try writeData(file, Data([0x3b]))
             try file.synchronize()
             try file.close()
             self.file = nil
-            self.pending = nil
             previousPixels = nil
             complete = true
         } catch {
             abortLocked()
             throw error
         }
+    }
+
+    nonisolated private func flushFirst(nextTick: Int64, to file: FileHandle) throws {
+        let first = pending.removeFirst()
+        let end = pending.first?.start ?? nextTick
+        try write(first.job.result(), ticks: end - first.start, to: file)
     }
 
     nonisolated private static func tick(_ time: CMTime) throws -> Int64 {
@@ -155,7 +167,13 @@ final class GIFEncoder: @unchecked Sendable {
         guard ownsFile && !complete else { return }
         try? file?.close()
         file = nil
-        pending = nil
+        if !pending.isEmpty {
+            // ImageIO cannot interrupt a frame already in progress. Skip queued
+            // frames and join active ones before the exporter releases its slot.
+            jobsCancelled.cancel()
+            encodingQueue.sync(flags: .barrier) {}
+            pending.removeAll()
+        }
         previousPixels = nil
         try? FileManager.default.removeItem(at: url)
         ownsFile = false
@@ -166,73 +184,117 @@ final class GIFEncoder: @unchecked Sendable {
     }
 }
 
+/// Set once when an export stops early. Queued frame jobs check it before
+/// quantizing. (An NSLock rather than OSAllocatedUnfairLock: that needs
+/// macOS 13 and the app supports 12.3.)
+private final class GIFJobCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    nonisolated(unsafe) private var cancelled = false
+
+    nonisolated init() {}
+
+    nonisolated var isCancelled: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return cancelled
+    }
+
+    nonisolated func cancel() {
+        lock.lock(); cancelled = true; lock.unlock()
+    }
+}
+
+private final class GIFEncodingJob: @unchecked Sendable {
+    private let ready = DispatchGroup()
+    nonisolated(unsafe) private var packet: Result<GIFFramePacket, Error>?
+
+    nonisolated init(queue: DispatchQueue, encode: @escaping @Sendable () throws -> GIFFramePacket) {
+        ready.enter()
+        queue.async {
+            self.packet = Result(catching: encode)
+            self.ready.leave()
+        }
+    }
+
+    nonisolated func result() throws -> GIFFramePacket {
+        ready.wait()
+        return try packet!.get()
+    }
+}
+
 /// One owned opaque BGRA frame, with no row padding. Comparing owned bytes lets
 /// static recordings avoid repeated quantization while the reader reuses buffers.
 private struct GIFPixels: Sendable {
     let width: Int
     let height: Int
-    let bytes: Data
+    var bytes: Data
 
     nonisolated private init(width: Int, height: Int, bytes: Data) {
         self.width = width; self.height = height; self.bytes = bytes
     }
 
-    nonisolated init(_ buffer: CVPixelBuffer) throws {
-        width = CVPixelBufferGetWidth(buffer)
-        height = CVPixelBufferGetHeight(buffer)
+    /// Compare the locked reader buffer directly against the previous canvas.
+    /// Only changed pixels cross the buffer's ownership boundary.
+    nonisolated static func update(_ buffer: CVPixelBuffer, previous: inout GIFPixels?) throws
+        -> (pixels: GIFPixels, x: Int, y: Int)? {
+        let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
         guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
               (1...65_535).contains(width), (1...65_535).contains(height),
-              width * height <= 64 * 1024 * 1024,
-              CVPixelBufferGetBytesPerRow(buffer) >= width * 4,
+              width * height <= 64 * 1024 * 1024, stride >= width * 4,
+              previous.map({ $0.width == width && $0.height == height }) ?? true,
               CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else {
             throw GIFEncoder.EncodingError.invalidFrame
         }
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(buffer) else { throw GIFEncoder.EncodingError.invalidFrame }
-        let stride = CVPixelBufferGetBytesPerRow(buffer)
-        let rowBytes = width * 4, rows = height
-        var owned = Data(count: rowBytes * rows)
-        owned.withUnsafeMutableBytes { destination in
-            for row in 0..<rows {
-                memcpy(destination.baseAddress! + row * rowBytes, base + row * stride, rowBytes)
-            }
-        }
-        bytes = owned
-    }
-
-    /// Desktop recordings often change only a cursor or a few lines of text.
-    /// Encode their changed rectangle; disposal method 1 retains the remainder
-    /// of the previously displayed frame. First frames always cover the canvas.
-    nonisolated func changedRegion(since previous: GIFPixels) -> (pixels: GIFPixels, x: Int, y: Int) {
-        bytes.withUnsafeBytes { current in
+        let rowBytes = width * 4
+        var top = 0, bottom = height - 1, left = 0, right = width - 1
+        if let previous {
             previous.bytes.withUnsafeBytes { old in
-                let rowBytes = width * 4
-                let a = current.baseAddress!, b = old.baseAddress!
-                var top = 0, bottom = height - 1
-                while top < bottom && memcmp(a + top * rowBytes, b + top * rowBytes, rowBytes) == 0 { top += 1 }
-                while bottom > top && memcmp(a + bottom * rowBytes, b + bottom * rowBytes, rowBytes) == 0 { bottom -= 1 }
-                var left = width - 1, right = 0
-                for row in top...bottom {
-                    let offset = row * rowBytes
+                let prior = old.baseAddress!
+                if stride == rowBytes && bcmp(base, prior, rowBytes * height) == 0 {
+                    top = height
+                    return
+                }
+                while top <= bottom && bcmp(base + top * stride, prior + top * rowBytes, rowBytes) == 0 { top += 1 }
+                guard top <= bottom else { return }
+                while bottom > top && bcmp(base + bottom * stride, prior + bottom * rowBytes, rowBytes) == 0 { bottom -= 1 }
+                left = width - 1
+                right = 0
+                for y in top...bottom {
+                    let a = base + y * stride, b = prior + y * rowBytes
                     var x = 0
-                    while x < left && memcmp(a + offset + x * 4, b + offset + x * 4, 4) == 0 { x += 1 }
+                    while x < left && memcmp(a + x * 4, b + x * 4, 4) == 0 { x += 1 }
                     left = min(left, x)
                     x = width - 1
-                    while x > right && memcmp(a + offset + x * 4, b + offset + x * 4, 4) == 0 { x -= 1 }
+                    while x > right && memcmp(a + x * 4, b + x * 4, 4) == 0 { x -= 1 }
                     right = max(right, x)
+                    if left == 0 && right == width - 1 { break }
                 }
-                let croppedWidth = right - left + 1, croppedHeight = bottom - top + 1
-                if croppedWidth == width && croppedHeight == height { return (self, 0, 0) }
-                var cropped = Data(count: croppedWidth * croppedHeight * 4)
-                cropped.withUnsafeMutableBytes { destination in
-                    for row in 0..<croppedHeight {
-                        memcpy(destination.baseAddress! + row * croppedWidth * 4,
-                               a + (top + row) * rowBytes + left * 4, croppedWidth * 4)
-                    }
-                }
-                return (GIFPixels(width: croppedWidth, height: croppedHeight, bytes: cropped), left, top)
             }
         }
+        guard top <= bottom else { return nil }
+        let croppedWidth = right - left + 1, croppedHeight = bottom - top + 1
+        let croppedStride = croppedWidth * 4
+        let region = base + top * stride + left * 4
+        var crop = Data(count: croppedStride * croppedHeight)
+        crop.withUnsafeMutableBytes { destination in
+            for y in 0..<croppedHeight {
+                memcpy(destination.baseAddress! + y * croppedStride, region + y * stride, croppedStride)
+            }
+        }
+        let pixels = GIFPixels(width: croppedWidth, height: croppedHeight, bytes: crop)
+        if width == croppedWidth && height == croppedHeight {
+            previous = pixels
+        } else {
+            previous!.bytes.withUnsafeMutableBytes { destination in
+                let start = destination.baseAddress! + top * rowBytes + left * 4
+                for y in 0..<croppedHeight {
+                    memcpy(start + y * rowBytes, region + y * stride, croppedStride)
+                }
+            }
+        }
+        return (pixels, left, top)
     }
 
     nonisolated func image() throws -> CGImage {

@@ -943,3 +943,5 @@
 "Open a video file in the video editor" = "Ouvrir un fichier vidéo dans l'éditeur vidéo";
 "macOS refused this shortcut. Choose a different one." = "macOS a refusé ce raccourci. Choisissez-en un autre.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS a refusé le raccourci de %@. Choisissez-en un autre dans Réglages › Raccourcis.";
+/* studio-export-and-motion */
+"On-screen size" = "Taille à l'écran";

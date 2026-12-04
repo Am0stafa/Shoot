@@ -945,3 +945,5 @@
 "Open a video file in the video editor" = "Buka fail video dalam editor video";
 "macOS refused this shortcut. Choose a different one." = "macOS menolak pintasan ini. Pilih pintasan lain.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS menolak pintasan untuk %@. Pilih pintasan lain dalam Tetapan › Pintasan.";
+/* studio-export-and-motion */
+"On-screen size" = "Saiz pada skrin";

@@ -891,6 +891,30 @@ extension VideoEditorWindowController {
             let url = URL(fileURLWithPath: dir).appendingPathComponent("export-panel.png")
             try? rep.representation(using: .png, properties: [:])?.write(to: url)
             return "export-panel \(url.path) \(panel.fittingSize)"
+        case "result-toast":
+            // result-toast [button title…|none]: the toast a save or copy
+            // shows when its editor is closed or hidden, rendered to a PNG.
+            let title = args.isEmpty ? L("Show in Finder") : args.joined(separator: " ")
+            let toast = UploadToastController()
+            toast.show(status: "")
+            if title == "none" {
+                toast.showMessage(L("Copied to clipboard!"))
+            } else {
+                toast.showMessage(String(format: L("Saved to %@"), doc.source.originalURL.lastPathComponent),
+                                  actionTitle: title) {}
+            }
+            defer { toast.dismiss() }
+            guard let panel = NSApp.windows.last(where: { $0 is NSPanel && $0.styleMask.contains(.borderless) && $0.isVisible }),
+                  let content = panel.contentView,
+                  let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return "no toast" }
+            content.cacheDisplay(in: content.bounds, to: rep)
+            let name = "result-toast-" + String(title.filter { $0.isLetter || $0.isNumber }.prefix(24))
+            let dir = ProcessInfo.processInfo.environment["PROBE_OUT"] ?? NSTemporaryDirectory()
+            let url = URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")
+            try? rep.representation(using: .png, properties: [:])?.write(to: url)
+            let buttons = content.subviews.compactMap { $0 as? NSButton }.map { "\($0.title) \($0.frame)" }
+            let labels = content.subviews.compactMap { $0 as? NSTextField }.map { "\($0.frame)" }
+            return "result-toast \(url.path) size=\(content.bounds.size) buttons=\(buttons) labels=\(labels)"
         case "quit": window?.close(); NSApp.terminate(nil)
         default: return "unknown \(command)"
         }

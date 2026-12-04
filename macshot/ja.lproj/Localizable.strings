@@ -943,3 +943,5 @@
 "Open a video file in the video editor" = "動画エディタで動画ファイルを開く";
 "macOS refused this shortcut. Choose a different one." = "macOS がこのショートカットを拒否しました。別のショートカットを選択してください。";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS が %@ のショートカットを拒否しました。設定 › ショートカット で別のショートカットを選択してください。";
+/* studio-export-and-motion */
+"On-screen size" = "画面上のサイズ";

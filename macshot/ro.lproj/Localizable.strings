@@ -945,3 +945,5 @@
 "Open a video file in the video editor" = "Deschide un fișier video în editorul video";
 "macOS refused this shortcut. Choose a different one." = "macOS a refuzat această scurtătură. Alege alta.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS a refuzat scurtătura pentru %@. Alege alta în Setări › Scurtături.";
+/* studio-export-and-motion */
+"On-screen size" = "Dimensiune pe ecran";

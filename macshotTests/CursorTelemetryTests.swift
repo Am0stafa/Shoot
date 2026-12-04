@@ -251,6 +251,157 @@ final class CursorMotionTests: XCTestCase {
         XCTAssertLessThan(CursorClickEffect.pressScale(at: 1.05, clicks: clicks), 1)
         XCTAssertEqual(CursorClickEffect.pressScale(at: 3, clicks: clicks), 1)
     }
+
+    // MARK: Click-aware smoothing
+
+    /// Pixel size of the synthetic takes, to express errors in pixels.
+    private static let pixels = CGSize(width: 1600, height: 1200)
+
+    private struct Gesture {
+        let name: String
+        let origin: CGPoint
+        /// Minimum-jerk moves (how a hand moves a mouse) between rests.
+        let moves: [(start: Double, end: Double, to: CGPoint)]
+        let clicks: [(down: Double, up: Double?)]
+        let duration: Double
+
+        func position(at t: Double) -> CGPoint {
+            var p = origin
+            for move in moves {
+                guard t > move.start else { return p }
+                guard t < move.end else { p = move.to; continue }
+                let x = (t - move.start) / (move.end - move.start)
+                let s = CGFloat(x * x * x * (10 - 15 * x + 6 * x * x))
+                return CGPoint(x: p.x + (move.to.x - p.x) * s, y: p.y + (move.to.y - p.y) * s)
+            }
+            return p
+        }
+
+        /// 120 Hz samples plus button events on the path, in time order, as
+        /// the recorder writes them.
+        var recording: CursorRecording {
+            var timed: [(Double, CursorTelemetry.Event)] = []
+            for i in 0...Int(duration * 120) {
+                let t = Double(i) / 120, p = position(at: t)
+                timed.append((t, .move(time: t, x: Float(p.x), y: Float(p.y))))
+            }
+            for click in clicks {
+                let p = position(at: click.down)
+                timed.append((click.down, .button(time: click.down, button: .left, down: true, x: Float(p.x), y: Float(p.y))))
+                if let up = click.up {
+                    let q = position(at: up)
+                    timed.append((up, .button(time: up, button: .left, down: false, x: Float(q.x), y: Float(q.y))))
+                }
+            }
+            let events = timed.enumerated().sorted { ($0.element.0, $0.offset) < ($1.element.0, $1.offset) }.map(\.element.1)
+            let header = CursorTelemetry.Header(sourcePointSize: CGSize(width: 800, height: 600), pixelSize: pixels,
+                                                frameRate: 60, cursorHiddenInVideo: true, overlaysInTelemetry: true)
+            return CursorRecording(header: header, events: [.start(time: 0)] + events)
+        }
+    }
+
+    private let gestures = [
+        // Arrive on a button, settle for 150 ms, click, then move on.
+        Gesture(name: "pause", origin: CGPoint(x: 0.2, y: 0.3),
+                moves: [(0.5, 0.8, CGPoint(x: 0.45, y: 0.3)), (1.4, 1.7, CGPoint(x: 0.3, y: 0.5))],
+                clicks: [(0.95, 1.05)], duration: 2.2),
+        // Click the moment the hand arrives, the case a spring misses most,
+        // after a quick and after an unhurried move.
+        Gesture(name: "arrival", origin: CGPoint(x: 0.2, y: 0.3),
+                moves: [(0.5, 0.75, CGPoint(x: 0.45, y: 0.6))],
+                clicks: [(0.75, 0.83)], duration: 1.5),
+        Gesture(name: "slow arrival", origin: CGPoint(x: 0.2, y: 0.3),
+                moves: [(0.5, 1.0, CGPoint(x: 0.45, y: 0.6))],
+                clicks: [(1.0, 1.08)], duration: 1.8),
+        // Drag with the button held, release, and move straight away.
+        Gesture(name: "drag", origin: CGPoint(x: 0.45, y: 0.6),
+                moves: [(0.4, 0.8, CGPoint(x: 0.7, y: 0.55)), (1.05, 1.35, CGPoint(x: 0.5, y: 0.5))],
+                clicks: [(0.3, 1.0)], duration: 1.8),
+        // Double-click after a long move; one press has no recorded release.
+        Gesture(name: "double", origin: CGPoint(x: 0.7, y: 0.55),
+                moves: [(0.3, 0.6, CGPoint(x: 0.3, y: 0.4))],
+                clicks: [(0.7, 0.77), (0.88, nil)], duration: 1.5),
+    ]
+
+    private func pixelDistance(_ a: CGPoint, _ b: CGPoint) -> Double {
+        Double(hypot((a.x - b.x) * Self.pixels.width, (a.y - b.y) * Self.pixels.height))
+    }
+
+    func testSmoothedPointerIsOnTheRealPointerAtEveryClickAndThroughDrags() throws {
+        for smoothing in [0.5, 1.0] {
+            for gesture in gestures {
+                let recording = gesture.recording
+                XCTAssertEqual(recording.clicks.count, gesture.clicks.count)
+                let track = CursorMotion.buildTrack(from: recording, smoothing: smoothing)
+                XCTAssertFalse(track.xs.isEmpty)
+                for click in recording.clicks {
+                    let drawn = try XCTUnwrap(track.position(at: click.time))
+                    XCTAssertLessThanOrEqual(pixelDistance(drawn, click.position), 0.5,
+                        "\(gesture.name) at smoothing \(smoothing): pointer off the click at \(click.time)")
+                    let held = stride(from: click.time, through: click.upTime ?? click.time, by: 0.01)
+                    for t in held {
+                        let real = try XCTUnwrap(recording.rawPosition(at: t))
+                        XCTAssertLessThanOrEqual(pixelDistance(try XCTUnwrap(track.position(at: t)), real), 0.5,
+                            "\(gesture.name) at smoothing \(smoothing): held pointer left the real one at \(t)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testSmoothingStillShapesMotionAwayFromClicks() throws {
+        // Mid-way through the move after the click, the spring trails the hand.
+        let gesture = gestures[0]
+        let track = CursorMotion.buildTrack(from: gesture.recording, smoothing: 0.5)
+        let real = gesture.position(at: 1.55)
+        XCTAssertGreaterThan(pixelDistance(try XCTUnwrap(track.position(at: 1.55)), real), 20)
+        // Long after the last click the pointer still settles on the real one.
+        XCTAssertLessThan(pixelDistance(try XCTUnwrap(track.position(at: 2.2)), gesture.position(at: 2.2)), 1)
+    }
+
+    func testSnappingOntoClicksNeverMakesThePointerJumpOrDart() throws {
+        for smoothing in [0.5, 1.0] {
+            for gesture in gestures {
+                let recording = gesture.recording
+                let track = CursorMotion.buildTrack(from: recording, smoothing: smoothing)
+                var largestRaw = 0.0, largestDrawn = 0.0
+                var previousRaw = try XCTUnwrap(recording.rawPosition(at: 0))
+                var previousDrawn = try XCTUnwrap(track.position(at: 0))
+                for i in 1...Int((gesture.duration + 0.5) * 240) {
+                    let t = Double(i) / 240
+                    let raw = try XCTUnwrap(recording.rawPosition(at: t))
+                    let drawn = try XCTUnwrap(track.position(at: t))
+                    largestRaw = max(largestRaw, pixelDistance(raw, previousRaw))
+                    largestDrawn = max(largestDrawn, pixelDistance(drawn, previousDrawn))
+                    previousRaw = raw
+                    previousDrawn = drawn
+                }
+                XCTAssertGreaterThan(largestRaw, 5)
+                XCTAssertLessThanOrEqual(largestDrawn, 1.5 * largestRaw,
+                    "\(gesture.name) at smoothing \(smoothing): \(largestDrawn) px step vs \(largestRaw) px real")
+            }
+        }
+    }
+
+    func testClickSnapWeightRampsBeforeThePressAndHoldsUntilRelease() {
+        let clicks = [CursorRecording.Click(time: 1, upTime: 1.3, button: .left, position: .zero),
+                      CursorRecording.Click(time: 2, upTime: nil, button: .right, position: .zero)]
+        let snap = CursorClickSnap(clicks: clicks, leadIn: 0.2, gridStart: 0, gridInterval: 1.0 / 120)
+        XCTAssertEqual(snap.weight(at: 0.5), 0)
+        XCTAssertEqual(snap.weight(at: 0.8), 0, accuracy: 0.000001)
+        XCTAssertEqual(snap.weight(at: 0.9), 0.5, accuracy: 0.000001)
+        XCTAssertEqual(snap.weight(at: 1), 1)
+        XCTAssertEqual(snap.weight(at: 1.3), 1)
+        XCTAssertEqual(snap.weight(at: 1.31), 0)
+        XCTAssertEqual(snap.weight(at: 2), 1)
+        XCTAssertEqual(snap.weight(at: 2.5), 0)
+        XCTAssertEqual(snap.weight(at: .nan), 0)
+        // A hold ends on the first track sample at or after the release.
+        XCTAssertEqual(snap.holdEnds.first ?? 0, 1.3, accuracy: 1.0 / 120)
+        XCTAssertGreaterThanOrEqual(snap.holdEnds.first ?? 0, 1.3)
+        XCTAssertTrue(CursorClickSnap().isEmpty)
+        XCTAssertEqual(CursorClickSnap().weight(at: 1), 0)
+    }
 }
 
 final class CameraPathTests: XCTestCase {

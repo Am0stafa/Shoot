@@ -947,3 +947,5 @@
 "Open a video file in the video editor" = "காணொளித் திருத்தியில் ஒரு காணொளிக் கோப்பைத் திற";
 "macOS refused this shortcut. Choose a different one." = "macOS இந்தக் குறுக்குவழியை நிராகரித்தது. வேறொன்றைத் தேர்ந்தெடுக்கவும்.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS %@ க்கான குறுக்குவழியை நிராகரித்தது. அமைப்புகள் › குறுக்குவழிகள் என்பதில் வேறொன்றைத் தேர்ந்தெடுக்கவும்.";
+/* studio-export-and-motion */
+"On-screen size" = "திரையில் உள்ள அளவு";

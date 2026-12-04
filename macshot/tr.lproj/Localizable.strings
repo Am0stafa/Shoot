@@ -947,3 +947,5 @@
 "Open a video file in the video editor" = "Video düzenleyicide bir video dosyası aç";
 "macOS refused this shortcut. Choose a different one." = "macOS bu kısayolu reddetti. Başka bir kısayol seçin.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS, %@ kısayolunu reddetti. Ayarlar › Kısayollar bölümünden başka bir kısayol seçin.";
+/* studio-export-and-motion */
+"On-screen size" = "Ekrandaki boyut";

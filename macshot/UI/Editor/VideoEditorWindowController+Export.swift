@@ -81,17 +81,17 @@ extension VideoEditorWindowController {
         let snapshot = editorDocument.source
         let sourceURL = editorDocument.source.mediaURL
         let sourceLease = editorDocument.source.lease
+        // Completions hold only these values and a weak editor: closing the
+        // window mid-export must not discard the result.
+        let reporter = VideoExportReporter(owner: self)
         do {
             if settings.format == .gif {
-                let staged = destination.deletingLastPathComponent()
-                    .appendingPathComponent(".\(UUID().uuidString).gif")
-                _ = staged
                 let request = try exporter.gifRequest(settings, outputURL: destination)
                 startExport(status: L("Processing GIF…"), title: destination.lastPathComponent, operation: { cancellation, progress in
                     try await GIFExporter.export(request, cancellation: cancellation, progress: progress)
-                }, completion: { [weak self, directoryLease] result in
+                }, completion: { [directoryLease] result in
                     defer { withExtendedLifetime(directoryLease) {} }
-                    self?.finishSave(result, destination: destination, revision: revision, snapshot: snapshot)
+                    reporter.finishSave(result, destination: destination, revision: revision, snapshot: snapshot)
                 })
                 return
             }
@@ -113,29 +113,12 @@ extension VideoEditorWindowController {
                     try await MediaExportIO.perform {
                         try save.commit(beforePublish: { try cancellation.beginPublication() })
                     }
-                }, completion: { [weak self, directoryLease, sourceLease] result in
+                }, completion: { [directoryLease, sourceLease] result in
                     defer { withExtendedLifetime(directoryLease) {}; withExtendedLifetime(sourceLease) {} }
-                    self?.finishSave(result, destination: destination, revision: revision, snapshot: snapshot)
+                    reporter.finishSave(result, destination: destination, revision: revision, snapshot: snapshot)
                 })
         } catch {
             showStatus(L("Export failed") + ": " + error.localizedDescription, isError: true)
-        }
-    }
-
-    private func finishSave(_ result: Result<Void, Error>, destination: URL, revision: UInt64, snapshot: VideoSourceSnapshot) {
-        switch result {
-        case .success:
-            snapshot.didSave(at: destination)
-            if editorDocument.revision == revision {
-                savedURL = destination
-                savedRevision = revision
-            }
-            showStatus(String(format: L("Saved to %@"), destination.lastPathComponent))
-        case .failure(let error):
-            guard !(error is CancellationError) else { return }
-            let message = L("Save failed") + ": " + error.localizedDescription
-            if window?.isVisible == true { showStatus(message, isError: true) }
-            else { (NSApp.delegate as? AppDelegate)?.showFailureToast(message) }
         }
     }
 
@@ -151,18 +134,24 @@ extension VideoEditorWindowController {
         PopoverHelper.dismiss()
         guard !isExporting else { return }
         let settings = exportSettings
+        let reporter = VideoExportReporter(owner: self)
         if let savedURL, savedRevision == editorDocument.revision,
            savedURL.pathExtension.lowercased() == (settings.format == .gif ? "gif" : "mp4") {
-            settings.format == .gif ? copyGIFData(from: savedURL) : copyMP4Data(from: savedURL, contentIsMP4: true)
+            VideoExportClipboard.copy(savedURL, isGIF: settings.format == .gif)
+            reporter.succeeded(L("Copied to clipboard!"))
             return
         }
-        renderTemporary(settings) { [weak self] url in
-            settings.format == .gif ? self?.copyGIFData(from: url) : self?.copyMP4Data(from: url, contentIsMP4: true)
+        renderTemporary(settings, reporter: reporter) { url, _ in
+            VideoExportClipboard.copy(url, isGIF: settings.format == .gif)
+            reporter.succeeded(L("Copied to clipboard!"))
         }
     }
 
     /// Renders the edited video to a temporary file that outlives the editor.
-    private func renderTemporary(_ settings: VideoExportSettings, completion: @escaping (URL) -> Void) {
+    /// `then` receives the file and its private folder, even after the editor
+    /// has closed; a failure removes the folder and is reported.
+    private func renderTemporary(_ settings: VideoExportSettings, reporter: VideoExportReporter,
+                                 then: @escaping @MainActor (_ file: URL, _ folder: URL) -> Void) {
         let ext = settings.format == .gif ? "gif" : "mp4"
         let base = editorDocument.source.originalURL.deletingPathExtension().lastPathComponent
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("macshot-share/\(UUID().uuidString)", isDirectory: true)
@@ -175,8 +164,8 @@ extension VideoEditorWindowController {
                 let request = try exporter.gifRequest(settings, outputURL: output)
                 startExport(status: L("Processing GIF…"), title: output.lastPathComponent, operation: { cancellation, progress in
                     try await GIFExporter.export(request, cancellation: cancellation, progress: progress)
-                }, completion: { [weak self] result in
-                    self?.handleTemporary(result, output: output, completion: completion)
+                }, completion: { result in
+                    reporter.finishTemporary(result, folder: folder) { then(output, folder) }
                 })
                 return
             }
@@ -193,55 +182,14 @@ extension VideoEditorWindowController {
                         try save.commit(overwritingExisting: false, beforePublish: cancellation.beginPublication)
                     }
                 }
-            }, completion: { [weak self, sourceLease] result in
+            }, completion: { [sourceLease] result in
                 defer { withExtendedLifetime(sourceLease) {} }
-                self?.handleTemporary(result, output: output, completion: completion)
+                reporter.finishTemporary(result, folder: folder) { then(output, folder) }
             })
         } catch {
+            try? FileManager.default.removeItem(at: folder)
             showStatus(L("Export failed") + ": " + error.localizedDescription, isError: true)
         }
-    }
-
-    private func handleTemporary(_ result: Result<Void, Error>, output: URL, completion: (URL) -> Void) {
-        switch result {
-        case .success:
-            completion(output)
-        case .failure(let error):
-            try? FileManager.default.removeItem(at: output)
-            if !(error is CancellationError) { showStatus(L("Export failed") + ": " + error.localizedDescription, isError: true) }
-        }
-    }
-
-    private func copyGIFData(from url: URL) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64) ?? UInt64.max
-        if bytes <= 150_000_000, let data = try? Data(contentsOf: url) {
-            let item = NSPasteboardItem()
-            item.setData(data, forType: NSPasteboard.PasteboardType("com.compuserve.gif"))
-            item.setString(url.absoluteString, forType: .fileURL)
-            pasteboard.writeObjects([item])
-        } else {
-            pasteboard.writeObjects([url as NSURL])
-        }
-        showStatus(L("Copied to clipboard!"))
-    }
-
-    /// Inline MP4 bytes (for apps that paste video data) plus the file URL.
-    private func copyMP4Data(from url: URL, contentIsMP4: Bool) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        let isMP4 = contentIsMP4 || (UTType(filenameExtension: url.pathExtension)?.conforms(to: .mpeg4Movie) ?? false)
-        let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64) ?? 0
-        if isMP4, bytes <= 150_000_000, let data = try? Data(contentsOf: url) {
-            let item = NSPasteboardItem()
-            item.setData(data, forType: NSPasteboard.PasteboardType(UTType.mpeg4Movie.identifier))
-            item.setString(url.absoluteString, forType: .fileURL)
-            pasteboard.writeObjects([item])
-        } else {
-            pasteboard.writeObjects([url as NSURL])
-        }
-        showStatus(L("Copied to clipboard!"))
     }
 
     // MARK: Upload
@@ -261,20 +209,18 @@ extension VideoEditorWindowController {
             showStatus(L("Video upload requires Google Drive or S3"), isError: true); return
         }
         let label = provider == "s3" ? "S3" : "Drive"
-        let progress: @MainActor @Sendable (Double) -> Void = { [weak self] fraction in
-            self?.showStatus(String(format: L("Uploading to %@... %d%%"), label, Int(fraction * 100)), persist: true)
-        }
-        let finish: (Result<String, Error>) -> Void = { [weak self] result in
-            switch result {
-            case .success(let link):
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(link, forType: .string)
-                self?.showStatus(L("Uploaded! Link copied."))
-            case .failure(let error):
-                self?.showStatus(String(format: L("Upload failed: %@"), error.localizedDescription), isError: true)
+        // Held by the render and upload jobs, not the editor: the upload
+        // starts, shows its progress and reports its link or error even
+        // after the editor closes.
+        let reporter = VideoExportReporter(owner: self)
+        let uploadReporter = VideoUploadReporter(reporter: reporter, destination: label)
+        let progress: @MainActor @Sendable (Double) -> Void = { fraction in uploadReporter.progress(fraction) }
+        let upload: @MainActor (URL, URL?) -> Void = { url, temporaryFolder in
+            let finish: (Result<String, Error>) -> Void = { result in
+                // The uploader keeps its own copy of the body for retries.
+                if let temporaryFolder { try? FileManager.default.removeItem(at: temporaryFolder) }
+                uploadReporter.finish(result)
             }
-        }
-        let upload: (URL) -> Void = { url in
             if provider == "s3" {
                 S3Uploader.shared.uploadVideo(url: url, progress: progress, completion: finish)
             } else {
@@ -282,11 +228,11 @@ extension VideoEditorWindowController {
             }
         }
         if let savedURL, savedRevision == editorDocument.revision {
-            upload(savedURL)
+            upload(savedURL, nil)
             return
         }
         showStatus(String(format: L("Uploading to %@... %d%%"), label, 0), persist: true)
-        renderTemporary(exportSettings) { url in upload(url) }
+        renderTemporary(exportSettings, reporter: reporter) { url, folder in upload(url, folder) }
     }
     #endif
 
@@ -331,6 +277,22 @@ extension VideoEditorWindowController {
     }
 }
 
+// MARK: - Results
+
+extension VideoEditorWindowController: VideoExportOwner {
+    var showsExportStatus: Bool { window?.isVisible == true }
+
+    func showExportStatus(_ message: String, isError: Bool, persist: Bool) {
+        showStatus(message, isError: isError, persist: persist)
+    }
+
+    func exportDidSave(to url: URL, revision: UInt64) {
+        guard editorDocument?.revision == revision else { return }
+        savedURL = url
+        savedRevision = revision
+    }
+}
+
 // MARK: - Export panel
 
 /// Popover with output settings and the export actions.
@@ -342,7 +304,7 @@ final class VideoExportPanel: NSView {
     private var qualityRow: NSView?
     private var fpsRow: NSView?
     private let resolutionPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private var scales: [CGFloat] = []
+    private var resolutions: [VideoExportResolution] = []
 
     init(settings: VideoExportSettings, controller: VideoEditorWindowController) {
         self.settings = settings
@@ -369,6 +331,8 @@ final class VideoExportPanel: NSView {
         stack.addArrangedSubview(VideoEditorStyle.label(L("Export"), size: 14, weight: .semibold))
         let format = InspectorSegmentRow(title: L("Format"), labels: ["MP4", "GIF"], selected: settings.format == .gif ? 1 : 0) { [weak self] i in
             self?.settings.format = i == 1 ? .gif : .mp4
+            // Each format has its own sizes and remembered choice.
+            self?.fillResolutions()
             self?.changed()
         }
         stack.addArrangedSubview(format)
@@ -440,30 +404,33 @@ final class VideoExportPanel: NSView {
         updateVisibility()
     }
 
+    /// Lists the sizes this canvas offers for the current format, each titled
+    /// with the exact size an export writes, and selects the remembered
+    /// choice. Showing it never rewrites the remembered intent: a 2560 choice
+    /// shown as Original on a small take still means 2560 on a large one.
     private func fillResolutions() {
         resolutionPopup.removeAllItems()
-        scales = []
-        guard let native = controller?.exporter.nativeCanvasSize else { return }
-        let long = max(native.width, native.height)
-        var candidates: [CGFloat] = [1]
-        for target in [3840.0, 2560, 1920, 1280, 960, 640] where CGFloat(target) < long * 0.98 {
-            candidates.append(CGFloat(target) / long)
+        resolutions = []
+        guard let exporter = controller?.exporter else { return }
+        for (choice, size) in exporter.resolutionChoices(for: settings.format) {
+            // Added through the menu: addItem(withTitle:) drops equal titles.
+            resolutionPopup.menu?.addItem(NSMenuItem(title: VideoExportResolutionMenu.title(for: choice.resolution, size: size),
+                                                     action: nil, keyEquivalent: ""))
+            resolutions.append(choice.resolution)
         }
-        for scale in candidates {
-            let w = Int((native.width * scale / 2).rounded()) * 2, h = Int((native.height * scale / 2).rounded()) * 2
-            let title = scale >= 0.999 ? "\(w) × \(h)  (\(L("Original")))" : "\(w) × \(h)"
-            resolutionPopup.addItem(withTitle: title)
-            scales.append(scale)
-        }
-        let index = scales.enumerated().min { abs($0.element - settings.scale) < abs($1.element - settings.scale) }?.offset ?? 0
-        resolutionPopup.selectItem(at: index)
-        settings.scale = scales[index]
+        let selected = exporter.resolutionChoice(for: settings).resolution
+        resolutionPopup.selectItem(at: resolutions.firstIndex(of: selected) ?? 0)
     }
 
+    /// The pop-up sends its action even when the selected row is picked
+    /// again; that keeps the intent the row stands for (such as GIF's
+    /// on-screen size shown as the 1280 row).
     @objc private func resolutionChanged() {
         let i = resolutionPopup.indexOfSelectedItem
-        guard scales.indices.contains(i) else { return }
-        settings.scale = scales[i]
+        guard resolutions.indices.contains(i), let exporter = controller?.exporter else { return }
+        let intent = exporter.resolution(afterPicking: resolutions[i], in: settings)
+        guard intent != settings.resolution else { return }
+        settings.resolution = intent
         changed()
     }
 

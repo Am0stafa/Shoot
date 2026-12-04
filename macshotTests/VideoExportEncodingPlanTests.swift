@@ -45,7 +45,7 @@ final class VideoExportEncodingPlanTests: XCTestCase {
         let actual = try plan(recording)
         XCTAssertEqual(actual.fps, 30)
         XCTAssertEqual(actual.videoBitrate, try plan(source(rate: .nan)).videoBitrate)
-        XCTAssertNil(actual.estimatedBytes(duration: 3600, audioTrackCount: 2, audioBitrate: 128_000))
+        XCTAssertNil(actual.estimatedBytes(duration: 3600, audioBitrate: 192_000))
     }
 
     func testSizeEstimatesRequireAComparableSourceRatherThanOnlyAnEncoderBudget() throws {
@@ -53,12 +53,12 @@ final class VideoExportEncodingPlanTests: XCTestCase {
                       source(codec: kCMVideoCodecType_HEVC), source(codec: nil)] {
             let target = try plan(input)
             XCTAssertGreaterThan(target.videoBitrate, 0, "encoding still has a valid target")
-            XCTAssertNil(target.estimatedBytes(duration: 3600, audioTrackCount: 2, audioBitrate: 128_000))
+            XCTAssertNil(target.estimatedBytes(duration: 3600, audioBitrate: 192_000))
         }
         XCTAssertNil(try plan(source(), quality: .high)
-            .estimatedBytes(duration: 60, audioTrackCount: 1, audioBitrate: 128_000))
+            .estimatedBytes(duration: 60, audioBitrate: 128_000))
         XCTAssertNotNil(try plan(source(), quality: .low)
-            .estimatedBytes(duration: 60, audioTrackCount: 1, audioBitrate: 128_000))
+            .estimatedBytes(duration: 60, audioBitrate: 128_000))
     }
 
     func testDownscalingReducesBudgetAndFasterMotionGetsAllowance() throws {
@@ -73,16 +73,17 @@ final class VideoExportEncodingPlanTests: XCTestCase {
         XCTAssertEqual(held.videoBitrate, full.videoBitrate)
     }
 
-    func testEstimatesUseEditedDurationAndEveryAudioTrackEvenAtEightHours() throws {
+    func testEstimatesUseEditedDurationAndTheOneMixedAudioTrackEvenAtEightHours() throws {
         let plan = try plan(source())
-        let short = try XCTUnwrap(plan.estimatedBytes(duration: 60, audioTrackCount: 0, audioBitrate: 128_000))
-        let long = try XCTUnwrap(plan.estimatedBytes(duration: 28_800, audioTrackCount: 2, audioBitrate: 128_000))
+        let short = try XCTUnwrap(plan.estimatedBytes(duration: 60, audioBitrate: 0))
+        // Microphone and system audio export as one track, not two.
+        let mixed = VideoTranscoder.outputAudioBitrate(trackCount: 2)
+        let long = try XCTUnwrap(plan.estimatedBytes(duration: 28_800, audioBitrate: mixed))
         XCTAssertEqual(short, 12_376_384)
-        XCTAssertEqual(long, 6_882_064_384)
-        XCTAssertNil(plan.estimatedBytes(duration: .infinity, audioTrackCount: 1, audioBitrate: 128_000))
-        XCTAssertNil(plan.estimatedBytes(duration: Double.greatestFiniteMagnitude, audioTrackCount: Int.max,
-                                        audioBitrate: Int.max))
-        XCTAssertNil(plan.estimatedBytes(duration: 1, audioTrackCount: -1, audioBitrate: 128_000))
+        XCTAssertEqual(long, 6_644_752_384)   // (1.6 + 0.192) Mbit/s × 8 h × 1.03 + 16 KiB
+        XCTAssertNil(plan.estimatedBytes(duration: .infinity, audioBitrate: 128_000))
+        XCTAssertNil(plan.estimatedBytes(duration: Double.greatestFiniteMagnitude, audioBitrate: Int.max))
+        XCTAssertNil(plan.estimatedBytes(duration: 1, audioBitrate: -1))
     }
 
     func testMalformedMetadataNeverTrapsOrCreatesAnUnboundedEncoderTarget() throws {
@@ -118,7 +119,7 @@ final class VideoExportEncodingPlanTests: XCTestCase {
                 videoSettings: plan.outputSettings, decodedSize: nil, outputTransform: .identity))
             let output = AVAsset(url: outputURL)
             XCTAssertEqual(output.duration.seconds, 2, accuracy: 0.025)
-            XCTAssertEqual(output.tracks(withMediaType: .audio).count, 2)
+            XCTAssertEqual(output.tracks(withMediaType: .audio).count, 1, "the two sources mix into one track")
             let reader = try AVAssetReader(asset: output)
             let frames = AVAssetReaderTrackOutput(track: try XCTUnwrap(output.tracks(withMediaType: .video).first),
                 outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])

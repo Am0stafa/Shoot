@@ -75,6 +75,9 @@ struct VideoExportBenchmark {
                     session.outputFileType = .mp4
                     session.outputURL = outputURL
                     session.timeRange = CMTimeRange(start: .zero, duration: range.duration)
+                    // As the editor does: several sources mix into one track.
+                    let mixed = composition.tracks(withMediaType: .audio)
+                    if mixed.count > 1 { session.audioMix = VideoTranscoder.unityMix(mixed) }
                     await session.export()
                     guard session.status == .completed else { throw session.error ?? CocoaError(.fileWriteUnknown) }
                 } else {
@@ -85,7 +88,8 @@ struct VideoExportBenchmark {
                 let elapsed = ProcessInfo.processInfo.systemUptime - started
                 let resultAsset = AVURLAsset(url: outputURL)
                 let resultTracks = try await resultAsset.load(.tracks)
-                guard resultTracks.filter({ $0.mediaType == .audio }).count == audio.count else {
+                // Every export writes one audio track, whatever the source has.
+                guard resultTracks.filter({ $0.mediaType == .audio }).count == min(audio.count, 1) else {
                     throw CocoaError(.fileReadCorruptFile)
                 }
                 let bytes = try outputURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
@@ -95,7 +99,7 @@ struct VideoExportBenchmark {
                     result["target_video_bps"] = compression?[AVVideoAverageBitRateKey]
                     if !legacy {
                         result["estimated_bytes"] = plan.estimatedBytes(duration: range.duration.seconds,
-                            audioTrackCount: audio.count, audioBitrate: VideoTranscoder.audioBitrate)
+                            audioBitrate: VideoTranscoder.outputAudioBitrate(trackCount: audio.count))
                     }
                 }
                 results.append(result)

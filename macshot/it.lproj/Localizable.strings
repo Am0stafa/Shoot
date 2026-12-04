@@ -926,3 +926,5 @@
 "Open a video file in the video editor" = "Apri un file video nell'editor video";
 "macOS refused this shortcut. Choose a different one." = "macOS ha rifiutato questa scorciatoia. Scegline un'altra.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS ha rifiutato la scorciatoia per %@. Scegline un'altra in Impostazioni › Scorciatoie.";
+/* studio-export-and-motion */
+"On-screen size" = "Dimensione sullo schermo";

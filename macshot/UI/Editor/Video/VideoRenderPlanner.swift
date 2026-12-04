@@ -43,6 +43,13 @@ final class VideoRenderPlanner {
         return VideoSceneGeometry.layout(contentSize: document.contentSize, crop: crop, frame: frame, scale: scale)
     }
 
+    /// Exact canvas of `project` at scale 1, before rounding: export scales
+    /// are relative to it.
+    func nativeCanvasSize(for project: VideoProject) -> CGSize? {
+        VideoSceneGeometry.nativeCanvasSize(contentSize: document.contentSize, crop: project.crop,
+                                            frame: project.look.frame)
+    }
+
     /// Kept source ranges → timeline pieces for a trim range.
     static func pieces(project: VideoProject, from start: Double, to end: Double) -> [VideoSpeeds.Piece] {
         let kept = VideoCuts.keptRanges(trimStart: start, trimEnd: end, cuts: project.cuts)

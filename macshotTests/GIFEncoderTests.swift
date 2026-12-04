@@ -146,12 +146,53 @@ final class GIFEncoderTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: output), original)
     }
 
+    func testQueuedWriteFailureDuringFinishRemovesPartialOutput() throws {
+        let encoder = try GIFEncoder(url: output, writeData: { file, data in
+            guard data.starts(with: "GIF89a".utf8) else { throw CocoaError(.fileWriteOutOfSpace) }
+            try file.write(contentsOf: data)
+        })
+        for index in 0..<3 {
+            try encoder.addFrame(GIFTestMedia.pixels(color: index), at: time(Double(index) / 10))
+        }
+        XCTAssertThrowsError(try encoder.finish(at: time(0.3))) { error in
+            XCTAssertEqual((error as NSError).code, CocoaError.fileWriteOutOfSpace.rawValue)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+    }
+
     func testWriteFailureIsThrownAndPartialFileIsRemoved() throws {
         let encoder = try GIFEncoder(url: output, writeData: { _, _ in throw CocoaError(.fileWriteOutOfSpace) })
         XCTAssertThrowsError(try encoder.addFrame(GIFTestMedia.pixels(color: 0), at: .zero)) { error in
             XCTAssertEqual((error as NSError).code, CocoaError.fileWriteOutOfSpace.rawValue)
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+    }
+
+    /// Frames are quantized in parallel but written in order, so the file
+    /// must not depend on how many jobs ran at once. The fixture mixes
+    /// full-canvas changes, a moving patch, repeated frames (holds), padded
+    /// rows, and a size large enough to hit the changed-pixel budget.
+    func testParallelFrameJobsWriteTheSameBytesAsOneAtATime() throws {
+        for (width, height) in [(37, 23), (1001, 641)] {
+            var files: [Data] = []
+            for concurrency in [1, GIFEncoder.defaultConcurrentFrames] {
+                let url = directory.appendingPathComponent("\(width)-\(concurrency).gif")
+                let encoder = try GIFEncoder(url: url, maximumConcurrentFrames: concurrency)
+                let pixels = try GIFTestMedia.pixels(color: 0, width: width, height: height)
+                for index in 0..<45 {
+                    GIFTestMedia.paintMotionFrame(pixels, index: index)
+                    if index % 3 == 2 { continue } // An unchanged frame extends the hold.
+                    try encoder.addFrame(pixels, at: CMTime(value: Int64(index), timescale: 15))
+                }
+                try encoder.finish(at: CMTime(value: 46, timescale: 15))
+                files.append(try Data(contentsOf: url))
+            }
+            XCTAssertGreaterThan(files[0].count, 1_000)
+            XCTAssertEqual(files[0], files[1], "\(width)×\(height): parallel encoding changed the file")
+            let frames = try GIFTestMedia.decode(directory.appendingPathComponent("\(width)-1.gif"))
+            XCTAssertEqual(frames.delays.count, 30)
+            XCTAssertEqual(frames.delays.reduce(0, +), 46.0 / 15, accuracy: 0.011)
+        }
     }
 }
 
@@ -174,6 +215,33 @@ enum GIFTestMedia {
                 let offset = y * CVPixelBufferGetBytesPerRow(pixels) + x * 4
                 for channel in 0..<3 { base[offset + channel] = channel == 2 - color ? 255 : 0 }
                 base[offset + 3] = 255
+            }
+        }
+    }
+
+    /// A deterministic screen-like frame: every 17th frame repaints the whole
+    /// canvas with a gradient; the others move a 12-pixel patch.
+    static func paintMotionFrame(_ pixels: CVPixelBuffer, index: Int) {
+        CVPixelBufferLockBaseAddress(pixels, [])
+        defer { CVPixelBufferUnlockBaseAddress(pixels, []) }
+        let base = CVPixelBufferGetBaseAddress(pixels)!.assumingMemoryBound(to: UInt8.self)
+        let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels)
+        let stride = CVPixelBufferGetBytesPerRow(pixels)
+        let full = index % 17 == 0
+        let px = (index * 7) % max(1, width - 12), py = (index * 5) % max(1, height - 12)
+        for y in 0..<height {
+            for x in 0..<width {
+                let o = y * stride + x * 4
+                if full {
+                    base[o] = UInt8(truncatingIfNeeded: x &* 3 &+ index)
+                    base[o + 1] = UInt8(truncatingIfNeeded: y &* 5 &+ index)
+                    base[o + 2] = UInt8(truncatingIfNeeded: (x ^ y) &+ index &* 9)
+                } else if (px..<(px + 12)).contains(x) && (py..<(py + 12)).contains(y) {
+                    base[o] = UInt8(truncatingIfNeeded: index &* 31)
+                    base[o + 1] = 0
+                    base[o + 2] = UInt8(truncatingIfNeeded: 255 &- index)
+                }
+                base[o + 3] = 255
             }
         }
     }

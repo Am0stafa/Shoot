@@ -266,6 +266,89 @@ class UploadToastController {
     }
 }
 
+// MARK: - Result message
+
+extension UploadToastController {
+    /// A finished result in plain text ("Saved to …"), optionally with one
+    /// button under it, such as Show in Finder, which runs `action` and
+    /// closes the toast. The toast leaves on its own, later with a button.
+    func showMessage(_ message: String, actionTitle: String? = nil, action: (() -> Void)? = nil) {
+        spinner?.stopAnimation(nil)
+        spinner?.removeFromSuperview()
+        spinner = nil
+        iconView?.isHidden = false
+        guard let panel = window, let contentView = panel.contentView,
+              let screen = NSScreen.preferred else { return }
+
+        let labelFont = NSFont.systemFont(ofSize: 13, weight: .medium)
+        let labelWidth = toastWidth - 66  // 50 left pad + 16 right pad
+        let textHeight = ceil((message as NSString).boundingRect(
+            with: NSSize(width: labelWidth, height: 400), options: [.usesLineFragmentOrigin],
+            attributes: [.font: labelFont]).height)
+        var button: ToastActionButton?
+        if let actionTitle, let action {
+            let actionButton = ToastActionButton(frame: .zero)
+            actionButton.title = actionTitle
+            actionButton.bezelStyle = .rounded
+            actionButton.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+            actionButton.handler = { [weak self] in
+                action()
+                self?.dismiss()
+            }
+            actionButton.sizeToFit()
+            contentView.addSubview(actionButton)
+            button = actionButton
+        }
+        // The button sits under the message, so no translation of its title
+        // is cut off and the message keeps the toast's width.
+        let buttonHeight: CGFloat = 28
+        let toastHeight = button == nil ? max(56, textHeight + 28) : 14 + textHeight + 10 + buttonHeight + 12
+
+        let x = screen.frame.midX - toastWidth / 2
+        let y = screen.visibleFrame.maxY - toastHeight - 12
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.15
+            panel.animator().setFrame(NSRect(x: x, y: y, width: toastWidth, height: toastHeight), display: true)
+        }
+        contentView.frame = NSRect(origin: .zero, size: NSSize(width: toastWidth, height: toastHeight))
+        contentView.needsDisplay = true
+
+        statusLabel?.stringValue = message
+        statusLabel?.font = labelFont
+        statusLabel?.textColor = .labelColor
+        statusLabel?.lineBreakMode = .byWordWrapping
+        statusLabel?.maximumNumberOfLines = 0
+        if let button {
+            statusLabel?.frame = NSRect(x: 50, y: toastHeight - 14 - textHeight, width: labelWidth, height: textHeight + 2)
+            iconView?.frame = NSRect(x: 14, y: toastHeight - 14 - 28, width: 28, height: 28)
+            let width = min(toastWidth - 64, max(72, button.frame.width + 8))
+            button.frame = NSRect(x: toastWidth - 14 - width, y: 12, width: width, height: buttonHeight)
+        } else {
+            statusLabel?.frame = NSRect(x: 50, y: (toastHeight - textHeight) / 2, width: labelWidth, height: textHeight + 2)
+            iconView?.frame = NSRect(x: 14, y: (toastHeight - 28) / 2, width: 28, height: 28)
+        }
+        scheduleDismiss(seconds: button == nil ? 4 : 8)
+    }
+}
+
+/// A toast button that runs its own closure, so the toast stores no action.
+private final class ToastActionButton: NSButton {
+    var handler: (() -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        target = self
+        action = #selector(performHandler)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func performHandler() {
+        // The handler closes the toast, which releases this button.
+        withExtendedLifetime(self) { handler?() }
+    }
+}
+
 // MARK: - Background view (mimics macOS notification appearance)
 
 private class ToastBackgroundView: NSView {

@@ -945,3 +945,5 @@
 "Open a video file in the video editor" = "Otvoriť video súbor vo video editore";
 "macOS refused this shortcut. Choose a different one." = "macOS túto skratku odmietol. Vyberte inú.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS odmietol skratku pre %@. Vyberte inú (Nastavenia › Skratky).";
+/* studio-export-and-motion */
+"On-screen size" = "Veľkosť na obrazovke";

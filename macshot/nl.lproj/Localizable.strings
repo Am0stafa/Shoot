@@ -945,3 +945,5 @@
 "Open a video file in the video editor" = "Open een videobestand in de video-editor";
 "macOS refused this shortcut. Choose a different one." = "macOS heeft deze sneltoets geweigerd. Kies een andere.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS heeft de sneltoets voor %@ geweigerd. Kies een andere in Instellingen › Sneltoetsen.";
+/* studio-export-and-motion */
+"On-screen size" = "Grootte op het scherm";

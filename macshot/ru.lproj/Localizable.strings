@@ -945,3 +945,5 @@
 "Open a video file in the video editor" = "Открыть видеофайл в видеоредакторе";
 "macOS refused this shortcut. Choose a different one." = "macOS отклонила это сочетание клавиш. Выберите другое.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS отклонила сочетание клавиш для %@. Выберите другое в разделе «Настройки › Быстрые клавиши».";
+/* studio-export-and-motion */
+"On-screen size" = "Размер на экране";

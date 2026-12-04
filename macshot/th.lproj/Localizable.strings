@@ -943,3 +943,5 @@
 "Open a video file in the video editor" = "เปิดไฟล์วิดีโอในตัวแก้ไขวิดีโอ";
 "macOS refused this shortcut. Choose a different one." = "macOS ปฏิเสธปุ่มลัดนี้ เลือกปุ่มลัดอื่น";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS ปฏิเสธปุ่มลัดของ %@ เลือกปุ่มลัดอื่นใน การตั้งค่า › ปุ่มลัด";
+/* studio-export-and-motion */
+"On-screen size" = "ขนาดบนหน้าจอ";

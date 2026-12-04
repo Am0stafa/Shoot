@@ -941,3 +941,5 @@
 "Open a video file in the video editor" = "Avaa videotiedosto videoeditorissa";
 "macOS refused this shortcut. Choose a different one." = "macOS hylkäsi tämän pikanäppäimen. Valitse toinen.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS hylkäsi kohteen %@ pikanäppäimen. Valitse toinen (Asetukset › Pikanäppäimet).";
+/* studio-export-and-motion */
+"On-screen size" = "Koko näytöllä";

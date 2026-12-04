@@ -945,3 +945,5 @@
 "Open a video file in the video editor" = "在视频编辑器中打开视频文件";
 "macOS refused this shortcut. Choose a different one." = "macOS 拒绝了此快捷键。请选择其他快捷键。";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS 拒绝了“%@”的快捷键。请在“设置 › 快捷键”中选择其他快捷键。";
+/* studio-export-and-motion */
+"On-screen size" = "屏幕显示尺寸";

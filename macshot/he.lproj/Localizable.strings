@@ -947,3 +947,5 @@
 "Open a video file in the video editor" = "פתח קובץ וידאו בעורך הווידאו";
 "macOS refused this shortcut. Choose a different one." = "macOS דחה את קיצור הדרך הזה. בחר קיצור אחר.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS דחה את קיצור הדרך של %@. בחר קיצור אחר בהגדרות › קיצורי דרך.";
+/* studio-export-and-motion */
+"On-screen size" = "הגודל על המסך";

@@ -941,3 +941,5 @@
 "Open a video file in the video editor" = "Öppna en videofil i videoredigeraren";
 "macOS refused this shortcut. Choose a different one." = "macOS nekade den här genvägen. Välj en annan.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS nekade genvägen för %@. Välj en annan under Inställningar › Genvägar.";
+/* studio-export-and-motion */
+"On-screen size" = "Storlek på skärmen";

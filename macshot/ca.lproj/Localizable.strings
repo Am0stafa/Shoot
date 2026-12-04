@@ -947,3 +947,5 @@
 "Open a video file in the video editor" = "Obrir un fitxer de vídeo a l'editor de vídeo";
 "macOS refused this shortcut. Choose a different one." = "macOS ha rebutjat aquesta drecera. Trieu-ne una altra.";
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS ha rebutjat la drecera de %@. Trieu-ne una altra a Configuració › Dreceres.";
+/* studio-export-and-motion */
+"On-screen size" = "Mida en pantalla";

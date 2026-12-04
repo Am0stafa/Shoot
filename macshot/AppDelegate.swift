@@ -518,8 +518,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         // Only open settings if no windows are visible (e.g. pure menu-bar state).
         // If editor/video editor is already open, just bring the app to the front.
+        // A minimized window comes back instead, as a Dock click does in
+        // other apps: it is what keeps macshot in the Dock (DockPresence).
         if !flag {
-            openSettings()
+            if let minimized = NSApp.windows.first(where: { $0.isMiniaturized && $0.styleMask.contains(.titled) }) {
+                bringWindowForward(minimized)
+            } else {
+                openSettings()
+            }
         }
         return false
     }
@@ -562,6 +568,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     @objc private func activateWindowFromDockMenu(_ sender: NSMenuItem) {
         guard let window = sender.representedObject as? NSWindow else { return }
+        bringWindowForward(window)
+    }
+
+    private func bringWindowForward(_ window: NSWindow) {
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

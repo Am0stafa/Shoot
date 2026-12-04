@@ -11,6 +11,7 @@ Native macOS screenshot & annotation tool inspired by Flameshot. Built with Swif
 - **Sandbox:** Enabled (entitlements: network.client, files.user-selected.read-write, files.bookmarks.app-scope)
 - **LSUIElement:** YES (menu bar only app, no dock icon — switches to `.regular` when editor windows are open)
 - **Permissions:** Screen Recording (Info.plist has Privacy - Screen Capture Usage Description)
+- **Document types:** only the `.macshot` project type is Editor/Owner. Image and video types are Viewer at Alternate rank, so macshot appears under Open With but never becomes their default app (#546: an Editor claim made macOS 27 open every .mp4 in macshot). `InfoPlistTests` enforces this; route opened files through `OpenedFileKind`.
 - **Xcode:** File system synchronized groups — just create .swift files in `macshot/` and Xcode picks them up automatically
 
 ## Build Variants
@@ -77,7 +78,7 @@ macshot/
 │   ├── VisionOCR+Routing.swift         # App-only OCR entry points: performTextRecognition → OCRServiceClient
 │   ├── OCRServiceClient.swift          # Sends OCR to macshotOCR.xpc; timeouts, fast fallback, service replacement
 │   ├── OCRServiceProtocol.swift        # Shared XPC interface + wire format (also compiled into the service)
-│   ├── HotkeyManager.swift            # Global keyboard shortcut (Carbon RegisterEventHotKey)
+│   ├── HotkeyManager.swift            # Global keyboard shortcut (Carbon RegisterEventHotKey), defaults, refused chords
 │   ├── KeyboardShortcutMatcher.swift   # Layout-aware character matching for shortcuts
 │   ├── ToolShortcutManager.swift       # Single-key overlay tool shortcuts
 │   ├── EditorCommandShortcutManager.swift  # Configurable undo/redo chords
@@ -85,6 +86,8 @@ macshot/
 │   ├── SettingsPortability.swift       # Settings export/import + the secret filter
 │   ├── PresetColorPalette.swift        # User-editable preset swatch list for the color picker
 │   ├── LanguageManager.swift           # Locale resolution + L("…") lookup
+│   ├── OpenRequestRouting.swift        # macshot:// opt-in (URLSchemeAccess) + which editor opens a file (OpenedFileKind)
+│   ├── UIFonts.swift                   # Cached monospaced system fonts (macOS 27 nil-font abort guard)
 │   ├── RelaunchHandoff.swift           # Lets a "Restart macshot" replacement pass the single-instance check
 │   ├── ScreenshotHistory.swift         # Local history in ~/Library/Application Support/
 │   └── SaveDirectoryAccess.swift       # Security-scoped bookmark for save directory
@@ -280,7 +283,8 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 
 ### Persistence (UserDefaults)
 - Drawing: `currentStrokeWidth`, `numberStrokeWidth`, `markerStrokeWidth`
-- Hotkey: `hotkeyKeyCode`, `hotkeyModifiers`
+- Hotkey: `hotkeyKeyCode`, `hotkeyModifiers` (per slot: `HotkeySlot.keyCodeKey`/`modifiersKey`/`disabledKey`; nothing stored means the slot's default)
+- URL scheme: `urlSchemeEnabled` (missing = off; read through `URLSchemeAccess.isEnabled`)
 - Output: `saveDirectory`, `quickCaptureMode`, `copyPathAfterSave`, `playCopySound`, `pinPlacement` (0 = screen center, 1 = original capture position; only overlay pins have a capture position)
 - Selection: `lastSelectionRect`, `lastSelectionScreenFrame`, `rememberLastSelection`
 - Thumbnails: `showFloatingThumbnail`, `thumbnailStacking`, `thumbnailAutoDismissSeconds`
@@ -374,6 +378,8 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 - **Uploads stream, they don't buffer.** A recording is routinely larger than the memory the app can hold, so uploaders take an `UploadPayload` (`.file` for recordings, `.data` for encoded screenshots). `UploadPayload` chunks, hashes incrementally for SigV4, and `MultipartBodyWriter` writes request bodies straight to a temp file. Don't reintroduce `Data(contentsOf:)` on a recording.
 - **Upload bodies and callbacks belong to one job.** Prepare `PreparedUploadBody` off the main actor, hash the bytes while writing that owned body, and retain it through every retry. Never reread the public source for a retry or put progress on a shared uploader property. `UploadJob` participates in the existing quit drain; completion owns source leases until the request finishes. Drive retries reuse one pre-generated file ID and one multipart body. Account/cache changes stay on the main actor, and stale responses must not restore signed-out credentials or folders. Verify requests with local fixtures, not live cloud uploads.
 - **Keyboard shortcuts:** Character-based commands must go through `KeyboardShortcutMatcher`; do not compare raw letter key codes or read `charactersIgnoringModifiers` directly. The matcher follows the character produced by rearranged Latin layouts such as QWERTZ, AZERTY, and Dvorak, while falling back through the user's ASCII-capable layout for non-Latin input sources such as Russian or Arabic. Use `EditorCommandShortcutManager` for configurable Undo/Redo chords and `ToolShortcutManager` plus `KeyboardShortcutMatcher.toolCharacters(for:)` for single-key overlay tools. Raw `event.keyCode` checks are appropriate only for layout-independent non-character keys such as Escape, Return, Tab, Space, Delete, arrows, and function keys. Global Carbon hotkeys remain physical key-code bindings; translate them only for display with `KeyboardShortcutMatcher.currentLayoutCharacter(for:)`, and disable `NSMenuItem` automatic key-equivalent localization after applying an already-translated physical binding.
+- **Global hotkey defaults take a chord from every app.** A Carbon hotkey fires before any window sees the key, macshot's own included. Only Capture Area defaults to ⇧⌘X; every other default uses ⌃⇧⌘ and must not equal a macshot command (⌘S, ⇧⌘S Save Project, ⌥⇧⌘S, ⌘C, ⌘V, ⌘Z, ⇧⌘Z, ⌘W…) or a common app chord (⇧⌘T/R/F/H) — `HotkeyDefaultsTests` lists them. A slot without a default key gets modifiers 0 automatically (`defaultModifiers` checks `defaultKeyCode`; keyCode 0 is A). A chord the user stored wins over a colliding default in `resolveDuplicateHotkeys`. A chord macOS refuses lands in `HotkeyManager.failedSlots`: it is reported once by toast (`HotkeyFailureReporter`), shown red in Settings › Shortcuts, and left out of the status menu.
+- **Monospaced fonts come from `UIFonts`.** On macOS 27 `NSFont.monospacedSystemFont`/`monospacedDigitSystemFont` sometimes return nil despite being non-null, and a nil font in text attributes aborts the app inside CoreText. Use `UIFonts.monospaced(ofSize:weight:)` / `UIFonts.monospacedDigit(ofSize:weight:)` (cached, nil-checked, thread-safe); don't store one in a `static let`. `UIFontsTests` fails on any direct call.
 - `autoreleasepool` for overlay teardown to prevent memory spikes
 - Extension files (`OverlayView+Feature.swift`) for self-contained feature code that accesses OverlayView state but is logically separate (recording overlays, scroll capture HUD, window snapping, popovers)
 - **Light/dark mode:** Toolbar chrome (strips, options row, popovers, resolution box, recording and scroll-capture HUDs, editor top bar, capture hint pills) is independent of the system appearance unless the user picks otherwise. The Settings > Appearance > "Toolbar appearance" choice is `HUDAppearance` (key `hudAppearance`): Dark (the default, also for a missing or unknown value), Light, or Follow System. Dark paints the stored theme colors (`ToolbarLayout.storedBgColor`/`storedIconColor`); Light, and Follow System while macOS is light, paint the fixed `lightBgColor`/`lightIconColor`. Chrome reads `ToolbarLayout.bgColor`/`iconColor`, which apply that choice; Settings color wells read the `stored*` values. `ToolbarLayout.appearance` is `.aqua` or `.darkAqua` from the brightness of the effective `bgColor` (so a custom light theme background also gets `.aqua`); `ToolOptionsRowView`, `PopoverHelper`, `ResolutionBoxView` and `ScrollCaptureHUDView` set it so system controls render readable text. Draw chrome text and icons with `ToolbarLayout.iconColor`, never hardcoded white, and use adaptive colors (`.labelColor`, `.secondaryLabelColor`) only inside a view whose appearance comes from `ToolbarLayout.appearance`. A hardcoded dark-palette detail that must stay exactly as it was in Dark switches on `ToolbarLayout.usesLightPalette`. Changes post `.toolbarColorsDidChange` (from Settings, and from `HUDSystemAppearanceObserver`, a KVO observer of `NSApp.effectiveAppearance`, when following the system); long-lived chrome observes it and repaints. Test new toolbar UI in Dark and Light, under both system appearances, and with a custom light theme background.

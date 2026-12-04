@@ -217,6 +217,12 @@ If captures stop working after an update even though macshot is switched on, mac
 
 ---
 
+## Opening Files
+
+macshot is listed under **Open With** for images and videos, but it never makes itself their default app. If an earlier version became the default for `.mp4` or `.m4v` files, select one of them in Finder, choose **File › Get Info**, pick your player (QuickTime Player, for example) under **Open with**, and click **Change All**. A `.macshot` project still opens in macshot when you double-click it.
+
+---
+
 ## Donations
 
 Thanks for thinking about it, but macshot doesn't take donations. I make this in my free time and I'm happy to keep it that way, so there's no "buy me a coffee" or sponsorship link.

@@ -928,3 +928,7 @@
 "Return to stack when editor closes" = "Vissza a verembe a szerkesztő bezárásakor";
 "  Click on preview:" = "  Kattintás az előnézetre:";
 "  When opened in Editor:" = "  Szerkesztőben megnyitva:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "A macOS elutasította ezt a gyorsbillentyűt. Válasszon egyet ⌘ vagy ⌃ billentyűvel.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "A macOS elutasította a(z) %@ gyorsbillentyűjét. Válasszon egyet ⌘ vagy ⌃ billentyűvel (Beállítások › Gyorsbillentyűk).";

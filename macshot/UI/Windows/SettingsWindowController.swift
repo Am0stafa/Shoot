@@ -1554,7 +1554,26 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         }
         recordingSlot = nil
         if let m = localMonitor { NSEvent.removeMonitor(m); localMonitor = nil }
-        if wasRecording { HotkeyManager.shared.resume() }
+        if wasRecording {
+            HotkeyManager.shared.resume()
+            refreshHotkeyFields()
+        }
+    }
+
+    /// Shows every global hotkey's chord; a chord macOS refused is red, with
+    /// what to do as its tooltip. Registering one slot can fix or break
+    /// another, so all of them are refreshed.
+    func refreshHotkeyFields() {
+        let refused = HotkeyManager.shared.failedSlots
+        for (slot, field) in hotkeyFields where slot != recordingSlot {
+            Self.showHotkey(for: slot, in: field, refused: refused.contains(slot))
+        }
+    }
+
+    static func showHotkey(for slot: HotkeyManager.HotkeySlot, in field: NSTextField, refused: Bool) {
+        field.stringValue = HotkeyManager.displayString(for: slot)
+        field.textColor = refused ? .systemRed : .controlTextColor
+        field.toolTip = refused ? HotkeyManager.refusedShortcutHelp : nil
     }
 
     // MARK: - Editor Command Shortcuts
@@ -1629,7 +1648,10 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         }
         recordingCommandAction = nil
         if let monitor = localMonitor { NSEvent.removeMonitor(monitor); localMonitor = nil }
-        if wasRecording { HotkeyManager.shared.resume() }
+        if wasRecording {
+            HotkeyManager.shared.resume()
+            refreshHotkeyFields()
+        }
     }
 
     // MARK: - Overlay Tool Shortcuts
@@ -2747,9 +2769,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     // MARK: - Load settings
 
     func refreshShortcutDisplaysForKeyboardLayout() {
-        for slot in HotkeyManager.HotkeySlot.allCases {
-            hotkeyFields[slot]?.stringValue = HotkeyManager.displayString(for: slot)
-        }
+        refreshHotkeyFields()
         for action in EditorCommandShortcutManager.Action.allCases {
             commandShortcutFields[action]?.stringValue = EditorCommandShortcutManager.displayString(for: action)
         }

@@ -924,3 +924,7 @@
 "Return to stack when editor closes" = "Tilbage i stakken når editoren lukkes";
 "  Click on preview:" = "  Klik på forhåndsvisning:";
 "  When opened in Editor:" = "  Når den åbnes i editoren:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS afviste denne genvej. Vælg en med ⌘ eller ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS afviste genvejen til %@. Vælg en med ⌘ eller ⌃ under Indstillinger › Genveje.";

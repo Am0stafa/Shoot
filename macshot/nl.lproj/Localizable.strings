@@ -928,3 +928,7 @@
 "Return to stack when editor closes" = "Terug in stapel na sluiten editor";
 "  Click on preview:" = "  Klik op voorvertoning:";
 "  When opened in Editor:" = "  Bij openen in editor:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS heeft deze sneltoets geweigerd. Kies er een met ⌘ of ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS heeft de sneltoets voor %@ geweigerd. Kies er een met ⌘ of ⌃ in Instellingen › Sneltoetsen.";

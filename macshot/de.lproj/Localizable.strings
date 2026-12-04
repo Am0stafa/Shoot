@@ -928,3 +928,7 @@
 "Return to stack when editor closes" = "Nach Schließen des Editors zurück in den Stapel";
 "  Click on preview:" = "  Klick auf Vorschau:";
 "  When opened in Editor:" = "  Beim Öffnen im Editor:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS hat diesen Kurzbefehl abgelehnt. Wähle einen mit ⌘ oder ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS hat den Kurzbefehl für %@ abgelehnt. Wähle unter Einstellungen › Kurzbefehle einen mit ⌘ oder ⌃.";

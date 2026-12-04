@@ -930,3 +930,7 @@
 "Return to stack when editor closes" = "החזר לערימה כשהעורך נסגר";
 "  Click on preview:" = "  לחיצה על התצוגה המקדימה:";
 "  When opened in Editor:" = "  בעת פתיחה בעורך:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS דחה את קיצור הדרך הזה. בחר קיצור עם ⌘ או ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS דחה את קיצור הדרך של %@. בחר קיצור עם ⌘ או ⌃ בהגדרות › קיצורי דרך.";

@@ -930,3 +930,7 @@
 "Return to stack when editor closes" = "بازگشت به پشته پس از بستن ویرایشگر";
 "  Click on preview:" = "  کلیک روی پیش‌نمایش:";
 "  When opened in Editor:" = "  هنگام باز شدن در ویرایشگر:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS این میانبر را نپذیرفت. میانبری با ⌘ یا ⌃ انتخاب کنید.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS میانبر %@ را نپذیرفت. در تنظیمات › میانبرها میانبری با ⌘ یا ⌃ انتخاب کنید.";

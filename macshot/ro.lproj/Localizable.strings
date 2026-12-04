@@ -928,3 +928,7 @@
 "Return to stack when editor closes" = "Revino în stivă la închiderea editorului";
 "  Click on preview:" = "  Clic pe previzualizare:";
 "  When opened in Editor:" = "  La deschiderea în editor:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS a refuzat această scurtătură. Alege una cu ⌘ sau ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS a refuzat scurtătura pentru %@. Alege una cu ⌘ sau ⌃ în Setări › Scurtături.";

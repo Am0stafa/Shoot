@@ -930,3 +930,7 @@
 "Return to stack when editor closes" = "এডিটর বন্ধ হলে স্ট্যাকে ফেরান";
 "  Click on preview:" = "  প্রিভিউতে ক্লিক:";
 "  When opened in Editor:" = "  এডিটরে খোলার সময়:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS এই শর্টকাটটি প্রত্যাখ্যান করেছে। ⌘ বা ⌃ সহ একটি শর্টকাট নির্বাচন করুন।";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS %@-এর শর্টকাট প্রত্যাখ্যান করেছে। সেটিংস › শর্টকাট থেকে ⌘ বা ⌃ সহ একটি শর্টকাট নির্বাচন করুন।";

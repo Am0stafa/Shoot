@@ -930,3 +930,7 @@
 "Return to stack when editor closes" = "Επιστροφή στη στοίβα όταν κλείσει ο επεξεργαστής";
 "  Click on preview:" = "  Κλικ στην προεπισκόπηση:";
 "  When opened in Editor:" = "  Όταν ανοίγει στον επεξεργαστή:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "Το macOS απέρριψε αυτή τη συντόμευση. Επιλέξτε μία με ⌘ ή ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "Το macOS απέρριψε τη συντόμευση για %@. Επιλέξτε μία με ⌘ ή ⌃ στις Ρυθμίσεις › Συντομεύσεις.";

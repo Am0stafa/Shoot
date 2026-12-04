@@ -928,3 +928,7 @@
 "Return to stack when editor closes" = "Vrátiť do zásobníka po zatvorení editora";
 "  Click on preview:" = "  Kliknutie na náhľad:";
 "  When opened in Editor:" = "  Pri otvorení v editore:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS túto skratku odmietol. Vyberte skratku s ⌘ alebo ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS odmietol skratku pre %@. Vyberte skratku s ⌘ alebo ⌃ (Nastavenia › Skratky).";

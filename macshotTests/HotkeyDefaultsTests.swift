@@ -165,3 +165,130 @@ final class HotkeyDefaultsTests: XCTestCase {
         }
     }
 }
+
+/// A chord another app holds, or one macOS refuses, never fires. The user hears
+/// about it once and sees it in Settings, and the status menu doesn't
+/// advertise it. Uses real Carbon registration: a chord this process already
+/// holds can't be registered a second time, which stands in for another app.
+final class HotkeyRegistrationFailureTests: XCTestCase {
+
+    private typealias Slot = HotkeyManager.HotkeySlot
+    private let slot = Slot.captureLastArea
+    private let keyCode = UInt32(kVK_F18)
+    private let modifiers = UInt32(controlKey | optionKey | cmdKey)
+
+    /// Takes the chord first, the way another app would.
+    private func holdChord() -> EventHotKeyRef? {
+        var ref: EventHotKeyRef?
+        let id = EventHotKeyID(signature: OSType(0x5445_5354), id: 98)
+        let status = RegisterEventHotKey(keyCode, modifiers, id, GetApplicationEventTarget(), 0, &ref)
+        XCTAssertEqual(status, noErr, "the test could not take the chord itself")
+        return ref
+    }
+
+    private func withSlotBound(_ body: () -> Void) {
+        let slots: [Slot] = [slot, .captureFullScreen]
+        let keys = slots.flatMap { [$0.keyCodeKey, $0.modifiersKey, $0.disabledKey] }
+        withDefaults(Dictionary(uniqueKeysWithValues: keys.map { ($0, nil as Any?) })) {
+            HotkeyManager.saveHotkey(for: slot, keyCode: keyCode, modifiers: modifiers)
+            defer { HotkeyManager.shared.unregisterAll() }
+            body()
+        }
+    }
+
+    func testAChordAlreadyTakenIsRecordedAsRefused() {
+        withSlotBound {
+            let held = holdChord()
+            HotkeyManager.shared.register(slot: slot, callback: {})
+            XCTAssertTrue(HotkeyManager.shared.failedSlots.contains(slot))
+            XCTAssertEqual(HotkeyManager.shared.registrationFailures[slot], OSStatus(eventHotKeyExistsErr))
+
+            if let held { UnregisterEventHotKey(held) }
+            HotkeyManager.shared.register(slot: slot, callback: {})
+            XCTAssertFalse(HotkeyManager.shared.failedSlots.contains(slot), "once the chord is free it registers")
+        }
+    }
+
+    func testUnregisteringForgetsRefusals() {
+        withSlotBound {
+            let held = holdChord()
+            defer { if let held { UnregisterEventHotKey(held) } }
+            HotkeyManager.shared.register(slot: slot, callback: {})
+            XCTAssertFalse(HotkeyManager.shared.failedSlots.isEmpty)
+            HotkeyManager.shared.unregisterAll()
+            XCTAssertTrue(HotkeyManager.shared.failedSlots.isEmpty, "nothing is registered, so nothing is refused")
+        }
+    }
+
+    func testADisabledSlotIsNeverRefused() {
+        withSlotBound {
+            let held = holdChord()
+            defer { if let held { UnregisterEventHotKey(held) } }
+            HotkeyManager.shared.register(slot: slot, callback: {})
+            HotkeyManager.disableHotkey(for: slot)
+            HotkeyManager.shared.register(slot: slot, callback: {})
+            XCTAssertFalse(HotkeyManager.shared.failedSlots.contains(slot), "None asks macOS for nothing")
+        }
+    }
+
+    func testTheStatusMenuLeavesOutARefusedChord() {
+        withSlotBound {
+            let held = holdChord()
+            HotkeyManager.shared.register(slot: slot, callback: {})
+            let refusedItem = NSMenuItem(title: slot.label, action: nil, keyEquivalent: "")
+            HotkeyManager.applyMenuShortcut(for: slot, to: refusedItem)
+            XCTAssertEqual(refusedItem.keyEquivalent, "", "a refused chord would advertise a shortcut that does nothing")
+
+            if let held { UnregisterEventHotKey(held) }
+            HotkeyManager.shared.register(slot: slot, callback: {})
+            let item = NSMenuItem(title: slot.label, action: nil, keyEquivalent: "")
+            HotkeyManager.applyMenuShortcut(for: slot, to: item)
+            XCTAssertEqual(item.keyEquivalent, "\u{F715}", "F18")
+            XCTAssertEqual(item.keyEquivalentModifierMask, [.control, .option, .command])
+        }
+    }
+
+    func testSettingsShowsARefusedChordInRedWithWhatToDo() {
+        withSlotBound {
+            let field = NSTextField()
+            SettingsWindowController.showHotkey(for: slot, in: field, refused: true)
+            XCTAssertEqual(field.stringValue, HotkeyManager.displayString(for: slot))
+            XCTAssertEqual(field.textColor, .systemRed)
+            XCTAssertEqual(field.toolTip, HotkeyManager.refusedShortcutHelp)
+            XCTAssertTrue(field.toolTip?.contains("⌘") == true)
+
+            SettingsWindowController.showHotkey(for: slot, in: field, refused: false)
+            XCTAssertEqual(field.textColor, .controlTextColor)
+            XCTAssertNil(field.toolTip)
+        }
+    }
+
+    func testEachRefusedChordIsReportedOnce() {
+        withSlotBound {
+            var reporter = HotkeyFailureReporter()
+            XCTAssertEqual(reporter.slotsToReport(failed: [slot]), [slot], "the first refusal is news")
+            XCTAssertEqual(reporter.slotsToReport(failed: [slot]), [], "registering again must not repeat it")
+
+            HotkeyManager.saveHotkey(for: slot, keyCode: UInt32(kVK_F17), modifiers: modifiers)
+            XCTAssertEqual(reporter.slotsToReport(failed: [slot]), [slot], "a different chord refused is news")
+
+            XCTAssertEqual(reporter.slotsToReport(failed: []), [], "it registered")
+            XCTAssertEqual(reporter.slotsToReport(failed: [slot]), [slot], "refused again after it worked")
+        }
+    }
+
+    func testTheToastNamesEachSlotWithItsChordInSlotOrder() {
+        withSlotBound {
+            let message = HotkeyManager.failureMessage(for: [slot, .captureFullScreen])
+            let screen = "\(Slot.captureFullScreen.label) (\(HotkeyManager.displayString(for: .captureFullScreen)))"
+            let lastArea = "\(slot.label) (\(HotkeyManager.displayString(for: slot)))"
+            let screenRange = message.range(of: screen)
+            let lastAreaRange = message.range(of: lastArea)
+            XCTAssertNotNil(screenRange, message)
+            XCTAssertNotNil(lastAreaRange, message)
+            if let screenRange, let lastAreaRange {
+                XCTAssertLessThan(screenRange.lowerBound, lastAreaRange.lowerBound, "listed in Settings order")
+            }
+        }
+    }
+}

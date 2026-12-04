@@ -926,3 +926,7 @@
 "Return to stack when editor closes" = "エディタを閉じたらスタックに戻す";
 "  Click on preview:" = "  プレビューをクリック:";
 "  When opened in Editor:" = "  エディタで開いたとき:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS がこのショートカットを拒否しました。⌘ または ⌃ を含むショートカットを選択してください。";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS が %@ のショートカットを拒否しました。設定 › ショートカット で ⌘ または ⌃ を含むショートカットを選択してください。";

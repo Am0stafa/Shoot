@@ -122,6 +122,14 @@ class HotkeyManager {
     /// settings import) only stores callbacks; `resume()` arms them.
     private(set) var isSuspended = false
     private var eventHandlerRef: EventHandlerRef?
+    /// The status `RegisterEventHotKey` returned for each slot whose chord did
+    /// not register at its last registration: another app holds the chord, or
+    /// macOS refuses it.
+    private(set) var registrationFailures: [HotkeySlot: OSStatus] = [:]
+
+    /// Slots whose chord macOS refused. Such a chord never fires, so Settings
+    /// marks it, the status menu doesn't show it, and AppDelegate reports it.
+    var failedSlots: Set<HotkeySlot> { Set(registrationFailures.keys) }
 
     private init() {}
 
@@ -136,6 +144,7 @@ class HotkeyManager {
         }
 
         guard !isSuspended else { return }
+        registrationFailures[slot] = nil
         let (keyCode, modifiers) = Self.readHotkey(for: slot)
         guard modifiers != 0 || Self.isFunctionKey(keyCode) else { return }  // no modifiers = disabled (unless function key)
 
@@ -149,6 +158,10 @@ class HotkeyManager {
         )
         if status == noErr, let ref = ref {
             hotKeyRefs[slot] = ref
+        } else {
+            registrationFailures[slot] = status == noErr ? OSStatus(eventInternalErr) : status
+            os_log("RegisterEventHotKey refused slot=%{public}d key=%{public}u modifiers=%{public}u status=%{public}d",
+                   log: hotkeyLog, type: .error, slot.rawValue, keyCode, modifiers, status)
         }
     }
 
@@ -211,6 +224,7 @@ class HotkeyManager {
             UnregisterEventHotKey(ref)
         }
         hotKeyRefs.removeAll()
+        registrationFailures.removeAll()
         if let handler = eventHandlerRef {
             RemoveEventHandler(handler)
             eventHandlerRef = nil
@@ -321,6 +335,20 @@ class HotkeyManager {
         let (keyCode, modifiers) = readHotkey(for: slot)
         if keyCode == 0 && modifiers == 0 { return L("None") }
         return modifierString(from: modifiers) + keyString(from: keyCode)
+    }
+
+    /// Shown with a refused shortcut in Settings.
+    static var refusedShortcutHelp: String {
+        L("macOS refused this shortcut. Choose one with ⌘ or ⌃.")
+    }
+
+    /// The failure toast for slots whose shortcut did not register, naming
+    /// each one with its chord, in `allCases` order.
+    static func failureMessage(for slots: [HotkeySlot]) -> String {
+        let names = HotkeySlot.allCases.filter(slots.contains)
+            .map { "\($0.label) (\(displayString(for: $0)))" }
+            .joined(separator: ", ")
+        return String(format: L("macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts."), names)
     }
 
     /// Returns true if the keyCode is a function key (F1–F20), safe to use without modifiers.
@@ -450,7 +478,10 @@ class HotkeyManager {
     }
 
     /// Apply the configured hotkey for a slot to an NSMenuItem (if one is set).
+    /// A chord macOS refused is left out: it would advertise a shortcut that
+    /// does nothing.
     static func applyMenuShortcut(for slot: HotkeySlot, to item: NSMenuItem) {
+        guard !shared.failedSlots.contains(slot) else { return }
         if let equiv = menuKeyEquivalent(for: slot) {
             // This shortcut is stored as a physical Carbon key code and has
             // already been translated for the active layout. Letting AppKit
@@ -459,5 +490,26 @@ class HotkeyManager {
             item.keyEquivalent = equiv.key
             item.keyEquivalentModifierMask = equiv.modifiers
         }
+    }
+}
+
+/// Picks the refused shortcuts to tell the user about. Registering again after
+/// an unrelated change (another shortcut, the menu order, a settings import)
+/// must not repeat the toast, so each slot is reported once per chord: again
+/// only when it fails with a different chord, or after it worked in between.
+struct HotkeyFailureReporter {
+    private var reported: [HotkeyManager.HotkeySlot: [UInt32]] = [:]
+
+    mutating func slotsToReport(failed: Set<HotkeyManager.HotkeySlot>) -> [HotkeyManager.HotkeySlot] {
+        var nowFailing: [HotkeyManager.HotkeySlot: [UInt32]] = [:]
+        var fresh: [HotkeyManager.HotkeySlot] = []
+        for slot in HotkeyManager.HotkeySlot.allCases where failed.contains(slot) {
+            let bound = HotkeyManager.readHotkey(for: slot)
+            let chord = [bound.keyCode, bound.modifiers]
+            nowFailing[slot] = chord
+            if reported[slot] != chord { fresh.append(slot) }
+        }
+        reported = nowFailing
+        return fresh
     }
 }

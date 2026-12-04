@@ -930,3 +930,7 @@
 "Return to stack when editor closes" = "எடிட்டர் மூடியதும் அடுக்கிற்குத் திருப்பு";
 "  Click on preview:" = "  முன்னோட்டத்தில் கிளிக்:";
 "  When opened in Editor:" = "  எடிட்டரில் திறக்கும்போது:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS இந்தக் குறுக்குவழியை நிராகரித்தது. ⌘ அல்லது ⌃ உள்ள ஒன்றைத் தேர்ந்தெடுக்கவும்.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS %@ க்கான குறுக்குவழியை நிராகரித்தது. அமைப்புகள் › குறுக்குவழிகள் என்பதில் ⌘ அல்லது ⌃ உள்ள ஒன்றைத் தேர்ந்தெடுக்கவும்.";

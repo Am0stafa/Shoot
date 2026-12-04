@@ -928,3 +928,7 @@
 "Return to stack when editor closes" = "Вернуть в стопку после закрытия редактора";
 "  Click on preview:" = "  Клик по превью:";
 "  When opened in Editor:" = "  При открытии в редакторе:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS отклонила это сочетание клавиш. Выберите сочетание с ⌘ или ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS отклонила сочетание клавиш для %@. Выберите сочетание с ⌘ или ⌃ в разделе «Настройки › Быстрые клавиши».";

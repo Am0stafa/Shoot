@@ -169,7 +169,7 @@ macOS ties Screen Recording and the other permissions to the app's signature. Wi
 | `Ctrl+Shift+Cmd+R` | Record Area |
 | `Ctrl+Shift+Cmd+H` | Show History Panel |
 
-A global hotkey works in every app, so it takes that shortcut away from all of them. Apart from Capture Area, the defaults therefore use `Ctrl+Shift+Cmd`, leaving `Cmd+Shift+S` (Save As, and Save Project in macshot's editor), `Cmd+Shift+R` (reload), `Cmd+Shift+T` (reopen tab), `Cmd+Shift+F` (find in files) and `Cmd+Shift+H` (Finder's Home) to the apps that use them. Shortcuts you set yourself are kept.
+A global hotkey works in every app, so it takes that shortcut away from all of them. Apart from Capture Area, the defaults therefore use `Ctrl+Shift+Cmd`, leaving `Cmd+Shift+S` (Save As, and Save Project in macshot's editor), `Cmd+Shift+R` (reload), `Cmd+Shift+T` (reopen tab), `Cmd+Shift+F` (find in files) and `Cmd+Shift+H` (Finder's Home) to the apps that use them. Shortcuts you set yourself are kept. If macOS refuses a shortcut, for example because another app already holds it, macshot tells you once, leaves it out of the menu bar menu, and shows it in red in Settings › Shortcuts.
 
 **General** (during capture)
 

@@ -1049,7 +1049,29 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     // MARK: - Hotkey
 
+    /// Refused shortcuts already reported, so re-registering doesn't repeat it.
+    private var hotkeyFailureReporter = HotkeyFailureReporter()
+
+    /// A chord macOS refused never fires: keep it out of the status menu, mark
+    /// it in Settings if that's open, and say so once.
+    private func hotkeysDidRegister(refusedBefore: Set<HotkeyManager.HotkeySlot>) {
+        let hotkeys = HotkeyManager.shared
+        // While Settings records a shortcut nothing is registered; resume()
+        // registers again and Settings refreshes after it.
+        guard !hotkeys.isSuspended else { return }
+        if hotkeys.failedSlots != refusedBefore, statusItem != nil {
+            rebuildStatusBarMenu()
+        }
+        settingsController?.refreshHotkeyFields()
+        let refused = hotkeyFailureReporter.slotsToReport(failed: hotkeys.failedSlots)
+        if !refused.isEmpty {
+            showFailureToast(HotkeyManager.failureMessage(for: refused))
+        }
+    }
+
     private func registerHotkey() {
+        let refusedBefore = HotkeyManager.shared.failedSlots
+        defer { hotkeysDidRegister(refusedBefore: refusedBefore) }
         // Stamp entry time at the very FIRST instruction of each callback so
         // any runloop wake-up cost before startCapture is attributed.
         let stamp: () -> Void = { [weak self] in

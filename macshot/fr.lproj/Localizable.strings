@@ -926,3 +926,7 @@
 "Return to stack when editor closes" = "Remettre dans la pile à la fermeture de l’éditeur";
 "  Click on preview:" = "  Clic sur l’aperçu :";
 "  When opened in Editor:" = "  À l’ouverture dans l’éditeur :";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS a refusé ce raccourci. Choisissez-en un avec ⌘ ou ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS a refusé le raccourci de %@. Choisissez-en un avec ⌘ ou ⌃ dans Réglages › Raccourcis.";

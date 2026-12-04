@@ -928,3 +928,7 @@
 "Return to stack when editor closes" = "Kembali ke timbunan apabila editor ditutup";
 "  Click on preview:" = "  Klik pada pratonton:";
 "  When opened in Editor:" = "  Apabila dibuka dalam Editor:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS menolak pintasan ini. Pilih pintasan dengan ⌘ atau ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS menolak pintasan untuk %@. Pilih pintasan dengan ⌘ atau ⌃ dalam Tetapan › Pintasan.";

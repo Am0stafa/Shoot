@@ -930,3 +930,7 @@
 "Return to stack when editor closes" = "Düzenleyici kapanınca yığına geri dön";
 "  Click on preview:" = "  Önizlemeye tıklama:";
 "  When opened in Editor:" = "  Düzenleyicide açıldığında:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS bu kısayolu reddetti. ⌘ veya ⌃ içeren bir kısayol seçin.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS, %@ kısayolunu reddetti. Ayarlar › Kısayollar bölümünden ⌘ veya ⌃ içeren bir kısayol seçin.";

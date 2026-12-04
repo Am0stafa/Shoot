@@ -930,3 +930,7 @@
 "Return to stack when editor closes" = "Врати у гомилу након затварања уређивача";
 "  Click on preview:" = "  Клик на преглед:";
 "  When opened in Editor:" = "  При отварању у уређивачу:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS је одбио ову пречицу. Изаберите пречицу са ⌘ или ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS је одбио пречицу за %@. Изаберите пречицу са ⌘ или ⌃ (Подешавања › Пречице).";

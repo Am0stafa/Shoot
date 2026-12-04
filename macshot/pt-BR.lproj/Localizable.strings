@@ -928,3 +928,7 @@
 "Return to stack when editor closes" = "Voltar à pilha ao fechar o editor";
 "  Click on preview:" = "  Clique na prévia:";
 "  When opened in Editor:" = "  Ao abrir no editor:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "O macOS recusou este atalho. Escolha um com ⌘ ou ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "O macOS recusou o atalho de %@. Escolha um com ⌘ ou ⌃ em Configurações › Atalhos.";

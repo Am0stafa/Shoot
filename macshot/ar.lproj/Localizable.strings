@@ -930,3 +930,7 @@
 "Return to stack when editor closes" = "إعادة إلى المكدس عند إغلاق المحرر";
 "  Click on preview:" = "  النقر على المعاينة:";
 "  When opened in Editor:" = "  عند الفتح في المحرر:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "رفض macOS هذا الاختصار. اختر اختصارًا يتضمن ⌘ أو ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "رفض macOS اختصار %@. اختر اختصارًا يتضمن ⌘ أو ⌃ من الإعدادات › الاختصارات.";

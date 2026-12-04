@@ -924,3 +924,7 @@
 "Return to stack when editor closes" = "Palauta pinoon, kun editori suljetaan";
 "  Click on preview:" = "  Esikatselun napsautus:";
 "  When opened in Editor:" = "  Kun avataan editorissa:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS hylkäsi tämän pikanäppäimen. Valitse sellainen, jossa on ⌘ tai ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS hylkäsi kohteen %@ pikanäppäimen. Valitse sellainen, jossa on ⌘ tai ⌃ (Asetukset › Pikanäppäimet).";

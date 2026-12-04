@@ -926,3 +926,7 @@
 "Return to stack when editor closes" = "Trở lại ngăn xếp khi đóng trình chỉnh sửa";
 "  Click on preview:" = "  Nhấp vào bản xem trước:";
 "  When opened in Editor:" = "  Khi mở trong trình chỉnh sửa:";
+
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS đã từ chối phím tắt này. Hãy chọn phím tắt có ⌘ hoặc ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS đã từ chối phím tắt cho %@. Hãy chọn phím tắt có ⌘ hoặc ⌃ trong Cài đặt › Phím tắt.";

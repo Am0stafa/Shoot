@@ -933,3 +933,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "سُجّل بوضع «الاختصارات فقط»: لم يُحفظ النص المكتوب. لعرض الكتابة، اختر «كل ضغطات المفاتيح» قبل التسجيل.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "اضغط على Esc للإلغاء";

@@ -929,3 +929,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Enregistré avec « Raccourcis uniquement » : le texte tapé n'a pas été gardé. Pour afficher la saisie, choisissez « Toutes les frappes » avant d'enregistrer.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Appuyez sur Échap pour annuler";

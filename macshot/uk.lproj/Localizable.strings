@@ -931,3 +931,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Записано в режимі «Лише скорочення»: набраний текст не збережено. Щоб показувати введення, перед записом виберіть «Усі натискання клавіш».";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Натисніть Esc, щоб скасувати";

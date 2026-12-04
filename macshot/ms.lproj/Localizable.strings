@@ -931,3 +931,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Dirakam dengan “Pintasan Sahaja”: teks yang ditaip tidak disimpan. Untuk menunjukkan taipan, pilih “Semua Ketukan Kekunci” sebelum merakam.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Tekan Esc untuk membatalkan";

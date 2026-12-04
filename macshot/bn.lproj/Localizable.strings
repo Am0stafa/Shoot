@@ -933,3 +933,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "\"শুধু শর্টকাট\" দিয়ে রেকর্ড করা হয়েছে: টাইপ করা লেখা সংরক্ষণ করা হয়নি। টাইপিং দেখাতে রেকর্ডিংয়ের আগে \"সব কীস্ট্রোক\" বেছে নিন।";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "বাতিল করতে Esc চাপুন";

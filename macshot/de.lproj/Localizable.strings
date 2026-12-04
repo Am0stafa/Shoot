@@ -931,3 +931,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Mit „Nur Kurzbefehle“ aufgenommen: Getippter Text wurde nicht gespeichert. Um Eingaben anzuzeigen, wählen Sie vor der Aufnahme „Alle Tastenanschläge“.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Zum Abbrechen Esc drücken";

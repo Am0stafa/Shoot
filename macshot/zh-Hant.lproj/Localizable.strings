@@ -931,3 +931,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "以「僅快捷鍵」模式錄製：未儲存輸入的文字。若要顯示輸入內容，請在錄製前選擇「所有按鍵」。";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "按 Esc 鍵取消";

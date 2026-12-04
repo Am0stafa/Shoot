@@ -927,3 +927,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Tatt opp med «Kun snarveier»: skrevet tekst ble ikke lagret. Velg «Alle tastetrykk» før opptak for å vise skriving.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Trykk på Esc for å avbryte";

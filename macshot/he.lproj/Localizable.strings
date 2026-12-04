@@ -933,3 +933,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "הוקלט במצב „קיצורים בלבד”: הטקסט שהוקלד לא נשמר. כדי להציג הקלדה, בחר „כל ההקשות” לפני ההקלטה.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "לחץ על Esc לביטול";

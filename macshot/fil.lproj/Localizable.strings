@@ -931,3 +931,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Na-record gamit ang “Mga Shortcut Lamang”: hindi na-save ang na-type na teksto. Para ipakita ang pagta-type, piliin ang “Lahat ng Keystroke” bago mag-record.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Pindutin ang Esc para kanselahin";

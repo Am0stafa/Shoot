@@ -933,3 +933,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Εγγράφηκε με «Μόνο συντομεύσεις»: το πληκτρολογημένο κείμενο δεν αποθηκεύτηκε. Για να εμφανίζεται η πληκτρολόγηση, επιλέξτε «Όλα τα πλήκτρα» πριν από την εγγραφή.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Πατήστε Esc για ακύρωση";

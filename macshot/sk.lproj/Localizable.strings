@@ -931,3 +931,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Nahrané v režime „Len skratky“: napísaný text sa neuložil. Ak chcete zobraziť písanie, pred nahrávaním vyberte „Všetky stlačenia kláves“.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Stlačte Esc na zrušenie";

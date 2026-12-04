@@ -931,3 +931,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "„Csak gyorsbillentyűk” móddal rögzítve: a begépelt szöveg nem lett mentve. A gépelés megjelenítéséhez felvétel előtt válaszd az „Összes billentyűleütés” lehetőséget.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "A megszakításhoz nyomd meg az Esc billentyűt";

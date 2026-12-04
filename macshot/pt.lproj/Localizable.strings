@@ -931,3 +931,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Gravado com «Apenas atalhos»: o texto escrito não foi guardado. Para mostrar a escrita, escolha «Todas as teclas» antes de gravar.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Prima Esc para cancelar";

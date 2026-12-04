@@ -912,3 +912,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Registrato con «Solo scorciatoie»: il testo digitato non è stato salvato. Per mostrare la digitazione, scegli «Tutti i tasti» prima di registrare.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Premi Esc per annullare";

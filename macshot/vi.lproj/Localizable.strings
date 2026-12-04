@@ -929,3 +929,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Đã quay với “Chỉ phím tắt”: văn bản đã gõ không được lưu. Để hiển thị phần gõ phím, hãy chọn “Tất cả phím bấm” trước khi quay.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Nhấn Esc để hủy";

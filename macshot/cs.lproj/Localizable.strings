@@ -931,3 +931,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Nahráno v režimu „Pouze zkratky“: psaný text nebyl uložen. Chcete-li zobrazit psaní, před nahráváním zvolte „Všechny klávesy“.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Stiskněte Esc pro zrušení";

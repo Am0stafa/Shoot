@@ -933,3 +933,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "با «فقط میانبرها» ضبط شد: متن تایپ‌شده ذخیره نشد. برای نمایش تایپ، پیش از ضبط «همه کلیدها» را انتخاب کنید.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "برای لغو، Esc را فشار دهید";

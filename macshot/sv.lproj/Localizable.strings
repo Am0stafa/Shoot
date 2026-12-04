@@ -927,3 +927,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Inspelat med ”Endast genvägar”: inskriven text sparades inte. Välj ”Alla tangenttryckningar” före inspelningen för att visa skrivandet.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Tryck på Esc för att avbryta";

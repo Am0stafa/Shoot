@@ -931,3 +931,6 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Opgenomen met ‘Alleen sneltoetsen’: getypte tekst is niet bewaard. Kies ‘Alle toetsaanslagen’ voordat je opneemt om typen te tonen.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Druk op Esc om te annuleren";

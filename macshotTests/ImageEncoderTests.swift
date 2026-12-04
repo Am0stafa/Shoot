@@ -214,6 +214,42 @@ final class ImageEncoderTests: XCTestCase {
         XCTAssertEqual(actual.greenComponent, expected.greenComponent, accuracy: 0.05)
     }
 
+    /// A capture from a Display P3 screen holds P3 values. WebP carries no ICC
+    /// profile, so viewers read whatever is stored as sRGB: storing the P3
+    /// values unconverted made every color look washed out (#105, #384).
+    func testWebPConvertsDisplayP3CapturesToSRGB() throws {
+        let p3 = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+        let sRGB = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let colors: [CGColor] = [
+            CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1),                     // pure sRGB red
+            try XCTUnwrap(CGColor(colorSpace: p3, components: [1, 0, 0, 1])),      // saturated P3 red
+            try XCTUnwrap(CGColor(colorSpace: p3, components: [0.35, 0.6, 0.3, 1])), // a mid tone
+        ]
+        for color in colors {
+            let context = try XCTUnwrap(CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8,
+                bytesPerRow: 64, space: p3, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.setFillColor(color)
+            context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+            let capture = NSImage(cgImage: try XCTUnwrap(context.makeImage()), size: NSSize(width: 16, height: 16))
+            let expected = try XCTUnwrap(color.converted(to: sRGB, intent: .defaultIntent, options: nil)?.components)
+
+            let decoded = try XCTUnwrap(NSImage(data: try encode(format: .webp, quality: 1.0, image: capture)))
+            // The stored sample values, as a viewer without color management reads them.
+            let stored = try XCTUnwrap(ImageProbe.pixelColor(decoded, x: 8, y: 8))
+            for (channel, value) in [stored.redComponent, stored.greenComponent, stored.blueComponent].enumerated() {
+                XCTAssertEqual(value, min(max(expected[channel], 0), 1), accuracy: 0.03, "\(color) channel \(channel)")
+            }
+        }
+        // The fixture really is P3: sRGB red is stored with plenty of green,
+        // which an unconverted WebP would have kept.
+        let probe = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: p3, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        probe.setFillColor(colors[0])
+        probe.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        let raw = try XCTUnwrap(probe.data).assumingMemoryBound(to: UInt8.self)
+        XCTAssertGreaterThan(raw[1], 30, "an sRGB red drawn into P3 should store a visible green value")
+    }
+
     func testWebPRefusesImagesBeyondItsSizeLimitInsteadOfAllocating() {
         let tall = ImageProbe.solidImage(width: 2, height: ImageEncoder.webPMaximumDimension + 1)
         withDefaults(["imageFormat": "webp"]) { XCTAssertNil(ImageEncoder.encode(tall)) }

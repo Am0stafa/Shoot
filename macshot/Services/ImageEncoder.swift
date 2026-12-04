@@ -185,13 +185,15 @@ enum ImageEncoder {
         // Fallible allocation: a huge capture must fail the save, not the app.
         guard !overflow, let memory = calloc(byteCount, 1) else { return nil }
         defer { free(memory) }
+        // libwebp stores no ICC profile, so every reader takes the values as
+        // sRGB. Drawing into sRGB converts a Display P3 capture instead of
+        // writing its P3 values, which read back washed out (#105, #384).
         // CGContext only draws premultiplied RGBA, but libwebp expects straight
         // alpha: without undoing it, semi-transparent edges encode darker.
-        let cs = srcImage.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        guard let ctx = CGContext(
+        guard let sRGB = CGColorSpace(name: CGColorSpace.sRGB), let ctx = CGContext(
             data: memory, width: w, height: h,
             bitsPerComponent: 8, bytesPerRow: stride,
-            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return nil }
         ctx.draw(srcImage, in: CGRect(x: 0, y: 0, width: w, height: h))
         let pixels = memory.bindMemory(to: UInt8.self, capacity: byteCount)

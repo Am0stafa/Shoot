@@ -290,6 +290,18 @@ class OverlayWindowController {
         }
     }
 
+    /// Takes the keyboard back after another app was activated under the
+    /// overlay. Unlike `makeKey()`, keeps whatever inside the overlay had the
+    /// keys, such as a text annotation being typed.
+    func reclaimKeyboard() {
+        guard let window = overlayWindow else { return }
+        window.ignoresMouseEvents = false
+        window.makeKeyAndOrderFront(nil)
+        if let view = overlayView {
+            OverlayKeyboardFocus.restoreFirstResponder(in: window, overlayView: view)
+        }
+    }
+
     /// One-shot warmup: briefly order the (currently empty) panel front so
     /// WindowServer allocates its surface and composes one frame. We
     /// immediately order it out — but the CGSWindow stays alive and so does

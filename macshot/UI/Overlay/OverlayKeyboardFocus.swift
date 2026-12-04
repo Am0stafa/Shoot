@@ -1,7 +1,8 @@
 import AppKit
 
 /// Which overlay takes the keyboard back when another app activates under a
-/// capture (see `AppDelegate.otherAppDidActivate`).
+/// capture (see `AppDelegate.otherAppDidActivate`), and what inside it gets
+/// the keys.
 enum OverlayKeyboardFocus {
 
     struct Candidate {
@@ -22,5 +23,21 @@ enum OverlayKeyboardFocus {
         return presented.first { candidates[$0].hasSelection }
             ?? presented.first { candidates[$0].screenFrame.contains(pointer) }
             ?? presented.first
+    }
+
+    /// Whether the overlay view must be made first responder when its window
+    /// takes the keyboard back. Not while something inside the overlay has
+    /// it (a text annotation being typed, a size field being edited): the
+    /// window hands the keys back to it with key status, and taking them
+    /// would leave the text box open but deaf to typing.
+    static func needsFirstResponder(_ responder: NSResponder?, overlayView: NSView) -> Bool {
+        guard let view = responder as? NSView else { return true }
+        return !view.isDescendant(of: overlayView)
+    }
+
+    /// Makes `overlayView` first responder unless something inside it already is.
+    static func restoreFirstResponder(in window: NSWindow, overlayView: NSView) {
+        guard needsFirstResponder(window.firstResponder, overlayView: overlayView) else { return }
+        window.makeFirstResponder(overlayView)
     }
 }

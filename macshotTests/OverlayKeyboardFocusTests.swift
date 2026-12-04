@@ -39,4 +39,46 @@ final class OverlayKeyboardFocusTests: XCTestCase {
         XCTAssertEqual(OverlayKeyboardFocus.target(among: overlays, pointer: NSPoint(x: -500, y: -500)), 0)
         XCTAssertNil(OverlayKeyboardFocus.target(among: [], pointer: onLeft))
     }
+
+    // MARK: - What gets the keys
+
+    /// Taking the keyboard back used to make the overlay view first responder
+    /// unconditionally: a text annotation being typed stayed open, but every
+    /// key went to the overlay (a beep) until the user clicked back into it.
+    func testATextAnnotationBeingTypedKeepsTheKeys() throws {
+        let frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: true)
+        defer { window.close() }
+        window.isReleasedWhenClosed = false
+        let overlay = OverlayView(frame: frame)
+        window.contentView = overlay
+        // The text tool's editor: a text view in a scroll view in the overlay.
+        let scroll = NSScrollView(frame: NSRect(x: 20, y: 20, width: 200, height: 40))
+        let text = ScopedUndoTextView(frame: scroll.bounds)
+        scroll.documentView = text
+        overlay.addSubview(scroll)
+
+        XCTAssertTrue(window.makeFirstResponder(text))
+        OverlayKeyboardFocus.restoreFirstResponder(in: window, overlayView: overlay)
+        XCTAssertTrue(window.firstResponder === text, "typing must keep going into the text box")
+
+        // Nothing inside the overlay has the keys: the overlay takes them so Esc works.
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        OverlayKeyboardFocus.restoreFirstResponder(in: window, overlayView: overlay)
+        XCTAssertTrue(window.firstResponder === overlay)
+    }
+
+    func testOnlyRespondersInsideTheOverlayKeepTheKeys() {
+        let overlay = NSView()
+        let toolbarField = NSTextField()
+        let strip = NSView()
+        strip.addSubview(toolbarField)
+        overlay.addSubview(strip)
+        XCTAssertFalse(OverlayKeyboardFocus.needsFirstResponder(overlay, overlayView: overlay))
+        XCTAssertFalse(OverlayKeyboardFocus.needsFirstResponder(toolbarField, overlayView: overlay))
+        XCTAssertTrue(OverlayKeyboardFocus.needsFirstResponder(nil, overlayView: overlay))
+        XCTAssertTrue(OverlayKeyboardFocus.needsFirstResponder(NSView(), overlayView: overlay))
+        XCTAssertTrue(OverlayKeyboardFocus.needsFirstResponder(NSResponder(), overlayView: overlay),
+                      "the window itself, after a field ended editing")
+    }
 }

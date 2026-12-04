@@ -1920,7 +1920,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// back. Not at once: taken inside the notification, it was lost again as
     /// the other app finished activating; a moment later it holds. Scroll
     /// capture works in the app beneath and keeps its own Esc monitor, and a
-    /// recording has no overlay left, so both are left alone.
+    /// recording has no overlay left, so both are left alone. A text
+    /// annotation being typed keeps the keys (`reclaimKeyboard`).
     @objc private func otherAppDidActivate(_ note: Notification) {
         guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               app.bundleIdentifier != Bundle.main.bundleIdentifier,
@@ -1928,7 +1929,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         let session = captureSessionID
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             guard let self, self.captureSessionID == session, self.overlaysHoldTheKeyboard else { return }
-            self.keyboardOverlayController()?.makeKey()
+            self.keyboardOverlayController()?.reclaimKeyboard()
         }
     }
 

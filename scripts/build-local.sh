@@ -9,7 +9,7 @@
 #   scripts/build-local.sh --build-only  build, sign and verify into build/local only
 #   scripts/build-local.sh --no-open     install without opening the app
 #   scripts/build-local.sh --quit, -y    quit a running copy without asking first, unless it
-#                                        has a window open (below)
+#                                        has, or may have, a window open (below)
 #   scripts/build-local.sh --universal   build for Apple silicon and Intel (default: this Mac's
 #                                        architecture only, about half the compile time)
 #   scripts/build-local.sh --uninstall   remove the installed app (add --offline for that variant)
@@ -22,11 +22,14 @@
 # again. On a terminal you are asked before the build (--quit skips that);
 # without a terminal and without --quit the script stops instead.
 # Quitting closes macshot's windows without asking to save, so an image
-# editor's unsaved capture and annotations are lost. While a copy has a
-# window open (an image editor, the video editor or Settings: it then shows
-# in the Dock), you are asked again just before it quits, --quit or not, and
-# without a terminal the script stops. It never kills the app, and gives up
-# after MACSHOT_QUIT_TIMEOUT seconds (120).
+# editor's unsaved capture and annotations are lost. macshot shows in the
+# Dock while it has a window open: an image or video editor (minimized
+# too) or Settings. For a copy in the Dock you are asked again just
+# before it quits, --quit or not, and without a terminal the script stops.
+# The same goes for a copy built before macshot kept every open editor in
+# the Dock (its Info.plist lacks MacshotDockShowsOpenEditors), which may be
+# hiding a minimized one. It never kills the app, and gives up after
+# MACSHOT_QUIT_TIMEOUT seconds (120).
 # MACSHOT_INSTALL_DIR installs somewhere other than /Applications. One run at
 # a time per build folder and per installed app (a lock in the folder and in
 # $TMPDIR).
@@ -56,8 +59,9 @@
 #
 # Verification: before installing, the signed app is checked: its bundle id,
 # the embedded macshotOCR.xpc service and its id, the app's sandbox, no
-# sandboxed XPC service, no Google sign-in URL type in the offline app, and
-# the update and revision keys below.
+# sandboxed XPC service, no Google sign-in URL type in the offline app,
+# MacshotDockShowsOpenEditors (so the next run can trust its Dock state),
+# and the update and revision keys below.
 #
 # Updates: a build made from source never updates itself. Its Info.plist
 # loses the Sparkle feed and key (macshot/Services/BuildOrigin.swift keeps the
@@ -298,6 +302,12 @@ sorted_words() { # <words...>: the words on one line, sorted
   printf '%s\n' $* | sort | paste -sd ' ' -
 }
 
+# The Info.plist key (Boolean, true) of a build that shows in the Dock while
+# any image or video editor is open, minimized included
+# (macshot/Services/DockPresence.swift). Out of the Dock, such a copy has no
+# editor open; a copy without the key may (see "Running copies").
+dock_rule_key=MacshotDockShowsOpenEditors
+
 # Checks the signed bundle before it is installed, using PlistBuddy and
 # codesign (and lipo for the architectures). Reports every problem, then
 # fails if there was any.
@@ -343,6 +353,9 @@ verify_bundle() { # <app> <bundle id> <variant> [architectures]
   done
   if [[ -z $(plist_value "$plist" MacshotSourceRevision) ]]; then
     problems+=("Info.plist has no MacshotSourceRevision")
+  fi
+  if [[ $(plist_value "$plist" "$dock_rule_key") != true ]]; then
+    problems+=("Info.plist doesn't declare $dock_rule_key: the next run couldn't trust its Dock state to tell whether an image editor is open")
   fi
   if [[ -n $expected_archs ]]; then
     executable="$app/Contents/MacOS/$(plist_value "$plist" CFBundleExecutable)"
@@ -460,32 +473,62 @@ running_asns() { lsappinfo find "bundleid=$bundle_id" 2>/dev/null || true; }
 
 app_is_running() { [[ -n $(running_asns) ]]; }
 
-# Foreground while the copy shows in the Dock, UIElement otherwise. macshot
-# shows in the Dock while it has a window open: an image editor, the video
-# editor or Settings. lsappinfo prints type="…" (older systems:
-# "ApplicationType"="…").
+# Foreground while the copy shows in the Dock, UIElement otherwise.
+# lsappinfo prints type="…" (older systems: "ApplicationType"="…").
 application_type() { # <asn>
   local info
   info=$(lsappinfo info -only applicationtype "$1" 2>/dev/null || true)
   sed -nE 's/.*[[:space:]]type="([^"]*)".*/\1/p; s/.*"ApplicationType"="([^"]*)".*/\1/p' <<<"$info"
 }
 
-has_open_window() { # true when a running copy has a window open
-  local asn
-  while IFS= read -r asn; do
-    if [[ -n $asn && $(application_type "$asn") == Foreground ]]; then return 0; fi
-  done <<<"$(running_asns)"
-  return 1
+bundle_path() { # <asn>: where the copy runs from; nothing when that can't be told
+  local info
+  info=$(lsappinfo info -only bundlepath "$1" 2>/dev/null || true)
+  sed -nE 's/.*bundle path="(.*)".*/\1/p; s/.*"LSBundlePath"="(.*)".*/\1/p' <<<"$info"
 }
 
-running_copies() { # one line per running copy: where it runs from, and whether a window is open
-  local asn info path note
+# Whether a running copy has a window open, which quitting would close
+# without asking to save:
+#   open     it shows in the Dock. macshot does while it has a window open:
+#            an image or video editor (minimized too) or Settings.
+#   none     it doesn't, and its Info.plist declares $dock_rule_key.
+#   unknown  it doesn't, but it is an older build without the key. Such a
+#            build leaves the Dock when a capture ends while an editor is
+#            minimized, and stays out of it for the editors opened after.
+window_state() { # <asn> [its bundle path, when already known]
+  local path=${2-}
+  if [[ $(application_type "$1") == Foreground ]]; then echo open; return 0; fi
+  if (( $# < 2 )); then path=$(bundle_path "$1"); fi
+  if [[ -n $path && $(plist_value "$path/Contents/Info.plist" "$dock_rule_key") == true ]]; then
+    echo none
+  else
+    echo unknown
+  fi
+}
+
+# "open" when a running copy has a window open, else "unknown" when one may
+# have, else nothing.
+open_window_state() {
+  local asn state maybe=""
   while IFS= read -r asn; do
     if [[ -z $asn ]]; then continue; fi
-    info=$(lsappinfo info -only bundlepath "$asn" 2>/dev/null || true)
-    path=$(sed -nE 's/.*bundle path="(.*)".*/\1/p; s/.*"LSBundlePath"="(.*)".*/\1/p' <<<"$info")
-    note=""
-    if [[ $(application_type "$asn") == Foreground ]]; then note="  (a window is open)"; fi
+    state=$(window_state "$asn")
+    if [[ $state == open ]]; then echo open; return 0; fi
+    if [[ $state == unknown ]]; then maybe=unknown; fi
+  done <<<"$(running_asns)"
+  if [[ -n $maybe ]]; then echo "$maybe"; fi
+}
+
+running_copies() { # one line per running copy: where it runs from, and whether a window is or may be open
+  local asn path note
+  while IFS= read -r asn; do
+    if [[ -z $asn ]]; then continue; fi
+    path=$(bundle_path "$asn")
+    case $(window_state "$asn" "$path") in
+      open) note="  (a window is open)" ;;
+      unknown) note="  (an older build: an image editor may be open)" ;;
+      *) note="" ;;
+    esac
     printf '%s%s\n' "${path:-(location unknown)}" "$note"
   done <<<"$(running_asns)"
 }
@@ -521,20 +564,28 @@ confirm_quit() { # <what quitting is for> <what happens without it>
   return 1
 }
 
-describe_open_window() {
-  echo "$app_name has a window open (an image editor, the video editor or Settings). Quitting closes"
-  echo "it without asking to save: an image editor's unsaved capture and annotations are lost."
+describe_open_window() { # <open|unknown>
+  if [[ $1 == open ]]; then
+    echo "$app_name has a window open (an image editor, the video editor or Settings). Quitting closes"
+    echo "it without asking to save: an image editor's unsaved capture and annotations are lost."
+  else
+    echo "$app_name is an older build, which can leave the Dock while an image editor is open (a"
+    echo "minimized one), so this script can't tell whether one is. Quitting closes an editor without"
+    echo "asking to save: its unsaved capture and annotations are lost."
+  fi
 }
 
 # Quitting closes every window without asking to save, so a copy with a
-# window open is asked about right before it quits, every time: neither
-# --quit nor a yes given before the build covers it (the window may have
-# opened since). Without a terminal, nothing is quit.
+# window open, or that may have one (an older build), is asked about right
+# before it quits, every time: neither --quit nor a yes given before the
+# build covers it (the window may have opened since). Without a terminal,
+# nothing is quit.
 confirm_quit_with_open_window() { # <what happens without it>
-  local answer
-  if ! has_open_window; then return 0; fi
+  local answer state
+  state=$(open_window_state)
+  if [[ -z $state ]]; then return 0; fi
   if is_interactive; then
-    describe_open_window
+    describe_open_window "$state"
     printf 'Quit it anyway? [y/N] '
     read -r answer || answer=""
     case $answer in
@@ -543,22 +594,37 @@ confirm_quit_with_open_window() { # <what happens without it>
     echo "Left it running; $1." >&2
     return 1
   fi
-  describe_open_window >&2
-  echo "Save or close its windows, then run this again ($1)." >&2
+  describe_open_window "$state" >&2
+  if [[ $state == open ]]; then
+    echo "Save or close its windows, then run this again ($1)." >&2
+  else
+    echo "Save your work and quit it from its menu bar icon, then run this again ($1)." >&2
+  fi
   return 1
 }
 
 # Before a long build: ask now (or stop) rather than after it. A copy with a
-# window open is asked about again just before it quits.
+# window open, or that may have one, is asked about again just before it
+# quits.
 confirm_quit_before_build() {
+  local state
   report_and_confirm_quit "install the new build" "nothing was built" || return 1
-  if has_open_window; then
-    if ! is_interactive; then
-      describe_open_window >&2
+  state=$(open_window_state)
+  if [[ -z $state ]]; then return 0; fi
+  if ! is_interactive; then
+    describe_open_window "$state" >&2
+    if [[ $state == open ]]; then
       echo "Save or close its windows, then run this again; --quit doesn't cover them (nothing was built)." >&2
-      return 1
+    else
+      echo "Save your work and quit it from its menu bar icon, then run this again; --quit doesn't cover an" >&2
+      echo "older build (nothing was built)." >&2
     fi
+    return 1
+  fi
+  if [[ $state == open ]]; then
     echo "It has a window open: you'll be asked again just before it quits."
+  else
+    echo "It may have an image editor open: you'll be asked again just before it quits."
   fi
 }
 

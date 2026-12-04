@@ -68,4 +68,20 @@ final class BuildConfigurationTests: XCTestCase {
         XCTAssertFalse((plist["SUPublicEDKey"] as? String ?? "").isEmpty)
         XCTAssertNil(plist[BuildOrigin.sourceRevisionKey], "Only scripts/build-local.sh stamps the revision")
     }
+
+    /// scripts/build-local.sh trusts a running copy that is out of the Dock
+    /// to have no image editor open only when its Info.plist declares the
+    /// DockPresence rule; any other copy is asked about before it quits.
+    /// An upstream sync that rewrites Info.plist must keep the key, and the
+    /// script must read the same one, on running copies and in verify_bundle.
+    func testTheSourceInfoPlistDeclaresTheDockRuleTheInstallScriptReads() throws {
+        let data = try Data(contentsOf: Self.repoRoot.appendingPathComponent("macshot/Info.plist"))
+        let plist = try XCTUnwrap(
+            PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        XCTAssertEqual(plist[DockPresence.infoPlistKey] as? Bool, true)
+        let readers = try lines(of: "scripts/build-local.sh").filter { line in
+            line.contains(DockPresence.infoPlistKey) && !line.trimmingCharacters(in: .whitespaces).hasPrefix("#")
+        }
+        XCTAssertFalse(readers.isEmpty, "scripts/build-local.sh no longer reads \(DockPresence.infoPlistKey)")
+    }
 }

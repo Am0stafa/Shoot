@@ -70,6 +70,7 @@ make_app() {
   plist_set "$app/Contents/Info.plist" CFBundleExecutable string macshot
   plist_set "$app/Contents/Info.plist" CFBundlePackageType string APPL
   plist_set "$app/Contents/Info.plist" MacshotSourceRevision string "main@0123456789"
+  plist_set "$app/Contents/Info.plist" MacshotDockShowsOpenEditors bool true
   plist_set "$ocr/Contents/Info.plist" CFBundleIdentifier string "$ocr_id"
   plist_set "$ocr/Contents/Info.plist" CFBundleExecutable string macshotOCR
   plist_set "$ocr/Contents/Info.plist" CFBundlePackageType string XPC!
@@ -169,6 +170,17 @@ test_verify_bundle() {
   check_contains "a leftover feed is reported" "still has SUFeedURL" "$output"
   check_contains "a leftover update key is reported" "still has SUPublicEDKey" "$output"
   check_contains "a missing revision is reported" "no MacshotSourceRevision" "$output"
+
+  # The next run trusts the installed copy's Dock state only with this key.
+  app="$scratch/dock-rule/macshot.app"
+  make_app "$app" "$id"
+  /usr/libexec/PlistBuddy -c "Delete :MacshotDockShowsOpenEditors" "$app/Contents/Info.plist"
+  resign "$app"
+  if output=$(verify_bundle "$app" "$id" normal 2>&1); then fail "an app without the Dock rule key passes"; else pass; fi
+  check_contains "a missing Dock rule key is reported" "doesn't declare MacshotDockShowsOpenEditors" "$output"
+  plist_set "$app/Contents/Info.plist" MacshotDockShowsOpenEditors bool false
+  resign "$app"
+  if verify_bundle "$app" "$id" normal >/dev/null 2>&1; then fail "an app whose Dock rule key is false passes"; else pass; fi
 }
 
 # ── prepare_bundle ────────────────────────────────────────────────────────────
@@ -500,17 +512,29 @@ test_locks_under_contention() {
 }
 
 # ── Running copies, quitting and installing ───────────────────────────────────
-# A pretend running copy, seen through lsappinfo. $scratch/app-state is
-# "stopped", "never" (ignores quit) or how many more polls it keeps running
-# once a quit request has arrived through osascript. It shows in the Dock
-# (type Foreground: a window is open) after fake_open_window.
+# A pretend running copy, seen through lsappinfo, running from
+# $running_copy. $scratch/app-state is "stopped", "never" (ignores quit) or
+# how many more polls it keeps running once a quit request has arrived
+# through osascript. It shows in the Dock (type Foreground: a window is
+# open) after fake_open_window. Its Info.plist declares the Dock rule
+# (DockPresence) unless fake_older_build takes the key out.
+running_copy="$scratch/DerivedData/macshot-x/Build/Products/Debug/macshot.app"
+
 fake_app_state() { # <state>
   echo "$1" > "$scratch/app-state"
   rm -f "$scratch/quit-requested" "$scratch/app-type"
   : > "$scratch/osascript.calls"
+  rm -rf "$running_copy"
+  mkdir -p "$running_copy/Contents"
+  plist_set "$running_copy/Contents/Info.plist" MacshotDockShowsOpenEditors bool true
 }
 
 fake_open_window() { echo Foreground > "$scratch/app-type"; }
+
+# A copy built before macshot kept every open image editor in the Dock.
+fake_older_build() {
+  /usr/libexec/PlistBuddy -c "Delete :MacshotDockShowsOpenEditors" "$running_copy/Contents/Info.plist" >/dev/null
+}
 
 lsappinfo() {
   local state
@@ -533,7 +557,7 @@ lsappinfo() {
         return 0
       fi
       echo '[ NULL ]  ASN:0x0-0x5f05f: '
-      echo '    bundle path="/Users/dev/Library/Developer/Xcode/DerivedData/macshot-x/Build/Products/Debug/macshot.app"'
+      printf '    bundle path="%s"\n' "$running_copy"
       ;;
   esac
 }
@@ -721,6 +745,89 @@ test_a_window_open_before_the_build() {
   if output=$(confirm_quit_before_build 2>&1 </dev/null); then pass; else fail "on a terminal the build stops: $output"; fi
   check_contains "on a terminal, says it will ask again" "you'll be asked again just before it quits" "$output"
   check_equal "and quits nothing yet" 0 "$(calls_to_osascript)"
+}
+
+# ── A copy that may have a window open ────────────────────────────────────────
+# A build that declares MacshotDockShowsOpenEditors stays in the Dock while
+# any image editor is open, minimized included. An older build leaves the
+# Dock when a capture ends while an editor is minimized, and stays out of it
+# for the editors opened after, so out of the Dock it may still have one.
+test_window_state() {
+  local asn='ASN:0x0-0x5f05f-"macshot":'
+  setup_install
+  fake_app_state 0
+  check_equal "out of the Dock, a build with the Dock rule has no window open" none "$(window_state "$asn")"
+  check_equal "so no copy has one" "" "$(open_window_state)"
+  fake_open_window
+  check_equal "in the Dock, a window is open" open "$(window_state "$asn")"
+  fake_older_build
+  check_equal "an older build in the Dock has one open too" open "$(window_state "$asn")"
+  check_equal "and that is what is reported" open "$(open_window_state)"
+  fake_app_state 0
+  fake_older_build
+  check_equal "out of the Dock, an older build may have an editor open" unknown "$(window_state "$asn")"
+  check_equal "and that is what is reported" unknown "$(open_window_state)"
+  plist_set "$running_copy/Contents/Info.plist" MacshotDockShowsOpenEditors bool false
+  check_equal "a key that is false is no rule" unknown "$(window_state "$asn")"
+  fake_app_state 0
+  check_equal "a copy that can't be located may have one" unknown "$(window_state "$asn" "")"
+  check_equal "so may a copy whose bundle is gone" unknown "$(window_state "$asn" "$scratch/gone/macshot.app")"
+  check_equal "with two copies, an open window is reported first" open \
+    "$(running_asns() { printf 'a\nb\n'; }; window_state() { if [[ $1 == a ]]; then echo unknown; else echo open; fi; }; open_window_state)"
+  check_equal "and an older build is reported over one without a window" unknown \
+    "$(running_asns() { printf 'a\nb\n'; }; window_state() { if [[ $1 == a ]]; then echo none; else echo unknown; fi; }; open_window_state)"
+}
+
+test_an_older_build_is_asked_about_even_with_quit() {
+  local output
+  setup_install
+  quit_consent=1  # --quit
+  is_interactive() { return 0; }
+  fake_app_state 0
+  fake_older_build
+  if output=$(install_app 2>&1 <<<"n"); then fail "--quit quits an older build without asking"; else pass; fi
+  check_contains "names the older build" "macshot.app  (an older build: an image editor may be open)" "$output"
+  check_contains "says why it asks" "this script can't tell whether one is" "$output"
+  check_contains "says what quitting loses" "its unsaved capture and annotations are lost" "$output"
+  check_contains "asks" "Quit it anyway? [y/N]" "$output"
+  check_equal "a no quits nothing" 0 "$(calls_to_osascript)"
+  check "a no installs nothing" test ! -e "$installed"
+  if output=$(install_app 2>&1 <<<"y"); then pass; else fail "a yes to quitting an older build doesn't install: $output"; fi
+  check_equal "a yes quits it" 1 "$(calls_to_osascript)"
+  check_equal "a yes installs" new "$(cat "$installed/Contents/marker")"
+}
+
+test_an_older_build_stops_without_a_terminal() {
+  local output
+  setup_install
+  quit_consent=1  # --quit
+  fake_app_state never
+  fake_older_build
+  if output=$(install_app 2>&1); then fail "--quit without a terminal quits an older build"; else pass; fi
+  check_contains "says what to do" "quit it from its menu bar icon, then run this again (nothing was installed)" "$output"
+  check_equal "quits nothing" 0 "$(calls_to_osascript)"
+  check "installs nothing" test ! -e "$installed"
+  if output=$(uninstall_app 2>&1); then fail "--uninstall --quit quits an older build"; else pass; fi
+  check_contains "uninstalling stops too" "(nothing was removed)" "$output"
+  if output=$(confirm_quit_before_build 2>&1); then fail "--quit without a terminal builds for an older build"; else pass; fi
+  check_contains "stops before the build" "--quit doesn't cover an" "$output"
+  is_interactive() { return 0; }
+  if output=$(confirm_quit_before_build 2>&1 </dev/null); then pass; else fail "on a terminal the build stops: $output"; fi
+  check_contains "on a terminal, says it will ask again" \
+    "It may have an image editor open: you'll be asked again just before it quits" "$output"
+  check_equal "and quits nothing yet" 0 "$(calls_to_osascript)"
+}
+
+test_a_copy_with_the_dock_rule_out_of_the_dock_is_not_asked_again() {
+  local output
+  setup_install
+  quit_consent=1  # --quit
+  is_interactive() { return 0; }
+  fake_app_state 0
+  if output=$(install_app 2>&1 </dev/null); then pass; else fail "--quit doesn't quit a copy without a window: $output"; fi
+  check "says nothing about windows" test -z "$(grep -e "Quit it anyway" -e "(a window is open)" -e "older build" <<<"$output" || true)"
+  check_equal "it is quit" 1 "$(calls_to_osascript)"
+  check_equal "and the build installed" new "$(cat "$installed/Contents/marker")"
 }
 
 test_uninstall() {
@@ -1043,6 +1150,31 @@ test_main_with_a_window_open() {
   check_equal "on a terminal, a yes before the build and again before quitting installs: $(tail -3 "$scratch/main.out")" \
     0 "$main_status"
   check_contains "before the build it says it will ask again" "you'll be asked again just before it quits" "$(main_output)"
+  check_contains "and does" "Quit it anyway? [y/N]" "$(main_output)"
+  check "the quit comes after the build" test "$(event_line "quit requested")" -gt "$(event_line "build ")"
+  check_contains "the new build opens" "(installed: build " "$(event_at "$(event_line "open ")")"
+}
+
+# The first update after the Dock rule: the running copy predates it.
+test_main_with_an_older_build() {
+  prepare_main
+  fake_app_state never
+  fake_older_build
+  run_main --quit
+  check "--quit without a terminal and an older build running fails" test "$main_status" -ne 0
+  check_equal "before building" "" "$(event_line "build ")"
+  check_contains "says --quit doesn't cover it" "--quit doesn't cover an" "$(main_output)"
+  check_equal "quits nothing" 0 "$(calls_to_osascript)"
+
+  prepare_main
+  fake_app_state 0
+  fake_older_build
+  main_tty=1
+  main_answers=$'y\ny'
+  run_main
+  check_equal "on a terminal, a yes before the build and again before quitting installs: $(tail -3 "$scratch/main.out")" \
+    0 "$main_status"
+  check_contains "before the build it says it will ask again" "It may have an image editor open" "$(main_output)"
   check_contains "and does" "Quit it anyway? [y/N]" "$(main_output)"
   check "the quit comes after the build" test "$(event_line "quit requested")" -gt "$(event_line "build ")"
   check_contains "the new build opens" "(installed: build " "$(event_at "$(event_line "open ")")"

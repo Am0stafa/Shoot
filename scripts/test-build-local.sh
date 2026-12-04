@@ -238,33 +238,54 @@ test_source_revision() {
 
 # ── keep_dsyms ────────────────────────────────────────────────────────────────
 test_keep_dsyms() {
-  local products store n
+  local products store n first second
   variant=normal
   configure_variant
   derived="$scratch/dsyms"
   products="$derived/Build/Products/Release"
   store="$derived/dSYMs"
   mkdir -p "$products/macshot.app.dSYM/Contents" "$products/macshotOCR.xpc.dSYM/Contents"
-  printf 'app\n' > "$products/macshot.app.dSYM/Contents/marker"
+  printf 'first\n' > "$products/macshot.app.dSYM/Contents/marker"
   for n in 01 02 03 04 05 06 07 08 09 10 11; do
-    mkdir -p "$store/9$n-oldcommit"
-    touch -t "2026010100$n" "$store/9$n-oldcommit"
+    mkdir -p "$store/9$n-oldcommit-20260101-0000$n"
+    touch -t "2026010100$n" "$store/9$n-oldcommit-20260101-0000$n"
   done
   build_number=1000
   revision="work@abcdef0123"
   keep_dsyms
-  check "this build's app dSYM is kept" test -f "$store/1000-abcdef0123/macshot.app.dSYM/Contents/marker"
-  check "this build's OCR service dSYM is kept" test -d "$store/1000-abcdef0123/macshotOCR.xpc.dSYM"
-  check_equal "ten builds are kept" 10 "$(find "$store" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
-  check "the oldest build is dropped" test ! -e "$store/901-oldcommit"
-  check "the second oldest build is dropped" test ! -e "$store/902-oldcommit"
-  check "the newest old build is kept" test -d "$store/911-oldcommit"
+  first=$dsym_folder
+  check_contains "the folder names the build and commit" "/1000-abcdef0123-" "$first"
+  check "this build's app dSYM is kept" test -f "$first/macshot.app.dSYM/Contents/marker"
+  check "this build's OCR service dSYM is kept" test -d "$first/macshotOCR.xpc.dSYM"
+  check_equal "ten builds are kept" 10 "$(find "$store" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')"
+  check "the oldest build is dropped" test ! -e "$store/901-oldcommit-20260101-000001"
+  check "the second oldest build is dropped" test ! -e "$store/902-oldcommit-20260101-000002"
+  check "the newest old build is kept" test -d "$store/911-oldcommit-20260101-000011"
+
+  # A rebuild at the same build and commit (--universal, say) has other
+  # UUIDs: it gets a folder of its own and leaves the first build's alone.
+  printf 'second\n' > "$products/macshot.app.dSYM/Contents/marker"
+  keep_dsyms
+  second=$dsym_folder
+  check "a rebuild at the same commit gets its own folder" test "$second" != "$first"
+  check_equal "and leaves the earlier build's dSYMs as they were" first \
+    "$(cat "$first/macshot.app.dSYM/Contents/marker")"
+  check_equal "the rebuild's dSYMs are its own" second "$(cat "$second/macshot.app.dSYM/Contents/marker")"
 
   revision="work@abcdef0123-dirty"
   keep_dsyms
-  check "a dirty build gets its own folder" \
-    test -n "$(find "$store" -mindepth 1 -maxdepth 1 -name '1000-abcdef0123-dirty-*')"
-  check "the clean build at that commit stays" test -d "$store/1000-abcdef0123"
+  check_contains "a dirty build says so" "/1000-abcdef0123-dirty-" "$dsym_folder"
+
+  # However many builds follow (--build-only, dirty), the installed build's
+  # dSYMs stay: its crash reports must remain symbolicatable.
+  dsym_folder=$first
+  mark_installed_dsyms
+  for n in 1 2 3 4 5 6 7 8 9 10 11 12; do keep_dsyms; done
+  check "the installed build's dSYMs are never dropped" test -f "$first/macshot.app.dSYM/Contents/marker"
+  check_equal "the ten newest builds and the installed one are kept" 11 \
+    "$(find "$store" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')"
+  check "an older build that isn't installed is dropped" test ! -e "$second"
+  check_equal "the marker stays" "${first##*/}" "$(cat "$store/.installed")"
 }
 
 # ── build_app's xcodebuild arguments ─────────────────────────────────────────

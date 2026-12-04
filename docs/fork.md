@@ -254,8 +254,11 @@ Finder (**Go › Go to Folder…**) and copy them elsewhere.
 ## Crash reports
 
 macOS writes crash reports (`.ips`) to `~/Library/Logs/DiagnosticReports`.
-`build-local.sh` keeps the dSYMs of the last 10 builds in
-`build/local/dSYMs/<build>-<commit>/`.
+`build-local.sh` gives each build's dSYMs a folder of their own,
+`build/local/dSYMs/<build>-<commit>[-dirty]-<date>-<time>/`, so a rebuild at
+the same commit doesn't replace them. It keeps the 10 newest, and always
+those of the installed build (named in `build/local/dSYMs/.installed`),
+however many `--build-only` or dirty builds follow it.
 
 1. Find the dSYM whose UUID matches the report's `macshot` image:
 
@@ -266,7 +269,7 @@ macOS writes crash reports (`.ips`) to `~/Library/Logs/DiagnosticReports`.
 2. Symbolicate with that dSYM:
 
    ```bash
-   atos -o build/local/dSYMs/<build>-<commit>/macshot.app.dSYM/Contents/Resources/DWARF/macshot \
+   atos -o build/local/dSYMs/<folder>/macshot.app.dSYM/Contents/Resources/DWARF/macshot \
      -arch arm64 -l <load address> <address>…
    ```
 

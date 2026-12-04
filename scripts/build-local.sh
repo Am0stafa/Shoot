@@ -64,8 +64,9 @@
 # updater off without them), so pull the latest code and run this again.
 # The branch and commit it was built from ("-dirty" with uncommitted or
 # untracked files) go into Info.plist as MacshotSourceRevision and show in
-# Settings › About. The dSYMs of the last 10 builds stay in build/local/dSYMs
-# (build/local-offline/dSYMs) for symbolicating crash reports.
+# Settings › About. For symbolicating crash reports, the dSYMs of the last 10
+# builds, and always the installed build's, stay in build/local/dSYMs
+# (build/local-offline/dSYMs), one folder per build.
 set -euo pipefail
 
 usage() {
@@ -359,28 +360,37 @@ verify_bundle() { # <app> <bundle id> <variant> [architectures]
   fi
 }
 
-# Keeps the app's and the OCR service's dSYMs for the last 10 builds, in
-# $derived/dSYMs/<build>-<commit>[-dirty-<time>], so a crash report from any
-# of them can be symbolicated (match the report's UUIDs with
-# `dwarfdump --uuid`, then use atos or Xcode). Each build overwrites the
-# products folder, dSYMs included.
+# Keeps the app's and the OCR service's dSYMs so crash reports can be
+# symbolicated (match a report's UUIDs with `dwarfdump --uuid`, then use atos
+# or Xcode). Every build overwrites the products folder, dSYMs included, so
+# each build's are copied to a folder of their own,
+# $derived/dSYMs/<build>-<commit>[-dirty]-<date>-<time>: a rebuild at the
+# same commit (a dirty tree, --universal) has other UUIDs and must not
+# replace them. The 10 newest folders are kept, and always the installed
+# build's (named in dSYMs/.installed when it is installed), however many
+# builds follow it. Sets dsym_folder.
 keep_dsyms() {
   local products="$derived/Build/Products/Release" store="$derived/dSYMs"
-  local commit=${revision##*@} target name old kept=0
-  target="$store/$build_number-$commit"
-  # A dirty tree can be built many times at one commit; keep each build.
-  if [[ $commit == *-dirty ]]; then target="$target-$(date +%Y%m%d-%H%M%S)"; fi
-  rm -rf "${target:?}"
-  mkdir -p "$target"
+  local base name old installed_dsyms kept=0 n=1
+  base="$store/$build_number-${revision##*@}-$(date +%Y%m%d-%H%M%S)"
+  dsym_folder=$base
+  while [[ -e $dsym_folder ]]; do n=$((n + 1)); dsym_folder="$base-$n"; done
+  mkdir -p "$dsym_folder"
   for name in "$app_name.app.dSYM" macshotOCR.xpc.dSYM; do
-    if [[ -d $products/$name ]]; then ditto "$products/$name" "$target/$name"; fi
+    if [[ -d $products/$name ]]; then ditto "$products/$name" "$dsym_folder/$name"; fi
   done
-  # Newest first; the folder names never contain newlines.
+  installed_dsyms=$(cat "$store/.installed" 2>/dev/null || true)
+  # Newest first; ls leaves out .installed, and the names never contain newlines.
   # shellcheck disable=SC2012
   ls -1t "$store" | while IFS= read -r old; do
     kept=$((kept + 1))
-    if (( kept > 10 )); then rm -rf "${store:?}/$old"; fi
+    if (( kept > 10 )) && [[ $old != "$installed_dsyms" ]]; then rm -rf "${store:?}/$old"; fi
   done
+}
+
+# Names the dSYMs of the build just installed, which keep_dsyms never removes.
+mark_installed_dsyms() {
+  printf '%s\n' "${dsym_folder##*/}" > "$derived/dSYMs/.installed"
 }
 
 # ── Locks ─────────────────────────────────────────────────────────────────────
@@ -734,6 +744,7 @@ uninstall_app() {
     quit_running_copies || return 1
   fi
   launchservices_cleanup --uninstall
+  rm -f "$derived/dSYMs/.installed"
   if [[ -d $installed ]]; then
     rm -rf "${installed:?}"
     echo "Removed $installed"
@@ -894,6 +905,7 @@ main() {
   fi
   acquire_lock "$(install_lock)" "$installed"
   install_app
+  mark_installed_dsyms
   launchservices_cleanup
   if (( open_app )); then
     open "$installed"

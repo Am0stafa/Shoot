@@ -31,7 +31,7 @@ never go in `CHANGELOG.md`, which follows upstream.
   - the offline build keeps its OCR service;
   - every build is verified before it is installed;
   - the update feed is removed and the revision stamped;
-  - dSYMs are kept;
+  - dSYMs are kept, the installed build's always;
   - builds target this Mac's architecture by default;
   - a running copy is quit gracefully, after asking, and the new build
     reopened; a copy with a window open is asked about again just before

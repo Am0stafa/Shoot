@@ -19,8 +19,23 @@ protocol VideoExportNotifying {
     func exportSucceeded(_ message: String, revealing url: URL?)
     #if !OFFLINE
     func uploadSucceeded(link: String)
+    /// A toast that follows one upload from its progress to its result; nil
+    /// when none can be shown.
+    func uploadProgressToast() -> (any VideoUploadToast)?
     #endif
 }
+
+#if !OFFLINE
+/// A toast following one upload: its progress, then its link or its error.
+@MainActor
+protocol VideoUploadToast: AnyObject {
+    /// False once it is gone: clicked away, or replaced by a newer toast.
+    var isShowing: Bool { get }
+    func showProgress(_ fraction: Double)
+    func showLink(_ link: String)
+    func showFailure(_ message: String)
+}
+#endif
 
 /// Reports an export's result whether or not its editor is still open. It
 /// holds captured values and a weak editor, so a job never keeps a closed
@@ -79,21 +94,66 @@ struct VideoExportReporter {
             failed(L("Export failed") + ": " + error.localizedDescription)
         }
     }
+}
 
-    #if !OFFLINE
-    /// An upload's result: the link goes on the clipboard either way.
-    func finishUpload(_ result: Result<String, Error>, pasteboard: NSPasteboard = .general) {
+#if !OFFLINE
+/// One upload's progress and result. Progress goes to the editor's status
+/// line, and to a toast whenever the editor is closed or off screen; that
+/// toast then shows the link or the error, so a long upload never runs
+/// without anything on screen.
+@MainActor
+final class VideoUploadReporter {
+    private let reporter: VideoExportReporter
+    private let destination: String
+    private var toast: (any VideoUploadToast)?
+    /// A progress toast that was clicked away or replaced doesn't come back
+    /// for this upload. Its result still gets a toast of its own.
+    private var toastWasClosed = false
+
+    /// - Parameter destination: Where the upload goes ("Drive", "S3").
+    init(reporter: VideoExportReporter, destination: String) {
+        self.reporter = reporter
+        self.destination = destination
+    }
+
+    func progress(_ fraction: Double) {
+        let fraction = fraction.isFinite ? max(0, min(1, fraction)) : 0
+        let message = String(format: L("Uploading to %@... %d%%"), destination, Int(fraction * 100))
+        reporter.owner?.showExportStatus(message, isError: false, persist: true)
+        guard reporter.owner?.showsExportStatus != true, !toastWasClosed else { return }
+        if toast == nil { toast = reporter.notifier.uploadProgressToast() }
+        guard let toast else { return }
+        guard toast.isShowing else {
+            self.toast = nil
+            toastWasClosed = true
+            return
+        }
+        toast.showProgress(fraction)
+    }
+
+    /// The link goes on the clipboard either way. The result replaces the
+    /// progress wherever it was shown.
+    func finish(_ result: Result<String, Error>, pasteboard: NSPasteboard = .general) {
+        let progressToast = toast.flatMap { $0.isShowing ? $0 : nil }
+        toast = nil
         switch result {
         case .success(let link):
             pasteboard.clearContents()
             pasteboard.setString(link, forType: .string)
-            report(L("Uploaded! Link copied."), isError: false) { notifier.uploadSucceeded(link: link) }
+            reporter.report(L("Uploaded! Link copied."), isError: false) {
+                if progressToast == nil { reporter.notifier.uploadSucceeded(link: link) }
+            }
+            progressToast?.showLink(link)
         case .failure(let error):
-            failed(String(format: L("Upload failed: %@"), error.localizedDescription))
+            let message = String(format: L("Upload failed: %@"), error.localizedDescription)
+            reporter.report(message, isError: true) {
+                if progressToast == nil { reporter.notifier.exportFailed(message) }
+            }
+            progressToast?.showFailure(error.localizedDescription)
         }
     }
-    #endif
 }
+#endif
 
 /// Toasts for export results nobody would otherwise see.
 @MainActor
@@ -121,20 +181,41 @@ struct VideoExportToasts: VideoExportNotifying {
     func uploadSucceeded(link: String) {
         Self.present { $0.showSuccess(link: link, deleteURL: "") }
     }
+
+    func uploadProgressToast() -> (any VideoUploadToast)? {
+        Self.present(status: String(format: L("Uploading... %d%%"), 0)).map(UploadProgressToast.init)
+    }
     #endif
 
-    private static func present(_ configure: (UploadToastController) -> Void) {
-        // Without a display the toast could never show or dismiss itself.
-        guard NSScreen.preferred != nil else { return }
-        // One result at a time, like the app's failure toast.
+    /// One toast at a time, like the app's failure toast; nil without a
+    /// display, where a toast could never show or dismiss itself.
+    @discardableResult
+    private static func present(status: String = "",
+                                _ configure: (UploadToastController) -> Void = { _ in }) -> UploadToastController? {
+        guard NSScreen.preferred != nil else { return nil }
         for shown in Self.visible { shown.dismiss() }
         let toast = UploadToastController()
         Self.visible.append(toast)
         toast.onDismiss = { [weak toast] in Self.visible.removeAll { $0 === toast } }
-        toast.show(status: "")
+        toast.show(status: status)
         configure(toast)
+        return toast
     }
 }
+
+#if !OFFLINE
+/// An upload's progress toast. The toast list owns the toast, so once it is
+/// dismissed this reads as gone.
+@MainActor
+private final class UploadProgressToast: VideoUploadToast {
+    private weak var toast: UploadToastController?
+    init(_ toast: UploadToastController) { self.toast = toast }
+    var isShowing: Bool { toast != nil }
+    func showProgress(_ fraction: Double) { toast?.updateProgress(fraction) }
+    func showLink(_ link: String) { toast?.showSuccess(link: link, deleteURL: "") }
+    func showFailure(_ message: String) { toast?.showError(message: message) }
+}
+#endif
 
 /// Puts an exported video on the clipboard: its bytes for apps that paste
 /// media data (up to 150 MB) plus the file. The file is a published copy

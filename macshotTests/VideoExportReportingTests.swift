@@ -24,9 +24,27 @@ final class VideoExportReportingTests: XCTestCase {
         func exportFailed(_ message: String) { failures.append(message) }
         func exportSucceeded(_ message: String, revealing url: URL?) { successes.append((message, url)) }
         #if !OFFLINE
+        var progressToasts: [ProgressToast] = []
         func uploadSucceeded(link: String) { links.append(link) }
+        func uploadProgressToast() -> (any VideoUploadToast)? {
+            let toast = ProgressToast()
+            progressToasts.append(toast)
+            return toast
+        }
         #endif
     }
+
+    #if !OFFLINE
+    private final class ProgressToast: VideoUploadToast {
+        var isShowing = true
+        var progress: [Double] = []
+        var link: String?
+        var failure: String?
+        func showProgress(_ fraction: Double) { progress.append(fraction) }
+        func showLink(_ link: String) { self.link = link }
+        func showFailure(_ message: String) { failure = message }
+    }
+    #endif
 
     private final class Gate {
         private var open = false
@@ -181,19 +199,108 @@ final class VideoExportReportingTests: XCTestCase {
     }
 
     #if !OFFLINE
+    private func scratchPasteboard() -> NSPasteboard {
+        let name = NSPasteboard.Name("macshot.tests.\(UUID().uuidString)")
+        addTeardownBlock { NSPasteboard(name: name).releaseGlobally() }
+        return NSPasteboard(name: name)
+    }
+
+    private func uploading(_ fraction: Double, to destination: String) -> String {
+        String(format: L("Uploading to %@... %d%%"), destination, Int(fraction * 100))
+    }
+
     func testAnUploadThatFinishesAfterTheEditorClosesStillDeliversItsLink() throws {
         let toasts = Toasts()
         var editor: Editor? = Editor()
         let reporter = VideoExportReporter(owner: editor, notifier: toasts)
         editor = nil
-        let pasteboard = NSPasteboard(name: NSPasteboard.Name("macshot.tests.\(UUID().uuidString)"))
-        defer { pasteboard.releaseGlobally() }
-        reporter.finishUpload(.success("https://example.com/video.mp4"), pasteboard: pasteboard)
+        let pasteboard = scratchPasteboard()
+        VideoUploadReporter(reporter: reporter, destination: "Drive")
+            .finish(.success("https://example.com/video.mp4"), pasteboard: pasteboard)
         XCTAssertEqual(pasteboard.string(forType: .string), "https://example.com/video.mp4")
         XCTAssertEqual(toasts.links, ["https://example.com/video.mp4"])
-        reporter.finishUpload(.failure(URLError(.notConnectedToInternet)), pasteboard: pasteboard)
+        VideoUploadReporter(reporter: reporter, destination: "Drive")
+            .finish(.failure(URLError(.notConnectedToInternet)), pasteboard: pasteboard)
         XCTAssertEqual(toasts.failures.count, 1)
         XCTAssertEqual(pasteboard.string(forType: .string), "https://example.com/video.mp4")
+    }
+
+    /// Closing the editor mid-upload used to leave nothing on screen until the
+    /// final toast, so the same upload could be started again. Progress now
+    /// moves to a toast, which then shows the link.
+    func testAnUploadShowsItsProgressInAToastOnceTheEditorIsGone() throws {
+        let toasts = Toasts()
+        var editor: Editor? = Editor()
+        let upload = VideoUploadReporter(reporter: VideoExportReporter(owner: editor, notifier: toasts),
+                                         destination: "Drive")
+        upload.progress(0.1)
+        XCTAssertEqual(editor?.statuses.last?.message, uploading(0.1, to: "Drive"))
+        XCTAssertEqual(editor?.statuses.last?.persist, true)
+        XCTAssertTrue(toasts.progressToasts.isEmpty, "the status line shows it while the editor is on screen")
+
+        editor = nil
+        upload.progress(0.5)
+        upload.progress(0.75)
+        XCTAssertEqual(toasts.progressToasts.count, 1, "one toast follows the upload")
+        let toast = try XCTUnwrap(toasts.progressToasts.first)
+        XCTAssertEqual(toast.progress, [0.5, 0.75])
+
+        let pasteboard = scratchPasteboard()
+        upload.finish(.success("https://example.com/take.mp4"), pasteboard: pasteboard)
+        XCTAssertEqual(toast.link, "https://example.com/take.mp4", "the progress toast becomes the link toast")
+        XCTAssertTrue(toasts.links.isEmpty, "no second toast for the same result")
+        XCTAssertEqual(pasteboard.string(forType: .string), "https://example.com/take.mp4")
+    }
+
+    func testAMinimizedEditorsUploadEndsInItsToastAndItsStatusLine() throws {
+        let toasts = Toasts(), editor = Editor()
+        let upload = VideoUploadReporter(reporter: VideoExportReporter(owner: editor, notifier: toasts),
+                                         destination: "S3")
+        editor.onScreen = false
+        upload.progress(0.3)
+        let toast = try XCTUnwrap(toasts.progressToasts.first)
+        XCTAssertEqual(toast.progress, [0.3])
+        // The hidden status line keeps counting, for when the window returns.
+        XCTAssertEqual(editor.statuses.last?.message, uploading(0.3, to: "S3"))
+
+        editor.onScreen = true
+        upload.progress(0.9)
+        XCTAssertEqual(editor.statuses.last?.message, uploading(0.9, to: "S3"))
+        upload.finish(.failure(URLError(.timedOut)), pasteboard: scratchPasteboard())
+        XCTAssertEqual(toast.failure, URLError(.timedOut).localizedDescription,
+                       "a toast left showing progress must end with the result")
+        XCTAssertEqual(editor.statuses.last?.isError, true)
+        XCTAssertEqual(editor.statuses.last?.persist, false, "the line no longer reads 90%")
+        XCTAssertTrue(toasts.failures.isEmpty, "the progress toast already shows the error")
+    }
+
+    func testAProgressToastClickedAwayStaysAwayButTheResultIsStillShown() throws {
+        let toasts = Toasts()
+        let upload = VideoUploadReporter(reporter: VideoExportReporter(owner: nil, notifier: toasts),
+                                         destination: "Drive")
+        upload.progress(0.2)
+        let toast = try XCTUnwrap(toasts.progressToasts.first)
+        toast.isShowing = false
+        upload.progress(0.4)
+        upload.progress(0.6)
+        XCTAssertEqual(toasts.progressToasts.count, 1, "a closed progress toast doesn't come back")
+        XCTAssertEqual(toast.progress, [0.2])
+        upload.finish(.success("https://example.com/late.mp4"), pasteboard: scratchPasteboard())
+        XCTAssertNil(toast.link)
+        XCTAssertEqual(toasts.links, ["https://example.com/late.mp4"], "the result gets a toast of its own")
+    }
+
+    func testAnUploadSeenInTheEditorNeedsNoToast() throws {
+        let toasts = Toasts(), editor = Editor()
+        let upload = VideoUploadReporter(reporter: VideoExportReporter(owner: editor, notifier: toasts),
+                                         destination: "Drive")
+        upload.progress(.nan)
+        upload.progress(1.4)
+        XCTAssertEqual(editor.statuses.map(\.message), [uploading(0, to: "Drive"), uploading(1, to: "Drive")])
+        upload.finish(.success("https://example.com/seen.mp4"), pasteboard: scratchPasteboard())
+        XCTAssertEqual(editor.statuses.last?.message, L("Uploaded! Link copied."))
+        XCTAssertEqual(editor.statuses.last?.persist, false)
+        XCTAssertTrue(toasts.progressToasts.isEmpty && toasts.links.isEmpty && toasts.failures.isEmpty)
     }
     #endif
 }

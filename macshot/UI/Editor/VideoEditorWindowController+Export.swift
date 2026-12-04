@@ -209,17 +209,17 @@ extension VideoEditorWindowController {
             showStatus(L("Video upload requires Google Drive or S3"), isError: true); return
         }
         let label = provider == "s3" ? "S3" : "Drive"
-        let progress: @MainActor @Sendable (Double) -> Void = { [weak self] fraction in
-            self?.showStatus(String(format: L("Uploading to %@... %d%%"), label, Int(fraction * 100)), persist: true)
-        }
         // Held by the render and upload jobs, not the editor: the upload
-        // starts, and its link or error is reported, even after it closes.
+        // starts, shows its progress and reports its link or error even
+        // after the editor closes.
         let reporter = VideoExportReporter(owner: self)
+        let uploadReporter = VideoUploadReporter(reporter: reporter, destination: label)
+        let progress: @MainActor @Sendable (Double) -> Void = { fraction in uploadReporter.progress(fraction) }
         let upload: @MainActor (URL, URL?) -> Void = { url, temporaryFolder in
             let finish: (Result<String, Error>) -> Void = { result in
                 // The uploader keeps its own copy of the body for retries.
                 if let temporaryFolder { try? FileManager.default.removeItem(at: temporaryFolder) }
-                reporter.finishUpload(result)
+                uploadReporter.finish(result)
             }
             if provider == "s3" {
                 S3Uploader.shared.uploadVideo(url: url, progress: progress, completion: finish)

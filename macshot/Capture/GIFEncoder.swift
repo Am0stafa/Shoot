@@ -23,8 +23,10 @@ final class GIFEncoder: @unchecked Sendable {
         }
     }
 
-    nonisolated private static let maximumConcurrentFrames = 4
+    /// Frames quantized at once, and the changed pixels they may hold.
+    nonisolated static let defaultConcurrentFrames = 4
     nonisolated private static let concurrentPixelBudget = 4 * 1024 * 1024
+    private let maximumConcurrentFrames: Int
     private let url: URL
     private let lock = NSLock()
     private let writeData: @Sendable (FileHandle, Data) throws -> Void
@@ -38,9 +40,13 @@ final class GIFEncoder: @unchecked Sendable {
     nonisolated(unsafe) private var lastTick: Int64 = -1
     nonisolated(unsafe) private var lastPresentationTime = CMTime.invalid
 
-    nonisolated init(url: URL, writeData: @escaping @Sendable (FileHandle, Data) throws -> Void = {
+    /// `maximumConcurrentFrames` 1 quantizes one frame at a time; the output
+    /// bytes are the same at any setting (tests compare them).
+    nonisolated init(url: URL, maximumConcurrentFrames: Int = GIFEncoder.defaultConcurrentFrames,
+                     writeData: @escaping @Sendable (FileHandle, Data) throws -> Void = {
         try $0.write(contentsOf: $1)
     }) throws {
+        self.maximumConcurrentFrames = max(1, maximumConcurrentFrames)
         self.url = url
         self.writeData = writeData
         guard url.isFileURL else { throw CocoaError(.fileWriteInvalidFileName) }
@@ -74,7 +80,7 @@ final class GIFEncoder: @unchecked Sendable {
             // Bound ImageIO working sets by the changed rectangles, so even a
             // Retina recording can encode several small cursor patches at once.
             let pixelCount = changed.pixels.width * changed.pixels.height
-            while !pending.isEmpty && (pending.count >= Self.maximumConcurrentFrames ||
+            while !pending.isEmpty && (pending.count >= maximumConcurrentFrames ||
                    pending.reduce(pixelCount, { $0 + $1.pixelCount }) > Self.concurrentPixelBudget) {
                 try flushFirst(nextTick: tick, to: file)
             }

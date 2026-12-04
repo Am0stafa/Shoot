@@ -6,7 +6,8 @@ import UniformTypeIdentifiers
 protocol VideoExportOwner: AnyObject {
     /// Whether a status message would be seen (the window is on screen).
     var showsExportStatus: Bool { get }
-    func showExportStatus(_ message: String, isError: Bool)
+    /// `persist` keeps a progress message until the next message replaces it.
+    func showExportStatus(_ message: String, isError: Bool, persist: Bool)
     /// A save of the project as it was at `revision` was published at `url`.
     func exportDidSave(to url: URL, revision: UInt64)
 }
@@ -36,13 +37,20 @@ struct VideoExportReporter {
     }
 
     func succeeded(_ message: String, revealing url: URL? = nil) {
-        if let owner, owner.showsExportStatus { owner.showExportStatus(message, isError: false) }
-        else { notifier.exportSucceeded(message, revealing: url) }
+        report(message, isError: false) { notifier.exportSucceeded(message, revealing: url) }
     }
 
     func failed(_ message: String) {
-        if let owner, owner.showsExportStatus { owner.showExportStatus(message, isError: true) }
-        else { notifier.exportFailed(message) }
+        report(message, isError: true) { notifier.exportFailed(message) }
+    }
+
+    /// The result replaces the editor's progress line even while the window
+    /// is minimized or hidden, so it never comes back still reading
+    /// "Exporting... 100%". `toast` runs when the window isn't on screen.
+    func report(_ message: String, isError: Bool, toast: () -> Void) {
+        let seen = owner?.showsExportStatus == true
+        owner?.showExportStatus(message, isError: isError, persist: false)
+        if !seen { toast() }
     }
 
     /// A save's result. The source always learns of a published file, so a
@@ -79,8 +87,7 @@ struct VideoExportReporter {
         case .success(let link):
             pasteboard.clearContents()
             pasteboard.setString(link, forType: .string)
-            if let owner, owner.showsExportStatus { owner.showExportStatus(L("Uploaded! Link copied."), isError: false) }
-            else { notifier.uploadSucceeded(link: link) }
+            report(L("Uploaded! Link copied."), isError: false) { notifier.uploadSucceeded(link: link) }
         case .failure(let error):
             failed(String(format: L("Upload failed: %@"), error.localizedDescription))
         }

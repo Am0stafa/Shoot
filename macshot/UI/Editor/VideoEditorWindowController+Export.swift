@@ -282,7 +282,9 @@ extension VideoEditorWindowController {
 extension VideoEditorWindowController: VideoExportOwner {
     var showsExportStatus: Bool { window?.isVisible == true }
 
-    func showExportStatus(_ message: String, isError: Bool) { showStatus(message, isError: isError) }
+    func showExportStatus(_ message: String, isError: Bool, persist: Bool) {
+        showStatus(message, isError: isError, persist: persist)
+    }
 
     func exportDidSave(to url: URL, revision: UInt64) {
         guard editorDocument?.revision == revision else { return }

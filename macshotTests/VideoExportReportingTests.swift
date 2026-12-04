@@ -8,10 +8,12 @@ import XCTest
 final class VideoExportReportingTests: XCTestCase {
     private final class Editor: VideoExportOwner {
         var onScreen = true
-        var statuses: [(message: String, isError: Bool)] = []
+        var statuses: [(message: String, isError: Bool, persist: Bool)] = []
         var saves: [(url: URL, revision: UInt64)] = []
         var showsExportStatus: Bool { onScreen }
-        func showExportStatus(_ message: String, isError: Bool) { statuses.append((message, isError)) }
+        func showExportStatus(_ message: String, isError: Bool, persist: Bool) {
+            statuses.append((message, isError, persist))
+        }
         func exportDidSave(to url: URL, revision: UInt64) { saves.append((url, revision)) }
     }
 
@@ -121,16 +123,42 @@ final class VideoExportReportingTests: XCTestCase {
         XCTAssertEqual(editor.saves.map(\.url), [destination])
         XCTAssertEqual(editor.saves.map(\.revision), [3])
         XCTAssertEqual(editor.statuses.map(\.isError), [false])
+        XCTAssertEqual(editor.statuses.map(\.persist), [false], "a result replaces the progress line and fades")
         XCTAssertTrue(toasts.successes.isEmpty && toasts.failures.isEmpty)
         // Cancelling is the user's own doing: nothing to report.
         reporter.finishSave(.failure(CancellationError()), destination: destination, revision: 3, snapshot: snapshot)
         XCTAssertEqual(editor.statuses.count, 1)
-        // Minimized or hidden: the status line would go unseen.
+        // Minimized or hidden: the status line would go unseen, so a toast
+        // reports it too.
         editor.onScreen = false
         reporter.finishSave(.failure(CocoaError(.fileWriteNoPermission)), destination: destination, revision: 3,
                             snapshot: snapshot)
-        XCTAssertEqual(editor.statuses.count, 1)
         XCTAssertEqual(toasts.failures.count, 1)
+        XCTAssertTrue(toasts.successes.isEmpty)
+    }
+
+    /// A minimized editor must not come back still reading "Exporting...
+    /// 100%": the result replaces its progress line as well as showing a
+    /// toast, for successes and failures alike.
+    func testAHiddenEditorsProgressLineEndsWithTheResult() throws {
+        let toasts = Toasts(), editor = Editor()
+        editor.onScreen = false
+        let reporter = VideoExportReporter(owner: editor, notifier: toasts)
+        let saved = directory.appendingPathComponent("Saved.mp4")
+        editor.showExportStatus("Exporting... 100%", isError: false, persist: true)
+        reporter.succeeded("Saved to Saved.mp4", revealing: saved)
+        XCTAssertEqual(editor.statuses.last?.message, "Saved to Saved.mp4")
+        XCTAssertEqual(editor.statuses.last?.isError, false)
+        XCTAssertEqual(editor.statuses.last?.persist, false)
+        XCTAssertEqual(toasts.successes.map(\.message), ["Saved to Saved.mp4"])
+        XCTAssertEqual(toasts.successes.first?.revealing, saved)
+
+        editor.showExportStatus("Exporting... 40%", isError: false, persist: true)
+        reporter.failed("Export failed: disk full")
+        XCTAssertEqual(editor.statuses.last?.message, "Export failed: disk full")
+        XCTAssertEqual(editor.statuses.last?.isError, true)
+        XCTAssertEqual(editor.statuses.last?.persist, false)
+        XCTAssertEqual(toasts.failures, ["Export failed: disk full"])
     }
 
     func testATemporaryRenderReportsFailuresAndRemovesItsFolder() throws {

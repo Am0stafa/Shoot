@@ -934,3 +934,4 @@
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS heeft de sneltoets voor %@ geweigerd. Kies er een met ⌘ of ⌃ in Instellingen › Sneltoetsen.";
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Laat andere apps, en webpagina's die je toestaat, met deze links opnamen en video-opnamen starten. Laat dit uit tenzij je ze gebruikt.";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot://-links staan uit, dus deze is genegeerd. Zet ze aan in Instellingen › Algemeen om ze te gebruiken.";
+"Open a video file in the video editor" = "Open een videobestand in de video-editor";

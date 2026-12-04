@@ -930,3 +930,4 @@
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS hylkäsi kohteen %@ pikanäppäimen. Valitse sellainen, jossa on ⌘ tai ⌃ (Asetukset › Pikanäppäimet).";
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Sallii muiden sovellusten ja sallimiesi verkkosivujen aloittaa kaappauksia ja nauhoituksia näillä linkeillä. Pidä se poissa käytöstä, jos et käytä niitä.";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot://-linkit ovat poissa käytöstä, joten tämä ohitettiin. Ota ne käyttöön kohdassa Asetukset › Yleiset, jos haluat käyttää niitä.";
+"Open a video file in the video editor" = "Avaa videotiedosto videoeditorissa";

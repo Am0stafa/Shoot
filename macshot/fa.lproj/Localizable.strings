@@ -936,3 +936,4 @@
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS میانبر %@ را نپذیرفت. در تنظیمات › میانبرها میانبری با ⌘ یا ⌃ انتخاب کنید.";
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "برنامه‌های دیگر و صفحه‌های وبی که مجاز می‌کنید می‌توانند با این پیوندها ضبط تصویر و ضبط ویدیو را آغاز کنند. اگر از آن‌ها استفاده نمی‌کنید، این گزینه را خاموش بگذارید.";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "پیوندهای macshot:// خاموش هستند، بنابراین این پیوند نادیده گرفته شد. برای استفاده، آن‌ها را در تنظیمات › عمومی روشن کنید.";
+"Open a video file in the video editor" = "باز کردن یک فایل ویدیویی در ویرایشگر ویدیو";

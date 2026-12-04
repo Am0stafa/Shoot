@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 import XCTest
 
 /// The document types in Info.plist decide which app Finder opens a file with.
@@ -85,6 +86,26 @@ final class InfoPlistTests: XCTestCase {
         for type in ["public.png", "public.jpeg", "public.heic", "public.mpeg-4",
                      "com.apple.quicktime-movie", "com.apple.m4v-video"] {
             XCTAssertTrue(claimed.contains(type), "\(type) is no longer offered to macshot")
+        }
+    }
+
+    func testEveryClaimedTypeOpensInTheMatchingEditor() throws {
+        // Finder offers macshot for these types, so a file of each one has to
+        // reach the editor its document type names, not be dropped.
+        let editors: [String: OpenedFileKind] = ["macshot Project": .project, "Image": .image, "Video": .video]
+        for documentType in try documentTypes() {
+            let name = documentType["CFBundleTypeName"] as? String ?? "unnamed"
+            let editor = try XCTUnwrap(editors[name], "no editor is known for document type \"\(name)\"")
+            for identifier in contentTypes(of: documentType) {
+                // The project type is declared by this plist, which the test
+                // runner hasn't registered, so its extension comes from the code.
+                let fileExtension = identifier == MacshotProjectFile.typeIdentifier
+                    ? MacshotProjectFile.fileExtension
+                    : UTType(identifier)?.preferredFilenameExtension
+                let unwrapped = try XCTUnwrap(fileExtension, "\(identifier) has no file extension")
+                XCTAssertEqual(OpenedFileKind(fileURL: URL(fileURLWithPath: "/tmp/file.\(unwrapped)")), editor,
+                               "a .\(unwrapped) file (\(identifier)) must open in the \(name) editor")
+            }
         }
     }
 }

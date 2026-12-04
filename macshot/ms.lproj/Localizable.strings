@@ -934,3 +934,4 @@
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS menolak pintasan untuk %@. Pilih pintasan dengan ⌘ atau ⌃ dalam Tetapan › Pintasan.";
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Membenarkan apl lain, dan halaman web yang anda benarkan, memulakan tangkapan dan rakaman dengan pautan ini. Biarkan dimatikan melainkan anda menggunakannya.";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Pautan macshot:// dimatikan, jadi pautan ini diabaikan. Hidupkan dalam Tetapan › Umum untuk menggunakannya.";
+"Open a video file in the video editor" = "Buka fail video dalam editor video";

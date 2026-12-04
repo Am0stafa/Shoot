@@ -934,3 +934,4 @@
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS відхилила скорочення для %@. Оберіть скорочення з ⌘ або ⌃ у розділі «Налаштування › Скорочення».";
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Дозволяє іншим програмам і вебсторінкам, яким ви це дозволите, запускати захоплення та запис за допомогою цих посилань. Залиште вимкненим, якщо не користуєтеся ними.";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Посилання macshot:// вимкнено, тому це посилання проігноровано. Щоб користуватися ними, увімкніть їх у розділі «Налаштування › Загальні».";
+"Open a video file in the video editor" = "Відкрити відеофайл у відеоредакторі";

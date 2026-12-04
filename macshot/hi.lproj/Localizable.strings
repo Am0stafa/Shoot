@@ -936,3 +936,4 @@
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS ने %@ का शॉर्टकट अस्वीकार कर दिया। सेटिंग्स › शॉर्टकट में ⌘ या ⌃ वाला कोई शॉर्टकट चुनें।";
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "अन्य ऐप्स और आपके द्वारा अनुमति दिए गए वेब पेजों को इन लिंक से कैप्चर और रिकॉर्डिंग शुरू करने देता है। अगर आप इनका उपयोग नहीं करते, तो इसे बंद रखें।";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot:// लिंक बंद हैं, इसलिए इस लिंक को अनदेखा कर दिया गया। इनका उपयोग करने के लिए सेटिंग्स › सामान्य में इन्हें चालू करें।";
+"Open a video file in the video editor" = "वीडियो संपादक में एक वीडियो फ़ाइल खोलें";

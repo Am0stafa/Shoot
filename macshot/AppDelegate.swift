@@ -2711,8 +2711,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     private func handleOpenURLs(_ urls: [URL]) {
-        let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "tiff", "tif", "bmp", "gif", "heic", "heif", "webp", "icns"]
-        let videoExtensions: Set<String> = ["mp4", "mov", "m4v"]
         for url in urls {
             if url.scheme == "macshot" {
                 guard URLSchemeAccess.isEnabled else {
@@ -2737,16 +2735,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 handleURLSchemeAction(url)
                 continue
             }
-            let ext = url.pathExtension.lowercased()
-            // GIFs can be opened in either the image editor or the video
-            // editor. Default to image editor (matches prior behavior) — users
-            // wanting to trim a GIF use "Open Video..." explicitly.
-            if ext == MacshotProjectFile.fileExtension {
-                openProjectFile(url: url)
-            } else if imageExtensions.contains(ext) {
-                openImageFile(url: url)
-            } else if videoExtensions.contains(ext) {
-                openVideoFile(url: url)
+            switch OpenedFileKind(fileURL: url) {
+            case .project?: openProjectFile(url: url)
+            case .image?: openImageFile(url: url)
+            case .video?: openVideoFile(url: url)
+            case nil: break
             }
         }
     }
@@ -2793,10 +2786,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
                let path = components.queryItems?.first(where: { $0.name == "file" })?.value {
                 let fileURL = URL(fileURLWithPath: path)
-                if MacshotProjectFile.isProjectURL(fileURL) {
-                    openProjectFile(url: fileURL)
-                } else {
-                    openImageFile(url: fileURL)
+                switch OpenedFileKind(linkedFileURL: fileURL) {
+                case .project: openProjectFile(url: fileURL)
+                case .video: openVideoFile(url: fileURL)
+                case .image: openImageFile(url: fileURL)
                 }
             }
         case "edit":

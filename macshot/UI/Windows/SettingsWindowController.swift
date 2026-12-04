@@ -3617,6 +3617,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             ("macshot://history",             L("Open the recent captures overlay")),
             ("macshot://settings",            L("Open this settings window")),
             ("macshot://open?file=/path.png", L("Open an image file in the editor")),
+            ("macshot://open?file=/path.mp4", L("Open a video file in the video editor")),
             ("macshot://edit?id=<id>",        L("Open a history entry in the editor (keeps annotations editable)")),
         ]
 

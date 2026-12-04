@@ -936,3 +936,4 @@
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS, %@ kısayolunu reddetti. Ayarlar › Kısayollar bölümünden ⌘ veya ⌃ içeren bir kısayol seçin.";
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Diğer uygulamaların ve onay verdiğiniz web sayfalarının bu bağlantılarla yakalama ve kayıt başlatmasını sağlar. Kullanmıyorsanız kapalı bırakın.";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot:// bağlantıları kapalı olduğundan bu bağlantı yok sayıldı. Kullanmak için Ayarlar › Genel bölümünden açın.";
+"Open a video file in the video editor" = "Video düzenleyicide bir video dosyası aç";

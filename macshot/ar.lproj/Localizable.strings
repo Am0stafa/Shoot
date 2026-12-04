@@ -936,3 +936,4 @@
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "رفض macOS اختصار %@. اختر اختصارًا يتضمن ⌘ أو ⌃ من الإعدادات › الاختصارات.";
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "يتيح للتطبيقات الأخرى ولصفحات الويب التي تسمح لها بدء الالتقاطات والتسجيلات عبر هذه الروابط. اتركه متوقفًا ما لم تكن تستخدمها.";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "روابط macshot:// متوقفة، لذا تم تجاهل هذا الرابط. فعّلها من الإعدادات › عام لاستخدامها.";
+"Open a video file in the video editor" = "فتح ملف فيديو في محرر الفيديو";

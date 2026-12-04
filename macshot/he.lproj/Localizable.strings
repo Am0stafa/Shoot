@@ -936,3 +936,4 @@
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS דחה את קיצור הדרך של %@. בחר קיצור עם ⌘ או ⌃ בהגדרות › קיצורי דרך.";
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "מאפשר לאפליקציות אחרות ולדפי אינטרנט שתאשר להתחיל לכידות והקלטות באמצעות קישורים אלה. השאר כבוי אם אינך משתמש בהם.";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "קישורי macshot:// כבויים, ולכן הקישור הזה לא בוצע. הפעל אותם בהגדרות › כללי כדי להשתמש בהם.";
+"Open a video file in the video editor" = "פתח קובץ וידאו בעורך הווידאו";

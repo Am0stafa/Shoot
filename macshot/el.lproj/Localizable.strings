@@ -936,3 +936,4 @@
 "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "Το macOS απέρριψε τη συντόμευση για %@. Επιλέξτε μία με ⌘ ή ⌃ στις Ρυθμίσεις › Συντομεύσεις.";
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Επιτρέπει σε άλλες εφαρμογές, και σε ιστοσελίδες που επιτρέπετε, να ξεκινούν λήψεις και εγγραφές μέσω αυτών των συνδέσμων. Αφήστε το απενεργοποιημένο, εκτός αν τους χρησιμοποιείτε.";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Οι σύνδεσμοι macshot:// είναι απενεργοποιημένοι, οπότε αυτός αγνοήθηκε. Ενεργοποιήστε τους στις Ρυθμίσεις › Γενικά για να τους χρησιμοποιήσετε.";
+"Open a video file in the video editor" = "Άνοιγμα αρχείου βίντεο στον επεξεργαστή βίντεο";

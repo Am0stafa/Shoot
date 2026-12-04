@@ -1,7 +1,10 @@
 #!/bin/bash
 # Tests for scripts/build-local.sh that need no Xcode build. They source the
 # script, which then only defines its functions, and drive those functions
-# against small ad hoc signed bundles in a scratch folder.
+# against small ad hoc signed bundles in a scratch folder. Everything that
+# would reach outside it is stood in for: xcodebuild, lsappinfo, osascript,
+# lsregister, security, xcode-select and df. The tests never touch
+# LaunchServices, the keychain, a running app or /Applications.
 #
 #   scripts/test-build-local.sh
 set -euo pipefail

@@ -840,7 +840,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         disableSelectionShadowCheckbox = NSButton(checkboxWithTitle: L("Disable shadow outside selection"), target: self, action: #selector(disableSelectionShadowChanged(_:)))
         filenameTemplateField = NSTextField()
         filenameTemplateField.placeholderString = FilenameFormatter.defaultTemplate
-        filenameTemplateField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        filenameTemplateField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         filenameTemplateField.stringValue = UserDefaults.standard.string(forKey: FilenameFormatter.userDefaultsKey) ?? FilenameFormatter.defaultTemplate
         filenameTemplateField.target = self
         filenameTemplateField.action = #selector(filenameTemplateCommitted(_:))
@@ -932,7 +932,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         sizeSlider.controlSize = .small
         sizeSlider.widthAnchor.constraint(equalToConstant: 120).isActive = true
         thumbnailScaleLabel = NSTextField(labelWithString: scalePercentString(sizeSlider.doubleValue))
-        thumbnailScaleLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        thumbnailScaleLabel.font = UIFonts.monospacedDigit(ofSize: 11, weight: .regular)
         thumbnailScaleLabel.textColor = .secondaryLabelColor
         stack.addArrangedSubview(indented(labeledRow(L("  Preview size:"), controls: [sizeSlider, thumbnailScaleLabel])))
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
@@ -1057,7 +1057,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         qualitySlider.widthAnchor.constraint(equalToConstant: 160).isActive = true
 
         qualityLabel = NSTextField(labelWithString: String(format: L("%d%%"), 85))
-        qualityLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        qualityLabel.font = UIFonts.monospacedDigit(ofSize: 12, weight: .regular)
         qualityLabel.widthAnchor.constraint(equalToConstant: 44).isActive = true
 
         qualityRowLabel = NSTextField(labelWithString: L("Quality:"))
@@ -1910,7 +1910,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         // Recording filename template
         recordingFilenameTemplateField = NSTextField()
         recordingFilenameTemplateField.placeholderString = FilenameFormatter.defaultRecordingTemplate
-        recordingFilenameTemplateField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        recordingFilenameTemplateField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         recordingFilenameTemplateField.stringValue = UserDefaults.standard.string(forKey: FilenameFormatter.recordingUserDefaultsKey) ?? FilenameFormatter.defaultRecordingTemplate
         recordingFilenameTemplateField.target = self
         recordingFilenameTemplateField.action = #selector(recordingFilenameTemplateCommitted(_:))
@@ -1992,7 +1992,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         webcamSizeSlider.translatesAutoresizingMaskIntoConstraints = false
         webcamSizeSlider.widthAnchor.constraint(equalToConstant: 220).isActive = true
         webcamSizeLabel = NSTextField(labelWithString: "")
-        webcamSizeLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        webcamSizeLabel.font = UIFonts.monospacedDigit(ofSize: 11, weight: .regular)
         webcamSizeLabel.alignment = .right
         webcamSizeLabel.translatesAutoresizingMaskIntoConstraints = false
         webcamSizeLabel.widthAnchor.constraint(equalToConstant: 52).isActive = true
@@ -2032,7 +2032,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         scrollMaxHeightField = NSTextField()
         scrollMaxHeightField.isEditable = false
         scrollMaxHeightField.isSelectable = false
-        scrollMaxHeightField.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        scrollMaxHeightField.font = UIFonts.monospacedDigit(ofSize: 13, weight: .regular)
         scrollMaxHeightField.translatesAutoresizingMaskIntoConstraints = false
         scrollMaxHeightField.widthAnchor.constraint(equalToConstant: 60).isActive = true
 
@@ -2128,7 +2128,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         gdriveFolderField = NSTextField()
         gdriveFolderField.placeholderString = "macshot"
-        gdriveFolderField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        gdriveFolderField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         gdriveFolderField.stringValue = UserDefaults.standard.string(forKey: "gdriveFolderName") ?? ""
         gdriveFolderField.target = self
         gdriveFolderField.action = #selector(gdriveFolderChanged(_:))
@@ -2147,7 +2147,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         s3EndpointField = NSTextField()
         s3EndpointField.placeholderString = "https://abc123.r2.cloudflarestorage.com"
-        s3EndpointField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        s3EndpointField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         s3EndpointField.stringValue = UserDefaults.standard.string(forKey: "s3Endpoint") ?? ""
         s3EndpointField.target = self
         s3EndpointField.action = #selector(s3FieldChanged(_:))
@@ -2155,7 +2155,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         s3RegionField = NSTextField()
         s3RegionField.placeholderString = "auto"
-        s3RegionField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        s3RegionField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         s3RegionField.stringValue = UserDefaults.standard.string(forKey: "s3Region") ?? "auto"
         s3RegionField.target = self
         s3RegionField.action = #selector(s3FieldChanged(_:))
@@ -2163,7 +2163,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         s3BucketField = NSTextField()
         s3BucketField.placeholderString = "my-bucket"
-        s3BucketField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        s3BucketField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         s3BucketField.stringValue = UserDefaults.standard.string(forKey: "s3Bucket") ?? ""
         s3BucketField.target = self
         s3BucketField.action = #selector(s3FieldChanged(_:))
@@ -2171,7 +2171,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         s3AccessKeyField = NSTextField()
         s3AccessKeyField.placeholderString = "AKIAIOSFODNN7EXAMPLE"
-        s3AccessKeyField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        s3AccessKeyField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         s3AccessKeyField.stringValue = UserDefaults.standard.string(forKey: "s3AccessKeyID") ?? ""
         s3AccessKeyField.target = self
         s3AccessKeyField.action = #selector(s3FieldChanged(_:))
@@ -2179,7 +2179,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         s3SecretKeyField = NSSecureTextField()
         s3SecretKeyField.placeholderString = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
-        s3SecretKeyField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        s3SecretKeyField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         s3SecretKeyField.stringValue = UserDefaults.standard.string(forKey: "s3SecretAccessKey") ?? ""
         s3SecretKeyField.target = self
         s3SecretKeyField.action = #selector(s3FieldChanged(_:))
@@ -2187,7 +2187,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         s3PublicURLField = NSTextField()
         s3PublicURLField.placeholderString = "https://cdn.example.com"
-        s3PublicURLField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        s3PublicURLField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         s3PublicURLField.stringValue = UserDefaults.standard.string(forKey: "s3PublicURLBase") ?? ""
         s3PublicURLField.target = self
         s3PublicURLField.action = #selector(s3FieldChanged(_:))
@@ -2201,7 +2201,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         s3PathPrefixField = NSTextField()
         s3PathPrefixField.placeholderString = "screenshots/{year}/{month}/{day}/"
-        s3PathPrefixField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        s3PathPrefixField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         s3PathPrefixField.stringValue = UserDefaults.standard.string(forKey: "s3PathPrefix") ?? ""
         s3PathPrefixField.target = self
         s3PathPrefixField.action = #selector(s3FieldChanged(_:))
@@ -2210,7 +2210,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         let pathPrefixNote = NSTextField(labelWithString:
             "{year}/{month}/{day} → " + S3Uploader.Config.expandDatePlaceholders(in: "{year}/{month}/{day}"))
-        pathPrefixNote.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+        pathPrefixNote.font = UIFonts.monospaced(ofSize: 10, weight: .regular)
         pathPrefixNote.textColor = .secondaryLabelColor
         stack.addArrangedSubview(indented(pathPrefixNote))
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
@@ -2252,7 +2252,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         imgbbKeyField = NSTextField()
         imgbbKeyField.placeholderString = L("Leave empty to use default")
-        imgbbKeyField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        imgbbKeyField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         imgbbKeyField.target = self
         imgbbKeyField.action = #selector(imgbbKeyChanged(_:))
         if let key = UserDefaults.standard.string(forKey: "imgbbAPIKey") {
@@ -2605,7 +2605,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         tagLbl.translatesAutoresizingMaskIntoConstraints = false
 
         let field = NSTextField(labelWithString: value)
-        field.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        field.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         field.textColor = tag == "URL" ? .labelColor : .secondaryLabelColor
         field.lineBreakMode = .byTruncatingMiddle
         field.isSelectable = true
@@ -3635,7 +3635,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         for (i, entry) in commands.enumerated() {
             let cmdLabel = NSTextField(labelWithString: entry.0)
-            cmdLabel.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+            cmdLabel.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
             cmdLabel.textColor = .labelColor
             cmdLabel.isSelectable = true
 
@@ -3845,7 +3845,7 @@ extension SettingsWindowController {
 
         for (i, entry) in tokens.enumerated() {
             let tok = NSTextField(labelWithString: entry.0)
-            tok.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+            tok.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
             tok.textColor = .labelColor
             tok.isSelectable = true
 

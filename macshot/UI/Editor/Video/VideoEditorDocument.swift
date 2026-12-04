@@ -78,12 +78,6 @@ final class VideoEditorDocument {
     /// Revision bumps on every change; exports and caches key off it.
     private(set) var revision: UInt64 = 0
 
-    /// Cursor, click and keystroke rendering is available because the take
-    /// recorded them separately from its pixels.
-    var cursorIsEditable: Bool { recording?.header.cursorHiddenInVideo == true && recording?.isEmpty == false }
-    var overlaysAreEditable: Bool { recording?.header.overlaysInTelemetry == true }
-    var hasPointerData: Bool { recording?.isEmpty == false }
-    var hasKeystrokes: Bool { !(recording?.keys.isEmpty ?? true) }
     /// Video pixels per screen point while recording (2 on Retina); 1 when
     /// the take didn't record it, such as a file from elsewhere.
     var pixelsPerPoint: CGFloat {
@@ -91,6 +85,13 @@ final class VideoEditorDocument {
         let ratio = header.pixelSize.width / header.sourcePointSize.width
         return ratio.isFinite ? min(4, max(1, ratio)) : 1
     }
+
+    /// Cursor, click and keystroke rendering is available because the take
+    /// recorded them separately from its pixels.
+    var cursorIsEditable: Bool { recording?.header.cursorHiddenInVideo == true && recording?.isEmpty == false }
+    var overlaysAreEditable: Bool { recording?.header.overlaysInTelemetry == true }
+    var hasPointerData: Bool { recording?.isEmpty == false }
+    var hasKeystrokes: Bool { !(recording?.keys.isEmpty ?? true) }
 
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }

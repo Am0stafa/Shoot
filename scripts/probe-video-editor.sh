@@ -83,8 +83,8 @@ sources=(
   macshot/Services/FilenameSanitizer.swift
   macshot/Services/KeyboardShortcutMatcher.swift
   macshot/Services/MediaExportCoordinator.swift
-  macshot/Services/ScreenFallback.swift
   macshot/Services/VideoSourceSnapshot.swift
+  macshot/Services/ScreenFallback.swift
   macshot/UI/Editor/Video/VideoEditorChrome.swift
   macshot/UI/Editor/Video/VideoEditorDocument.swift
   macshot/UI/Editor/Video/VideoEditorExporter.swift

@@ -83,6 +83,7 @@ sources=(
   macshot/Services/FilenameSanitizer.swift
   macshot/Services/KeyboardShortcutMatcher.swift
   macshot/Services/MediaExportCoordinator.swift
+  macshot/Services/PresetColorPalette.swift
   macshot/Services/VideoSourceSnapshot.swift
   macshot/Services/ScreenFallback.swift
   macshot/UI/Editor/Video/VideoEditorChrome.swift

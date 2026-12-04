@@ -933,3 +933,5 @@
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "ほかのアプリや、許可した Web ページが、これらのリンクでキャプチャや録画を開始できるようになります。使わない場合はオフのままにしてください。";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot:// リンクはオフになっているため、このリンクは無視されました。使用するには 設定 › 一般 でオンにしてください。";
 "Open a video file in the video editor" = "動画エディタで動画ファイルを開く";
+"macOS refused this shortcut. Choose a different one." = "macOS がこのショートカットを拒否しました。別のショートカットを選択してください。";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS が %@ のショートカットを拒否しました。設定 › ショートカット で別のショートカットを選択してください。";

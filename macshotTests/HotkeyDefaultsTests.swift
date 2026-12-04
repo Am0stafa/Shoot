@@ -257,12 +257,71 @@ final class HotkeyRegistrationFailureTests: XCTestCase {
             SettingsWindowController.showHotkey(for: slot, in: field, refused: true)
             XCTAssertEqual(field.stringValue, HotkeyManager.displayString(for: slot))
             XCTAssertEqual(field.textColor, .systemRed)
-            XCTAssertEqual(field.toolTip, HotkeyManager.refusedShortcutHelp)
-            XCTAssertTrue(field.toolTip?.contains("⌘") == true)
+            XCTAssertEqual(field.toolTip, HotkeyManager.refusedShortcutHelp(for: slot))
+            XCTAssertNotNil(field.toolTip)
 
             SettingsWindowController.showHotkey(for: slot, in: field, refused: false)
             XCTAssertEqual(field.textColor, .controlTextColor)
             XCTAssertNil(field.toolTip)
+        }
+    }
+
+    // MARK: - What to do about it
+
+    private var addCommandOrControlHelp: String { L("macOS refused this shortcut. Choose one with ⌘ or ⌃.") }
+    private var chooseAnotherHelp: String { L("macOS refused this shortcut. Choose a different one.") }
+
+    private func toastLine(_ slots: [Slot]) -> String {
+        slots.map { "\($0.label) (\(HotkeyManager.displayString(for: $0)))" }.joined(separator: ", ")
+    }
+
+    private func addCommandOrControlToast(_ slots: [Slot]) -> String {
+        String(format: L("macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts."), toastLine(slots))
+    }
+
+    private func chooseAnotherToast(_ slots: [Slot]) -> String {
+        String(format: L("macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts."), toastLine(slots))
+    }
+
+    func testARefusedChordThatHasCommandIsNotToldToAddCommand() {
+        withSlotBound {
+            HotkeyManager.saveHotkey(for: slot, keyCode: keyCode, modifiers: UInt32(shiftKey | cmdKey))
+            var ref: EventHotKeyRef?
+            let id = EventHotKeyID(signature: OSType(0x5445_5354), id: 97)
+            XCTAssertEqual(RegisterEventHotKey(keyCode, UInt32(shiftKey | cmdKey), id, GetApplicationEventTarget(), 0, &ref), noErr)
+            defer { if let ref { UnregisterEventHotKey(ref) } }
+
+            HotkeyManager.shared.register(slot: slot, callback: {})
+            XCTAssertTrue(HotkeyManager.shared.failedSlots.contains(slot), "⇧⌘F18 is taken, so it is refused")
+            XCTAssertFalse(HotkeyManager.lacksCommandAndControl(slot))
+
+            let message = HotkeyManager.failureMessage(for: [slot])
+            XCTAssertEqual(message, chooseAnotherToast([slot]))
+            XCTAssertFalse(message.contains(addCommandOrControlToast([slot])), "⇧⌘F18 already has ⌘")
+            XCTAssertEqual(HotkeyManager.refusedShortcutHelp(for: slot), chooseAnotherHelp)
+        }
+    }
+
+    func testARefusedChordWithoutCommandOrControlIsToldToAddOne() {
+        withSlotBound {
+            // What macOS 15.0 and 15.1 refuse: ⌥⇧ alone.
+            HotkeyManager.saveHotkey(for: slot, keyCode: keyCode, modifiers: UInt32(optionKey | shiftKey))
+            XCTAssertTrue(HotkeyManager.lacksCommandAndControl(slot))
+            XCTAssertEqual(HotkeyManager.failureMessage(for: [slot]), addCommandOrControlToast([slot]))
+            XCTAssertEqual(HotkeyManager.refusedShortcutHelp(for: slot), addCommandOrControlHelp)
+
+            HotkeyManager.saveHotkey(for: slot, keyCode: keyCode, modifiers: UInt32(controlKey | optionKey))
+            XCTAssertFalse(HotkeyManager.lacksCommandAndControl(slot), "⌃ counts as well as ⌘")
+            XCTAssertEqual(HotkeyManager.refusedShortcutHelp(for: slot), chooseAnotherHelp)
+        }
+    }
+
+    func testOneToastGivesEachRefusedChordItsOwnAdvice() {
+        withSlotBound {
+            HotkeyManager.saveHotkey(for: slot, keyCode: keyCode, modifiers: UInt32(optionKey | shiftKey))
+            // Capture Screen keeps its default ⌃⇧⌘F.
+            let message = HotkeyManager.failureMessage(for: [.captureFullScreen, slot])
+            XCTAssertEqual(message, addCommandOrControlToast([slot]) + " " + chooseAnotherToast([.captureFullScreen]))
         }
     }
 

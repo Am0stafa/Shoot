@@ -933,3 +933,5 @@
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Cho phép các ứng dụng khác và các website bạn cho phép bắt đầu chụp và quay bằng các liên kết này. Hãy để tắt nếu bạn không dùng chúng.";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Liên kết macshot:// đang tắt nên liên kết này đã bị bỏ qua. Hãy bật chúng trong Cài đặt để sử dụng.";
 "Open a video file in the video editor" = "Mở tệp video trong trình chỉnh sửa video";
+"macOS refused this shortcut. Choose a different one." = "macOS đã từ chối phím tắt này. Hãy chọn phím tắt khác.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS đã từ chối phím tắt cho %@. Hãy chọn phím tắt khác trong Cài đặt › Phím tắt.";

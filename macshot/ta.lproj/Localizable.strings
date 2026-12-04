@@ -937,3 +937,5 @@
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "பிற பயன்பாடுகளும் நீங்கள் அனுமதிக்கும் இணையப் பக்கங்களும் இந்த இணைப்புகள் மூலம் பிடிப்புகளையும் பதிவுகளையும் தொடங்க இது அனுமதிக்கிறது. இவற்றைப் பயன்படுத்தாவிட்டால் இதை முடக்கியே வைத்திருக்கவும்.";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot:// இணைப்புகள் முடக்கப்பட்டுள்ளதால் இந்த இணைப்பு புறக்கணிக்கப்பட்டது. அவற்றைப் பயன்படுத்த அமைப்புகள் › பொது என்பதில் இயக்கவும்.";
 "Open a video file in the video editor" = "காணொளித் திருத்தியில் ஒரு காணொளிக் கோப்பைத் திற";
+"macOS refused this shortcut. Choose a different one." = "macOS இந்தக் குறுக்குவழியை நிராகரித்தது. வேறொன்றைத் தேர்ந்தெடுக்கவும்.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS %@ க்கான குறுக்குவழியை நிராகரித்தது. அமைப்புகள் › குறுக்குவழிகள் என்பதில் வேறொன்றைத் தேர்ந்தெடுக்கவும்.";

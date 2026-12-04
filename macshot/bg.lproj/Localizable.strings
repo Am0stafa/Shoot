@@ -935,3 +935,5 @@
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Позволява на други приложения и на уеб страници, на които разрешите, да стартират заснемания и записи чрез тези връзки. Оставете го изключено, ако не ги използвате.";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Връзките macshot:// са изключени, затова тази беше пренебрегната. Включете ги в Настройки › Общи, за да ги използвате.";
 "Open a video file in the video editor" = "Отваряне на видео файл във видео редактора";
+"macOS refused this shortcut. Choose a different one." = "macOS отказа тази клавишна комбинация. Изберете друга.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS отказа клавишната комбинация за %@. Изберете друга в Настройки › Клавишни комбинации.";

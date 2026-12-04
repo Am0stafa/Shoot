@@ -935,3 +935,5 @@
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Lehetővé teszi, hogy más alkalmazások és az Ön által engedélyezett weboldalak ezekkel a hivatkozásokkal rögzítést és felvételt indítsanak. Hagyja kikapcsolva, ha nem használja őket.";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "A macshot:// hivatkozások ki vannak kapcsolva, ezért ezt figyelmen kívül hagytuk. A használatukhoz kapcsolja be őket itt: Beállítások › Általános.";
 "Open a video file in the video editor" = "Videófájl megnyitása a videószerkesztőben";
+"macOS refused this shortcut. Choose a different one." = "A macOS elutasította ezt a gyorsbillentyűt. Válasszon egy másikat.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "A macOS elutasította a(z) %@ gyorsbillentyűjét. Válasszon egy másikat (Beállítások › Gyorsbillentyűk).";

@@ -935,3 +935,5 @@
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Permite que outros apps, e as páginas da web que você autorizar, iniciem capturas e gravações com esses links. Deixe desativado se você não os usa.";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Os links macshot:// estão desativados, então este foi ignorado. Ative-os em Configurações › Geral para usá-los.";
 "Open a video file in the video editor" = "Abrir um arquivo de vídeo no editor de vídeo";
+"macOS refused this shortcut. Choose a different one." = "O macOS recusou este atalho. Escolha outro.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "O macOS recusou o atalho de %@. Escolha outro em Configurações › Atalhos.";

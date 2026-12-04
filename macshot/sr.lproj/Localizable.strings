@@ -937,3 +937,5 @@
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Омогућава другим апликацијама и веб страницама којима то дозволите да преко ових веза покрећу снимање екрана и видео записа. Оставите искључено ако их не користите.";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Везе macshot:// су искључене, па је ова занемарена. Укључите их у одељку Подешавања › Опште да бисте их користили.";
 "Open a video file in the video editor" = "Отвори видео датотеку у видео уређивачу";
+"macOS refused this shortcut. Choose a different one." = "macOS је одбио ову пречицу. Изаберите другу.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS је одбио пречицу за %@. Изаберите другу (Подешавања › Пречице).";

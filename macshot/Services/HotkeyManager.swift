@@ -342,18 +342,39 @@ class HotkeyManager {
         return modifierString(from: modifiers) + keyString(from: keyCode)
     }
 
-    /// Shown with a refused shortcut in Settings.
-    static var refusedShortcutHelp: String {
-        L("macOS refused this shortcut. Choose one with ⌘ or ⌃.")
+    /// Whether the slot's chord has neither ⌘ nor ⌃: the kind of chord macOS
+    /// is known to refuse (15.0 and 15.1 turn down ⌥- and ⌥⇧-only ones). Only
+    /// then is adding ⌘ or ⌃ the advice; a refused chord that already has one
+    /// needs to be a different chord.
+    static func lacksCommandAndControl(_ slot: HotkeySlot) -> Bool {
+        readHotkey(for: slot).modifiers & UInt32(cmdKey | controlKey) == 0
     }
 
-    /// The failure toast for slots whose shortcut did not register, naming
-    /// each one with its chord, in `allCases` order.
+    /// Shown with a refused shortcut in Settings.
+    static func refusedShortcutHelp(for slot: HotkeySlot) -> String {
+        lacksCommandAndControl(slot)
+            ? L("macOS refused this shortcut. Choose one with ⌘ or ⌃.")
+            : L("macOS refused this shortcut. Choose a different one.")
+    }
+
+    /// The toast for slots whose shortcut did not register, naming each one
+    /// with its chord, in `allCases` order. Chords without ⌘ or ⌃ are told to
+    /// add one; the others are asked for a different chord.
     static func failureMessage(for slots: [HotkeySlot]) -> String {
-        let names = HotkeySlot.allCases.filter(slots.contains)
-            .map { "\($0.label) (\(displayString(for: $0)))" }
-            .joined(separator: ", ")
-        return String(format: L("macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts."), names)
+        let refused = HotkeySlot.allCases.filter(slots.contains)
+        func names(_ group: [HotkeySlot]) -> String {
+            group.map { "\($0.label) (\(displayString(for: $0)))" }.joined(separator: ", ")
+        }
+        let needModifier = refused.filter { lacksCommandAndControl($0) }
+        let needOtherChord = refused.filter { !lacksCommandAndControl($0) }
+        var sentences: [String] = []
+        if !needModifier.isEmpty {
+            sentences.append(String(format: L("macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts."), names(needModifier)))
+        }
+        if !needOtherChord.isEmpty {
+            sentences.append(String(format: L("macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts."), names(needOtherChord)))
+        }
+        return sentences.joined(separator: " ")
     }
 
     /// Returns true if the keyCode is a function key (F1–F20), safe to use without modifiers.

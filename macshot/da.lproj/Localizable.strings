@@ -931,3 +931,5 @@
 "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Lader andre apps og websider, du giver lov, tage skærmbilleder og starte optagelser med disse links. Lad det være slået fra, medmindre du bruger dem.";
 "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot://-links er slået fra, så dette blev ignoreret. Slå dem til under Indstillinger › Generelt for at bruge dem.";
 "Open a video file in the video editor" = "Åbn en videofil i videoredigeringen";
+"macOS refused this shortcut. Choose a different one." = "macOS afviste denne genvej. Vælg en anden.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS afviste genvejen til %@. Vælg en anden under Indstillinger › Genveje.";

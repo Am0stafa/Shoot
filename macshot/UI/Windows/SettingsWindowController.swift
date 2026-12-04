@@ -1579,7 +1579,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     static func showHotkey(for slot: HotkeyManager.HotkeySlot, in field: NSTextField, refused: Bool) {
         field.stringValue = HotkeyManager.displayString(for: slot)
         field.textColor = refused ? .systemRed : .controlTextColor
-        field.toolTip = refused ? HotkeyManager.refusedShortcutHelp : nil
+        field.toolTip = refused ? HotkeyManager.refusedShortcutHelp(for: slot) : nil
     }
 
     // MARK: - Editor Command Shortcuts

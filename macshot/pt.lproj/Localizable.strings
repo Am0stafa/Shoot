@@ -931,3 +931,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Gravado com «Apenas atalhos»: o texto escrito não foi guardado. Para mostrar a escrita, escolha «Todas as teclas» antes de gravar.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Ative a Gravação de Ecrã e reabra o macshot";
+"Allow macshot in Login Items so it opens at login." = "Permita o macshot em Elementos de início de sessão para que abra ao arrancar.";
+"Open Login Items" = "Abrir Elementos de início de sessão";
+"Launch at login failed: %@" = "Falha ao iniciar ao arrancar: %@";
+"macshot isn't in Login Items, so it won't open at login." = "O macshot não está em Elementos de início de sessão, por isso não abrirá ao arrancar.";

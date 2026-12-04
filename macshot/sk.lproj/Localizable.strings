@@ -931,3 +931,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Nahrané v režime „Len skratky“: napísaný text sa neuložil. Ak chcete zobraziť písanie, pred nahrávaním vyberte „Všetky stlačenia kláves“.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Zapnite nahrávanie obrazovky, potom macshot ukončite a znova otvorte";
+"Allow macshot in Login Items so it opens at login." = "Zapnite macshot v položkách pri prihlásení, aby sa otváral pri prihlásení.";
+"Open Login Items" = "Otvoriť položky pri prihlásení";
+"Launch at login failed: %@" = "Spustenie pri prihlásení zlyhalo: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot nie je v položkách pri prihlásení, takže sa pri prihlásení neotvorí.";

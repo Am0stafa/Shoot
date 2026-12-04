@@ -933,3 +933,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Enregistrat amb «Només dreceres»: el text escrit no s'ha desat. Per mostrar l'escriptura, trieu «Totes les pulsacions» abans d'enregistrar.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Activeu la gravació de pantalla i torneu a obrir macshot";
+"Allow macshot in Login Items so it opens at login." = "Permeteu macshot als ítems d'inici de sessió perquè s'obri en iniciar sessió.";
+"Open Login Items" = "Obrir els ítems d'inici de sessió";
+"Launch at login failed: %@" = "No s'ha pogut canviar l'inici en iniciar sessió: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot no és als ítems d'inici de sessió, així que no s'obrirà en iniciar sessió.";

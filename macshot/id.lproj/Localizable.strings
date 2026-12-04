@@ -929,3 +929,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Direkam dengan “Pintasan Saja”: teks yang diketik tidak disimpan. Untuk menampilkan ketikan, pilih “Semua Ketukan Tombol” sebelum merekam.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Aktifkan Perekaman Layar, lalu tutup dan buka kembali macshot";
+"Allow macshot in Login Items so it opens at login." = "Izinkan macshot di Item Masuk agar terbuka saat masuk.";
+"Open Login Items" = "Buka Item Masuk";
+"Launch at login failed: %@" = "Gagal menjalankan saat masuk: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot tidak ada di Item Masuk, jadi tidak akan terbuka saat masuk.";

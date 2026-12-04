@@ -931,3 +931,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Mit „Nur Kurzbefehle“ aufgenommen: Getippter Text wurde nicht gespeichert. Um Eingaben anzuzeigen, wählen Sie vor der Aufnahme „Alle Tastenanschläge“.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Aktivieren Sie die Bildschirmaufnahme und starten Sie macshot dann neu";
+"Allow macshot in Login Items so it opens at login." = "Erlauben Sie macshot unter „Anmeldeobjekte“, damit es bei der Anmeldung startet.";
+"Open Login Items" = "Anmeldeobjekte öffnen";
+"Launch at login failed: %@" = "Start bei Anmeldung fehlgeschlagen: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot ist nicht unter „Anmeldeobjekte“ eingetragen und startet deshalb nicht bei der Anmeldung.";

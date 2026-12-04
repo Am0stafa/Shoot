@@ -927,3 +927,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Nauhoitettu tilassa ”Vain pikanäppäimet”: kirjoitettua tekstiä ei tallennettu. Jos haluat näyttää kirjoittamisen, valitse ennen nauhoitusta ”Kaikki näppäinpainallukset”.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Ota näytöntallennus käyttöön ja avaa macshot uudelleen";
+"Allow macshot in Login Items so it opens at login." = "Salli macshot kirjautumiskohteissa, jotta se käynnistyy kirjautuessa.";
+"Open Login Items" = "Avaa kirjautumiskohteet";
+"Launch at login failed: %@" = "Käynnistys kirjautumisen yhteydessä epäonnistui: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot ei ole kirjautumiskohteissa, joten se ei käynnisty kirjautuessa.";

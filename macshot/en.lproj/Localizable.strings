@@ -930,3 +930,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Enable Screen Recording, then quit and reopen macshot";
+"Allow macshot in Login Items so it opens at login." = "Allow macshot in Login Items so it opens at login.";
+"Open Login Items" = "Open Login Items";
+"Launch at login failed: %@" = "Launch at login failed: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot isn't in Login Items, so it won't open at login.";

@@ -933,3 +933,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "\"குறுக்குவழிகள் மட்டும்\" பயன்முறையில் பதிவுசெய்யப்பட்டது: தட்டச்சு செய்த உரை சேமிக்கப்படவில்லை. தட்டச்சைக் காட்ட, பதிவுசெய்வதற்கு முன் \"அனைத்து விசை அழுத்தங்களும்\" என்பதைத் தேர்ந்தெடுக்கவும்.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "திரைப் பதிவை இயக்கி, பின்னர் macshot ஐ மூடி மீண்டும் திறக்கவும்";
+"Allow macshot in Login Items so it opens at login." = "உள்நுழையும்போது திறக்க, உள்நுழைவு உருப்படிகளில் macshot-ஐ அனுமதிக்கவும்.";
+"Open Login Items" = "உள்நுழைவு உருப்படிகளைத் திற";
+"Launch at login failed: %@" = "உள்நுழையும்போது தொடங்குவது தோல்வி: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot உள்நுழைவு உருப்படிகளில் இல்லை, எனவே உள்நுழையும்போது திறக்காது.";

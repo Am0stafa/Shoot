@@ -933,3 +933,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "\"শুধু শর্টকাট\" দিয়ে রেকর্ড করা হয়েছে: টাইপ করা লেখা সংরক্ষণ করা হয়নি। টাইপিং দেখাতে রেকর্ডিংয়ের আগে \"সব কীস্ট্রোক\" বেছে নিন।";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "স্ক্রিন রেকর্ডিং সক্রিয় করুন, তারপর macshot বন্ধ করে আবার খুলুন";
+"Allow macshot in Login Items so it opens at login." = "লগইনে চালু হতে লগইন আইটেমে macshot-কে অনুমতি দিন।";
+"Open Login Items" = "লগইন আইটেম খুলুন";
+"Launch at login failed: %@" = "লগইনে চালু করা ব্যর্থ: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot লগইন আইটেমে নেই, তাই লগইনে এটি চালু হবে না।";

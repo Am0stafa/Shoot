@@ -927,3 +927,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Inspelat med ”Endast genvägar”: inskriven text sparades inte. Välj ”Alla tangenttryckningar” före inspelningen för att visa skrivandet.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Aktivera skärminspelning och öppna sedan macshot igen";
+"Allow macshot in Login Items so it opens at login." = "Tillåt macshot under Inloggningsobjekt så att det öppnas vid inloggning.";
+"Open Login Items" = "Öppna Inloggningsobjekt";
+"Launch at login failed: %@" = "Start vid inloggning misslyckades: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot finns inte under Inloggningsobjekt, så det öppnas inte vid inloggning.";

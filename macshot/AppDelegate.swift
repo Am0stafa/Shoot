@@ -337,6 +337,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             setMenuBarIconVisible(false)
         }
         registerHotkey()
+        reconcileLoginItem()
         // Load the capture sound ahead of the first capture, off the main thread.
         CaptureSound.shared.warmUp()
 
@@ -358,6 +359,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         NotificationCenter.default.addObserver(
             self, selector: #selector(screenParametersDidChange),
             name: NSApplication.didChangeScreenParametersNotification, object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(otherAppDidActivate(_:)),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil
         )
 
         // Pin from history panel
@@ -391,13 +396,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
     }
 
-    private func showOnboarding() {
+    private func showOnboarding(returningUser: Bool? = nil) {
         // If already open, just bring it to front
         if let existing = onboardingController {
             existing.show()
             return
         }
-        let oc = PermissionOnboardingController(returningUser: hasUsedMacshotBefore || isReadyForScreenCapture)
+        let oc = PermissionOnboardingController(returningUser: returningUser ?? (hasUsedMacshotBefore || isReadyForScreenCapture))
         oc.onPermissionGranted = { [weak self] in
             guard let self = self else { return }
             self.onboardingController = nil
@@ -412,6 +417,59 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         onboardingController = oc
         oc.show()
+    }
+
+    /// A capture was refused because Screen Recording is not granted. Tear down
+    /// the half-started session and show the permission guide instead of leaving
+    /// macOS's blurred privacy image on screen.
+    ///
+    /// Captures wait for onboarding again: a grant that looked ready (revoked
+    /// since launch, or stale after a differently signed build) must not send
+    /// every later hotkey back to ScreenCaptureKit, which can raise the system
+    /// prompt each time. Someone whose grant used to work gets the returning
+    /// layout, with the `tccutil reset` fallback and a restart button.
+    private func abortCaptureForMissingScreenRecordingPermission() {
+        pendingRestoreLastArea = false
+        dismissOverlays(refocusPreviousApp: true)
+        let returningUser = hasUsedMacshotBefore || isReadyForScreenCapture
+        isReadyForScreenCapture = false
+        PermissionOnboardingController.noteCaptureRefused()
+        showOnboarding(returningUser: returningUser)
+    }
+
+    /// A ScreenCaptureKit capture worked, which proves Screen Recording is
+    /// granted: forget a refusal remembered earlier in this process. If
+    /// captures were still waiting for the grant (the preflight can lag
+    /// behind it, e4329e3, and after a refusal onboarding asks for a
+    /// relaunch), finish onboarding: it would otherwise keep asking, come
+    /// back after every capture and keep focus from returning to the
+    /// previous app.
+    private func screenCaptureKitProvedTheGrant() {
+        ScreenRecordingPermission.shared.clearDenial()
+        guard !isReadyForScreenCapture else { return }
+        PermissionOnboardingController.rememberGranted()
+        // This capture supersedes actions queued behind onboarding; replaying
+        // them later would surprise, as when onboarding is closed.
+        pendingScreenCaptureURLs.removeAll()
+        // Its callback marks capture ready, as a grant seen there does.
+        onboardingController?.finishBecauseCaptureWorked()
+        markScreenCaptureReady()
+    }
+
+    /// A reinstall signed differently from the copy that registered the login
+    /// item (the release and a build from source, an ad hoc and a locally
+    /// signed build) leaves this copy unregistered while Settings still says
+    /// "Launch at login", and macshot quietly stops starting at login.
+    /// Register it again, but never undo a removal the user made in System
+    /// Settings (`LoginItemPolicy`). An item waiting for approval is shown in
+    /// Settings.
+    private func reconcileLoginItem() {
+        guard #available(macOS 13.0, *) else { return }
+        do {
+            try LoginItemPolicy.reconcileAtLaunch()
+        } catch {
+            showFailureToast(LoginItemPolicy.failureMessage(error))
+        }
     }
 
     private func prewarmCapturePath() {
@@ -854,14 +912,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
         // Launch-at-login: sync the login item to the imported value.
         if #available(macOS 13.0, *) {
-            let enabled = UserDefaults.standard.bool(forKey: "launchAtLogin")
             do {
-                if enabled { try SMAppService.mainApp.register() }
-                else { try SMAppService.mainApp.unregister() }
+                try LoginItemPolicy.apply(wants: UserDefaults.standard.bool(forKey: "launchAtLogin"),
+                                          opensLoginItems: false)
             } catch {
-                #if DEBUG
-                print("reapplySettingsAfterImport: login item update failed: \(error)")
-                #endif
+                showFailureToast(LoginItemPolicy.failureMessage(error))
             }
         }
 
@@ -1383,7 +1438,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// ScreenCaptureKit, which would raise the system prompt again (#493).
     /// The preflight can lag behind a grant the capture itself would accept,
     /// so once the user has been sent to Settings from onboarding, a capture
-    /// may try anyway; if it fails it lands on onboarding as before.
+    /// may try anyway. If ScreenCaptureKit refuses it, the capture ends on
+    /// onboarding (`abortCaptureForMissingScreenRecordingPermission`) and the
+    /// next one waits until the user goes back to Settings or relaunches.
     private func prepareToStartCapture() -> Bool {
         guard canStartCapture else { return false }
         if !isReadyForScreenCapture {
@@ -1613,10 +1670,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         Task { [weak self] in
             trace?.mark("background screenshot begin")
             var captures: [ScreenCapture]? = nil
+            var permissionDenied = false
             if #available(macOS 14.0, *) {
                 // Install each display's overlay as soon as its own capture
                 // lands, cursor display first, instead of waiting for all of them.
-                captures = await ScreenCaptureManager.captureAllScreensImmediatelySCK(
+                let batch = await ScreenCaptureManager.captureAllScreensImmediatelySCK(
                     priorityScreen: mouseScreen,
                     timing: { label in trace?.mark(label) },
                     onCapture: { capture in
@@ -1639,6 +1697,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                         // on the display the user is working on.
                         if !isFirst { self.refocusOverlay(among: controllers, installed: progressive.installed) }
                     })
+                captures = batch?.captures
+                permissionDenied = batch?.permissionDenied ?? false
+                if !permissionDenied, progressive.shownAny || !(batch?.captures.isEmpty ?? true) {
+                    await MainActor.run { self?.screenCaptureKitProvedTheGrant() }
+                }
+            }
+            // Without Screen Recording, the window-list fallback returns macOS's
+            // privacy-blurred desktop. Never present that as a screenshot: ask for
+            // the permission instead.
+            if permissionDenied {
+                trace?.mark("background screenshot end — screen recording denied")
+                await MainActor.run {
+                    guard let self = self, self.isCapturing,
+                          self.captureSessionID == sessionID else { return }
+                    self.abortCaptureForMissingScreenRecordingPermission()
+                }
+                return
             }
             let remaining = controllers.filter { !progressive.installed.contains(ObjectIdentifier($0)) }
             if let captures, progressive.shownAny, remaining.isEmpty {
@@ -1849,6 +1924,45 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             self.rebuildStatusBarMenu()
             self.settingsController?.refreshShortcutDisplaysForKeyboardLayout()
         }
+    }
+
+    /// Keep the keyboard with a capture's overlays when another app is
+    /// activated under them.
+    ///
+    /// The overlay is a non-activating panel: it is the key window while
+    /// another app stays active. ⌘-Tab (or anything else) activating a third
+    /// app hands that app the keyboard, though the overlay still covers every
+    /// screen and nothing seems to change — and Esc then went to the hidden
+    /// app, leaving no way to cancel the capture. The overlay takes the key
+    /// back. Not at once: taken inside the notification, it was lost again as
+    /// the other app finished activating; a moment later it holds. Scroll
+    /// capture works in the app beneath and keeps its own Esc monitor, and a
+    /// recording has no overlay left, so both are left alone. A text
+    /// annotation being typed keeps the keys (`reclaimKeyboard`).
+    @objc private func otherAppDidActivate(_ note: Notification) {
+        guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app.bundleIdentifier != Bundle.main.bundleIdentifier,
+              overlaysHoldTheKeyboard else { return }
+        let session = captureSessionID
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self, self.captureSessionID == session, self.overlaysHoldTheKeyboard else { return }
+            self.keyboardOverlayController()?.reclaimKeyboard()
+        }
+    }
+
+    private var overlaysHoldTheKeyboard: Bool {
+        isCapturing && !overlayControllers.isEmpty && recordingEngine == nil && scrollCaptureController == nil
+    }
+
+    /// The overlay that should have the keyboard: of those showing their
+    /// capture, the one holding a selection, else the one under the pointer.
+    private func keyboardOverlayController() -> OverlayWindowController? {
+        let candidates = overlayControllers.map {
+            OverlayKeyboardFocus.Candidate(isPresented: $0.isPresented, hasSelection: $0.hasSelection,
+                                           screenFrame: $0.screen.frame)
+        }
+        return OverlayKeyboardFocus.target(among: candidates, pointer: NSEvent.mouseLocation)
+            .map { overlayControllers[$0] }
     }
 
     @objc private func spaceDidChange() {

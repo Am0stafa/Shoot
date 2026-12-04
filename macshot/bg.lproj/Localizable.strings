@@ -931,3 +931,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Записано с „Само комбинации“: въведеният текст не е запазен. За да се показва писането, изберете „Всички натискания“ преди записа.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Включете запис на екрана, след което затворете и отворете отново macshot";
+"Allow macshot in Login Items so it opens at login." = "Разрешете macshot в „Елементи при вход“, за да се стартира при вход.";
+"Open Login Items" = "Отваряне на „Елементи при вход“";
+"Launch at login failed: %@" = "Стартирането при вход е неуспешно: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot не е в „Елементи при вход“, затова няма да се стартира при вход.";

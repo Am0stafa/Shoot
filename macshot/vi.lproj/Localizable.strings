@@ -929,3 +929,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Đã quay với “Chỉ phím tắt”: văn bản đã gõ không được lưu. Để hiển thị phần gõ phím, hãy chọn “Tất cả phím bấm” trước khi quay.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Bật Ghi màn hình, rồi thoát và mở lại macshot";
+"Allow macshot in Login Items so it opens at login." = "Cho phép macshot trong Mục đăng nhập để ứng dụng mở khi đăng nhập.";
+"Open Login Items" = "Mở Mục đăng nhập";
+"Launch at login failed: %@" = "Khởi chạy khi đăng nhập thất bại: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot không có trong Mục đăng nhập nên sẽ không mở khi đăng nhập.";

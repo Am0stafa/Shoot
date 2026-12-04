@@ -933,3 +933,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Εγγράφηκε με «Μόνο συντομεύσεις»: το πληκτρολογημένο κείμενο δεν αποθηκεύτηκε. Για να εμφανίζεται η πληκτρολόγηση, επιλέξτε «Όλα τα πλήκτρα» πριν από την εγγραφή.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Ενεργοποιήστε την καταγραφή οθόνης και μετά κλείστε και ανοίξτε ξανά το macshot";
+"Allow macshot in Login Items so it opens at login." = "Επιτρέψτε το macshot στα Στοιχεία σύνδεσης, ώστε να ανοίγει κατά τη σύνδεση.";
+"Open Login Items" = "Άνοιγμα Στοιχείων σύνδεσης";
+"Launch at login failed: %@" = "Η εκκίνηση κατά τη σύνδεση απέτυχε: %@";
+"macshot isn't in Login Items, so it won't open at login." = "Το macshot δεν βρίσκεται στα Στοιχεία σύνδεσης, οπότε δεν θα ανοίγει κατά τη σύνδεση.";

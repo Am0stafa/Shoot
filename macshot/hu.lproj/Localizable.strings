@@ -931,3 +931,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "„Csak gyorsbillentyűk” móddal rögzítve: a begépelt szöveg nem lett mentve. A gépelés megjelenítéséhez felvétel előtt válaszd az „Összes billentyűleütés” lehetőséget.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Engedélyezd a képernyőfelvételt, majd indítsd újra a macshot-ot";
+"Allow macshot in Login Items so it opens at login." = "Engedélyezd a macshotot a Bejelentkezési elemek között, hogy bejelentkezéskor elinduljon.";
+"Open Login Items" = "Bejelentkezési elemek megnyitása";
+"Launch at login failed: %@" = "Az indítás bejelentkezéskor sikertelen: %@";
+"macshot isn't in Login Items, so it won't open at login." = "A macshot nincs a Bejelentkezési elemek között, ezért bejelentkezéskor nem indul el.";

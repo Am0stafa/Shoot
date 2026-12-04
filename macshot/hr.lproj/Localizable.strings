@@ -931,3 +931,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Snimljeno uz „Samo prečaci”: upisani tekst nije spremljen. Za prikaz tipkanja prije snimanja odaberite „Svi pritisci tipki”.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Omogućite snimanje zaslona, zatim ponovno otvorite macshot";
+"Allow macshot in Login Items so it opens at login." = "Dopustite macshot u stavkama prijave kako bi se otvarao pri prijavi.";
+"Open Login Items" = "Otvori stavke prijave";
+"Launch at login failed: %@" = "Pokretanje pri prijavi nije uspjelo: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot nije u stavkama prijave pa se neće otvarati pri prijavi.";

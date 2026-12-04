@@ -931,3 +931,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Înregistrat cu „Doar scurtături”: textul tastat nu a fost salvat. Pentru a afișa tastarea, alege „Toate apăsările de taste” înainte de înregistrare.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Activează Înregistrarea ecranului, apoi redeschide macshot";
+"Allow macshot in Login Items so it opens at login." = "Permite macshot în Elemente de autentificare ca să pornească la autentificare.";
+"Open Login Items" = "Deschide Elemente de autentificare";
+"Launch at login failed: %@" = "Pornirea la autentificare a eșuat: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot nu este în Elemente de autentificare, deci nu va porni la autentificare.";

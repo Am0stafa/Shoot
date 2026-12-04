@@ -931,3 +931,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Записано в режиме «Только сочетания»: набранный текст не сохранён. Чтобы показывать ввод, перед записью выберите «Все нажатия клавиш».";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Включите запись экрана, затем закройте и снова откройте macshot";
+"Allow macshot in Login Items so it opens at login." = "Разрешите macshot в разделе «Объекты входа», чтобы он открывался при входе.";
+"Open Login Items" = "Открыть «Объекты входа»";
+"Launch at login failed: %@" = "Не удалось настроить запуск при входе: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot нет в разделе «Объекты входа», поэтому он не откроется при входе.";

@@ -75,6 +75,9 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var historyOrderByLastEditCheckbox: NSButton!
     private var thumbnailScaleLabel: NSTextField!
     private var launchAtLoginCheckbox: NSButton!
+    /// Says why macOS won't open macshot at login although it is turned on.
+    private var launchAtLoginNoteRow: NSView!
+    private var launchAtLoginNote: NSTextField!
     private var hideMenuBarIconCheckbox: NSButton!
     private var menuBarIconModePopup: NSPopUpButton!
     private var menuBarIconPresetPopup: NSPopUpButton!
@@ -446,6 +449,22 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         launchAtLoginCheckbox = NSButton(checkboxWithTitle: L("Launch at login"), target: self, action: #selector(launchAtLoginChanged(_:)))
         stack.addArrangedSubview(indented(launchAtLoginCheckbox))
         stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
+
+        // Text set by refreshLaunchAtLoginStatus.
+        launchAtLoginNote = NSTextField(wrappingLabelWithString: "")
+        launchAtLoginNote.font = NSFont.systemFont(ofSize: 10)
+        launchAtLoginNote.textColor = .systemOrange
+        let openLoginItems = NSButton(title: L("Open Login Items"), target: self, action: #selector(openLoginItemsSettings))
+        openLoginItems.bezelStyle = .rounded
+        openLoginItems.controlSize = .small
+        let note = NSStackView(views: [launchAtLoginNote, openLoginItems])
+        note.orientation = .vertical
+        note.alignment = .leading
+        note.spacing = 4
+        launchAtLoginNoteRow = indented(note)
+        launchAtLoginNoteRow.isHidden = true
+        stack.addArrangedSubview(launchAtLoginNoteRow)
+        stack.setCustomSpacing(8, after: launchAtLoginNoteRow)
 
         hideMenuBarIconCheckbox = NSButton(checkboxWithTitle: L("Hide menu bar icon"), target: self, action: #selector(hideMenuBarIconChanged(_:)))
         stack.addArrangedSubview(indented(hideMenuBarIconCheckbox))
@@ -2810,8 +2829,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         default: thumbnailCornerPopup.selectItem(at: 0)
         }
 
-        let launchAtLogin = UserDefaults.standard.bool(forKey: "launchAtLogin")
-        launchAtLoginCheckbox.state = launchAtLogin ? .on : .off
+        refreshLaunchAtLoginStatus()
 
         hideMenuBarIconCheckbox.state = UserDefaults.standard.bool(forKey: "hideMenuBarIcon") ? .on : .off
 
@@ -3556,14 +3574,38 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         let enabled = sender.state == .on
         UserDefaults.standard.set(enabled, forKey: "launchAtLogin")
         if #available(macOS 13.0, *) {
+            var failed = false
             do {
-                if enabled { try SMAppService.mainApp.register() }
-                else { try SMAppService.mainApp.unregister() }
+                try LoginItemPolicy.apply(wants: enabled, opensLoginItems: true)
             } catch {
-                #if DEBUG
-                print("Failed to update login item: \(error)")
-                #endif
+                failed = true
+                (NSApp.delegate as? AppDelegate)?.showFailureToast(LoginItemPolicy.failureMessage(error))
             }
+            // The click decided. After a failure, show the login item as it is.
+            refreshLaunchAtLoginStatus(reconciling: failed)
+        }
+    }
+
+    /// The checkbox shows what the user wants, so a click always turns Launch
+    /// at login on or off. A note says when macOS won't open macshot at login
+    /// anyway: waiting for approval, or not in Login Items. Re-read whenever
+    /// Settings comes forward, since that is where the user returns from
+    /// System Settings, where they may have added or removed macshot.
+    private func refreshLaunchAtLoginStatus(reconciling: Bool = true) {
+        guard launchAtLoginCheckbox != nil else { return }
+        guard #available(macOS 13.0, *) else {
+            launchAtLoginCheckbox.state = UserDefaults.standard.bool(forKey: "launchAtLogin") ? .on : .off
+            return
+        }
+        let presentation = LoginItemPolicy.currentPresentation(reconciling: reconciling)
+        launchAtLoginCheckbox.state = presentation.isOn ? .on : .off
+        if let note = presentation.note { launchAtLoginNote.stringValue = note.message }
+        launchAtLoginNoteRow.isHidden = presentation.note == nil
+    }
+
+    @objc private func openLoginItemsSettings() {
+        if #available(macOS 13.0, *) {
+            SMAppService.openSystemSettingsLoginItems()
         }
     }
 
@@ -3747,6 +3789,12 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         // stop the recorders that suspended the hotkeys.
         if recordingSlot != nil { stopShortcutRecording() }
         if recordingCommandAction != nil { stopCommandShortcutRecording() }
+    }
+
+    /// Coming back from System Settings > Login Items after allowing (or
+    /// removing) macshot: show the login item as it is now.
+    func windowDidBecomeKey(_ notification: Notification) {
+        refreshLaunchAtLoginStatus()
     }
 }
 

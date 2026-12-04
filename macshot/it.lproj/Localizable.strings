@@ -912,3 +912,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Registrato con «Solo scorciatoie»: il testo digitato non è stato salvato. Per mostrare la digitazione, scegli «Tutti i tasti» prima di registrare.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Abilita la registrazione dello schermo, poi chiudi e riapri macshot";
+"Allow macshot in Login Items so it opens at login." = "Consenti macshot negli elementi di login perché si apra al login.";
+"Open Login Items" = "Apri elementi di login";
+"Launch at login failed: %@" = "Avvio al login non riuscito: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot non è negli elementi di login, quindi non si aprirà al login.";

@@ -933,3 +933,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "“Yalnızca Kısayollar” ile kaydedildi: yazılan metin saklanmadı. Yazılanları göstermek için kayıttan önce “Tüm Tuş Vuruşları” seçeneğini seçin.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Ekran Kaydı'nı etkinleştirin, ardından macshot'u kapatıp yeniden açın";
+"Allow macshot in Login Items so it opens at login." = "Oturum açılışında açılması için macshot'u Giriş Öğeleri'nde etkinleştirin.";
+"Open Login Items" = "Giriş Öğeleri'ni aç";
+"Launch at login failed: %@" = "Oturum açılışında başlatma başarısız: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot Giriş Öğeleri'nde yok, bu yüzden oturum açılışında açılmayacak.";

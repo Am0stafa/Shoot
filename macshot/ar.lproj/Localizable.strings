@@ -933,3 +933,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "سُجّل بوضع «الاختصارات فقط»: لم يُحفظ النص المكتوب. لعرض الكتابة، اختر «كل ضغطات المفاتيح» قبل التسجيل.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "فعّل تسجيل الشاشة، ثم أغلق macshot وأعد فتحه";
+"Allow macshot in Login Items so it opens at login." = "اسمح لـ macshot في عناصر تسجيل الدخول ليفتح عند تسجيل الدخول.";
+"Open Login Items" = "فتح عناصر تسجيل الدخول";
+"Launch at login failed: %@" = "فشل التشغيل عند تسجيل الدخول: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot ليس ضمن عناصر تسجيل الدخول، لذا لن يفتح عند تسجيل الدخول.";

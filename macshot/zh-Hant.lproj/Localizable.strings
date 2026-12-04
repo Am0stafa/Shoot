@@ -931,3 +931,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "以「僅快捷鍵」模式錄製：未儲存輸入的文字。若要顯示輸入內容，請在錄製前選擇「所有按鍵」。";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "啟用螢幕錄製，然後結束並重新開啟 macshot";
+"Allow macshot in Login Items so it opens at login." = "請在「登入項目」中允許 macshot，讓它在登入時開啟。";
+"Open Login Items" = "開啟登入項目";
+"Launch at login failed: %@" = "登入時啟動失敗：%@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot 不在「登入項目」中，因此不會在登入時開啟。";

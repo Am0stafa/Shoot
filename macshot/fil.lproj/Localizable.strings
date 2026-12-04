@@ -931,3 +931,9 @@
 
 /* recording-capture-integrity */
 "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Na-record gamit ang “Mga Shortcut Lamang”: hindi na-save ang na-type na teksto. Para ipakita ang pagta-type, piliin ang “Lahat ng Keystroke” bago mag-record.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "I-enable ang Screen Recording, pagkatapos ay isara at buksan muli ang macshot";
+"Allow macshot in Login Items so it opens at login." = "Payagan ang macshot sa Login Items para bumukas ito kapag nag-login.";
+"Open Login Items" = "Buksan ang Login Items";
+"Launch at login failed: %@" = "Nabigo ang pagbukas kapag nag-login: %@";
+"macshot isn't in Login Items, so it won't open at login." = "Wala ang macshot sa Login Items, kaya hindi ito bubukas kapag nag-login.";

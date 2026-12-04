@@ -33,6 +33,41 @@ final class CursorTelemetryTests: XCTestCase {
         XCTAssertEqual(decoded.events, sampleEvents)
     }
 
+    private func file(headerJSON: String) -> Data {
+        var data = Data(CursorTelemetry.magic)
+        data.appendLE(CursorTelemetry.version)
+        data.appendLE(UInt32(headerJSON.utf8.count))
+        data.append(Data(headerJSON.utf8))
+        return data
+    }
+
+    func testHeaderStatesTheKeystrokeMode() throws {
+        for mode in [CursorTelemetry.KeystrokeMode.shortcutsOnly, .allKeystrokes] {
+            var stated = header
+            stated.keystrokeMode = mode
+            let decoded = try CursorTelemetry.decode(try CursorTelemetry.encodeHeader(stated)).header
+            XCTAssertEqual(decoded, stated)
+            XCTAssertEqual(decoded.keystrokesIncludeTyping, mode == .allKeystrokes)
+        }
+    }
+
+    func testFilesWithoutAKeystrokeModeMayHoldTyping() throws {
+        // Written before the mode was stored: every key was recorded.
+        let old = try CursorTelemetry.decode(file(headerJSON: """
+            {"sourcePointSize":[800,600],"pixelSize":[1600,1200],"frameRate":60,"createdAt":0,
+             "cursorHiddenInVideo":true,"overlaysInTelemetry":true}
+            """)).header
+        XCTAssertNil(old.keystrokeMode)
+        XCTAssertTrue(old.keystrokesIncludeTyping)
+        XCTAssertEqual(old.pixelSize, CGSize(width: 1600, height: 1200))
+        XCTAssertTrue(old.overlaysInTelemetry)
+        // A mode from a newer build is unknown here, so it may hold typing.
+        let newer = try CursorTelemetry.decode(file(headerJSON: #"{"frameRate":30,"keystrokeMode":"somethingNew"}"#)).header
+        XCTAssertNil(newer.keystrokeMode)
+        XCTAssertTrue(newer.keystrokesIncludeTyping)
+        XCTAssertEqual(newer.frameRate, 30)
+    }
+
     func testEveryTruncationKeepsACompletePrefix() throws {
         let data = try encode(sampleEvents)
         let headerLength = try CursorTelemetry.encodeHeader(header).count

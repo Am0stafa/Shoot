@@ -3126,6 +3126,9 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         // Capture audio settings before recording starts (they may change during)
         let hadSystemAudio = UserDefaults.standard.bool(forKey: "recordSystemAudio")
         let hadMicAudio = UserDefaults.standard.bool(forKey: "recordMicAudio")
+        // Shortcuts Only (the default) keeps typed text out of the take's data.
+        let keystrokeMode: CursorTelemetry.KeystrokeMode =
+            UserDefaults.standard.bool(forKey: "keystrokeShowAll") ? .allKeystrokes : .shortcutsOnly
 
         engine.onCompletion = { [weak self] url, error in
             guard let self = self else { return }
@@ -3217,7 +3220,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             let overlay = KeystrokeOverlay(screen: screen)
             overlay.setRecordingRect(rect)
             overlay.orderFrontRegardless()
-            overlay.startMonitoring()
+            overlay.startMonitoring(mode: keystrokeMode)
             keystrokeOverlay = overlay
         }
 
@@ -3292,7 +3295,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
         // Start recording
         engine.startRecording(rect: rect, screen: screen, fpsOverride: fpsOverride, excludeWindowNumbers: excludeIDs,
-                              editablePointer: editable, cameraWindowID: cameraWindowID, appName: output.appName)
+                              editablePointer: editable, cameraWindowID: cameraWindowID, appName: output.appName,
+                              keystrokeMode: keystrokeMode)
     }
 
     func overlayDidRequestStopRecording(_ controller: OverlayWindowController) {

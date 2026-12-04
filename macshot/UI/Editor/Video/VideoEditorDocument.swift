@@ -136,8 +136,10 @@ final class VideoEditorDocument {
             } else {
                 look = VideoLook()
             }
-            // A new take starts with the camera where it was while recording.
+            // A new take starts with the camera where it was while recording,
+            // and its keystrokes shown the way they were.
             look.camera.followsRecording = cameraPlacement != nil
+            look.keystrokes.adopt(recordedMode: recording?.header.keystrokeMode)
             project = VideoProject(sourceDuration: prepared.duration, look: look)
         }
         savedState = project.encoded()

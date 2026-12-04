@@ -93,9 +93,11 @@ final class RecordingEngine: NSObject {
 
     /// Start recording the given rect (in NSScreen/AppKit coordinates, bottom-left origin).
     /// Optional overrides take precedence over UserDefaults for this session.
-    /// `appName` fills the filename template's `{app}` token.
+    /// `appName` fills the filename template's `{app}` token. `keystrokeMode`
+    /// is the Show Keystrokes mode the take's key records follow.
     func startRecording(rect: NSRect, screen: NSScreen, fpsOverride: Int? = nil, excludeWindowNumbers: [CGWindowID] = [],
-                        editablePointer: Bool = false, cameraWindowID: CGWindowID? = nil, appName: String? = nil) {
+                        editablePointer: Bool = false, cameraWindowID: CGWindowID? = nil, appName: String? = nil,
+                        keystrokeMode: CursorTelemetry.KeystrokeMode = .shortcutsOnly) {
         guard state == .idle else { return }
         var configuration: RecordingConfiguration
         do {
@@ -114,6 +116,7 @@ final class RecordingEngine: NSObject {
             configuration.hidesCursor = editablePointer
             configuration.overlaysInTelemetry = editablePointer
             configuration.cameraWindowID = cameraWindowID
+            configuration.keystrokeMode = keystrokeMode
         } catch {
             guard lifecycle.begin() != nil else { return }
             stopRecording(error: error)
@@ -310,11 +313,9 @@ final class RecordingEngine: NSObject {
                 }
 
             if let region = configuration.pointerRegion {
-                let header = CursorTelemetry.Header(sourcePointSize: region.size,
-                    pixelSize: CGSize(width: pixelW, height: pixelH), frameRate: configuration.frameRate,
-                    cursorHiddenInVideo: configuration.hidesCursor, overlaysInTelemetry: configuration.overlaysInTelemetry)
                 cursorTelemetry = try? CursorTelemetryRecorder(
-                    url: stored.directoryURL.appendingPathComponent(CursorTelemetry.filename), region: region, header: header)
+                    url: stored.directoryURL.appendingPathComponent(CursorTelemetry.filename), region: region,
+                    header: configuration.telemetryHeader(pointerRegion: region))
             }
             let telemetry = cursorTelemetry
             let camera = cameraRecorder

@@ -258,3 +258,38 @@ final class VideoZoomSegmentTests: XCTestCase {
         XCTAssertFalse(first.overlaps(segment(start: 6, end: 8)))
     }
 }
+
+/// A new take's Studio project starts its keystrokes the way the take was
+/// recorded, whatever look was remembered from earlier takes.
+final class NewTakeKeystrokeLookTests: XCTestCase {
+    func testANewTakeShowsKeystrokesTheWayTheyWereRecorded() {
+        for remembered in [false, true] {
+            var style = VideoKeystrokeStyle()
+            style.shortcutsOnly = remembered
+
+            var shortcutsOnlyTake = style
+            shortcutsOnlyTake.adopt(recordedMode: .shortcutsOnly)
+            XCTAssertTrue(shortcutsOnlyTake.shortcutsOnly, "a remembered look must not show typing the take hid")
+
+            var allKeysTake = style
+            allKeysTake.adopt(recordedMode: .allKeystrokes)
+            XCTAssertFalse(allKeysTake.shortcutsOnly, "typing recorded on purpose is shown")
+
+            var olderTake = style
+            olderTake.adopt(recordedMode: nil)
+            XCTAssertEqual(olderTake.shortcutsOnly, remembered, "takes that don't state a mode keep the remembered choice")
+        }
+    }
+
+    func testAdoptingTheModeChangesNothingElse() {
+        var style = VideoKeystrokeStyle()
+        style.show = false
+        style.position = .topLeft
+        style.size = 2
+        style.lightAppearance = true
+        var adopted = style
+        adopted.adopt(recordedMode: .shortcutsOnly)
+        adopted.shortcutsOnly = style.shortcutsOnly
+        XCTAssertEqual(adopted, style)
+    }
+}

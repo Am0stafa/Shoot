@@ -120,6 +120,21 @@ final class RecordingConfigurationTests: XCTestCase {
         XCTAssertEqual(config.excludedWindows, [123])
         XCTAssertEqual(config.filename, "Test recording")
     }
+
+    func testPointerDataHeaderDescribesTheTake() throws {
+        var config = try make(rect: CGRect(x: 20.25, y: 100.75, width: 300.5, height: 200.5), scale: 2, fps: 60)
+        XCTAssertEqual(config.keystrokeMode, .shortcutsOnly, "typing stays out unless the take asks for it")
+        config.hidesCursor = true
+        config.overlaysInTelemetry = true
+        config.keystrokeMode = .allKeystrokes
+        let region = CursorTelemetryRecorder.globalRegion(forAppKitRect: config.capturedRect)
+        let created = Date(timeIntervalSince1970: 5)
+        XCTAssertEqual(config.telemetryHeader(pointerRegion: region, createdAt: created),
+                       CursorTelemetry.Header(sourcePointSize: CGSize(width: 300, height: 200),
+                                              pixelSize: CGSize(width: 600, height: 400), frameRate: 60, createdAt: created,
+                                              cursorHiddenInVideo: true, overlaysInTelemetry: true,
+                                              keystrokeMode: .allKeystrokes))
+    }
 }
 
 @MainActor

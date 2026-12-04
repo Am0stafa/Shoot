@@ -241,6 +241,17 @@ nonisolated struct VideoKeystrokeStyle: Codable, Equatable, Sendable {
         size = VideoProjectLimits.clamp(c.decode(.size, or: 1), 0.5...2.5, 1)
         lightAppearance = c.decode(.lightAppearance, or: false)
     }
+
+    /// Starts a new take's keystrokes the way they were shown while it was
+    /// recorded: shortcuts only for a Shortcuts Only take (it holds no
+    /// typing anyway), typing too for an All Keystrokes take. Neither a
+    /// remembered look nor the defaults can then show more than the take
+    /// showed live. Takes that don't state their mode keep the current
+    /// choice.
+    mutating func adopt(recordedMode: CursorTelemetry.KeystrokeMode?) {
+        guard let recordedMode else { return }
+        shortcutsOnly = !recordedMode.includesTyping
+    }
 }
 
 nonisolated struct VideoCameraStyle: Codable, Equatable, Sendable {

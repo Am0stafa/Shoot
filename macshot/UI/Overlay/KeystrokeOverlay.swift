@@ -38,7 +38,9 @@ class KeystrokeOverlay: NSPanel {
     }
 
     /// Receives every key press (key code, device-independent modifier
-    /// flags, display text) for the editor's keystroke track. Called on the
+    /// flags, display text) for the editor's keystroke track, as
+    /// `KeystrokeCapturePolicy` allows it for the take's keystroke mode: in
+    /// Shortcuts Only mode typing arrives without its text. Called on the
     /// main thread.
     var onKey: ((UInt16, UInt32, String) -> Void)?
 
@@ -55,13 +57,16 @@ class KeystrokeOverlay: NSPanel {
         CGRequestListenEventAccess()
     }
 
-    func startMonitoring() {
+    /// - Parameter mode: The take's keystroke mode, fixed when it starts. It
+    ///   decides what `onKey` receives; the live pill keeps following the
+    ///   current setting.
+    func startMonitoring(mode: CursorTelemetry.KeystrokeMode) {
         guard eventTap == nil else { return }
 
         let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.flagsChanged.rawValue)
 
         // Store a weak reference via a helper so the C callback can access self
-        let context = Unmanaged.passRetained(EventTapContext(overlay: self)).toOpaque()
+        let context = Unmanaged.passRetained(EventTapContext(overlay: self, recordsTyping: mode.includesTyping)).toOpaque()
 
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -71,7 +76,7 @@ class KeystrokeOverlay: NSPanel {
             callback: { _, type, event, refcon -> Unmanaged<CGEvent>? in
                 guard let refcon = refcon else { return Unmanaged.passUnretained(event) }
                 let ctx = Unmanaged<EventTapContext>.fromOpaque(refcon).takeUnretainedValue()
-                ctx.overlay?.handleCGEvent(type: type, event: event)
+                ctx.overlay?.handleCGEvent(type: type, event: event, recordsTyping: ctx.recordsTyping)
                 return Unmanaged.passUnretained(event)
             },
             userInfo: context
@@ -96,7 +101,7 @@ class KeystrokeOverlay: NSPanel {
         keystrokeView.clear()
     }
 
-    nonisolated private func handleCGEvent(type: CGEventType, event: CGEvent) {
+    nonisolated private func handleCGEvent(type: CGEventType, event: CGEvent, recordsTyping: Bool) {
         if type == .flagsChanged {
             let flags = NSEvent.ModifierFlags(rawValue: UInt(event.flags.rawValue))
             let showAll = UserDefaults.standard.bool(forKey: "keystrokeShowAll")
@@ -117,11 +122,13 @@ class KeystrokeOverlay: NSPanel {
         let flags = NSEvent.ModifierFlags(rawValue: UInt(event.flags.rawValue))
 
         // Recorded keystrokes keep the typed case; the live overlay shows
-        // key caps. Both skip bare modifier presses.
-        let recorded = Self.typedText(keyCode, event: event)
-        if !recorded.isEmpty {
-            let mods = UInt32(truncatingIfNeeded: flags.intersection([.command, .control, .option, .shift]).rawValue)
-            DispatchQueue.main.async { [weak self] in self?.onKey?(keyCode, mods, recorded) }
+        // key caps. Both skip bare modifier presses. In Shortcuts Only mode
+        // typing is recorded for its timing alone, never its text.
+        let mods = UInt32(truncatingIfNeeded: flags.intersection([.command, .control, .option, .shift]).rawValue)
+        if let key = KeystrokeCapturePolicy.recordable(keyCode: keyCode, modifiers: mods,
+                                                       text: Self.typedText(keyCode, event: event),
+                                                       allKeys: recordsTyping) {
+            DispatchQueue.main.async { [weak self] in self?.onKey?(key.keyCode, key.modifiers, key.characters) }
         }
 
         let showAll = UserDefaults.standard.bool(forKey: "keystrokeShowAll")
@@ -221,10 +228,16 @@ class KeystrokeOverlay: NSPanel {
 
 // MARK: - Event Tap Context
 
-/// Prevents retain cycle between the C callback and the overlay.
+/// What the event tap's C callback needs. The overlay is weak, so the tap
+/// never keeps it alive.
 private class EventTapContext {
     weak var overlay: KeystrokeOverlay?
-    init(overlay: KeystrokeOverlay) { self.overlay = overlay }
+    /// The take's keystroke mode is All Keystrokes.
+    let recordsTyping: Bool
+    init(overlay: KeystrokeOverlay, recordsTyping: Bool) {
+        self.overlay = overlay
+        self.recordsTyping = recordsTyping
+    }
 }
 
 // MARK: - Keystroke View

@@ -29,6 +29,9 @@ struct RecordingConfiguration {
     var overlaysInTelemetry = false
     /// Webcam window excluded because the camera records to its own file.
     var cameraWindowID: CGWindowID?
+    /// Keystroke mode the take records with, stated in its pointer data so
+    /// the editor knows whether typing could be in it.
+    var keystrokeMode: CursorTelemetry.KeystrokeMode = .shortcutsOnly
 
     init(displayID: CGDirectDisplayID, rect: CGRect, displayBounds: CGRect,
          backingScale: CGFloat, frameRate: Int, microphone: Bool, systemAudio: Bool,
@@ -50,6 +53,15 @@ struct RecordingConfiguration {
         self.microphoneDeviceID = MicrophoneDeviceSelection.persistentDeviceID(microphoneDeviceID)
         self.excludedWindows = excludedWindows
         self.filename = filename
+    }
+
+    /// Header of the take's pointer data, recorded for `region` (global Core
+    /// Graphics coordinates, the captured area).
+    func telemetryHeader(pointerRegion region: CGRect, createdAt: Date = Date()) -> CursorTelemetry.Header {
+        CursorTelemetry.Header(sourcePointSize: region.size,
+                               pixelSize: CGSize(width: pixelWidth, height: pixelHeight), frameRate: frameRate,
+                               createdAt: createdAt, cursorHiddenInVideo: hidesCursor,
+                               overlaysInTelemetry: overlaysInTelemetry, keystrokeMode: keystrokeMode)
     }
 
     /// The area a take of `rect` records, in global AppKit coordinates:

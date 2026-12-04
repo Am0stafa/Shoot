@@ -99,8 +99,12 @@ macshot/
 │   ├── Overlay/
 │   │   ├── OverlayView.swift           # Base canvas: selection, drawing, annotation rendering, input routing
 │   │   ├── OverlayView+Popovers.swift  # Popover factories + auto-redact/translate action helpers
-│   │   ├── OverlayView+Recording.swift # Recording HUD, mouse highlight monitor
-│   │   ├── OverlayView+ScrollCaptureHUD.swift  # Scroll capture progress bar + stop button
+│   │   ├── RecordingHUDPanel.swift     # Recording control bar: stop, pause/resume, timer, drag handle
+│   │   ├── SelectionBorderOverlay.swift  # Click-through border around the recorded area
+│   │   ├── MouseHighlightOverlay.swift # Click highlights during a recording
+│   │   ├── KeystrokeOverlay.swift      # Pressed keys during a recording (event tap)
+│   │   ├── WebcamOverlay.swift / WebcamPlacement.swift  # Webcam bubble + its pure geometry/persistence
+│   │   ├── ScrollCaptureHUDView.swift / ScrollCapturePreviewPanel.swift  # Scroll capture HUD panel + live preview
 │   │   ├── OverlayView+WindowSnapping.swift    # Window detection + snap highlight drawing
 │   │   ├── OverlayWindowController.swift       # One per screen: fullscreen borderless overlay window
 │   │   └── ColorWheelRenderer.swift    # Radial color wheel for right-click quick color pick
@@ -149,12 +153,12 @@ macshot/
 │   └── Windows/
 │       ├── PinWindowController.swift          # Floating always-on-top pinned screenshot
 │       ├── FloatingThumbnailController.swift  # Auto-dismiss thumbnail after capture
-│       ├── PreferencesWindowController.swift  # Settings: General, Tools, Recording tabs
+│       ├── SettingsWindowController.swift     # Settings: General, Capture, Shortcuts, Tools, Recording, Uploads, About
 │       ├── OCRResultController.swift          # Text recognition results window with translation
 │       ├── HistoryOverlayController.swift     # Recent captures visual overlay panel
 │       ├── UploadToastController.swift        # Upload progress/success toast
-│       ├── RecordingControlView.swift         # Click-through recording control overlay
-│       ├── RecordingToastView.swift           # Toast notification after recording completes
+│       ├── AudioMergeController.swift         # Merges a take's microphone and system audio tracks, per-track volume
+│       ├── MediaExportProgressController.swift  # Export progress window, owned by the export (outlives its editor)
 │       ├── CountdownView.swift                # Delay capture countdown display
 │       └── PermissionOnboardingController.swift  # First-run permission guide
 │
@@ -170,7 +174,7 @@ macshotOCRService/                      # macshotOCR.xpc target, embedded in Con
 ### Component Overview
 
 #### AppDelegate — Entry Point & Orchestrator
-- NSStatusItem in menu bar with "Capture Screen", "Recent Captures", "Preferences...", "Quit"
+- NSStatusItem in menu bar with "Capture Screen", "Recent Captures", "Settings...", "Quit"
 - Registers global hotkey via HotkeyManager
 - On trigger: ScreenCaptureManager captures all screens → creates one OverlayWindowController per screen
 - Implements `OverlayWindowControllerDelegate` — handles confirm, cancel, pin, OCR, recording, scroll capture, upload, delay
@@ -244,6 +248,11 @@ translateOverlay, crop, colorSampler
 - `chromeParentView` set BEFORE `applySelection` so toolbars go in container (not document view)
 - Static `activeControllers[]` array keeps instances alive; switches activation policy to `.regular` when open, `.accessory` when all closed
 
+#### Recording pipeline
+- `AppDelegate.beginRecording` puts up the chrome (`RecordingHUDPanel`, `SelectionBorderOverlay`, and when enabled `MouseHighlightOverlay`, `KeystrokeOverlay`, `WebcamOverlay`) and builds the window list ScreenCaptureKit excludes: the border and the HUD always; the click, keystroke and webcam windows only for a take that opens in the editor with "Editable pointer", which redraws them from recorded data (the camera then records to its own file).
+- `RecordingEngine` runs the SCStream and microphone samples on one serial queue into `MP4WriterSession` (which owns the AVAssetWriter); `RecordingSessionStore` gives each take its durable folder, and `CursorTelemetryRecorder` writes `cursor.mstl` beside the MP4.
+- `AudioMergeController` merges a take's microphone and system audio tracks into one.
+
 ### Protocols
 
 ```
@@ -285,7 +294,7 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 - Selection: `lastSelectionRect`, `lastSelectionScreenFrame`, `rememberLastSelection`
 - Thumbnails: `showFloatingThumbnail`, `thumbnailStacking`, `thumbnailAutoDismissSeconds`
 - Image: `imageFormat` (png/jpeg/heic/webp/avif), `imageQuality` (0.0–1.0), `downscaleRetina` (bool), `clipboardIncludesImageFormat` (bool, opt-in: adds the configured format ahead of PNG/TIFF on the clipboard)
-- Recording: `recordingFormat` (mp4/gif), `recordingFPS`, `recordingOnStop`
+- Recording: `recordingFPS`, `recordingOnStop` (editor/finder/clipboard/save), `recordMicAudio` + `selectedMicDeviceUID`, `recordSystemAudio`, `recordWebcam` + `selectedCameraDeviceUID`, `webcamPosition`, `webcamShape`, `webcamSize`, `recordKeystroke` + `keystrokeShowAll`, `recordMouseHighlight`, `hideRecordingHUD`, `recordEditablePointer` (missing = on). `captureDelaySeconds` is also the recording countdown. There is no format key: Record GIF is chosen per take and converts the finished MP4.
 - History: `historySize`
 - Tools: `enabledTools`, `knownToolRawValues`
 - Features: `imgbbAPIKey`, `beautifyEnabled`, `beautifyStyleIndex`, `beautifyMode`, `beautifyPadding`, `beautifyCornerRadius`, `beautifyShadowRadius`, `beautifyBackgroundEnabled` (missing = on), `pencilSmoothEnabled`, `loupeSize`, `stampSize`, `translateTargetLang`
@@ -327,7 +336,7 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 ### Advanced
 - **Editor Window:** Standalone resizable window for post-capture editing, full annotation tools, zoom 0.1x–8x via NSScrollView
 - **Video Editor:** Standalone video editor window for trimming, exporting, and uploading recorded videos
-- **Screen Recording:** MP4/GIF, annotation mode during recording, configurable FPS (up to 120fps), mouse click highlighting, system audio capture
+- **Screen Recording:** MP4 takes (Record GIF converts the finished take), configurable FPS (up to 120fps), system audio + microphone, webcam bubble, click highlights and keystroke overlays (redrawn and restyleable in Studio with "Editable pointer"), a selection border and control HUD kept out of the capture
 - **Scroll Capture:** Automatic scroll detection + stitching. `ScrollFrameMatcher` matches only the columns that scroll, cancels fixed backgrounds and leaves out navbars (translucent too) and pinned boxes; `ScrollStitcher` shows headers, sidebars and bottom banners once
 - **Auto-Redact:** Right-click filled rect → regex patterns (emails, phones, SSN, credit cards, IPs, AWS keys, bearer tokens)
 - **Barcode/QR Detection:** Live Vision detection with decoded payload, open/copy actions
@@ -393,7 +402,9 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 - The `macshotTests` target compiles the app sources directly (a synchronized group over `macshot/`, minus `main.swift`), so there is **no host app**: tests run headless, with no Screen Recording permission and no window server dependency. `internal` symbols are reachable without `@testable import`; `private` ones are not.
 - Shared helpers live in `macshotTests/TestSupport.swift`: `withDefaults` (isolated UserDefaults), `ImageProbe` (scale-independent fixture images + pixel probes — never build fixtures with `lockFocus`, it produces 2x buffers on Retina and 1x in CI), `TestKeyEvent` (synthesized `NSEvent`s), and `Reflect`/`FieldDescriber` (compare every stored property of a value at once).
 - Logic that is worth testing but buried in a permission-gated class should be extracted rather than left untested — see `ScrollFrameAnalyzer` and `RecordingEngine.cropRect(for:displayBounds:)`.
-- `.github/workflows/tests.yml` runs the suite plus a Release build of both variants on every push and PR. The Release build is what catches strict-concurrency errors that Debug builds let through.
+- `.github/workflows/tests.yml` (upstream's, Xcode 26) runs the suite plus a Release build of both variants on pushes to `main` and on every PR. The Release build is what catches strict-concurrency errors that Debug builds let through.
+- `.github/workflows/fork-ci.yml` runs only in this fork, on `production-ready` pushes and PRs, weekly and on demand: the suite for both variants on Xcode 27.2 / macOS 27, `scripts/test-build-local.sh`, `scripts/build-local.sh --build-only` for both variants, shellcheck/actionlint, and a pinned-team guard.
+- `scripts/test-build-local.sh` tests `build-local.sh` without a build: it sources the script (which then only defines functions) and stubs xcodebuild, lsappinfo, osascript and lsregister. It never touches LaunchServices, the keychain or a running app. Run it after changing `build-local.sh`.
 
 ## Build & Run
 
@@ -405,10 +416,18 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 
 ### Building from source for daily use
 
-- `scripts/build-local.sh` builds Release, signs it inside-out like the release workflow (no hardened runtime: a self-signed certificate has no Team ID, so library validation would refuse Sparkle), and installs `/Applications/macshot.app`. `--offline`, `--build-only`, `--no-open` and `--uninstall` are supported.
-- `scripts/create-local-signing-identity.sh` creates a self-signed "macshot Local Signing" code-signing identity once. TCC keys ad hoc grants to the cdhash, which changes with every build; a certificate-based designated requirement keeps Screen Recording and the other grants across rebuilds. It changes the user's keychain, so it is never run implicitly.
-- `BuildOrigin.isDistributedRelease` (Developer ID signature) gates Sparkle. Any other build never starts the updater and shows no "Check for Updates", because the feed ships the upstream release, which would replace the local build.
+This fork's runbook (branches, install, update, sync, permissions, crash reports) is [docs/fork.md](docs/fork.md). Its modification notice is `FORK-CHANGES.md`: add a dated line there for fork changes, never to `CHANGELOG.md`, whose first heading `build-local.sh` reads as the version.
+
+- `scripts/build-local.sh` builds Release for this Mac's architecture (`--universal` for both) from the versions pinned in `Package.resolved`, signs it inside-out like the release workflow (no hardened runtime: a self-signed certificate has no Team ID, so library validation would refuse Sparkle), verifies the bundle, and installs `/Applications/macshot.app` (`MACSHOT_INSTALL_DIR` elsewhere). Options: `--setup` (first install: Xcode preflight, offers the signing identity), `--offline`, `--build-only`, `--no-open`, `--quit`/`-y`, `--uninstall`. A build folder and an installed app take one run at a time (mkdir locks).
+  - The offline variant is selected with `MACSHOT_BUNDLE_ID`/`MACSHOT_PRODUCT_NAME`, never product name or id overrides (see Build Variants); `verify_bundle` fails a bundle without `XPCServices/macshotOCR.xpc` as `<bundle id>.ocr`, without the app sandbox, with a sandboxed XPC service, with Google OAuth in the offline app, with an update feed, without the revision stamp, or with the wrong architectures. `BuildConfigurationTests` fails if a script or workflow overrides the product identity again.
+  - Before signing it removes `SUFeedURL`/`SUPublicEDKey`, turns `SUEnableAutomaticChecks` off and stamps `MacshotSourceRevision` (`<branch>@<commit>[-dirty]`, dirty including untracked files). The dSYMs of the last 10 builds stay in `build/local/dSYMs/`.
+  - A running copy (found by bundle id with `lsappinfo`, wherever it runs from) is quit only with consent (a terminal prompt or `--quit`) and only through AppleScript `quit`, so `applicationShouldTerminate` saves a recording and drains exports; never `kill`/`pkill` (the SIGTERM handler skips that). It waits `MACSHOT_QUIT_TIMEOUT` (120 s), then installs and reopens.
+  - After installing it unregisters stale same-id copies from LaunchServices (the build product, this repository's worktrees, `~/Developer/worktrees/<repo>`, DerivedData, temporary folders; never `/Applications` or anything else) and re-registers the installed app.
+- `scripts/create-local-signing-identity.sh` creates a self-signed "macshot Local Signing" code-signing identity once. TCC keys ad hoc grants to the cdhash, which changes with every build; a certificate-based designated requirement keeps Screen Recording and the other grants across rebuilds. It changes the user's keychain, so only `build-local.sh --setup` runs it, after saying what changes; never run it implicitly.
+- `BuildOrigin.isDistributedRelease` gates Sparkle: a release needs a Developer ID signature and an `SUFeedURL`. Any other build never starts the updater and shows no "Check for Updates", because the feed ships the upstream release, which would replace the local build. `BuildOrigin.buildDescription(of:)` is what About shows: the build number, plus the source revision for a build made from source.
 - Command-line package resolution uses `-scmProvider system -packageAuthorizationProvider netrc`: Xcode's built-in Git client can block indefinitely on a keychain prompt while checking out the public packages.
+- `scripts/sync-upstream.sh` merges upstream into `production-ready` on a tested `sync/upstream-<DD-MM-YY>` branch and fast-forwards the `main` mirror (git only; never rebases `production-ready`). It talks to GitHub, so agents don't run it.
+- Only the installed `/Applications` copy should run under the production bundle ids: launching a DerivedData or build-folder copy (Cmd+R included) makes it compete for the installed app's permission grants (see docs/fork.md); the probe scripts use their own ids. Don't accept Xcode's "Update to recommended settings" either: it rewrites the project and conflicts with every upstream sync.
 
 ## Releasing
 

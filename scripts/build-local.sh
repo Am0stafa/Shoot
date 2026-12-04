@@ -613,7 +613,7 @@ launchservices_cleanup() { # [--uninstall]
     echo "LaunchServices: unregistered $removed stale build(s) of $bundle_id."
   fi
   if (( failed )); then
-    echo "LaunchServices: $failed more could not be unregistered; copies that no longer exist are dropped by macOS on its own."
+    echo "LaunchServices: lsregister -u failed for $failed more (\"$lsregister -dump\" lists what is registered)."
   fi
   if (( ${#kept[@]} )); then
     echo "Also registered as $bundle_id, left alone (not a build folder of this repository):"

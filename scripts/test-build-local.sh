@@ -22,6 +22,7 @@ cat > "$MACSHOT_LSREGISTER" <<'FAKE'
 here=$(dirname "$0")
 if [[ $1 == -dump ]]; then cat "$here/lsdump.txt" 2>/dev/null; exit 0; fi
 printf '%s\n' "$*" >> "$here/lsregister.calls"
+if [[ $* == *"/refuse/"* ]]; then exit 1; fi  # an unregistration lsregister refuses
 FAKE
 chmod +x "$MACSHOT_LSREGISTER"
 
@@ -578,6 +579,7 @@ fake_launchservices() { # <installed path>
     dump_record "/private/tmp/scratch/dd-localbuild/Build/Products/Debug/$app_name.app" "$id" missing
     dump_record "/Applications/Utilities/$app_name.app" "$id"
     dump_record "$HOME/Downloads/$app_name copy.app" "$id"
+    dump_record "$HOME/Library/Developer/Xcode/DerivedData/refuse/$app_name.app" "$id"
     dump_record "$(dirname "$1")/.$app_name.app.installing" "$id" missing
     dump_record "$HOME/Library/Developer/Xcode/DerivedData/macshot-abc/Build/Products/Release/other.app" "$id.ocr"
     dump_record "$HOME/Library/Developer/Xcode/DerivedData/macshot-abc/Build/Products/Release/x.app" "com.example.other"
@@ -592,7 +594,7 @@ test_registered_copies_reads_a_dump() {
   setup_install
   fake_launchservices "/Applications/$app_name.app"
   copies=$(registered_copies "$scratch/lsdump.txt")
-  check_equal "every record with the bundle id, paths intact" 7 "$(grep -c . <<<"$copies")"
+  check_equal "every record with the bundle id, paths intact" 8 "$(grep -c . <<<"$copies")"
   check "keeps spaces in paths and drops the record number" grep -qxF -- "$HOME/Downloads/$app_name copy.app" <<<"$copies"
   check "ignores other bundle ids, the OCR service's included" test -z "$(grep -e 'other.app' -e 'x.app' <<<"$copies" || true)"
   check "ignores claim records" test -z "$(grep -e '/ignored/' <<<"$copies" || true)"
@@ -624,6 +626,7 @@ test_launchservices_cleanup_after_install() {
   check_contains "reports what it unregistered" "unregistered 4 stale build(s)" "$output"
   check_contains "lists what it left alone" "/Applications/Utilities/$app_name.app" "$output"
   check_contains "with the copy outside the build folders" "Downloads/$app_name copy.app" "$output"
+  check_contains "reports what lsregister refused" "lsregister -u failed for 1 more" "$output"
 }
 
 test_launchservices_cleanup_without_lsregister() {

@@ -123,8 +123,13 @@ class HotkeyManager {
     private(set) var isSuspended = false
     private var eventHandlerRef: EventHandlerRef?
     /// The status `RegisterEventHotKey` returned for each slot whose chord did
-    /// not register at its last registration: another app holds the chord, or
-    /// macOS refuses it.
+    /// not register at its last registration. macOS refuses some chords
+    /// (15.0 and 15.1 turn down ones that use only ⌥ or ⌥⇧), and one process
+    /// can't register the same chord twice. A chord another app uses is not
+    /// refused: macshot registers without `kEventHotKeyExclusive`, which
+    /// CarbonEvents.h says succeeds even while another app holds the chord,
+    /// exclusively or not. Both apps then get the key (or only the other
+    /// one, if it registered exclusively), so that conflict can't be seen here.
     private(set) var registrationFailures: [HotkeySlot: OSStatus] = [:]
 
     /// Slots whose chord macOS refused. Such a chord never fires, so Settings

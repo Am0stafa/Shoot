@@ -166,10 +166,12 @@ final class HotkeyDefaultsTests: XCTestCase {
     }
 }
 
-/// A chord another app holds, or one macOS refuses, never fires. The user hears
-/// about it once and sees it in Settings, and the status menu doesn't
-/// advertise it. Uses real Carbon registration: a chord this process already
-/// holds can't be registered a second time, which stands in for another app.
+/// A chord macOS refuses to register never fires. The user hears about it once
+/// and sees it in Settings, and the status menu doesn't advertise it. Uses real
+/// Carbon registration: one process can't register a chord twice, the one
+/// refusal a test can cause on demand. (A chord another app holds is not
+/// refused: a non-exclusive registration succeeds and both apps get the key,
+/// so macshot can't detect that case at all.)
 final class HotkeyRegistrationFailureTests: XCTestCase {
 
     private typealias Slot = HotkeyManager.HotkeySlot
@@ -177,7 +179,8 @@ final class HotkeyRegistrationFailureTests: XCTestCase {
     private let keyCode = UInt32(kVK_F18)
     private let modifiers = UInt32(controlKey | optionKey | cmdKey)
 
-    /// Takes the chord first, the way another app would.
+    /// Takes the chord first, in this process, so macshot's registration of it
+    /// is refused.
     private func holdChord() -> EventHotKeyRef? {
         var ref: EventHotKeyRef?
         let id = EventHotKeyID(signature: OSType(0x5445_5354), id: 98)

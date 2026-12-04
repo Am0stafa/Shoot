@@ -691,6 +691,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         let aboutItem = appMenu.addItem(withTitle: "About macshot", action: #selector(showAboutPanel), keyEquivalent: "")
         aboutItem.target = self
         appMenu.addItem(NSMenuItem.separator())
+        // ⌘, opens Settings from an editor window too, not only from the
+        // menu bar menu. Disabled under a capture overlay (validateMenuItem).
+        let settingsItem = appMenu.addItem(withTitle: L("Settings..."), action: #selector(openSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(withTitle: "Quit macshot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
 
@@ -3861,10 +3866,11 @@ extension AppDelegate: PinWindowControllerDelegate {
 // MARK: - Menu validation
 
 extension AppDelegate: NSMenuItemValidation {
-    /// ⌘O would open a panel underneath a capture overlay; the overlay owns
-    /// the keyboard until the capture ends.
+    /// ⌘O and ⌘, would open a window underneath a capture overlay; the
+    /// overlay owns the keyboard until the capture ends. (The status bar menu
+    /// doesn't auto-enable its items, so this only affects the main menu.)
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(openImageFromMenu) {
+        if menuItem.action == #selector(openImageFromMenu) || menuItem.action == #selector(openSettings) {
             return overlayControllers.isEmpty
         }
         return true

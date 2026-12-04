@@ -1,0 +1,145 @@
+name: Fork CI
+
+# The fork's own checks (Am0stafa/abdo-macshot only; see docs/fork.md). The
+# daily driver is built from production-ready with Xcode 27.2 on macOS 27,
+# so that is what runs here, together with the from-source build script.
+# Upstream's tests.yml keeps checking Xcode 26, which upstream releases use.
+on:
+  push:
+    branches: [production-ready]
+  pull_request:
+    branches: [production-ready]
+  schedule:
+    - cron: "23 5 * * 1"  # Mondays: catches runner image and toolchain changes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    if: github.repository == 'Am0stafa/abdo-macshot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      # An upstream target with a pinned team breaks Cmd+R on any Mac
+      # without that team's certificate (the OCR service once did).
+      - name: No target pins a development team
+        run: |
+          if grep -nE 'DEVELOPMENT_TEAM = [A-Z0-9]{10};' macshot.xcodeproj/project.pbxproj; then
+            echo "::error file=macshot.xcodeproj/project.pbxproj::A target pins a development team; set DEVELOPMENT_TEAM to \"\"."
+            exit 1
+          fi
+
+      - name: shellcheck
+        run: |
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.12.0 -x \
+            scripts/build-local.sh scripts/test-build-local.sh scripts/sync-upstream.sh \
+            scripts/run-tests.sh scripts/create-local-signing-identity.sh
+
+      - name: actionlint
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color \
+            .github/workflows/fork-ci.yml
+
+  tests:
+    if: github.repository == 'Am0stafa/abdo-macshot'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Select Xcode 27.2
+        run: |
+          if [ -d /Applications/Xcode_27.2.app ]; then
+            sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
+          else
+            echo "::warning::Xcode 27.2 is not on this runner image; using its default Xcode."
+          fi
+          xcodebuild -version
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
+          key: fork-xcode27-tests-spm-${{ hashFiles('macshot.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: fork-xcode27-tests-spm-
+
+      # run-tests.sh keeps the log and result bundle of a failed run in
+      # $TMPDIR/macshot-tests.*, which the last step uploads.
+      - name: Unit tests
+        run: TMPDIR="$RUNNER_TEMP" scripts/run-tests.sh
+
+      - name: Unit tests (offline variant)
+        if: success() || failure()
+        run: TMPDIR="$RUNNER_TEMP" scripts/run-tests.sh --offline
+
+      - name: Keep failed test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fork-test-results
+          path: ${{ runner.temp }}/macshot-tests.*
+          retention-days: 7
+
+  build-from-source:
+    if: github.repository == 'Am0stafa/abdo-macshot'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # build-local.sh numbers builds by commit count
+
+      - name: Select Xcode 27.2
+        run: |
+          if [ -d /Applications/Xcode_27.2.app ]; then
+            sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
+          else
+            echo "::warning::Xcode 27.2 is not on this runner image; using its default Xcode."
+          fi
+          xcodebuild -version
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/local/SourcePackages
+            build/local-offline/SourcePackages
+          key: fork-xcode27-local-spm-${{ hashFiles('macshot.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: fork-xcode27-local-spm-
+
+      - name: build-local.sh script tests
+        run: scripts/test-build-local.sh
+
+      # Ad hoc signed like a first build on a new Mac; the script verifies the
+      # bundle (OCR service identity, sandbox, no update feed, revision).
+      - name: Build, sign and verify (normal)
+        env:
+          MACSHOT_SIGN_IDENTITY: "-"
+        run: scripts/build-local.sh --build-only
+
+      - name: Build, sign and verify (offline)
+        if: success() || failure()
+        env:
+          MACSHOT_SIGN_IDENTITY: "-"
+        run: scripts/build-local.sh --offline --build-only
+
+      - name: Keep build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fork-build-logs
+          path: |
+            build/local/build.log
+            build/local-offline/build.log
+          retention-days: 7

@@ -125,20 +125,47 @@ enum ImageEncoder {
             return encode(pixels: pixels)
         }
 
+        /// Pixel density of `pixels` (the output of `pixelsForEncoding`) at the
+        /// capture's point size: 144 for a Retina capture, 72 once downscaled.
+        nonisolated func dpi(for pixels: CGImage) -> Double {
+            ImageEncoder.dpi(pixelWidth: pixels.width, pixelHeight: pixels.height, pointSize: image.pointSize)
+        }
+
         nonisolated func encode(pixels: CGImage) -> Data? {
+            let dpi = dpi(for: pixels)
             // JPEG is the only output format without alpha. Matte every
             // translucent pixel (a shadow on a clear beautify canvas, a
             // window's rounded corners) onto white instead of leaving the
             // result to the OS encoder, which has written black.
             let pixels = format == .jpeg ? ImageEncoder.compositeOverWhite(pixels) : pixels
             switch format {
-            case .png: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.png", lossyQuality: nil)
-            case .jpeg: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.jpeg", lossyQuality: quality)
-            case .heic: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.heic", lossyQuality: quality)
-            case .avif: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.avif", lossyQuality: quality)
+            case .png: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.png", lossyQuality: nil, dpi: dpi)
+            case .jpeg: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.jpeg", lossyQuality: quality, dpi: dpi)
+            case .heic: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.heic", lossyQuality: quality, dpi: dpi)
+            case .avif: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.avif", lossyQuality: quality, dpi: dpi)
+            // libwebp writes no resolution field; WebP readers assume 72.
             case .webp: return ImageEncoder.encodeWebP(cgImage: pixels, quality: quality)
             }
         }
+    }
+
+    /// The resolution to tag an image with so DPI-aware apps (Keynote, Pages,
+    /// Word, Mail, Preview at actual size) place it at its on-screen size:
+    /// 72 per point, so 144 for a Retina capture, as macOS `screencapture`
+    /// writes. Untagged, ImageIO writes 72 and a Retina capture pastes at
+    /// twice its size. One value for both axes, from the longer side, where a
+    /// pixel of rounding moves the ratio least. Clamped to 72–576 (1x–8x); a
+    /// malformed point size gives 72.
+    nonisolated static func dpi(pixelWidth: Int, pixelHeight: Int, pointSize: CGSize) -> Double {
+        let width = Double(pointSize.width), height = Double(pointSize.height)
+        guard width.isFinite, height.isFinite, width > 0, height > 0 else { return 72 }
+        let ratio = width >= height ? Double(pixelWidth) / width : Double(pixelHeight) / height
+        guard ratio.isFinite, ratio > 0 else { return 72 }
+        return min(max(ratio * 72, 72), 576)
+    }
+
+    nonisolated static func dpi(for image: HistoryImageSnapshot.Image) -> Double {
+        dpi(pixelWidth: image.pixels.width, pixelHeight: image.pixels.height, pointSize: image.pointSize)
     }
 
     static func encode(_ image: NSImage) -> Data? {
@@ -219,14 +246,19 @@ enum ImageEncoder {
     /// Generic CGImageDestination encoder — embeds the source color profile.
     /// The CGImage already carries its display's ICC profile (e.g. Display P3).
     /// CGImageDestination embeds it automatically — no pixel conversion needed.
+    /// `dpi` tags the resolution (see `dpi(pixelWidth:pixelHeight:pointSize:)`).
     nonisolated static func encodeWithCGImageDestination(cgImage: CGImage, type: String, lossyQuality: CGFloat?,
-                                                         pngFilter: Int? = nil) -> Data? {
+                                                         pngFilter: Int? = nil, dpi: Double? = nil) -> Data? {
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(data as CFMutableData, type as CFString, 1, nil) else { return nil }
 
         var properties: [String: Any] = [:]
         if let q = lossyQuality {
             properties[kCGImageDestinationLossyCompressionQuality as String] = q
+        }
+        if let dpi {
+            properties[kCGImagePropertyDPIWidth as String] = dpi
+            properties[kCGImagePropertyDPIHeight as String] = dpi
         }
 
         if let pngFilter, type == "public.png" {
@@ -280,14 +312,15 @@ enum ImageEncoder {
                                                      includeConfiguredFormat: Bool) -> [(type: NSPasteboard.PasteboardType, data: Data)] {
         guard let pixels = try? prepared.pixelsForEncoding() else { return [] }
         let includesExtra = includeConfiguredFormat && prepared.format != .png
+        let dpi = prepared.dpi(for: pixels)
         let results = ClipboardEncodingResults()
         // The formats are independent and consume the same frozen pixels.
         // Publish once all encoders finish, retaining the established flavor order.
         DispatchQueue.concurrentPerform(iterations: includesExtra ? 3 : 2) { index in
             let data: Data?
             switch index {
-            case 0: data = encodeClipboardPNG(pixels)
-            case 1: data = encodeWithCGImageDestination(cgImage: pixels, type: "public.tiff", lossyQuality: nil)
+            case 0: data = encodeClipboardPNG(pixels, dpi: dpi)
+            case 1: data = encodeWithCGImageDestination(cgImage: pixels, type: "public.tiff", lossyQuality: nil, dpi: dpi)
             default: data = prepared.encode(pixels: pixels)
             }
             results.store(data, at: index)
@@ -306,9 +339,9 @@ enum ImageEncoder {
     /// compresses projected paper poorly; UP plus SUB keeps that case fast
     /// while preserving every pixel and the color profile.
     /// File saves retain their existing compression policy.
-    nonisolated static func encodeClipboardPNG(_ pixels: CGImage) -> Data? {
+    nonisolated static func encodeClipboardPNG(_ pixels: CGImage, dpi: Double? = nil) -> Data? {
         encodeWithCGImageDestination(cgImage: pixels, type: "public.png", lossyQuality: nil,
-                                     pngFilter: Int(IMAGEIO_PNG_FILTER_UP | IMAGEIO_PNG_FILTER_SUB))
+                                     pngFilter: Int(IMAGEIO_PNG_FILTER_UP | IMAGEIO_PNG_FILTER_SUB), dpi: dpi)
     }
 
     private nonisolated final class ClipboardEncodingResults: @unchecked Sendable {

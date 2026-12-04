@@ -1,5 +1,7 @@
 #if !OFFLINE
+import AppKit
 import CryptoKit
+import ImageIO
 import XCTest
 
 /// Uploads used to read the whole file into memory and then build a request
@@ -72,6 +74,22 @@ final class UploadPayloadTests: XCTestCase {
         let (url, data) = try makeFile(bytes: 4096)
         XCTAssertEqual(UploadPayload.file(url).byteCount, 4096)
         XCTAssertEqual(UploadPayload.data(data).byteCount, 4096)
+    }
+
+    /// An uploaded Retina screenshot downloaded into a document should place
+    /// at its on-screen size, like a saved one.
+    @MainActor
+    func testAnImagePayloadIsAPNGTaggedWithTheCaptureDPI() throws {
+        let pixels = try XCTUnwrap(ImageProbe.quadrantImage(width: 40, height: 30)
+            .cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let image = try HistoryImageSnapshot.Image(NSImage(cgImage: pixels, size: NSSize(width: 20, height: 15)))
+        let data = try collect(.image(image))
+        XCTAssertEqual(Array(data.prefix(8)), [137, 80, 78, 71, 13, 10, 26, 10])
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        XCTAssertEqual(properties[kCGImagePropertyPixelWidth] as? Int, 40)
+        XCTAssertEqual((properties[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue ?? 0, 144, accuracy: 0.01)
+        XCTAssertEqual((properties[kCGImagePropertyDPIHeight] as? NSNumber)?.doubleValue ?? 0, 144, accuracy: 0.01)
     }
 
     // MARK: - Hashing

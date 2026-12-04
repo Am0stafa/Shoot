@@ -227,6 +227,74 @@ final class ImageEncoderTests: XCTestCase {
         XCTAssertEqual(pixels, [255, 128, 0, 128,  10, 20, 30, 255,  0, 0, 0, 0,  255, 255, 255, 255])
     }
 
+    // MARK: - Resolution (DPI)
+
+    /// The resolution an image file declares, as ImageIO (and so Keynote,
+    /// Pages, Preview and `sips -g dpiWidth`) reads it back.
+    private func dpi(of data: Data, _ label: String = "") throws -> (width: Double, height: Double) {
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil), label)
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any], label)
+        let width = try XCTUnwrap((properties[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue, "\(label): no DPI")
+        let height = try XCTUnwrap((properties[kCGImagePropertyDPIHeight] as? NSNumber)?.doubleValue, "\(label): no DPI")
+        return (width, height)
+    }
+
+    func testRetinaCaptureIsTagged144DPISoItPastesAtItsOnScreenSize() throws {
+        let retina = retinaImage(logicalWidth: 50, logicalHeight: 40, scale: 2)
+        for format in ImageEncoder.availableFormats where format != .webp {
+            let resolution = try dpi(of: try encode(format: format, image: retina), "\(format)")
+            XCTAssertEqual(resolution.width, 144, accuracy: 0.01, "\(format)")
+            XCTAssertEqual(resolution.height, 144, accuracy: 0.01, "\(format)")
+        }
+    }
+
+    func testDownscaledAndOneTimesCapturesAreTagged72DPI() throws {
+        let retina = retinaImage(logicalWidth: 50, logicalHeight: 40, scale: 2)
+        let plain = ImageProbe.quadrantImage(width: 30, height: 20)
+        for format in ImageEncoder.availableFormats where format != .webp {
+            let downscaled = try dpi(of: try encode(format: format, downscale: true, image: retina), "\(format)")
+            XCTAssertEqual(downscaled.width, 72, accuracy: 0.01, "\(format) downscaled to 1x")
+            XCTAssertEqual(downscaled.height, 72, accuracy: 0.01, "\(format) downscaled to 1x")
+            XCTAssertEqual(try dpi(of: try encode(format: format, image: plain), "\(format)").width, 72,
+                           accuracy: 0.01, "\(format) 1x capture")
+        }
+    }
+
+    func testEveryClipboardFlavorIsTaggedWithTheCaptureDPI() throws {
+        var prepared: ImageEncoder.PreparedImage?
+        try withDefaults(["imageFormat": "jpeg", "downscaleRetina": false]) {
+            prepared = try ImageEncoder.PreparedImage(retinaImage(logicalWidth: 20, logicalHeight: 15, scale: 2))
+        }
+        let representations = ImageEncoder.clipboardRepresentations(for: try XCTUnwrap(prepared),
+                                                                     includeConfiguredFormat: true)
+        XCTAssertEqual(representations.map(\.type), [NSPasteboard.PasteboardType("public.jpeg"), .png, .tiff])
+        for representation in representations {
+            let resolution = try dpi(of: representation.data, representation.type.rawValue)
+            XCTAssertEqual(resolution.width, 144, accuracy: 0.01, representation.type.rawValue)
+            XCTAssertEqual(resolution.height, 144, accuracy: 0.01, representation.type.rawValue)
+        }
+    }
+
+    func testDPIFollowsThePixelToPointScaleWithinSaneBounds() {
+        func dpi(_ width: Int, _ height: Int, _ points: CGSize) -> Double {
+            ImageEncoder.dpi(pixelWidth: width, pixelHeight: height, pointSize: points)
+        }
+        XCTAssertEqual(dpi(200, 100, CGSize(width: 100, height: 50)), 144)
+        XCTAssertEqual(dpi(300, 150, CGSize(width: 100, height: 50)), 216)
+        XCTAssertEqual(dpi(100, 50, CGSize(width: 100, height: 50)), 72)
+        // The longer side decides, so a rounded pixel on a thin side can't skew it.
+        XCTAssertEqual(dpi(3, 1000, CGSize(width: 1.4, height: 500)), 144)
+        // Never below 1x (a downscale that truncated a fractional point) or above 8x.
+        XCTAssertEqual(dpi(100, 50, CGSize(width: 100.4, height: 50.2)), 72)
+        XCTAssertEqual(dpi(100_000, 10_000, CGSize(width: 10, height: 1)), 576)
+        // Malformed sizes fall back to 72 instead of writing NaN or infinity.
+        for points in [CGSize.zero, CGSize(width: -10, height: -5), CGSize(width: CGFloat.nan, height: 5),
+                       CGSize(width: 10, height: CGFloat.infinity)] {
+            XCTAssertEqual(dpi(100, 50, points), 72, "\(points)")
+        }
+        XCTAssertEqual(dpi(0, 0, CGSize(width: 10, height: 10)), 72)
+    }
+
     // MARK: - Retina downscaling
 
     func testRetinaDownscaleHalvesATwoTimesCapture() throws {

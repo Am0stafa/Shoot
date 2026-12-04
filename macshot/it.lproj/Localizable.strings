@@ -912,3 +912,6 @@
 
 /* image-output-and-capture-lifecycle */
 "Enable Screen Recording, then quit and reopen macshot" = "Abilita la registrazione dello schermo, poi chiudi e riapri macshot";
+"Allow macshot in Login Items so it opens at login." = "Consenti macshot negli elementi di login perché si apra al login.";
+"Open Login Items" = "Apri elementi di login";
+"Launch at login failed: %@" = "Avvio al login non riuscito: %@";

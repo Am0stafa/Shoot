@@ -929,3 +929,6 @@
 
 /* image-output-and-capture-lifecycle */
 "Enable Screen Recording, then quit and reopen macshot" = "Aktifkan Perekaman Layar, lalu tutup dan buka kembali macshot";
+"Allow macshot in Login Items so it opens at login." = "Izinkan macshot di Item Masuk agar terbuka saat masuk.";
+"Open Login Items" = "Buka Item Masuk";
+"Launch at login failed: %@" = "Gagal menjalankan saat masuk: %@";

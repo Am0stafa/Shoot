@@ -337,6 +337,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             setMenuBarIconVisible(false)
         }
         registerHotkey()
+        reconcileLoginItem()
         // Load the capture sound ahead of the first capture, off the main thread.
         CaptureSound.shared.warmUp()
 
@@ -430,6 +431,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         isReadyForScreenCapture = false
         PermissionOnboardingController.noteCaptureRefused()
         showOnboarding(returningUser: returningUser)
+    }
+
+    /// A reinstall signed differently from the copy that registered the login
+    /// item (the release and a build from source, an ad hoc and a locally
+    /// signed build) leaves this copy unregistered while Settings still says
+    /// "Launch at login", and macshot quietly stops starting at login.
+    /// Register it again. An item waiting for approval is shown in Settings.
+    private func reconcileLoginItem() {
+        guard #available(macOS 13.0, *) else { return }
+        do {
+            try LoginItemPolicy.repairAtLaunch(wants: UserDefaults.standard.bool(forKey: "launchAtLogin"))
+        } catch {
+            showFailureToast(LoginItemPolicy.failureMessage(error))
+        }
     }
 
     private func prewarmCapturePath() {
@@ -872,14 +887,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
         // Launch-at-login: sync the login item to the imported value.
         if #available(macOS 13.0, *) {
-            let enabled = UserDefaults.standard.bool(forKey: "launchAtLogin")
             do {
-                if enabled { try SMAppService.mainApp.register() }
-                else { try SMAppService.mainApp.unregister() }
+                try LoginItemPolicy.apply(wants: UserDefaults.standard.bool(forKey: "launchAtLogin"),
+                                          opensLoginItems: false)
             } catch {
-                #if DEBUG
-                print("reapplySettingsAfterImport: login item update failed: \(error)")
-                #endif
+                showFailureToast(LoginItemPolicy.failureMessage(error))
             }
         }
 

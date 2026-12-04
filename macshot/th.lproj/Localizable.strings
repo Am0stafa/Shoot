@@ -929,3 +929,6 @@
 
 /* image-output-and-capture-lifecycle */
 "Enable Screen Recording, then quit and reopen macshot" = "เปิดใช้งานการบันทึกหน้าจอ แล้วปิดและเปิด macshot ใหม่";
+"Allow macshot in Login Items so it opens at login." = "อนุญาต macshot ในรายการเข้าสู่ระบบเพื่อให้เปิดเมื่อเข้าสู่ระบบ";
+"Open Login Items" = "เปิดรายการเข้าสู่ระบบ";
+"Launch at login failed: %@" = "การเปิดเมื่อเข้าสู่ระบบล้มเหลว: %@";

@@ -929,3 +929,6 @@
 
 /* image-output-and-capture-lifecycle */
 "Enable Screen Recording, then quit and reopen macshot" = "Włącz nagrywanie ekranu, a następnie uruchom ponownie macshot";
+"Allow macshot in Login Items so it opens at login." = "Zezwól na macshot w Rzeczach otwieranych podczas logowania, aby uruchamiał się przy logowaniu.";
+"Open Login Items" = "Otwórz Rzeczy otwierane podczas logowania";
+"Launch at login failed: %@" = "Uruchamianie przy logowaniu nie powiodło się: %@";

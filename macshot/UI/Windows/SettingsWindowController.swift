@@ -75,6 +75,8 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var historyOrderByLastEditCheckbox: NSButton!
     private var thumbnailScaleLabel: NSTextField!
     private var launchAtLoginCheckbox: NSButton!
+    /// Shown while macOS waits for the user to allow the login item.
+    private var launchAtLoginApprovalRow: NSView!
     private var hideMenuBarIconCheckbox: NSButton!
     private var menuBarIconModePopup: NSPopUpButton!
     private var menuBarIconPresetPopup: NSPopUpButton!
@@ -446,6 +448,21 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         launchAtLoginCheckbox = NSButton(checkboxWithTitle: L("Launch at login"), target: self, action: #selector(launchAtLoginChanged(_:)))
         stack.addArrangedSubview(indented(launchAtLoginCheckbox))
         stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
+
+        let approvalNote = NSTextField(wrappingLabelWithString: L("Allow macshot in Login Items so it opens at login."))
+        approvalNote.font = NSFont.systemFont(ofSize: 10)
+        approvalNote.textColor = .systemOrange
+        let openLoginItems = NSButton(title: L("Open Login Items"), target: self, action: #selector(openLoginItemsSettings))
+        openLoginItems.bezelStyle = .rounded
+        openLoginItems.controlSize = .small
+        let approval = NSStackView(views: [approvalNote, openLoginItems])
+        approval.orientation = .vertical
+        approval.alignment = .leading
+        approval.spacing = 4
+        launchAtLoginApprovalRow = indented(approval)
+        launchAtLoginApprovalRow.isHidden = true
+        stack.addArrangedSubview(launchAtLoginApprovalRow)
+        stack.setCustomSpacing(8, after: launchAtLoginApprovalRow)
 
         hideMenuBarIconCheckbox = NSButton(checkboxWithTitle: L("Hide menu bar icon"), target: self, action: #selector(hideMenuBarIconChanged(_:)))
         stack.addArrangedSubview(indented(hideMenuBarIconCheckbox))
@@ -2810,8 +2827,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         default: thumbnailCornerPopup.selectItem(at: 0)
         }
 
-        let launchAtLogin = UserDefaults.standard.bool(forKey: "launchAtLogin")
-        launchAtLoginCheckbox.state = launchAtLogin ? .on : .off
+        refreshLaunchAtLoginStatus()
 
         hideMenuBarIconCheckbox.state = UserDefaults.standard.bool(forKey: "hideMenuBarIcon") ? .on : .off
 
@@ -3557,13 +3573,36 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         UserDefaults.standard.set(enabled, forKey: "launchAtLogin")
         if #available(macOS 13.0, *) {
             do {
-                if enabled { try SMAppService.mainApp.register() }
-                else { try SMAppService.mainApp.unregister() }
+                try LoginItemPolicy.apply(wants: enabled, opensLoginItems: true)
             } catch {
-                #if DEBUG
-                print("Failed to update login item: \(error)")
-                #endif
+                (NSApp.delegate as? AppDelegate)?.showFailureToast(LoginItemPolicy.failureMessage(error))
             }
+            refreshLaunchAtLoginStatus()
+        }
+    }
+
+    /// The checkbox shows whether macshot will open at the next login, which
+    /// can differ from what was asked for (a reinstall signed differently, or
+    /// macshot switched off in System Settings), with a note while macOS
+    /// waits for approval. Re-read whenever Settings comes forward, since
+    /// that is where the user returns from System Settings.
+    private func refreshLaunchAtLoginStatus() {
+        guard launchAtLoginCheckbox != nil else { return }
+        guard #available(macOS 13.0, *) else {
+            launchAtLoginCheckbox.state = UserDefaults.standard.bool(forKey: "launchAtLogin") ? .on : .off
+            return
+        }
+        let status = SMAppService.mainApp.status
+        let isOn = LoginItemPolicy.isOn(status)
+        launchAtLoginCheckbox.state = isOn ? .on : .off
+        launchAtLoginApprovalRow.isHidden = status != .requiresApproval
+        // An item the user turned on in System Settings is what they want.
+        if isOn { UserDefaults.standard.set(true, forKey: "launchAtLogin") }
+    }
+
+    @objc private func openLoginItemsSettings() {
+        if #available(macOS 13.0, *) {
+            SMAppService.openSystemSettingsLoginItems()
         }
     }
 
@@ -3747,6 +3786,12 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         // stop the recorders that suspended the hotkeys.
         if recordingSlot != nil { stopShortcutRecording() }
         if recordingCommandAction != nil { stopCommandShortcutRecording() }
+    }
+
+    /// Coming back from System Settings > Login Items after allowing (or
+    /// removing) macshot: show the login item as it is now.
+    func windowDidBecomeKey(_ notification: Notification) {
+        refreshLaunchAtLoginStatus()
     }
 }
 

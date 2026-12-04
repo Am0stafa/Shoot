@@ -933,3 +933,6 @@
 
 /* image-output-and-capture-lifecycle */
 "Enable Screen Recording, then quit and reopen macshot" = "திரைப் பதிவை இயக்கி, பின்னர் macshot ஐ மூடி மீண்டும் திறக்கவும்";
+"Allow macshot in Login Items so it opens at login." = "உள்நுழையும்போது திறக்க, உள்நுழைவு உருப்படிகளில் macshot-ஐ அனுமதிக்கவும்.";
+"Open Login Items" = "உள்நுழைவு உருப்படிகளைத் திற";
+"Launch at login failed: %@" = "உள்நுழையும்போது தொடங்குவது தோல்வி: %@";

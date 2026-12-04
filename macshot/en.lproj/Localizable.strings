@@ -930,3 +930,6 @@
 
 /* image-output-and-capture-lifecycle */
 "Enable Screen Recording, then quit and reopen macshot" = "Enable Screen Recording, then quit and reopen macshot";
+"Allow macshot in Login Items so it opens at login." = "Allow macshot in Login Items so it opens at login.";
+"Open Login Items" = "Open Login Items";
+"Launch at login failed: %@" = "Launch at login failed: %@";

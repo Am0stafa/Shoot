@@ -929,3 +929,6 @@
 
 /* image-output-and-capture-lifecycle */
 "Enable Screen Recording, then quit and reopen macshot" = "画面収録を有効にしてから、macshot を終了して開き直してください";
+"Allow macshot in Login Items so it opens at login." = "ログイン時に開くように、ログイン項目で macshot を許可してください。";
+"Open Login Items" = "ログイン項目を開く";
+"Launch at login failed: %@" = "ログイン時の起動に失敗しました: %@";

@@ -933,3 +933,6 @@
 
 /* image-output-and-capture-lifecycle */
 "Enable Screen Recording, then quit and reopen macshot" = "Activeu la gravació de pantalla i torneu a obrir macshot";
+"Allow macshot in Login Items so it opens at login." = "Permeteu macshot als ítems d'inici de sessió perquè s'obri en iniciar sessió.";
+"Open Login Items" = "Obrir els ítems d'inici de sessió";
+"Launch at login failed: %@" = "No s'ha pogut canviar l'inici en iniciar sessió: %@";

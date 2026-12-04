@@ -930,4 +930,7 @@
 "  When opened in Editor:" = "  Při otevření v editoru:";
 
 /* image-output-and-capture-lifecycle */
-"Enable Screen Recording, then quit and reopen macshot" = "Povolte záznam obrazovky, poté macshot ukončete a znovu otevřete";
+"Enable Screen Recording, then quit and reopen macshot" = "Zapněte nahrávání obrazovky, poté macshot ukončete a znovu otevřete";
+"Allow macshot in Login Items so it opens at login." = "Povolte macshot v položkách otevíraných po přihlášení, aby se spouštěl při přihlášení.";
+"Open Login Items" = "Otevřít položky otevírané po přihlášení";
+"Launch at login failed: %@" = "Spuštění při přihlášení selhalo: %@";

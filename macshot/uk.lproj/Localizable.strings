@@ -931,3 +931,6 @@
 
 /* image-output-and-capture-lifecycle */
 "Enable Screen Recording, then quit and reopen macshot" = "Увімкніть запис екрана, потім закрийте та знову відкрийте macshot";
+"Allow macshot in Login Items so it opens at login." = "Дозвольте macshot у розділі «Елементи входу», щоб він відкривався під час входу.";
+"Open Login Items" = "Відкрити «Елементи входу»";
+"Launch at login failed: %@" = "Не вдалося налаштувати запуск під час входу: %@";

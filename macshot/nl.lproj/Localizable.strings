@@ -931,3 +931,6 @@
 
 /* image-output-and-capture-lifecycle */
 "Enable Screen Recording, then quit and reopen macshot" = "Schakel schermopname in en open macshot opnieuw";
+"Allow macshot in Login Items so it opens at login." = "Sta macshot toe bij Inlogonderdelen zodat het opent bij inloggen.";
+"Open Login Items" = "Open Inlogonderdelen";
+"Launch at login failed: %@" = "Openen bij inloggen mislukt: %@";

@@ -86,6 +86,7 @@ macshot/
 │   ├── PresetColorPalette.swift        # User-editable preset swatch list for the color picker
 │   ├── LanguageManager.swift           # Locale resolution + L("…") lookup
 │   ├── RelaunchHandoff.swift           # Lets a "Restart macshot" replacement pass the single-instance check
+│   ├── LoginItemPolicy.swift           # Launch at login vs SMAppService status: launch repair, toggles, checkbox
 │   ├── ScreenshotHistory.swift         # Local history in ~/Library/Application Support/
 │   └── SaveDirectoryAccess.swift       # Security-scoped bookmark for save directory
 │
@@ -281,6 +282,7 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 ### Persistence (UserDefaults)
 - Drawing: `currentStrokeWidth`, `numberStrokeWidth`, `markerStrokeWidth`
 - Hotkey: `hotkeyKeyCode`, `hotkeyModifiers`
+- Login: `launchAtLogin` is what the user asked for; `SMAppService.mainApp.status` is what happens at the next login. The Settings checkbox shows the status (with an "Open Login Items" note while it waits for approval). At launch an installed copy (in an Applications folder) re-registers itself when wanted but unregistered, e.g. after a reinstall signed differently; a DerivedData or worktree build never does. Nothing unregisters except turning the setting off (checkbox or import), and register/unregister errors go to `showFailureToast` (`LoginItemPolicy`).
 - Output: `saveDirectory`, `quickCaptureMode`, `copyPathAfterSave`, `playCopySound`, `pinPlacement` (0 = screen center, 1 = original capture position; only overlay pins have a capture position)
 - Selection: `lastSelectionRect`, `lastSelectionScreenFrame`, `rememberLastSelection`
 - Thumbnails: `showFloatingThumbnail`, `thumbnailStacking`, `thumbnailAutoDismissSeconds`

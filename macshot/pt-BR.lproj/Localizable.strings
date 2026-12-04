@@ -931,3 +931,6 @@
 
 /* image-output-and-capture-lifecycle */
 "Enable Screen Recording, then quit and reopen macshot" = "Ative a Gravação de Tela e abra o macshot novamente";
+"Allow macshot in Login Items so it opens at login." = "Permita o macshot em Itens de Início para que ele abra ao iniciar sessão.";
+"Open Login Items" = "Abrir Itens de Início";
+"Launch at login failed: %@" = "Falha ao abrir ao iniciar sessão: %@";

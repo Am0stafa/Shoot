@@ -931,3 +931,6 @@
 
 /* image-output-and-capture-lifecycle */
 "Enable Screen Recording, then quit and reopen macshot" = "Engedélyezd a képernyőfelvételt, majd indítsd újra a macshot-ot";
+"Allow macshot in Login Items so it opens at login." = "Engedélyezd a macshotot a Bejelentkezési elemek között, hogy bejelentkezéskor elinduljon.";
+"Open Login Items" = "Bejelentkezési elemek megnyitása";
+"Launch at login failed: %@" = "Az indítás bejelentkezéskor sikertelen: %@";

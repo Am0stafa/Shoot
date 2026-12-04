@@ -933,3 +933,6 @@
 
 /* image-output-and-capture-lifecycle */
 "Enable Screen Recording, then quit and reopen macshot" = "Ekran Kaydı'nı etkinleştirin, ardından macshot'u kapatıp yeniden açın";
+"Allow macshot in Login Items so it opens at login." = "Oturum açılışında açılması için macshot'u Giriş Öğeleri'nde etkinleştirin.";
+"Open Login Items" = "Giriş Öğeleri'ni aç";
+"Launch at login failed: %@" = "Oturum açılışında başlatma başarısız: %@";

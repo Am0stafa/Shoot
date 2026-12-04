@@ -927,3 +927,6 @@
 
 /* image-output-and-capture-lifecycle */
 "Enable Screen Recording, then quit and reopen macshot" = "Aktiver skjermopptak, og åpne macshot på nytt";
+"Allow macshot in Login Items so it opens at login." = "Tillat macshot under Påloggingsobjekter slik at det åpnes ved innlogging.";
+"Open Login Items" = "Åpne Påloggingsobjekter";
+"Launch at login failed: %@" = "Start ved innlogging mislyktes: %@";

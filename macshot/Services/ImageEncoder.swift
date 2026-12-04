@@ -287,6 +287,8 @@ enum ImageEncoder {
                                           completion: ((Bool) -> Void)? = nil) {
         let generation = clipboardGeneration.beginCopy()
         let changeCount = pasteboard.changeCount
+        // NSPasteboard isn't Sendable; the worker carries only its name.
+        let pasteboardName = pasteboard.name
         let includeFormat = clipboardIncludesImageFormat
         guard let prepared = try? PreparedImage(image) else { completion?(false); return }
 
@@ -298,6 +300,7 @@ enum ImageEncoder {
             }
             let representations = clipboardRepresentations(for: prepared, includeConfiguredFormat: includeFormat)
             DispatchQueue.main.async {
+                let pasteboard = NSPasteboard(name: pasteboardName)
                 guard !representations.isEmpty, clipboardGeneration.isCurrent(generation),
                       pasteboard.changeCount == changeCount else { completion?(false); return }
                 writeImagePasteboard(pasteboard, representations: representations)

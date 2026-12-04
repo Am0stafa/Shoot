@@ -734,10 +734,12 @@ EOF
   create_signing_identity
 }
 
-setup_checklist() {
+setup_checklist() { # <opened: 0|1>
+  local state="installed in $install_dir and running"
+  if (( ! $1 )); then state="installed in $install_dir (not opened: --no-open)"; fi
   cat <<EOF
 
-$app_name is installed in $install_dir and running. Next:
+$app_name is $state. Next:
   1. Grant Screen Recording when it asks (System Settings › Privacy & Security ›
      Screen & System Audio Recording), then capture from its menu bar icon.
   2. Microphone, camera and keystroke permissions are asked for when you first
@@ -821,7 +823,7 @@ main() {
     echo "$app_name was quit and not reopened (--no-open)."
   fi
   if (( setup )); then
-    setup_checklist
+    setup_checklist "$open_app"
   fi
 }
 

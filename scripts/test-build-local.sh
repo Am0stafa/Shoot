@@ -713,6 +713,17 @@ test_setup_signing_identity() {
   check_equal "an explicit MACSHOT_SIGN_IDENTITY creates nothing" "" "$(cat "$scratch/identity.calls")"
 }
 
+
+test_setup_checklist() {
+  local output
+  setup_install
+  output=$(setup_checklist 1)
+  check_contains "says the app is running" "installed in $install_dir and running" "$output"
+  check_contains "starts with Screen Recording" "Grant Screen Recording" "$output"
+  check_contains "points at the runbook" "docs/fork.md" "$output"
+  output=$(setup_checklist 0)
+  check_contains "says when it wasn't opened" "(not opened: --no-open)" "$output"
+}
 # ── Runner ────────────────────────────────────────────────────────────────────
 for test_function in $(declare -F | awk '$3 ~ /^test_/ { print $3 }'); do
   "$test_function"

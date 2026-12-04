@@ -693,4 +693,94 @@ final class RecordingWriterTests: XCTestCase {
         }
     }
 
+    // MARK: Microphone continuity (#18)
+
+    /// Mono Float32 PCM of the movie's first audio track (the microphone).
+    private func decodedMicrophone(_ url: URL) throws -> [Float] {
+        let asset = AVAsset(url: url)
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: try XCTUnwrap(asset.tracks(withMediaType: .audio).first),
+            outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMIsFloatKey: true,
+                             AVLinearPCMBitDepthKey: 32, AVLinearPCMIsNonInterleaved: false])
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        var pcm: [Float] = []
+        while let sample = output.copyNextSampleBuffer(), let block = sample.dataBuffer {
+            let size = CMBlockBufferGetDataLength(block)
+            var values = [Float](repeating: 0, count: size / MemoryLayout<Float>.size)
+            let status = values.withUnsafeMutableBytes {
+                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: size, destination: $0.baseAddress!)
+            }
+            XCTAssertEqual(status, noErr)
+            pcm += values
+        }
+        XCTAssertEqual(reader.status, .completed, "\(String(describing: reader.error))")
+        return pcm
+    }
+
+    /// Feeds `buffers` microphone buffers of a continuous 440 Hz tone, 960
+    /// samples each, the `index`th stamped `offset(index)` samples away from
+    /// its nominal time, and returns the decoded microphone track.
+    private func recordMicrophone(buffers: Int, offset: (Int) -> Double) async throws -> [Float] {
+        let url = directory.appendingPathComponent(UUID().uuidString + ".mp4")
+        let writer = try MP4WriterSession.make(queue: queue, url: url, width: 64, height: 64, fps: 30,
+            recordSystemAudio: false, recordMicAudio: true)
+        let pixels = try RecordingMediaFixture.pixels()
+        let length = 960
+        for index in 0..<buffers {
+            if index % 5 == 0 { try await append(writer, time: 100 + Double(index * length) / 48_000, buffer: pixels) }
+            let pts = CMTime(seconds: 100 + (Double(index * length) + offset(index)) / 48_000,
+                             preferredTimescale: 1_000_000_000)
+            let sample = try RecordingMediaFixture.audio(samples: length, pts: pts, frequency: 440,
+                                                         phaseSample: index * length, amplitude: 0.5)
+            queue.sync { writer.handleMicSample(sample) }
+        }
+        writer.requestStop(atSourceTime: CMTime(seconds: 101 + Double(buffers * length) / 48_000,
+                                                preferredTimescale: 48_000))
+        try await writer.finish()
+        return try decodedMicrophone(url)
+    }
+
+    /// Converting each microphone buffer to host time jitters its timestamp
+    /// by a fraction of a sample. Trimming every such overlap up to a whole
+    /// frame cut a sample out of about every other buffer: a buzz (#18).
+    func testJitteredMicrophoneTimestampsKeepEverySampleAndAContinuousWave() async throws {
+        let buffers = 500
+        // AAC's round trip itself returns one sample less: compare with
+        // perfectly contiguous timestamps rather than with the input count.
+        let contiguous = try await recordMicrophone(buffers: buffers) { _ in 0 }
+        let pcm = try await recordMicrophone(buffers: buffers) { $0 == 0 ? 0 : 0.45 * sin(Double($0) * 2.3) }
+        XCTAssertGreaterThanOrEqual(contiguous.count, buffers * 960 - 1)
+        XCTAssertEqual(pcm.count, contiguous.count, "no sample may be lost to timestamp jitter")
+        // Each 100 ms window holds exactly 44 periods. Its phase against an
+        // ideal continuous tone stays put unless samples went missing: one
+        // lost sample moves it by 0.058 rad.
+        let omega = 2 * Double.pi * 440 / 48_000
+        var phases: [Double] = []
+        var start = 4_800
+        while start + 4_800 <= pcm.count - 4_800 {
+            var sine = 0.0, cosine = 0.0
+            for n in start..<(start + 4_800) {
+                sine += Double(pcm[n]) * sin(omega * Double(n))
+                cosine += Double(pcm[n]) * cos(omega * Double(n))
+            }
+            phases.append(atan2(cosine, sine))
+            start += 4_800
+        }
+        XCTAssertGreaterThan(phases.count, 90)
+        let reference = try XCTUnwrap(phases.first)
+        let worst = phases.map { abs(atan2(sin($0 - reference), cos($0 - reference))) }.max() ?? 0
+        XCTAssertLessThan(worst, 0.02, "the tone stepped at a buffer join")
+    }
+
+    /// A microphone clock 0.3 samples per buffer fast loses one sample per
+    /// whole sample of drift, not one per buffer.
+    func testADriftingMicrophoneClockLosesOnlyTheDrift() async throws {
+        let buffers = 500
+        let contiguous = try await recordMicrophone(buffers: buffers) { _ in 0 }
+        let pcm = try await recordMicrophone(buffers: buffers) { -0.3 * Double($0) }
+        let drift = 0.3 * Double(buffers - 1)
+        XCTAssertEqual(Double(contiguous.count - pcm.count), drift, accuracy: 1)
+    }
+
 }

@@ -49,6 +49,10 @@ final class MP4WriterSession: @unchecked Sendable {
     private var microphoneFormat: CMAudioFormatDescription?
     private var silenceFormat: CMAudioFormatDescription?
     private var systemAudioFinished = false
+    /// Set on resume: each source's next buffer starts a new stretch of
+    /// audio, so its overlap is a discontinuity rather than clock jitter.
+    private var systemAudioResumed = false
+    private var micAudioResumed = false
     private(set) var frameCount: Int64 = 0
     private(set) var droppedVideoFrames: Int64 = 0
     private var pendingAudioSamples = RecordingAudioQueue()
@@ -208,6 +212,8 @@ final class MP4WriterSession: @unchecked Sendable {
                 CMTime(seconds: duration, preferredTimescale: 1_000_000_000))
             if let deadline = self.startupDeadline { self.startupDeadline = deadline + duration }
             self.pausedAt = nil
+            self.systemAudioResumed = true
+            self.micAudioResumed = true
             self.mode = .recording
         }
     }
@@ -318,7 +324,7 @@ final class MP4WriterSession: @unchecked Sendable {
     private func complete(_ result: Result<Void, Error>) {
         guard finalResult == nil else { return }
         finalResult = result
-        Self.log.notice("Recording audio: trimmed=\(self.audioStats.trimmed, privacy: .public) retimed=\(self.audioStats.retimed, privacy: .public) dropped=\(self.audioStats.droppedBeforeBoundary, privacy: .public) invalid=\(self.audioStats.invalid, privacy: .public) ignored=\(self.audioStats.ignored, privacy: .public) received=\(self.audioStats.received, privacy: .public) overflowSeconds=\(self.audioStats.overflowSeconds, privacy: .public) systemEnd=\(self.lastAudioEnd.seconds - self.startTime.seconds, privacy: .public) micEnd=\(self.lastMicEnd.seconds - self.startTime.seconds, privacy: .public)")
+        Self.log.notice("Recording audio: trimmed=\(self.audioStats.trimmed, privacy: .public) joined=\(self.audioStats.joined, privacy: .public) driftFrames=\(self.audioStats.driftFrames, privacy: .public) retimed=\(self.audioStats.retimed, privacy: .public) dropped=\(self.audioStats.droppedBeforeBoundary, privacy: .public) invalid=\(self.audioStats.invalid, privacy: .public) ignored=\(self.audioStats.ignored, privacy: .public) received=\(self.audioStats.received, privacy: .public) overflowSeconds=\(self.audioStats.overflowSeconds, privacy: .public) systemEnd=\(self.lastAudioEnd.seconds - self.startTime.seconds, privacy: .public) micEnd=\(self.lastMicEnd.seconds - self.startTime.seconds, privacy: .public)")
         mode = .finished
         maintenanceTimer?.cancel()
         maintenanceTimer = nil
@@ -528,12 +534,22 @@ final class MP4WriterSession: @unchecked Sendable {
             guard let sample = sample else { break }
             let lastEnd = isMic ? lastMicEnd : lastAudioEnd
             let boundary = lastEnd.isNumeric ? CMTimeMaximum(startTime, lastEnd) : startTime
-            guard let clipped = alignedAudio(sample, startingAt: boundary, isMic: isMic) else { continue }
+            // The session start and the first buffer after a resume begin a
+            // new stretch of audio; every other boundary continues one.
+            let continuous = lastEnd.isNumeric && !(isMic ? micAudioResumed : systemAudioResumed)
+            guard let clipped = alignedAudio(sample, startingAt: boundary, continuous: continuous,
+                                             isMic: isMic) else { continue }
             guard input.append(clipped) else {
                 fail(assetWriter?.error ?? WriterError.appendFailed); return
             }
             let end = CMTimeAdd(CMSampleBufferGetPresentationTimeStamp(clipped), CMSampleBufferGetDuration(clipped))
-            if isMic { lastMicEnd = end } else { lastAudioEnd = end }
+            if isMic {
+                lastMicEnd = end
+                micAudioResumed = false
+            } else {
+                lastAudioEnd = end
+                systemAudioResumed = false
+            }
         }
     }
 
@@ -554,22 +570,35 @@ final class MP4WriterSession: @unchecked Sendable {
             hasQueuedAudio: !pendingAudioSamples.isEmpty, siblingStalled: stalled)
     }
 
-    /// Aligns a queued buffer to the end of the audio already written.
-    /// Capture clocks drift against the sample count, so after a second or so
-    /// every buffer overlaps its predecessor by a sample or two; trimming keeps
-    /// sync. If a buffer can't be trimmed it is moved to the boundary instead:
-    /// silently dropping it would lose all audio from that point on.
-    private func alignedAudio(_ sample: CMSampleBuffer, startingAt boundary: CMTime, isMic: Bool) -> CMSampleBuffer? {
+    /// Aligns a queued buffer to the end of the audio already written, as
+    /// `AudioBoundaryPolicy` decides. Capture clocks drift against the sample
+    /// count and timestamps jitter, so most buffers overlap their predecessor
+    /// by a fraction of a sample: a continuous stream loses only whole frames
+    /// of overlap. If a buffer can't be trimmed it is moved to the boundary
+    /// instead: silently dropping it would lose all audio from that point on.
+    private func alignedAudio(_ sample: CMSampleBuffer, startingAt boundary: CMTime,
+                              continuous: Bool, isMic: Bool) -> CMSampleBuffer? {
         let pts = CMSampleBufferGetPresentationTimeStamp(sample)
-        guard CMTimeCompare(pts, boundary) < 0 else { return sample }
-        let end = CMTimeAdd(pts, CMSampleBufferGetDuration(sample))
-        guard CMTimeCompare(end, boundary) > 0 else {
+        switch AudioBoundaryPolicy.decision(presentationTime: pts, duration: CMSampleBufferGetDuration(sample),
+            frameDuration: RecordingSampleValidation.frameDuration(of: sample) ?? .invalid,
+            boundary: boundary, continuous: continuous) {
+        case .append:
+            return sample
+        case .drop:
             audioStats.droppedBeforeBoundary += 1
             return nil
-        }
-        if let trimmed = RecordingSampleValidation.audio(sample, startingAt: boundary) {
-            audioStats.trimmed += 1
-            return trimmed
+        case .join(let frames):
+            if let joined = RecordingSampleValidation.audio(sample, droppingLeadingFrames: frames,
+                                                            presentationTime: boundary) {
+                audioStats.joined += 1
+                audioStats.driftFrames += frames
+                return joined
+            }
+        case .trimToBoundary:
+            if let trimmed = RecordingSampleValidation.audio(sample, startingAt: boundary) {
+                audioStats.trimmed += 1
+                return trimmed
+            }
         }
         audioStats.retimed += 1
         if !audioStats.loggedTrimFailure {
@@ -581,6 +610,9 @@ final class MP4WriterSession: @unchecked Sendable {
 
     private struct AudioStats {
         var trimmed = 0, retimed = 0, droppedBeforeBoundary = 0, invalid = 0, ignored = 0, received = 0
+        /// Continuous-stream buffers moved onto the boundary, and the whole
+        /// frames of drift they gave up doing so.
+        var joined = 0, driftFrames = 0
         var loggedTrimFailure = false, loggedInvalid = false, loggedOverflow = false
         var overflowSeconds = 0.0
     }

@@ -103,7 +103,8 @@ nonisolated struct PointerSampler {
     ///     button, read before `buttons`, or fewer (or none) where there is
     ///     no count to compare.
     ///   - pressAge: Seconds since a button's latest press. Called only when
-    ///     the polls missed a press.
+    ///     the polls missed one of its presses; an age outside the time
+    ///     since the previous poll (or NaN) spreads the changes evenly.
     mutating func sample(time now: Double, x: Float, y: Float, buttons: [Bool], pressCounts counts: [UInt32] = [],
                          pressAge: (Int) -> Double = { _ in 0 }) -> [CursorTelemetry.Event] {
         let kinds: [CursorTelemetry.Button] = [.left, .right, .other]
@@ -336,7 +337,8 @@ final class CursorTelemetryRecorder {
             CGEventSource.buttonState(.combinedSessionState, button: $0)
         }
         let events = sampler.sample(time: now, x: x, y: y, buttons: buttons, pressCounts: presses) { index in
-            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: Self.pressEventTypes[index])
+            guard Self.pressEventTypes.indices.contains(index) else { return .nan }
+            return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: Self.pressEventTypes[index])
         }
         for event in events { writer.append(event) }
         let wall = CFAbsoluteTimeGetCurrent()

@@ -50,10 +50,14 @@ final class PlayheadFollowPolicyTests: XCTestCase {
         XCTAssertNil(PlayheadFollowPolicy.newOrigin(visible: visible, playheadX: 2980, previousX: 2990, follows: true))
     }
 
-    func testTickDoesNotPageAgainOnceAlreadyPastTheEdge() {
-        // At the end of the take the view cannot move further: one attempt, not
-        // one per frame.
-        XCTAssertNil(PlayheadFollowPolicy.newOrigin(visible: visible, playheadX: 2975, previousX: 2970, follows: true))
+    func testTickPagesToAPlayheadAlreadyPastTheEdge() throws {
+        // The window narrowed (or the playhead got there during a drag) while
+        // following: it must not run off the view for the rest of the take.
+        // At the end of the take the view can't move, which the view checks.
+        let origin = try XCTUnwrap(PlayheadFollowPolicy.newOrigin(visible: visible, playheadX: 2975, previousX: 2970,
+                                                                  follows: true))
+        XCTAssertTrue(PlayheadFollowPolicy.isInView(visible: visible.offsetBy(dx: origin - visible.minX, dy: 0),
+                                                    playheadX: 2975))
     }
 
     func testFirstTickAfterFollowingStartsPagesWhenPastTheEdge() {

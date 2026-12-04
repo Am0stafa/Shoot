@@ -180,7 +180,8 @@ final class VideoTransportBar: NSView {
         durationLabel.font = VideoEditorStyle.mono(13, .regular)
         playButton.cornerRadius = 17
         playButton.tint = .white
-        previewSpeedButton.toolTip = L("Speed")
+        // Not the timeline's Speed segment: say that exports keep their speed.
+        previewSpeedButton.toolTip = L("Preview playback speed. Exports are not affected.")
         for button in [previousButton, nextButton, muteButton, zoomOutButton, zoomInButton] {
             button.widthAnchor.constraint(equalToConstant: 30).isActive = true
             button.heightAnchor.constraint(equalToConstant: 28).isActive = true

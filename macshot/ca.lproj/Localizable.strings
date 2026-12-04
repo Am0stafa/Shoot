@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "Torna a la pila en tancar l’editor";
 "  Click on preview:" = "  Clic a la previsualització:";
 "  When opened in Editor:" = "  En obrir a l’editor:";
+
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Velocitat de reproducció de la previsualització. No afecta les exportacions.";

@@ -18,7 +18,12 @@ final class VideoEditorPlayback {
     }
     /// Rate of the preview player, independent of timeline speed edits.
     var previewRate: Float = 1 {
-        didSet { if player.rate != 0 { player.rate = previewRate } }
+        didSet {
+            // AVPlayer resumes at defaultRate (after a stall, or a later
+            // play()), so keep it in step with a rate changed while playing.
+            if #available(macOS 13.0, *) { player.defaultRate = previewRate }
+            if player.rate != 0 { player.rate = previewRate }
+        }
     }
 
     /// Called about 60 times a second while playing, and after every seek.
@@ -246,20 +251,36 @@ final class VideoEditorPlayback {
         player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak item] finished in
             DispatchQueue.main.async {
                 guard let self, let item, self.player.currentItem === item else { return }
-                self.seekFinished(finished)
+                self.seekFinished(finished, target: target)
             }
         }
     }
 
-    private func seekFinished(_ finished: Bool) {
+    /// Seeks interrupted by something other than a newer seek (a composition
+    /// change can cancel one) are retried this many times.
+    private static let maxSeekRetries = 2
+    private var seekRetries = 0
+
+    private func seekFinished(_ finished: Bool, target: CMTime) {
         seekTarget = nil
         if let next = pendingSeek {
             pendingSeek = nil
+            seekRetries = 0
             seek(to: next)
             return
         }
+        if !finished, seekRetries < Self.maxSeekRetries {
+            // Nothing newer replaced this target, so it still matters, and so
+            // does a play that was waiting for it.
+            seekRetries += 1
+            seek(to: target)
+            return
+        }
+        seekRetries = 0
         requestedSourceTime = nil
-        if playAfterSeek, finished { startPlayback() }
+        // A play that was asked for starts even if the seek never landed,
+        // rather than silently not starting.
+        if playAfterSeek { startPlayback() }
         playAfterSeek = false
     }
 

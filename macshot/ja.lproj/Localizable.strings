@@ -926,3 +926,6 @@
 "Return to stack when editor closes" = "エディタを閉じたらスタックに戻す";
 "  Click on preview:" = "  プレビューをクリック:";
 "  When opened in Editor:" = "  エディタで開いたとき:";
+
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "プレビューの再生速度です。書き出しには影響しません。";

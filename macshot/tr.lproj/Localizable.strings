@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "Düzenleyici kapanınca yığına geri dön";
 "  Click on preview:" = "  Önizlemeye tıklama:";
 "  When opened in Editor:" = "  Düzenleyicide açıldığında:";
+
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Önizlemenin oynatma hızı. Dışa aktarmaları etkilemez.";

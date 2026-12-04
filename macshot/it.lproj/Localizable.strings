@@ -909,3 +909,6 @@
 "Return to stack when editor closes" = "Torna nella pila alla chiusura dell’editor";
 "  Click on preview:" = "  Clic sull’anteprima:";
 "  When opened in Editor:" = "  All’apertura nell’editor:";
+
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Velocità di riproduzione dell'anteprima. Non influisce sulle esportazioni.";

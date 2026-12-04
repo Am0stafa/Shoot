@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "החזר לערימה כשהעורך נסגר";
 "  Click on preview:" = "  לחיצה על התצוגה המקדימה:";
 "  When opened in Editor:" = "  בעת פתיחה בעורך:";
+
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "מהירות הניגון של התצוגה המקדימה. אינה משפיעה על הייצוא.";

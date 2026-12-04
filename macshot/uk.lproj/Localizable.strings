@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Повернути в стос після закриття редактора";
 "  Click on preview:" = "  Клік по превʼю:";
 "  When opened in Editor:" = "  Під час редагування:";
+
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Швидкість відтворення попереднього перегляду. Не впливає на експорт.";

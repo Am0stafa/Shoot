@@ -924,3 +924,6 @@
 "Return to stack when editor closes" = "Palauta pinoon, kun editori suljetaan";
 "  Click on preview:" = "  Esikatselun napsautus:";
 "  When opened in Editor:" = "  Kun avataan editorissa:";
+
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Esikatselun toistonopeus. Ei vaikuta vientiin.";

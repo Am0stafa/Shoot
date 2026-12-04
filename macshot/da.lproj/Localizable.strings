@@ -924,3 +924,6 @@
 "Return to stack when editor closes" = "Tilbage i stakken når editoren lukkes";
 "  Click on preview:" = "  Klik på forhåndsvisning:";
 "  When opened in Editor:" = "  Når den åbnes i editoren:";
+
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Afspilningshastighed for forhåndsvisningen. Påvirker ikke eksporten.";

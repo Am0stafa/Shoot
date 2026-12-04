@@ -20,6 +20,14 @@
 # a time per build folder and per installed app (a lock in the folder and in
 # $TMPDIR).
 #
+# LaunchServices: after installing, the build/local copy and stale copies
+# with the same bundle id in this repository's worktrees, Xcode's DerivedData
+# and temporary folders are unregistered and the installed app is registered
+# again, so only it answers to the bundle id and the macshot: URL scheme.
+# Copies anywhere else are listed and left alone. --uninstall unregisters the
+# installed app too. (MACSHOT_LSREGISTER swaps in another lsregister, for
+# the script's tests.)
+#
 # Packages: the build uses exactly the versions pinned in Package.resolved
 # and, once they are checked out, doesn't contact their remotes again until
 # Package.resolved changes. The log (build/local/build.log) ends with a
@@ -475,6 +483,128 @@ end run
 APPLESCRIPT
 }
 
+# ── LaunchServices ────────────────────────────────────────────────────────────
+# Xcode registers every app it builds with LaunchServices, and every copy
+# with macshot's bundle id claims its URL schemes and documents. Opening the
+# app by bundle id (a notification, System Settings' lists, open -b, a
+# macshot: link) can then pick a stale build, and granting a permission to
+# that copy breaks the installed app's grant. After installing, only the
+# installed app stays registered: stale copies are unregistered when they
+# sit in this repository's checkouts and worktrees, Xcode's DerivedData or a
+# temporary folder. Copies anywhere else, another /Applications copy above
+# all, are listed and never touched.
+lsregister_tool() {
+  printf '%s\n' "${MACSHOT_LSREGISTER:-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister}"
+}
+
+physical_path() { # the symlink-free path of an existing folder; others as given
+  if [[ -d $1 ]]; then (cd "$1" && pwd -P); else printf '%s\n' "$1"; fi
+}
+
+# Paths of the bundles registered with $bundle_id, from an lsregister -dump:
+# records separated by dashed lines, with "path: <path> (0x…)" and
+# "identifier: <id>" fields.
+registered_copies() { # <dump file>
+  awk -v id="$bundle_id" '
+    function flush() {
+      if (identifier == id && path != "") print path
+      path = ""; identifier = ""
+    }
+    /^----------/ { flush(); next }
+    /^path:/ { path = $0; sub(/^path:[ \t]*/, "", path); sub(/ \(0x[0-9a-fA-F]+\)$/, "", path); next }
+    /^identifier:/ { identifier = $0; sub(/^identifier:[ \t]*/, "", identifier); next }
+    END { flush() }
+  ' "$1"
+}
+
+# Folders whose copies are build products: every worktree of this
+# repository, the folder the fork keeps its worktrees in, Xcode's
+# DerivedData and the temporary folders (as physical paths too, since
+# LaunchServices records /tmp as /private/tmp).
+build_product_roots() {
+  local primary root
+  {
+    git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p'
+    primary=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+    if [[ -n $primary ]]; then printf '%s\n' "$HOME/Developer/worktrees/${primary##*/}"; fi
+    printf '%s\n' "$HOME/Library/Developer/Xcode/DerivedData" /tmp /var/folders "${TMPDIR:-/tmp}"
+  } | while IFS= read -r root; do
+    root=${root%/}
+    if [[ -z $root ]]; then continue; fi
+    printf '%s\n' "$root"
+    physical_path "$root"
+  done | sort -u
+}
+
+is_stale_build_product() { # <path> <roots, one per line>
+  local root
+  case $1 in /Applications/*|"$HOME"/Applications/*) return 1 ;; esac
+  while IFS= read -r root; do
+    if [[ -n $root && $1 == "$root"/* ]]; then return 0; fi
+  done <<<"$2"
+  return 1
+}
+
+# Unregisters stale copies of $bundle_id and, unless uninstalling,
+# re-registers $installed so it owns the bundle id and URL schemes.
+launchservices_cleanup() { # [--uninstall]
+  local lsregister dump path roots keep_installed=1 removed=0 failed=0 kept=()
+  local install_root installed_path staged previous
+  if [[ ${1:-} == --uninstall ]]; then keep_installed=0; fi
+  lsregister=$(lsregister_tool)
+  if [[ ! -x $lsregister ]]; then
+    echo "lsregister not found; LaunchServices left as it was."
+    return 0
+  fi
+  install_root=$(physical_path "$install_dir")
+  installed_path="$install_root/$app_name.app"
+  staged="$install_root/.$app_name.app.installing"
+  previous="$install_root/.$app_name.app.previous"
+  # The build product this install came from (the scan below finds it too,
+  # but this works even if the database can't be read).
+  if (( keep_installed )) && [[ -n ${app:-} && -d $app ]]; then
+    "$lsregister" -u "$(physical_path "$app")" >/dev/null 2>&1 || true
+  fi
+
+  dump=$(mktemp "${TMPDIR:-/tmp}/macshot-lsdump.XXXXXX")
+  if ! "$lsregister" -dump > "$dump" 2>/dev/null; then
+    rm -f "$dump"
+    echo "Could not read the LaunchServices database; stale copies were left registered."
+  else
+    roots=$(build_product_roots)
+    while IFS= read -r path; do
+      if [[ -z $path ]]; then continue; fi
+      if (( keep_installed )) && [[ $path == "$installed_path" ]]; then continue; fi
+      if [[ $path == "$installed_path" || $path == "$staged" || $path == "$previous" ]] \
+          || is_stale_build_product "$path" "$roots"; then
+        if "$lsregister" -u "$path" >/dev/null 2>&1; then
+          removed=$((removed + 1))
+        else
+          failed=$((failed + 1))
+        fi
+      else
+        kept+=("$path")
+      fi
+    done <<<"$(registered_copies "$dump")"
+    rm -f "$dump"
+  fi
+
+  if (( keep_installed )); then
+    "$lsregister" -f "$installed_path" >/dev/null 2>&1 || true
+  fi
+  if (( removed )); then
+    echo "LaunchServices: unregistered $removed stale build(s) of $bundle_id."
+  fi
+  if (( failed )); then
+    echo "LaunchServices: $failed more could not be unregistered; copies that no longer exist are dropped by macOS on its own."
+  fi
+  if (( ${#kept[@]} )); then
+    echo "Also registered as $bundle_id, left alone (not a build folder of this repository):"
+    printf '  %s\n' "${kept[@]}"
+    echo "  If one of them is stale, delete it or run: $lsregister -u <path>"
+  fi
+}
+
 # ── Install ───────────────────────────────────────────────────────────────────
 # Replaces $installed with the verified build, quitting a running copy first.
 # Sets was_running.
@@ -507,6 +637,7 @@ uninstall_app() {
     confirm_quit || return 1
     quit_running_copies || return 1
   fi
+  launchservices_cleanup --uninstall
   if [[ -d $installed ]]; then
     rm -rf "${installed:?}"
     echo "Removed $installed"
@@ -580,6 +711,7 @@ main() {
   fi
   acquire_lock "$(install_lock)" "$installed"
   install_app
+  launchservices_cleanup
   if (( open_app )); then
     open "$installed"
   elif (( was_running )); then

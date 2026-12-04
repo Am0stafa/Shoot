@@ -14,6 +14,17 @@ trap 'rm -rf "$scratch"' EXIT
 passed=0
 failed=0
 
+# A stand-in lsregister: -dump prints $scratch/lsdump.txt, anything else is
+# recorded in $scratch/lsregister.calls. The harness never runs the real one.
+MACSHOT_LSREGISTER="$scratch/fake-lsregister"
+cat > "$MACSHOT_LSREGISTER" <<'FAKE'
+#!/bin/bash
+here=$(dirname "$0")
+if [[ $1 == -dump ]]; then cat "$here/lsdump.txt" 2>/dev/null; exit 0; fi
+printf '%s\n' "$*" >> "$here/lsregister.calls"
+FAKE
+chmod +x "$MACSHOT_LSREGISTER"
+
 pass() { passed=$((passed + 1)); }
 fail() { failed=$((failed + 1)); printf 'FAIL: %s\n' "$*" >&2; }
 check() { # <description> <command...>: passes when the command succeeds
@@ -486,16 +497,106 @@ test_quit_gives_up_without_killing() {
 }
 
 test_uninstall() {
-  local output
+  local output installed_path
   setup_install
   mkdir -p "$installed/Contents"
+  installed_path="$(physical_path "$install_dir")/$app_name.app"
+  fake_launchservices "$installed_path"
   fake_app_state never
   if output=$(uninstall_app 2>&1); then fail "uninstalls a running app without consent"; else pass; fi
   check "the running app stays installed" test -d "$installed"
+  check_equal "nothing is unregistered while it runs" "" "$(cat "$scratch/lsregister.calls")"
   fake_app_state stopped
   output=$(uninstall_app 2>&1)
   check "uninstall removes the app" test ! -e "$installed"
   check_contains "uninstall mentions the kept data" "Library/Containers/com.example.install-test" "$output"
+  check "uninstall unregisters the installed app" grep -qxF -- "-u $installed_path" "$scratch/lsregister.calls"
+  check "uninstall registers nothing" test -z "$(grep -e '^-f' "$scratch/lsregister.calls" || true)"
+}
+
+# ── LaunchServices ────────────────────────────────────────────────────────────
+dump_record() { # <path> <identifier> [missing]: one bundle record, as lsregister -dump prints it
+  echo "--------------------------------------------------------------------------------"
+  echo "bundle id:                  macshot (0x2d40)"
+  if [[ ${3:-} == missing ]]; then
+    echo 'Bundle node not found on disk: Error Domain=NSOSStatusErrorDomain Code=-43 "fnfErr: File not found"'
+  fi
+  echo "container:                  / (0x4)"
+  echo "path:                       $1 (0x47c8)"
+  echo "directory:                  ~/Library"
+  echo "name:                       macshot"
+  echo "identifier:                 $2"
+  echo "version:                    3.5.2 ({length = 32, bytes = 0x03000000 00000000 05000000 00000000 })"
+  echo "codeInfoID:                 $2"
+  echo "executable:                 Contents/MacOS/macshot"
+}
+
+# Writes the dump for $bundle_id: the installed app plus copies elsewhere.
+fake_launchservices() { # <installed path>
+  local id=$bundle_id repo
+  repo=$(git rev-parse --show-toplevel)
+  : > "$scratch/lsregister.calls"
+  {
+    echo "Checking data integrity..."
+    dump_record "$1" "$id"
+    dump_record "$HOME/Library/Developer/Xcode/DerivedData/macshot-abc/Build/Products/Release/$app_name.app" "$id"
+    dump_record "$repo/build/local/Build/Products/Release/$app_name.app" "$id"
+    dump_record "/private/tmp/scratch/dd-localbuild/Build/Products/Debug/$app_name.app" "$id" missing
+    dump_record "/Applications/Utilities/$app_name.app" "$id"
+    dump_record "$HOME/Downloads/$app_name copy.app" "$id"
+    dump_record "$(dirname "$1")/.$app_name.app.installing" "$id" missing
+    dump_record "$HOME/Library/Developer/Xcode/DerivedData/macshot-abc/Build/Products/Release/other.app" "$id.ocr"
+    dump_record "$HOME/Library/Developer/Xcode/DerivedData/macshot-abc/Build/Products/Release/x.app" "com.example.other"
+    echo "--------------------------------------------------------------------------------"
+    echo "claim id:                   macshot Project (0x72b0)"
+    echo "path:                       /ignored/claim/path"
+  } > "$scratch/lsdump.txt"
+}
+
+test_registered_copies_reads_a_dump() {
+  local copies
+  setup_install
+  fake_launchservices "/Applications/$app_name.app"
+  copies=$(registered_copies "$scratch/lsdump.txt")
+  check_equal "every record with the bundle id, paths intact" 7 "$(grep -c . <<<"$copies")"
+  check "keeps spaces in paths and drops the record number" grep -qxF -- "$HOME/Downloads/$app_name copy.app" <<<"$copies"
+  check "ignores other bundle ids, the OCR service's included" test -z "$(grep -e 'other.app' -e 'x.app' <<<"$copies" || true)"
+  check "ignores claim records" test -z "$(grep -e '/ignored/' <<<"$copies" || true)"
+}
+
+test_launchservices_cleanup_after_install() {
+  local output installed_path calls repo
+  setup_install
+  repo=$(git rev-parse --show-toplevel)
+  mkdir -p "$installed"
+  installed_path="$(physical_path "$install_dir")/$app_name.app"
+  fake_launchservices "$installed_path"
+  output=$(launchservices_cleanup)
+  calls=$(cat "$scratch/lsregister.calls")
+  check_equal "the build product is unregistered first" "-u $(physical_path "$app")" "$(head -1 <<<"$calls")"
+  check "a DerivedData build is unregistered" \
+    grep -qxF -- "-u $HOME/Library/Developer/Xcode/DerivedData/macshot-abc/Build/Products/Release/$app_name.app" <<<"$calls"
+  check "a build in this repository is unregistered" \
+    grep -qxF -- "-u $repo/build/local/Build/Products/Release/$app_name.app" <<<"$calls"
+  check "a deleted temporary build is unregistered" \
+    grep -qxF -- "-u /private/tmp/scratch/dd-localbuild/Build/Products/Debug/$app_name.app" <<<"$calls"
+  check "a leftover staging copy is unregistered" \
+    grep -qxF -- "-u $(dirname "$installed_path")/.$app_name.app.installing" <<<"$calls"
+  check "another /Applications copy is never touched" \
+    test -z "$(grep -F -e "/Applications/Utilities" <<<"$calls" || true)"
+  check "a copy outside the build folders is left alone" test -z "$(grep -F -e "Downloads" <<<"$calls" || true)"
+  check "the installed app isn't unregistered" test -z "$(grep -xF -e "-u $installed_path" <<<"$calls" || true)"
+  check_equal "the installed app is registered last" "-f $installed_path" "$(tail -1 <<<"$calls")"
+  check_contains "reports what it unregistered" "unregistered 4 stale build(s)" "$output"
+  check_contains "lists what it left alone" "/Applications/Utilities/$app_name.app" "$output"
+  check_contains "with the copy outside the build folders" "Downloads/$app_name copy.app" "$output"
+}
+
+test_launchservices_cleanup_without_lsregister() {
+  local output
+  setup_install
+  output=$(MACSHOT_LSREGISTER="$scratch/no-such-lsregister" launchservices_cleanup)
+  check_contains "a missing lsregister is reported, not fatal" "lsregister not found" "$output"
 }
 
 # ── Runner ────────────────────────────────────────────────────────────────────

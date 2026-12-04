@@ -268,6 +268,24 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if playback.isPlaying { timeline.revealPlayhead(time: t) }
     }
 
+    /// Play from a user action: the timeline follows the playhead again.
+    /// (Playback resuming after an item swap is not a user action.)
+    private func startPlayback() {
+        playback.play()
+        timeline.followPlayhead(time: playback.currentSourceTime)
+    }
+
+    private func togglePlayback() {
+        if playback.isPlaying { playback.pause() } else { startPlayback() }
+    }
+
+    /// Seek for a user action (keys, buttons, menus): the timeline follows
+    /// the playhead again and shows it, in either direction.
+    private func seekAndReveal(_ time: Double) {
+        playback.seek(toSource: time)
+        timeline.followPlayhead(time: playback.currentSourceTime)
+    }
+
     // MARK: Window lifecycle
 
     func windowWillClose(_ notification: Notification) {
@@ -288,7 +306,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     @objc func undoAction() { stage.overlay.endTextEditing(commit: true); editorDocument.undo() }
     @objc func redoAction() { stage.overlay.endTextEditing(commit: true); editorDocument.redo() }
-    @objc func togglePlayAction() { playback.togglePlay() }
+    @objc func togglePlayAction() { togglePlayback() }
 
     @objc func showPreviewSpeedMenu(_ sender: NSView) {
         let menu = NSMenu()
@@ -330,13 +348,13 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     @objc func previousEditAction() {
         let now = playback.currentSourceTime
         playback.pause()
-        playback.seek(toSource: editBoundaries.last { $0 < now - 0.02 } ?? editorDocument.project.trimStart)
+        seekAndReveal(editBoundaries.last { $0 < now - 0.02 } ?? editorDocument.project.trimStart)
     }
 
     @objc func nextEditAction() {
         let now = playback.currentSourceTime
         playback.pause()
-        playback.seek(toSource: editBoundaries.first { $0 > now + 0.02 } ?? editorDocument.project.trimEnd)
+        seekAndReveal(editBoundaries.first { $0 > now + 0.02 } ?? editorDocument.project.trimEnd)
     }
 
     @objc func timelineZoomIn() { timeline.zoom(by: 1.6, around: playheadAnchor) }
@@ -479,7 +497,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         editorDocument.edit([.segments, .render]) { $0.texts.append(text) }
         editorDocument.select(.text(text.id))
         playback.pause()
-        playback.seek(toSource: start + 0.3)
+        seekAndReveal(start + 0.3)
     }
 
     private func addCensor(at t: Double) {
@@ -488,7 +506,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         editorDocument.edit([.segments, .render]) { $0.censors.append(censor) }
         editorDocument.select(.censor(censor.id))
         playback.pause()
-        playback.seek(toSource: start + 0.3)
+        seekAndReveal(start + 0.3)
     }
 
     func autoZoom() {
@@ -578,7 +596,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         editorDocument.select(.text(id))
         playback.pause()
         if playback.currentSourceTime < text.startTime || playback.currentSourceTime > text.endTime {
-            playback.seek(toSource: (text.startTime + text.endTime) / 2)
+            seekAndReveal((text.startTime + text.endTime) / 2)
         }
         DispatchQueue.main.async { [weak self] in self?.stage.overlay.beginTextEditing(id: id) }
     }
@@ -590,11 +608,11 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if let responder = window?.firstResponder as? NSTextView, responder.isEditable { return false }
         let mods = KeyboardShortcutMatcher.modifiers(in: event)
         switch event.keyCode {
-        case 49 where mods.isEmpty: playback.togglePlay(); return true
-        case 123: mods.contains(.shift) ? seekBy(-1) : playback.step(frames: -1); return true
-        case 124: mods.contains(.shift) ? seekBy(1) : playback.step(frames: 1); return true
-        case 115: playback.seek(toSource: editorDocument.project.trimStart); return true
-        case 119: playback.seek(toSource: editorDocument.project.trimEnd); return true
+        case 49 where mods.isEmpty: togglePlayback(); return true
+        case 123: mods.contains(.shift) ? seekBy(-1) : step(frames: -1); return true
+        case 124: mods.contains(.shift) ? seekBy(1) : step(frames: 1); return true
+        case 115: seekAndReveal(editorDocument.project.trimStart); return true
+        case 119: seekAndReveal(editorDocument.project.trimEnd); return true
         case 51 where editorDocument.selection != nil, 117 where editorDocument.selection != nil:
             editorDocument.deleteSelection(); return true
         case 53:
@@ -612,8 +630,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if characters.contains("c") { addCut(at: playback.currentSourceTime); return true }
         if characters.contains("t") { addText(at: playback.currentSourceTime); return true }
         if characters.contains("k") { playback.pause(); return true }
-        if characters.contains("l") { playback.play(); return true }
-        if characters.contains("j") { playback.step(frames: -Int(max(1, 1 / editorDocument.frameDuration.seconds))); return true }
+        if characters.contains("l") { startPlayback(); return true }
+        if characters.contains("j") { step(frames: -Int(max(1, 1 / editorDocument.frameDuration.seconds))); return true }
         if characters.contains("=") || characters.contains("+") { timelineZoomIn(); return true }
         if characters.contains("-") { timelineZoomOut(); return true }
         return false
@@ -640,7 +658,12 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     private func seekBy(_ seconds: Double) {
         playback.pause()
-        playback.seek(toSource: min(editorDocument.project.trimEnd, max(editorDocument.project.trimStart, playback.currentSourceTime + seconds)))
+        seekAndReveal(min(editorDocument.project.trimEnd, max(editorDocument.project.trimStart, playback.currentSourceTime + seconds)))
+    }
+
+    private func step(frames: Int) {
+        playback.step(frames: frames)
+        timeline.followPlayhead(time: playback.currentSourceTime)
     }
 
     private func setTrim(start: Bool) {
@@ -720,7 +743,8 @@ extension VideoEditorWindowController: VideoTimelineDelegate {
     }
 
     func timelineDidEndScrub(_ timeline: VideoTimelineView) {
-        if wasPlayingBeforeScrub { playback.play() }
+        // A click or drag on the ruler is an explicit seek: follow again.
+        if wasPlayingBeforeScrub { startPlayback() } else { timeline.followPlayhead(time: playback.currentSourceTime) }
     }
 
     func timeline(_ timeline: VideoTimelineView, add kind: VideoTimelineView.Lane, at time: Double) {
@@ -769,8 +793,8 @@ extension VideoEditorWindowController {
             let dir = ProcessInfo.processInfo.environment["PROBE_OUT"] ?? NSTemporaryDirectory()
             let url = URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")
             return probeSnapshot(to: url) ? "snapshot \(url.path)" : "snapshot failed"
-        case "seek": playback.pause(); playback.seek(toSource: number(0))
-        case "play": playback.play()
+        case "seek": playback.pause(); seekAndReveal(number(0))
+        case "play": startPlayback()
         case "pause": playback.pause()
         case "section":
             let map: [String: VideoInspectorView.Section] = ["background": .background, "cursor": .cursor, "zoom": .zoom,
@@ -839,6 +863,17 @@ extension VideoEditorWindowController {
         case "undo": undoAction()
         case "redo": redoAction()
         case "timeline-zoom": timeline.zoom(by: CGFloat(number(0)), around: timeline.x(for: playback.currentSourceTime))
+        case "timeline":
+            return "timeline \(timeline.probeFollowDescription) t=\(String(format: "%.2f", playback.currentSourceTime)) "
+                + "playing=\(playback.isPlaying) items=\(playback.itemGeneration)"
+        case "scroll":
+            // scroll <points>: a sideways scroll-wheel event over the timeline,
+            // the way a mouse or trackpad delivers one (positive moves later).
+            guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0,
+                                   wheel2: -Int32(number(0)), wheel3: 0),
+                  let event = NSEvent(cgEvent: cg) else { return "no scroll event" }
+            timeline.scrollWheel(with: event)
+            return "scroll \(timeline.probeFollowDescription)"
         case "export":
             var settings = exportSettings
             settings.format = args.first == "gif" ? .gif : .mp4
@@ -854,7 +889,7 @@ extension VideoEditorWindowController {
                 + "texts=\(p.texts.count) censors=\(p.censors.count) speeds=\(p.speeds.count) freezes=\(p.freezes.count) "
                 + "trim=\(r(p.trimStart, p.trimEnd)) t=\(String(format: "%.2f", playback.currentSourceTime)) "
                 + "sel=\(String(describing: doc.selection)) muted=\(p.muted) canvas=\(exporter.nativeCanvasSize ?? .zero) "
-                + "undo=\(doc.canUndo) redo=\(doc.canRedo)"
+                + "undo=\(doc.canUndo) redo=\(doc.canRedo) \(timeline.probeFollowDescription)"
         case "camera-state":
             let p = doc.project
             guard let layout = playback.planner.layout(for: p) else { return "no layout" }

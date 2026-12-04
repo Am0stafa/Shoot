@@ -22,7 +22,8 @@ final class RecordingEngine: NSObject {
     /// it waits for setup to hand them to the single finalization path.
     private var setupTask: Task<Void, Never>?
     private var captureError: Error?
-    private var recordingActivity: NSObjectProtocol?
+    /// Keeps the Mac (and, while recording, the display) awake for the take.
+    private let power = RecordingPowerActivity()
     private var diskMonitor: DispatchSourceTimer?
     private var sleepObserver: NSObjectProtocol?
 
@@ -176,6 +177,7 @@ final class RecordingEngine: NSObject {
         writerSession?.pause()
         cursorTelemetry?.pause()
         cameraRecorder?.pause()
+        power.setPaused(true)
         progressTimer?.invalidate()
         progressTimer = nil
         onPauseChanged?(true)
@@ -187,6 +189,7 @@ final class RecordingEngine: NSObject {
         writerSession?.resume(addingPausedDuration: pausedFor)
         cursorTelemetry?.resume(pausedDuration: pausedFor)
         cameraRecorder?.resume(pausedDuration: pausedFor)
+        power.setPaused(false)
         startProgressTimer()
         onPauseChanged?(false)
     }
@@ -301,8 +304,7 @@ final class RecordingEngine: NSObject {
             storedSession = stored
             let outURL = stored.mediaURL
             outputURL = outURL
-            recordingActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
-                reason: "Screen recording")
+            power.begin()
             startDiskMonitor(directory: stored.directoryURL, sessionID: sessionID)
             sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification,
                 object: nil, queue: .main) { [weak self] _ in
@@ -487,8 +489,7 @@ final class RecordingEngine: NSObject {
         diskMonitor = nil
         if let observer = sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         sleepObserver = nil
-        if let activity = recordingActivity { ProcessInfo.processInfo.endActivity(activity) }
-        recordingActivity = nil
+        power.end()
         progressTimer?.invalidate()
         progressTimer = nil
         setupTask = nil

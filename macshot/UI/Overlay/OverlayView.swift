@@ -6336,7 +6336,7 @@ class OverlayView: NSView {
             // Color sampler works anywhere on the screenshot, not just inside selection
             if currentTool == .colorSampler {
                 let canvasPoint = viewToCanvas(point)
-                startAnnotation(at: canvasPoint)
+                startAnnotation(at: canvasPoint, modifiers: event.modifierFlags)
                 return
             }
 
@@ -6344,7 +6344,7 @@ class OverlayView: NSView {
             // Require the click to be inside the selection rectangle.
             if currentTool != .crop && pointIsInSelection(point) {
                 let canvasPoint = viewToCanvas(point)
-                startAnnotation(at: canvasPoint)
+                startAnnotation(at: canvasPoint, modifiers: event.modifierFlags)
                 return
             }
 
@@ -6352,9 +6352,9 @@ class OverlayView: NSView {
             // (their handles, buttons and bodies) gets through. Without this, a
             // pasted image at the edge of the canvas could not be resized,
             // rotated or deleted from the controls that stick out.
-            if currentTool != .crop && !NSEvent.modifierFlags.contains(.option)
+            if currentTool != .crop && !event.modifierFlags.contains(.option)
                 && pointHitsAnnotationInteraction(viewToCanvas(point)) {
-                startAnnotation(at: viewToCanvas(point))
+                startAnnotation(at: viewToCanvas(point), modifiers: event.modifierFlags)
                 return
             }
 
@@ -9079,7 +9079,10 @@ class OverlayView: NSView {
 
     // MARK: - Annotation Creation
 
-    private func startAnnotation(at point: NSPoint) {
+    /// `modifiers` are the click's own flags: the keyboard's state when the
+    /// event is handled can differ from the click (another app holding a
+    /// key down, a synthesized click).
+    private func startAnnotation(at point: NSPoint, modifiers: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
         // No drawing in recording setup mode
         guard !isRecording else { return }
 
@@ -9092,7 +9095,7 @@ class OverlayView: NSView {
         // (and their controls) under the cursor so the tool draws/places over
         // them instead of selecting/moving them. The select tool keeps its
         // normal behavior — its whole job is annotation interaction.
-        let drawThrough = currentTool != .select && NSEvent.modifierFlags.contains(.option)
+        let drawThrough = currentTool != .select && modifiers.contains(.option)
 
         // Multi-select delete button — check before single-select controls
         if !drawThrough && selectedAnnotations.count > 1 && multiSelectDeleteButtonRect.contains(point) {
@@ -9123,7 +9126,7 @@ class OverlayView: NSView {
         // already exists (so the user can drag the group without a modifier).
         // Text tool: allow selecting annotations on click; only skip instant-select
         // when clicking empty space (where a new text box should be created).
-        let ctrlHeld = NSEvent.modifierFlags.contains(.control)
+        let ctrlHeld = modifiers.contains(.control)
         // Past the image edge nothing new is drawn; a click there can only pick
         // up an annotation whose controls or body stick out (see mouseDown).
         let outsideCanvas = currentTool != .colorSampler && !selectionRect.contains(point)

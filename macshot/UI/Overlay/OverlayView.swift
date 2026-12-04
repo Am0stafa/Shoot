@@ -8632,6 +8632,8 @@ class OverlayView: NSView {
         } else {
             UserDefaults.standard.set(false, forKey: "recordWebcam")
             rebuildToolbarLayout()
+            // Say why the camera just went off, as the microphone check does.
+            showCameraPermissionAlert()
         }
     }
 
@@ -8728,7 +8730,7 @@ class OverlayView: NSView {
         alert.alertStyle = .warning
         alert.addButton(withTitle: L("Open Settings"))
         alert.addButton(withTitle: L("Cancel"))
-        let response = alert.runModal()
+        let response = runAlertAboveOverlay(alert)
         if response == .alertFirstButtonReturn {
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {
                 NSWorkspace.shared.open(url)
@@ -9578,7 +9580,7 @@ class OverlayView: NSView {
         alert.alertStyle = .warning
         alert.addButton(withTitle: L("Open Settings"))
         alert.addButton(withTitle: L("Cancel"))
-        let response = alert.runModal()
+        let response = runAlertAboveOverlay(alert)
         if response == .alertFirstButtonReturn {
             if let url = URL(
                 string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
@@ -9586,6 +9588,17 @@ class OverlayView: NSView {
                 NSWorkspace.shared.open(url)
             }
         }
+    }
+
+    /// Runs an alert where the user can see and answer it. The overlay sits
+    /// at level 257, above an alert's modal-panel level: left there, the alert
+    /// opens behind it and its modal session blocks every click on the
+    /// overlay, which looks like a hung recording setup.
+    func runAlertAboveOverlay(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        let savedLevel = window?.level
+        window?.level = .normal
+        defer { if let savedLevel { window?.level = savedLevel } }
+        return alert.runModal()
     }
 
     // MARK: - Mic Level Monitor

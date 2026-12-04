@@ -255,10 +255,18 @@ test_keep_dsyms() {
 }
 
 # ── build_app's xcodebuild arguments ─────────────────────────────────────────
-# Stands in for xcodebuild: records the arguments, one per line, and creates
-# the product build_app looks for.
+# Stands in for xcodebuild. -version and -checkFirstLaunchStatus answer from
+# $fake_xcode_version and $fake_first_launch_status (for --setup); a build
+# records its arguments, one per line, and creates the product build_app
+# looks for.
+fake_xcode_version="27.2"
+fake_first_launch_status=0
 xcodebuild() {
   local argument previous="" derived_data=""
+  case ${1:-} in
+    -version) printf 'Xcode %s\nBuild version 27B52\n' "$fake_xcode_version"; return 0 ;;
+    -checkFirstLaunchStatus) return "$fake_first_launch_status" ;;
+  esac
   printf '%s\n' "$@" > "$scratch/xcodebuild.args"
   for argument in "$@"; do
     if [[ $previous == -derivedDataPath ]]; then derived_data=$argument; fi
@@ -597,6 +605,83 @@ test_launchservices_cleanup_without_lsregister() {
   setup_install
   output=$(MACSHOT_LSREGISTER="$scratch/no-such-lsregister" launchservices_cleanup)
   check_contains "a missing lsregister is reported, not fatal" "lsregister not found" "$output"
+}
+
+# ── --setup ───────────────────────────────────────────────────────────────────
+# Stand-ins for the tools --setup asks; the harness never touches the
+# keychain or the selected Xcode.
+fake_developer_dir="/Applications/Xcode.app/Contents/Developer"
+fake_free_kb=$((100 * 1048576))
+fake_identities='  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Apple Development: someone@example.com (ABCDE12345)"'
+
+xcode-select() { [[ -n $fake_developer_dir ]] && printf '%s\n' "$fake_developer_dir"; }
+df() { printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3s5 994662584 1 %s 1%% /System/Volumes/Data\n' "$fake_free_kb"; }
+security() { [[ $1 == find-identity ]] && printf '%s\n     1 valid identities found\n' "$fake_identities"; }
+create_signing_identity() { echo created >> "$scratch/identity.calls"; }
+
+reset_setup_fakes() {
+  fake_developer_dir="/Applications/Xcode.app/Contents/Developer"
+  fake_xcode_version="27.2"
+  fake_first_launch_status=0
+  fake_free_kb=$((100 * 1048576))
+  fake_identities='  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Apple Development: someone@example.com (ABCDE12345)"'
+  : > "$scratch/identity.calls"
+}
+
+expect_preflight_failure() { # <description> <expected message>
+  local output
+  if output=$(setup_preflight 2>&1); then fail "$1: preflight passes"; else pass; fi
+  check_contains "$1" "$2" "$output"
+}
+
+test_setup_preflight() {
+  local output
+  reset_setup_fakes
+  if output=$(setup_preflight 2>&1); then pass; else fail "a ready Mac fails the preflight: $output"; fi
+  check_contains "says it is ready" "Xcode 27.2, 100 GB free: ready to build." "$output"
+
+  fake_developer_dir="/Library/Developer/CommandLineTools"
+  expect_preflight_failure "the Command Line Tools are rejected" "xcode-select -s /Applications/Xcode.app"
+  fake_developer_dir=""
+  expect_preflight_failure "no selected Xcode is rejected" "No Xcode is selected"
+  reset_setup_fakes
+  fake_xcode_version="16.4"
+  expect_preflight_failure "an old Xcode is rejected" "Xcode 16.4 is too old"
+  reset_setup_fakes
+  fake_free_kb=$((3 * 1048576))
+  expect_preflight_failure "a full disk is rejected" "Only 3 GB is free"
+  reset_setup_fakes
+  fake_first_launch_status=69  # what Xcode 27.2 reports on a Mac that builds fine
+  if output=$(setup_preflight 2>&1); then pass; else fail "pending first-launch tasks stop the build"; fi
+  check_contains "pending first-launch tasks are only a note" "sudo xcodebuild -runFirstLaunch" "$output"
+}
+
+test_setup_signing_identity() {
+  local output
+  reset_setup_fakes
+  is_interactive() { return 1; }
+  output=$(setup_signing_identity)
+  check_equal "without a terminal, --setup itself is the consent" created "$(cat "$scratch/identity.calls")"
+  check_contains "says what it changes first" "login keychain" "$output"
+  check_contains "says how to undo it" 'security delete-identity -c "macshot Local Signing"' "$output"
+
+  reset_setup_fakes
+  is_interactive() { return 0; }
+  output=$(setup_signing_identity <<<"n")
+  check_equal "a no on a terminal creates nothing" "" "$(cat "$scratch/identity.calls")"
+  check_contains "a no explains the ad hoc fallback" "signed ad hoc" "$output"
+  setup_signing_identity <<<"" >/dev/null
+  check_equal "Return on a terminal means yes" created "$(cat "$scratch/identity.calls")"
+
+  reset_setup_fakes
+  fake_identities+=$'\n  2) 89ABCDEF0123456789ABCDEF0123456789ABCDEF "macshot Local Signing"'
+  output=$(setup_signing_identity)
+  check_equal "an existing identity is kept" "" "$(cat "$scratch/identity.calls")"
+  check_contains "and reported" "already in your keychain" "$output"
+
+  reset_setup_fakes
+  output=$(MACSHOT_SIGN_IDENTITY=- setup_signing_identity)
+  check_equal "an explicit MACSHOT_SIGN_IDENTITY creates nothing" "" "$(cat "$scratch/identity.calls")"
 }
 
 # ── Runner ────────────────────────────────────────────────────────────────────

@@ -2,6 +2,9 @@
 # Build macshot from this checkout, sign it, and install it in /Applications.
 #
 #   scripts/build-local.sh               build, sign, verify, install and open macshot
+#   scripts/build-local.sh --setup       the first time on a Mac: check Xcode and disk space,
+#                                        offer to create the signing identity (below), then
+#                                        build, install and open it, and print what's next
 #   scripts/build-local.sh --offline     the same for "macshot Offline" (no upload code)
 #   scripts/build-local.sh --build-only  build, sign and verify into build/local only
 #   scripts/build-local.sh --no-open     install without opening the app
@@ -37,10 +40,11 @@
 # camera permission to the app's signature. Without a signing certificate the
 # app is signed ad hoc, and that signature changes with every build, so macOS
 # asks for permission again after each rebuild. Run
-# scripts/create-local-signing-identity.sh once to create a stable
-# "macshot Local Signing" certificate; this script then signs with it and the
-# permissions survive rebuilds. MACSHOT_SIGN_IDENTITY (a certificate name or
-# SHA-1, or - for ad hoc) picks another identity.
+# scripts/create-local-signing-identity.sh once (--setup offers to) to create
+# a stable "macshot Local Signing" certificate; this script then signs with it
+# and the permissions survive rebuilds. MACSHOT_SIGN_IDENTITY (a certificate
+# name or SHA-1, or - for ad hoc) picks another identity. Nothing but --setup
+# creates the identity, and only after saying what it changes.
 #
 # Verification: before installing, the signed app is checked: its bundle id,
 # the embedded macshotOCR.xpc service and its id, the app's sandbox, no
@@ -651,6 +655,87 @@ uninstall_app() {
   echo "  if Launch at login was on, also remove macshot in System Settings › General › Login Items."
 }
 
+# ── First run on a Mac (--setup) ──────────────────────────────────────────────
+# Checks what the build needs before spending minutes on it.
+setup_preflight() {
+  local developer version="" major free_gb problems=()
+  if ! developer=$(xcode-select -p 2>/dev/null); then
+    problems+=("No Xcode is selected. Install Xcode, then run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer")
+  elif [[ $developer == */CommandLineTools* ]]; then
+    problems+=("xcode-select points at the Command Line Tools ($developer), which can't build apps. Run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer")
+  else
+    version=$(xcodebuild -version 2>/dev/null | awk 'NR == 1 { print $2 }')
+    major=${version%%.*}
+    if [[ ! $major =~ ^[0-9]+$ ]] || (( major < 26 )); then
+      problems+=("Xcode ${version:-(unknown version)} is too old: macshot needs Xcode 26 or later (the macOS 26 SDK).")
+    elif ! xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1; then
+      # Not fatal: Xcode also reports this for optional components it hasn't
+      # installed, and builds work anyway. The build log says if it matters.
+      echo "Note: Xcode reports unfinished first-launch tasks. If the build fails, run: sudo xcodebuild -runFirstLaunch"
+    fi
+  fi
+  free_gb=$(df -Pk . | awk 'NR == 2 { print int($4 / 1048576) }')
+  if [[ -n $free_gb ]] && (( free_gb < 8 )); then
+    problems+=("Only $free_gb GB is free on this disk; a first build needs about 8 GB.")
+  fi
+  if (( ${#problems[@]} )); then
+    echo "Not ready to build:" >&2
+    printf '  - %s\n' "${problems[@]}" >&2
+    return 1
+  fi
+  echo "Xcode $version, $free_gb GB free: ready to build."
+}
+
+create_signing_identity() { scripts/create-local-signing-identity.sh; }
+
+# The stable signing identity that keeps permissions across rebuilds. It is
+# created only here, under the explicit --setup flag, after saying what
+# changes (the identity script itself is never run implicitly).
+setup_signing_identity() {
+  local answer
+  if [[ -n ${MACSHOT_SIGN_IDENTITY:-} ]]; then
+    echo "Signing with MACSHOT_SIGN_IDENTITY ($MACSHOT_SIGN_IDENTITY)."
+    return 0
+  fi
+  if grep -q '"macshot Local Signing"' <<<"$(security find-identity -p codesigning 2>/dev/null || true)"; then
+    echo "The \"macshot Local Signing\" identity is already in your keychain."
+    return 0
+  fi
+  cat <<'EOF'
+macOS ties Screen Recording and the other permissions to the app's signature. To keep
+them across rebuilds, scripts/create-local-signing-identity.sh adds a self-signed
+"macshot Local Signing" certificate and its private key to your login keychain and
+trusts it for code signing only (macOS asks for your password for that). The key never
+leaves this Mac. To remove it later: security delete-identity -c "macshot Local Signing"
+EOF
+  if is_interactive; then
+    printf 'Create it now? [Y/n] '
+    read -r answer || answer=""
+    case $answer in
+      [nN]|[nN][oO])
+        echo "Skipped: the app is signed ad hoc, so macOS asks for permissions again after every rebuild."
+        return 0
+        ;;
+    esac
+  fi
+  create_signing_identity
+}
+
+setup_checklist() {
+  cat <<EOF
+
+$app_name is installed in $install_dir and running. Next:
+  1. Grant Screen Recording when it asks (System Settings › Privacy & Security ›
+     Screen & System Audio Recording), then capture from its menu bar icon.
+  2. Microphone, camera and keystroke permissions are asked for when you first
+     turn those recording options on.
+  3. To update: git pull, then scripts/build-local.sh (it quits macshot, installs
+     and reopens it; your settings and permissions stay).
+  4. Branches, syncing with upstream, backing up the signing identity and fixing
+     permissions: docs/fork.md
+EOF
+}
+
 install_lock() { # one install at a time per bundle id, across checkouts
   local tmp=${TMPDIR:-/tmp}
   printf '%s/macshot-install-%s.lock\n' "${tmp%/}" "$bundle_id"
@@ -660,10 +745,11 @@ main() {
   variant=normal
   universal=0
   quit_consent=0
-  local install=1 open_app=1 uninstall=0 arg
+  local install=1 open_app=1 uninstall=0 setup=0 arg
   for arg in "$@"; do
     case "$arg" in
       --offline) variant=offline ;;
+      --setup) setup=1 ;;
       --build-only) install=0 ;;
       --no-open) open_app=0 ;;
       --quit|-y) quit_consent=1 ;;
@@ -691,6 +777,10 @@ main() {
 
   mkdir -p "$derived"
   acquire_lock "$derived/.build-local.lock" "$derived"
+  if (( setup )); then
+    setup_preflight
+    setup_signing_identity
+  fi
   # Ask (or stop) before a long build rather than after it.
   if (( install )) && app_is_running; then
     confirm_quit
@@ -716,6 +806,9 @@ main() {
     open "$installed"
   elif (( was_running )); then
     echo "$app_name was quit and not reopened (--no-open)."
+  fi
+  if (( setup )); then
+    setup_checklist
   fi
 }
 

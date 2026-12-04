@@ -126,4 +126,25 @@ final class BuildOriginTests: XCTestCase {
         let bare = try makeBundle([:])
         XCTAssertEqual(BuildOrigin.buildDescription(of: bare), "?")
     }
+
+    // MARK: - About panel
+
+    /// AppKit shows "Version <.applicationVersion> (<.version>)". The marketing
+    /// version must stay CFBundleShortVersionString; the revision belongs in
+    /// the build slot.
+    func testTheAboutPanelShowsTheRevisionInTheBuildSlotAndKeepsTheVersion() throws {
+        let bundle = try makeBundle(["CFBundleShortVersionString": "4.5.0-beta.2", "CFBundleVersion": "1066",
+                                     BuildOrigin.sourceRevisionKey: "production-ready@37ba6f4280"])
+        let options = BuildOrigin.aboutPanelOptions(of: bundle)
+        XCTAssertEqual(options[.version] as? String, "1066, production-ready@37ba6f4280")
+        XCTAssertNil(options[.applicationVersion], "That slot is the marketing version, shown before the build")
+        XCTAssertEqual(Set(options.keys), [.version], "Everything else keeps AppKit's defaults")
+    }
+
+    func testTheAboutPanelOfAReleaseShowsItsBuildNumber() throws {
+        let bundle = try makeBundle(["CFBundleShortVersionString": "4.5.0", "CFBundleVersion": "121", "SUFeedURL": feed])
+        let options = BuildOrigin.aboutPanelOptions(of: bundle)
+        XCTAssertEqual(options[.version] as? String, "121")
+        XCTAssertNil(options[.applicationVersion])
+    }
 }

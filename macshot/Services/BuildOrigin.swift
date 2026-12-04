@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Security
 
@@ -46,6 +47,16 @@ nonisolated enum BuildOrigin {
         let build = nonEmptyInfoValue("CFBundleVersion", in: bundle) ?? "?"
         guard let revision = sourceRevision(of: bundle) else { return build }
         return "\(build), \(revision)"
+    }
+
+    /// Options for the standard About panel, which shows "Version 4.5.0
+    /// (1058)". The build description takes the build number's place, so a
+    /// build made from source shows "Version 4.5.0 (1058, production-ready@
+    /// 19fd309b2e)". Never set .applicationVersion: that is the marketing
+    /// version, shown before the build, and setting it would hide
+    /// CFBundleShortVersionString.
+    static func aboutPanelOptions(of bundle: Bundle) -> [NSApplication.AboutPanelOptionKey: Any] {
+        [.version: buildDescription(of: bundle)]
     }
 
     /// The shape of every Developer ID Application signature: an Apple-rooted

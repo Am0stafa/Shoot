@@ -747,9 +747,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// The standard About panel. A build made from source shows the revision
     /// it was built from after the build number, as Settings › About does.
     @objc private func showAboutPanel() {
-        NSApp.orderFrontStandardAboutPanel(options: [
-            .applicationVersion: BuildOrigin.buildDescription(of: .main),
-        ])
+        NSApp.orderFrontStandardAboutPanel(options: BuildOrigin.aboutPanelOptions(of: .main))
     }
 
     // MARK: - Status Bar

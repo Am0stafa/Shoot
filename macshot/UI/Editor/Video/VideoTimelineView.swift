@@ -1044,7 +1044,8 @@ nonisolated enum PlayheadFollowPolicy {
         return max(0, playheadX - lead(visible.width))
     }
 
-    /// Clear of both edges: following can resume without an immediate page.
+    /// Inside the view and clear of the right margin: following can resume
+    /// there without an immediate page.
     static func isInView(visible: CGRect, playheadX: CGFloat) -> Bool {
         playheadX >= visible.minX && playheadX <= visible.maxX - edgeMargin
     }

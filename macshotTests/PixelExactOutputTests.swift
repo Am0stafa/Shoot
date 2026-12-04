@@ -347,6 +347,89 @@ final class PixelExactOutputTests: XCTestCase {
         }
     }
 
+    // MARK: - Files that aren't RGB
+
+    /// A file in a gray or CMYK space, as Open… loads it: its left half
+    /// black, its right half white.
+    private func file(in space: CGColorSpace, type: String, width: Int = 40, height: Int = 30) throws -> NSImage {
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                              bytesPerRow: 0, space: space,
+                                              bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        let cmyk = space.model == .cmyk
+        let black: [CGFloat] = cmyk ? [0, 0, 0, 1, 1] : [0, 1]
+        let white: [CGFloat] = cmyk ? [0, 0, 0, 0, 1] : [1, 1]
+        context.setFillColor(try XCTUnwrap(CGColor(colorSpace: space, components: black)))
+        context.fill(CGRect(x: 0, y: 0, width: width / 2, height: height))
+        context.setFillColor(try XCTUnwrap(CGColor(colorSpace: space, components: white)))
+        context.fill(CGRect(x: width / 2, y: 0, width: width - width / 2, height: height))
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, type as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return try XCTUnwrap(NSImage(data: data as Data))
+    }
+
+    private func nonRGBFiles() throws -> [(name: String, file: NSImage)] {
+        let gray = try file(in: try XCTUnwrap(CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)), type: "public.png")
+        let cmyk = try file(in: try XCTUnwrap(CGColorSpace(name: CGColorSpace.genericCMYK)), type: "public.tiff")
+        XCTAssertEqual(gray.backingCGImage?.colorSpace?.model, .monochrome, "the fixture is gray")
+        XCTAssertEqual(cmyk.backingCGImage?.colorSpace?.model, .cmyk, "the fixture is CMYK")
+        return [("gray", gray), ("cmyk", cmyk)]
+    }
+
+    /// Core Graphics has no RGBA bitmap format in a gray or CMYK space, so
+    /// contexts made in the file's own space were nil: once annotated, the
+    /// editor exported nothing.
+    func testAnnotatedGrayAndCmykFilesExport() throws {
+        for (name, file) in try nonRGBFiles() {
+            let editor = makeEditor(showing: file)
+            editor.annotations = [Annotation(tool: .filledRectangle, startPoint: NSPoint(x: 2, y: 2),
+                                             endPoint: NSPoint(x: 8, y: 8), color: .red, strokeWidth: 2)]
+
+            let export = try PixelGrid(try XCTUnwrap(editor.captureSelectedRegion(), "\(name): an annotated export"))
+            XCTAssertEqual(export.width, 40, name)
+            XCTAssertEqual(export.height, 30, name)
+            let red = export.rgba(5, 25)  // (5, 5) pt
+            XCTAssertGreaterThan(red[0], 200, "\(name): the annotation is drawn: \(red)")
+            XCTAssertLessThan(red[1], 60, "\(name): the annotation is drawn: \(red)")
+            let white = export.rgba(35, 15)
+            XCTAssertGreaterThan(white[1], 200, "\(name): the file is drawn: \(white)")
+        }
+    }
+
+    /// Flips did nothing on these files but leave an undo step (pushed
+    /// before the context failed) that cleared redo.
+    func testGrayAndCmykFilesFlip() throws {
+        for (name, file) in try nonRGBFiles() {
+            let editor = makeEditor(showing: file)
+            let before = try PixelGrid(try XCTUnwrap(editor.screenshotImage))
+            editor.flipImageHorizontally()
+            XCTAssertEqual(editor.undoStack.count, 1, "\(name): the flip is one undo step")
+            let flipped = try PixelGrid(try XCTUnwrap(editor.screenshotImage))
+            XCTAssertEqual(flipped.width, 40, name)
+            XCTAssertEqual(flipped.rgba(0, 0), before.rgba(39, 0), "\(name): flipped left to right")
+            XCTAssertEqual(flipped.rgba(39, 0), before.rgba(0, 0), name)
+
+            let vertical = makeEditor(showing: file)
+            vertical.flipImageVertically()
+            XCTAssertEqual(vertical.undoStack.count, 1, "\(name): the flip is one undo step")
+            XCTAssertEqual(try PixelGrid(try XCTUnwrap(vertical.screenshotImage)).height, 30, name)
+        }
+    }
+
+    /// An added capture placed below the canvas has to grow it. On these
+    /// files the growth failed, and the capture stayed outside the export.
+    func testGrayAndCmykFilesGrowForAnAddedCapture() throws {
+        for (name, file) in try nonRGBFiles() {
+            let editor = makeEditor(showing: file)
+            editor.annotations = [belowTheCanvas()]
+            editor.expandCanvasToFitAnnotations()
+            XCTAssertEqual(editor.screenshotImage?.size, NSSize(width: 40, height: 40), "\(name): the canvas grew")
+            let grid = try PixelGrid(try XCTUnwrap(editor.screenshotImage))
+            XCTAssertEqual(grid.rgba(35, 5)[1], grid.rgba(35, 25)[1], "\(name): all of the white half is kept")
+        }
+    }
+
     // MARK: - Cross-screen selections
 
     func testAStitchedSelectionIsExactOnTheDisplayItStartedOn() throws {

@@ -63,7 +63,7 @@ extension OverlayWindowController {
     func crossScreenImage(with others: [OverlayWindowController]) -> NSImage? {
         let screenshot = screenshotImage
         let scale = screenshot.flatMap(CrossScreenStitch.pixelScale(of:)) ?? screen.backingScaleFactor
-        let colorSpace = screenshot?.backingCGImage?.colorSpace
+        let colorSpace = screenshot?.backingCGImage?.rgbaContextColorSpace
             ?? CGColorSpace(name: CGColorSpace.sRGB)!
         let selection = pixelSnappedSelectionRect.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
         let screens = ([self] + others).compactMap { controller in

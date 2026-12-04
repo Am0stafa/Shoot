@@ -32,3 +32,15 @@ extension NSImage {
         return best ?? cgImage(forProposedRect: nil, context: nil, hints: nil)
     }
 }
+
+extension CGImage {
+    /// The space to redraw these pixels in with an 8-bit RGBA bitmap context:
+    /// their own when it is RGB, otherwise sRGB. Core Graphics has no RGBA
+    /// bitmap format in a gray, CMYK, indexed or Lab space, so a context in
+    /// the image's own space would be nil, and a grayscale PNG opened in the
+    /// editor could not be exported, flipped or grown.
+    nonisolated var rgbaContextColorSpace: CGColorSpace {
+        if let space = colorSpace, space.model == .rgb { return space }
+        return CGColorSpace(name: CGColorSpace.sRGB)!
+    }
+}

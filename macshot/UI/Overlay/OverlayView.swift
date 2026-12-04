@@ -3823,16 +3823,11 @@ class OverlayView: NSView {
             let cgImage = original.backingCGImage
         else { return }
 
-        // Save state for undo
-        let prevImage = original.copy() as! NSImage
-        undoStack.append(.imageTransform(previousImage: prevImage, previousSnappedWindowImage: nil,
-                                         annotationSnapshots: annotations.map { ($0, $0.clone()) }))
-        redoStack.removeAll()
-
         let w = cgImage.width
         let h = cgImage.height
-        // Preserve the source image's color space so colors stay correct.
-        let cs = cgImage.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        // Preserve the source image's color space so colors stay correct
+        // (sRGB for a gray or CMYK file, which has no RGBA context).
+        let cs = cgImage.rgbaContextColorSpace
         let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         guard
             let ctx = CGContext(
@@ -3845,6 +3840,13 @@ class OverlayView: NSView {
         ctx.scaleBy(x: -1, y: 1)
         ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
         guard let flipped = ctx.makeImage() else { return }
+
+        // Save state for undo, only once the flip exists: a failed one must
+        // not leave a step that changes nothing and clears redo.
+        let prevImage = original.copy() as! NSImage
+        undoStack.append(.imageTransform(previousImage: prevImage, previousSnappedWindowImage: nil,
+                                         annotationSnapshots: annotations.map { ($0, $0.clone()) }))
+        redoStack.removeAll()
 
         screenshotImage = NSImage(cgImage: flipped, size: original.size)
 
@@ -3880,14 +3882,9 @@ class OverlayView: NSView {
             let cgImage = original.backingCGImage
         else { return }
 
-        let prevImage = original.copy() as! NSImage
-        undoStack.append(.imageTransform(previousImage: prevImage, previousSnappedWindowImage: nil,
-                                         annotationSnapshots: annotations.map { ($0, $0.clone()) }))
-        redoStack.removeAll()
-
         let w = cgImage.width
         let h = cgImage.height
-        let cs = cgImage.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        let cs = cgImage.rgbaContextColorSpace
         let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         guard
             let ctx = CGContext(
@@ -3900,6 +3897,11 @@ class OverlayView: NSView {
         ctx.scaleBy(x: 1, y: -1)
         ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
         guard let flipped = ctx.makeImage() else { return }
+
+        let prevImage = original.copy() as! NSImage
+        undoStack.append(.imageTransform(previousImage: prevImage, previousSnappedWindowImage: nil,
+                                         annotationSnapshots: annotations.map { ($0, $0.clone()) }))
+        redoStack.removeAll()
 
         screenshotImage = NSImage(cgImage: flipped, size: original.size)
 
@@ -4028,7 +4030,7 @@ class OverlayView: NSView {
         let newPtH = CGFloat(newPxH) / scale
         let targetRect = NSRect(x: pxMinX / scale, y: pxMinY / scale, width: newPtW, height: newPtH)
 
-        let cs = oldCG.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        let cs = oldCG.rgbaContextColorSpace
         guard let ctx = CGContext(
             data: nil, width: newPxW, height: newPxH,
             bitsPerComponent: 8, bytesPerRow: 0, space: cs,
@@ -10649,15 +10651,10 @@ class OverlayView: NSView {
         }
 
         // Use the source image's color space to avoid expensive color conversion on render.
-        // Fall back to sRGB if unavailable.
-        let cs: CGColorSpace
-        if let screenshot = captureSourceImage ?? screenshotImage,
-           let cg = screenshot.backingCGImage,
-           let srcCS = cg.colorSpace {
-            cs = srcCS
-        } else {
-            cs = CGColorSpace(name: CGColorSpace.sRGB)!
-        }
+        // Fall back to sRGB if unavailable, or if it has no RGBA format (a
+        // grayscale or CMYK file in the editor: the context would be nil).
+        let cs = (captureSourceImage ?? screenshotImage)?.backingCGImage?.rgbaContextColorSpace
+            ?? CGColorSpace(name: CGColorSpace.sRGB)!
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
         guard
             let cgCtx = CGContext(

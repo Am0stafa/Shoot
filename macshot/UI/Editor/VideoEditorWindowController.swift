@@ -963,13 +963,22 @@ extension VideoEditorWindowController {
             return "timeline \(timeline.probeFollowDescription) t=\(String(format: "%.2f", playback.currentSourceTime)) "
                 + "playing=\(playback.isPlaying) items=\(playback.itemGeneration)"
         case "scroll":
-            // scroll <points>: a sideways scroll-wheel event over the timeline,
-            // the way a mouse or trackpad delivers one (positive moves later).
+            // scroll <points>: a sideways live scroll of the timeline, the way a
+            // trackpad gesture or a scroller drag delivers one (positive moves later).
+            let clip = timelineScroll.contentView
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: timelineScroll)
+            clip.scroll(to: NSPoint(x: clip.bounds.minX + CGFloat(number(0)), y: clip.bounds.minY))
+            timelineScroll.reflectScrolledClipView(clip)
+            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: timelineScroll)
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: timelineScroll)
+            return "scroll \(timeline.probeFollowDescription)"
+        case "wheel":
+            // wheel <points>: a sideways scroll-wheel event handed to the timeline.
             guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0,
                                    wheel2: -Int32(number(0)), wheel3: 0),
                   let event = NSEvent(cgEvent: cg) else { return "no scroll event" }
             timeline.scrollWheel(with: event)
-            return "scroll \(timeline.probeFollowDescription)"
+            return "wheel \(timeline.probeFollowDescription)"
         case "export":
             var settings = exportSettings
             settings.format = args.first == "gif" ? .gif : .mp4

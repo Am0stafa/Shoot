@@ -4877,8 +4877,10 @@ class OverlayView: NSView {
     /// Crop the screenshot to `viewRect` (view-space, within selectionRect),
     /// translate all annotations accordingly, and reset zoom.
     private func commitCrop(viewRect: NSRect) {
+        // The image's own pixels: AppKit's screen-matched copy of a 300 dpi
+        // file is smaller, and cropping it would keep the smaller copy.
         guard let originalImage = screenshotImage,
-            let cgOriginal = originalImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            let cgOriginal = originalImage.backingCGImage
         else { return }
 
         // viewRect is already in canvas space (cropDragRect uses canvas coords).
@@ -4887,7 +4889,6 @@ class OverlayView: NSView {
         // Map canvas rect → CGImage pixel rect.
         // CGImage uses top-left origin; canvas uses bottom-left.
         let pointsW = originalImage.size.width
-        let pointsH = originalImage.size.height
         let pixScale = CGFloat(cgOriginal.width) / pointsW
 
         let normX = (canvasRect.minX - selectionRect.minX) / selectionRect.width
@@ -4895,16 +4896,18 @@ class OverlayView: NSView {
         let normW = canvasRect.width / selectionRect.width
         let normH = canvasRect.height / selectionRect.height
 
+        // Crop along pixel edges. A drag ends between pixels; cropping takes
+        // whole ones, so annotations moved by the drag's fractional corner
+        // ended up to a pixel off the content they were drawn on.
         let cgW = CGFloat(cgOriginal.width)
         let cgH = CGFloat(cgOriginal.height)
-        let cgPixelRect = CGRect(
-            x: max(0, normX * cgW),
-            y: max(0, (1.0 - normY - normH) * cgH),  // flip Y for CGImage top-left origin
-            width: min(normW * cgW, cgW - max(0, normX * cgW)),
-            height: min(normH * cgH, cgH - max(0, (1.0 - normY - normH) * cgH))
-        )
+        let left = max(0, (normX * cgW).rounded())
+        let right = min(cgW, ((normX + normW) * cgW).rounded())
+        let top = max(0, ((1.0 - normY - normH) * cgH).rounded())  // flip Y for CGImage top-left origin
+        let bottom = min(cgH, ((1.0 - normY) * cgH).rounded())
+        let cgPixelRect = CGRect(x: left, y: top, width: right - left, height: bottom - top)
 
-        guard cgPixelRect.width > 0, cgPixelRect.height > 0,
+        guard cgPixelRect.width >= 1, cgPixelRect.height >= 1,
             let croppedCG = cgOriginal.cropping(to: cgPixelRect)
         else { return }
 
@@ -4914,8 +4917,9 @@ class OverlayView: NSView {
                                          annotationSnapshots: annotations.map { ($0, $0.clone()) }))
         redoStack.removeAll()
 
-        let dx = selectionRect.minX - canvasRect.minX
-        let dy = selectionRect.minY - canvasRect.minY
+        // Move everything by the corner of the pixels kept.
+        let dx = -left / cgW * selectionRect.width
+        let dy = -(cgH - bottom) / cgH * selectionRect.height
         translateAnnotationsWithCanvas(dx: dx, dy: dy)
 
         // Set NSImage size in points (not pixels) to preserve Retina scale

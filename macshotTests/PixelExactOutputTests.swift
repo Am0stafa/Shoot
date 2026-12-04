@@ -260,6 +260,61 @@ final class PixelExactOutputTests: XCTestCase {
         XCTAssertEqual(grid.rgba(0, 0)[3], 0, "the new column is empty")
     }
 
+    // MARK: - Editor crop
+
+    private func dragCrop(in editor: EditorView, from start: NSPoint, to end: NSPoint) {
+        func mouse(_ type: NSEvent.EventType, _ point: NSPoint) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                               timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
+                               context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        editor.currentTool = .crop
+        editor.mouseDown(with: mouse(.leftMouseDown, start))
+        editor.mouseDragged(with: mouse(.leftMouseDragged, end))
+        editor.mouseUp(with: mouse(.leftMouseUp, end))
+    }
+
+    private let cropSettings: [String: Any?] = ["lastUsedTool": nil, "doubleClickToCopy": false]
+
+    /// A crop drag ends between pixels. The crop keeps whole pixels, and the
+    /// annotations used to move by the drag's fractional corner instead, up
+    /// to a pixel off the content they were drawn on.
+    func testACropKeepsWholePixelsAndTheAnnotationsOnThem() throws {
+        try withDefaults(cropSettings) {
+            let editor = makeEditor(showing: NSImage(cgImage: Checkerboard.cgImage(width: 240, height: 180),
+                                                     size: NSSize(width: 120, height: 90)))
+            let arrow = Annotation(tool: .arrow, startPoint: NSPoint(x: 20.5, y: 30.5), endPoint: NSPoint(x: 50, y: 40),
+                                   color: .red, strokeWidth: 3)
+            editor.annotations = [arrow]
+
+            dragCrop(in: editor, from: NSPoint(x: 10.3, y: 7.7), to: NSPoint(x: 60.9, y: 47.9))
+
+            let image = try XCTUnwrap(editor.screenshotImage)
+            let grid = try PixelGrid(image)
+            XCTAssertEqual(grid.width, 101, "20.6 to 121.8 px: whole pixels 21 to 122")
+            XCTAssertEqual(grid.height, 81, "84.2 to 164.6 px from the top: whole pixels 84 to 165")
+            XCTAssertEqual(image.size, NSSize(width: 50.5, height: 40.5), "the crop keeps its 2x pixel scale")
+            try grid.assertCheckerboard(originX: 21, originY: 84)
+            XCTAssertEqual(arrow.startPoint, NSPoint(x: 10, y: 23), "moved by the whole pixels cropped away")
+            XCTAssertEqual(arrow.endPoint, NSPoint(x: 39.5, y: 32.5))
+        }
+    }
+
+    /// Cropping a 300 dpi file used to keep AppKit's smaller screen-matched
+    /// copy of it, for good.
+    func testACropKeepsEveryPixelOfAHighDpiFile() throws {
+        try withDefaults(cropSettings) {
+            let editor = makeEditor(showing: try highDpiFile(pixels: 404, height: 60))  // 96.96 x 14.4 pt
+            dragCrop(in: editor, from: NSPoint(x: 10, y: 2), to: NSPoint(x: 50, y: 12))
+            let image = try XCTUnwrap(editor.screenshotImage)
+            let grid = try PixelGrid(image)
+            XCTAssertEqual(grid.width, 166, "10 to 50 pt at 300 dpi: pixels 42 to 208")
+            XCTAssertEqual(grid.height, 42, "pixels 10 to 52 from the top")
+            XCTAssertEqual(CGFloat(grid.width) / image.size.width, 404 / 96.96, accuracy: 1e-9, "still 300 dpi")
+            try grid.assertCheckerboard(originX: 42, originY: 10)
+        }
+    }
+
     // MARK: - Cross-screen selections
 
     func testAStitchedSelectionIsExactOnTheDisplayItStartedOn() throws {

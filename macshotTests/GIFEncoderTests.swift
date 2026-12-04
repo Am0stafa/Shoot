@@ -146,6 +146,20 @@ final class GIFEncoderTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: output), original)
     }
 
+    func testQueuedWriteFailureDuringFinishRemovesPartialOutput() throws {
+        let encoder = try GIFEncoder(url: output, writeData: { file, data in
+            guard data.starts(with: "GIF89a".utf8) else { throw CocoaError(.fileWriteOutOfSpace) }
+            try file.write(contentsOf: data)
+        })
+        for index in 0..<3 {
+            try encoder.addFrame(GIFTestMedia.pixels(color: index), at: time(Double(index) / 10))
+        }
+        XCTAssertThrowsError(try encoder.finish(at: time(0.3))) { error in
+            XCTAssertEqual((error as NSError).code, CocoaError.fileWriteOutOfSpace.rawValue)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+    }
+
     func testWriteFailureIsThrownAndPartialFileIsRemoved() throws {
         let encoder = try GIFEncoder(url: output, writeData: { _, _ in throw CocoaError(.fileWriteOutOfSpace) })
         XCTAssertThrowsError(try encoder.addFrame(GIFTestMedia.pixels(color: 0), at: .zero)) { error in

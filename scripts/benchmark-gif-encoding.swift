@@ -45,15 +45,23 @@ struct GIFEncodingBenchmark {
         #endif
         var samples: [[String: UInt64]] = [["frame": 0, "residentBytes": residentBytes()]]
         let start = ProcessInfo.processInfo.systemUptime
+        // Time the producer spends inside the encoder, including the final drain.
+        // Use total elapsed time to compare throughput when encoding overlaps fixture generation.
+        var encoderSeconds = 0.0
         for index in 0..<frames {
             try autoreleasepool { () throws -> Void in
                 if changing || index == 0 {
                     CVPixelBufferLockBaseAddress(pixels, [])
                     let base = CVPixelBufferGetBaseAddress(pixels)!.assumingMemoryBound(to: UInt8.self)
-                    for y in 0..<height {
-                        for x in 0..<width {
-                            let offset = y * CVPixelBufferGetBytesPerRow(pixels) + x * 4
-                            let phase = pattern == "changing" ? index : 0
+                    let stride = CVPixelBufferGetBytesPerRow(pixels)
+                    let phase = pattern == "changing" ? index : 0
+                    let previousCursor = (max(0, index - 1) * 3) % max(1, width - 16)
+                    let eraseCursor = index > 0 && pattern == "cursor"
+                    let rows = eraseCursor ? (height / 2)..<min(height, height / 2 + 16) : 0..<height
+                    let columns = eraseCursor ? previousCursor..<min(width, previousCursor + 16) : 0..<width
+                    for y in rows {
+                        for x in columns {
+                            let offset = y * stride + x * 4
                             base[offset] = UInt8(truncatingIfNeeded: x ^ y ^ phase)
                             base[offset + 1] = UInt8(truncatingIfNeeded: y + phase)
                             base[offset + 2] = UInt8(truncatingIfNeeded: x + phase)
@@ -64,18 +72,20 @@ struct GIFEncodingBenchmark {
                         let left = (index * 3) % max(1, width - 16)
                         for y in (height / 2)..<min(height, height / 2 + 16) {
                             for x in left..<min(width, left + 16) {
-                                let offset = y * CVPixelBufferGetBytesPerRow(pixels) + x * 4
+                                let offset = y * stride + x * 4
                                 base[offset] = 0; base[offset + 1] = 0; base[offset + 2] = 255
                             }
                         }
                     }
                     CVPixelBufferUnlockBaseAddress(pixels, [])
                 }
+                let encodeStart = ProcessInfo.processInfo.systemUptime
                 #if BASELINE
                 encoder.addFrame(pixels)
                 #else
                 try encoder.addFrame(pixels, at: CMTime(value: Int64(index), timescale: 30))
                 #endif
+                encoderSeconds += ProcessInfo.processInfo.systemUptime - encodeStart
             }
             if (index + 1).isMultiple(of: 30) || index == frames - 1 {
                 samples.append(["frame": UInt64(index + 1), "residentBytes": residentBytes()])
@@ -90,9 +100,11 @@ struct GIFEncodingBenchmark {
         let elapsed = ProcessInfo.processInfo.systemUptime - start
         if args.count > 4 { try FileManager.default.copyItem(at: url, to: URL(fileURLWithPath: args[4])) }
         let bytes = try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64 ?? 0
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
         let result: [String: Any] = ["frames": frames, "width": width, "height": height,
-            "pattern": pattern, "seconds": elapsed, "finalizeSeconds": elapsed - (beforeFinish - start),
-            "fileBytes": bytes, "residentSamples": samples]
+            "pattern": pattern, "seconds": elapsed, "encoderSeconds": encoderSeconds + elapsed - (beforeFinish - start), "finalizeSeconds": elapsed - (beforeFinish - start),
+            "fileBytes": bytes, "residentSamples": samples, "peakResidentBytes": usage.ru_maxrss]
         let json = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys, .prettyPrinted])
         print(String(decoding: json, as: UTF8.self))
     }

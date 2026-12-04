@@ -280,7 +280,7 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 ### Coordinate Systems
 - **Overlay:** View coordinates = screen frame, bottom-left origin (AppKit)
 - **Editor:** EditorView inside NSScrollView — `isInsideScrollView` makes all transforms identity. NSScrollView handles zoom/pan/centering.
-- **ScreenCaptureKit:** Top-left origin, needs conversion from AppKit bottom-left for recording crop rects (`RecordingEngine.cropRect`). An area take records `RecordingConfiguration.capturedRect`: the selection snapped to whole pixels with even sides, so the crop equals the encoded size and nothing is resampled. `beginRecording` snaps once up front, so the border, overlays, camera placement and pointer data all use that rect; snapping is idempotent.
+- **ScreenCaptureKit:** Top-left origin, needs conversion from AppKit bottom-left for recording crop rects (`RecordingEngine.cropRect`). An area take records `RecordingConfiguration.capturedRect`: the selection snapped to whole pixels with even sides, so the crop equals the encoded size and nothing is resampled. `beginRecording` snaps once up front, so the border, HUD, overlays, camera placement and pointer data all use that rect (a reused webcam setup preview, set up for the selection, is refitted with `WebcamOverlay.setRecordingRect`); snapping is idempotent.
 - **Annotation coords:** Always relative to the overlay/editor view — shifted when transferring between overlay and editor
 
 ### Persistence (UserDefaults)

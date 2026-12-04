@@ -3113,10 +3113,11 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                                  onStopOverride: String?,
                                  existingWebcam: WebcamOverlay? = nil,
                                  hideHUD: Bool = false) {
-        // The border, overlays, camera placement and the take all use the
-        // exact area the video holds: whole pixels with even sides.
+        // The border, overlays, HUD, camera placement and the take all use
+        // the exact area the video holds: whole pixels with even sides.
         let rect = RecordingConfiguration.capturedRect(for: rect, displayBounds: screen.frame,
                                                        backingScale: screen.backingScaleFactor) ?? rect
+        recordingScreenRect = rect
         let engine = RecordingEngine()
         let output = pendingRecordingOutput
         pendingRecordingOutput = RecordingOutput()
@@ -3229,7 +3230,9 @@ extension AppDelegate: OverlayWindowControllerDelegate {
            AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
             if let existing = existingWebcam {
                 // Reuse the live preview; it stays movable and resizable
-                // inside the recorded area while recording (#425).
+                // inside the recorded area while recording (#425). It was
+                // set up for the selection, before snapping.
+                existing.setRecordingRect(rect)
                 existing.setDraggable(true)
                 existing.orderFrontRegardless()
                 webcamOverlay = existing

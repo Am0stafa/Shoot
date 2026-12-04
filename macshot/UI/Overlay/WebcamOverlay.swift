@@ -125,6 +125,17 @@ class WebcamOverlay: NSPanel {
         applyBubbleFrame(frame, notify: false)
     }
 
+    /// Keeps the bubble inside `recordingRect` from now on and refits it
+    /// there (`WebcamPlacement.refitted`). A take snaps its area to whole
+    /// pixels, so the setup preview it reuses moves to the area the video
+    /// holds.
+    func setRecordingRect(_ recordingRect: NSRect) {
+        guard recordingRect != constraintRect else { return }
+        let refitted = WebcamPlacement.refitted(frame, from: constraintRect, to: recordingRect)
+        constraintRect = recordingRect
+        if refitted != frame { applyBubbleFrame(refitted) } else { layoutResizeHandle() }
+    }
+
     /// Applies a new square frame and keeps mask, preview, handle and shadow in step.
     private func applyBubbleFrame(_ frame: NSRect, notify: Bool = true) {
         currentSize = frame.width

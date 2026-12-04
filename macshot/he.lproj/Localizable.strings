@@ -933,3 +933,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "ההקלטה הסתיימה עם בעיה: %@";
+"Recovered an unfinished recording from %@." = "שוחזרה הקלטה שלא הושלמה מ-%@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "שוחזרו הקלטות שלא הושלמו: %d. החדשה ביותר היא מ-%@.";

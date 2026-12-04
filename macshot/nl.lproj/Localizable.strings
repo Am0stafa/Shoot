@@ -931,3 +931,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "Opname voltooid met een probleem: %@";
+"Recovered an unfinished recording from %@." = "Een onvoltooide opname van %@ is hersteld.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Onvoltooide opnamen hersteld: %d. De nieuwste is van %@.";

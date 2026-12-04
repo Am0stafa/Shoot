@@ -931,3 +931,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "录制已完成，但出现问题: %@";
+"Recovered an unfinished recording from %@." = "已恢复一段未完成的录制（%@）。";
+"Recovered %d unfinished recordings. The newest is from %@." = "已恢复 %d 段未完成的录制。最新的一段来自 %@。";

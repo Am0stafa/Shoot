@@ -929,3 +929,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "Quay màn hình đã hoàn tất nhưng có sự cố: %@";
+"Recovered an unfinished recording from %@." = "Đã khôi phục một bản ghi chưa hoàn tất từ %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Đã khôi phục bản ghi chưa hoàn tất: %d. Bản mới nhất từ %@.";

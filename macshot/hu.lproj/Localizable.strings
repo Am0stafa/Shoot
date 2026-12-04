@@ -931,3 +931,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "A felvétel egy problémával fejeződött be: %@";
+"Recovered an unfinished recording from %@." = "Egy befejezetlen felvétel helyreállítva (%@).";
+"Recovered %d unfinished recordings. The newest is from %@." = "Helyreállított befejezetlen felvételek: %d. A legújabb: %@.";

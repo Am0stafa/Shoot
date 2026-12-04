@@ -930,3 +930,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "Recording finished with a problem: %@";
+"Recovered an unfinished recording from %@." = "Recovered an unfinished recording from %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Recovered %d unfinished recordings. The newest is from %@.";

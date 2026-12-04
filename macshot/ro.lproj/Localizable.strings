@@ -931,3 +931,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "Înregistrarea s-a încheiat cu o problemă: %@";
+"Recovered an unfinished recording from %@." = "A fost recuperată o înregistrare neterminată din %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Înregistrări neterminate recuperate: %d. Cea mai recentă este din %@.";

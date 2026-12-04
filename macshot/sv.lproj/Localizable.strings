@@ -927,3 +927,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "Inspelningen slutfördes med ett problem: %@";
+"Recovered an unfinished recording from %@." = "En oavslutad inspelning från %@ återställdes.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Oavslutade inspelningar återställdes: %d. Den senaste är från %@.";

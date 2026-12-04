@@ -933,3 +933,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "La gravació ha acabat amb un problema: %@";
+"Recovered an unfinished recording from %@." = "S'ha recuperat una gravació inacabada del %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "S'han recuperat gravacions inacabades: %d. La més recent és del %@.";

@@ -929,3 +929,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "Perekaman selesai dengan masalah: %@";
+"Recovered an unfinished recording from %@." = "Rekaman yang belum selesai dari %@ telah dipulihkan.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Rekaman belum selesai yang dipulihkan: %d. Yang terbaru dari %@.";

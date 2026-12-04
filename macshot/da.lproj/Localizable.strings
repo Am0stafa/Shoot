@@ -927,3 +927,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "Optagelsen blev afsluttet med et problem: %@";
+"Recovered an unfinished recording from %@." = "En ufærdig optagelse fra %@ blev gendannet.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Ufærdige optagelser gendannet: %d. Den nyeste er fra %@.";

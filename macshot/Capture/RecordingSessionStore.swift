@@ -77,4 +77,44 @@ struct RecordingSessionStore: Sendable {
         // check above stays where it is.
         _ = directoryURL.withUnsafeFileSystemRepresentation { path in path.map { rmdir($0) } }
     }
+
+    // MARK: - Reading a session folder
+
+    /// What a session folder's manifest says, read leniently: missing or
+    /// unexpected fields leave the rest usable.
+    nonisolated struct Manifest: Equatable, Sendable {
+        var status: String
+        var filename: String?
+        var createdAt: Date?
+
+        /// The take's movie, if the manifest names a plain file in `directory`.
+        func mediaURL(in directory: URL) -> URL? {
+            guard let filename, !filename.isEmpty, filename != ".", filename != "..",
+                  !filename.contains("/"), !filename.contains("\0") else { return nil }
+            return directory.appendingPathComponent(filename, isDirectory: false)
+        }
+    }
+
+    nonisolated static func manifest(in directory: URL) -> Manifest? {
+        guard let data = try? Data(contentsOf: directory.appendingPathComponent(manifestFilename)),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let status = plist["status"] as? String else { return nil }
+        return Manifest(status: status, filename: plist["filename"] as? String,
+                        createdAt: plist["createdAt"] as? Date)
+    }
+
+    /// Rewrites only the status (and an explanatory note) of an existing
+    /// session's manifest. Every other field, including ones written by a
+    /// newer version, is kept as it was.
+    nonisolated static func setStatus(_ status: String, note: String?, in directory: URL) throws {
+        let url = directory.appendingPathComponent(manifestFilename)
+        let data = try Data(contentsOf: url)
+        guard var plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
+            throw CocoaError(.propertyListReadCorrupt)
+        }
+        plist["status"] = status
+        if let note { plist["error"] = note }
+        let updated = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try updated.write(to: url, options: .atomic)
+    }
 }

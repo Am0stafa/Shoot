@@ -933,3 +933,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "रिकॉर्डिंग एक समस्या के साथ समाप्त हुई: %@";
+"Recovered an unfinished recording from %@." = "%@ की एक अधूरी रिकॉर्डिंग पुनर्प्राप्त की गई।";
+"Recovered %d unfinished recordings. The newest is from %@." = "पुनर्प्राप्त अधूरी रिकॉर्डिंग: %d। सबसे नई %@ की है।";

@@ -931,3 +931,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "Snimanje je završeno s problemom: %@";
+"Recovered an unfinished recording from %@." = "Vraćena je nedovršena snimka od %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Vraćene nedovršene snimke: %d. Najnovija je od %@.";

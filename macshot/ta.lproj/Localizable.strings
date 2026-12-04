@@ -933,3 +933,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "பதிவு ஒரு சிக்கலுடன் முடிந்தது: %@";
+"Recovered an unfinished recording from %@." = "%@ அன்று தொடங்கிய முடிக்கப்படாத பதிவு மீட்டெடுக்கப்பட்டது.";
+"Recovered %d unfinished recordings. The newest is from %@." = "மீட்டெடுக்கப்பட்ட முடிக்கப்படாத பதிவுகள்: %d. சமீபத்தியது %@ அன்று தொடங்கியது.";

@@ -255,6 +255,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// `.userInitiated` creates a `PreventUserIdleSystemSleep` assertion and
     /// keeps Macs awake indefinitely.
     private var appNapAssertion: NSObjectProtocol?
+    /// Takes started before this are left by an earlier run of the app.
+    private let launchDate = Date()
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         // Prevent multiple instances — if already running, activate the existing one and quit
@@ -377,6 +379,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 self.showOnboarding()
             }
         }
+
+        // Offer, once, any take a crash, force quit or power loss cut short.
+        RecoveredRecordingsNotice.offer(createdBefore: launchDate, afterExitOf: otherPIDs)
 
         // Replay requests on the next run-loop turn so AppKit has completely
         // finished its launch lifecycle before an action presents UI or starts

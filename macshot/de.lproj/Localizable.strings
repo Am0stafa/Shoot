@@ -931,3 +931,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "Aufzeichnung mit einem Problem beendet: %@";
+"Recovered an unfinished recording from %@." = "Eine unvollständige Aufnahme vom %@ wurde wiederhergestellt.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Unvollständige Aufnahmen wiederhergestellt: %d. Die neueste ist vom %@.";

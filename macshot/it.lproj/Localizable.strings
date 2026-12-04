@@ -912,3 +912,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "Registrazione terminata con un problema: %@";
+"Recovered an unfinished recording from %@." = "Recuperata una registrazione incompleta del %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Registrazioni incomplete recuperate: %d. La più recente è del %@.";

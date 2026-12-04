@@ -931,3 +931,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "녹화가 완료되었지만 문제가 있습니다: %@";
+"Recovered an unfinished recording from %@." = "%@의 완료되지 않은 녹화를 복구했습니다.";
+"Recovered %d unfinished recordings. The newest is from %@." = "완료되지 않은 녹화를 복구했습니다: %d개. 가장 최근 녹화는 %@의 것입니다.";

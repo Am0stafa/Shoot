@@ -931,3 +931,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "Nahrávanie sa skončilo s problémom: %@";
+"Recovered an unfinished recording from %@." = "Obnovila sa nedokončená nahrávka z %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Obnovené nedokončené nahrávky: %d. Najnovšia je z %@.";

@@ -52,6 +52,48 @@ final class RecordingSessionStoreTests: XCTestCase {
         }
     }
 
+    func testManifestsReadLenientlyAndAStatusChangeKeepsEveryOtherField() throws {
+        let session = try RecordingSessionStore(filename: "Take", root: root)
+        let url = session.directoryURL.appendingPathComponent(RecordingSessionStore.manifestFilename)
+        var plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any])
+        plist["addedByANewerVersion"] = ["kept": true]
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: url)
+
+        let manifest = try XCTUnwrap(RecordingSessionStore.manifest(in: session.directoryURL))
+        XCTAssertEqual(manifest.status, "recording")
+        XCTAssertEqual(manifest.filename, "Take.mp4")
+        XCTAssertNotNil(manifest.createdAt)
+        XCTAssertEqual(manifest.mediaURL(in: session.directoryURL), session.mediaURL)
+
+        try RecordingSessionStore.setStatus("interrupted", note: "cut off", in: session.directoryURL)
+        let updated = try XCTUnwrap(PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any])
+        XCTAssertEqual(updated["status"] as? String, "interrupted")
+        XCTAssertEqual(updated["error"] as? String, "cut off")
+        XCTAssertEqual(updated["filename"] as? String, "Take.mp4")
+        XCTAssertEqual(updated["version"] as? Int, 1)
+        XCTAssertEqual(updated["createdAt"] as? Date, manifest.createdAt)
+        XCTAssertEqual((updated["addedByANewerVersion"] as? [String: Bool])?["kept"], true)
+
+        // Wrong or missing fields leave the rest readable.
+        try PropertyListSerialization.data(fromPropertyList: ["status": "recording", "createdAt": "yesterday", "filename": 7],
+                                           format: .xml, options: 0).write(to: url)
+        XCTAssertEqual(RecordingSessionStore.manifest(in: session.directoryURL),
+                       RecordingSessionStore.Manifest(status: "recording", filename: nil, createdAt: nil))
+        try Data("not a property list".utf8).write(to: url)
+        XCTAssertNil(RecordingSessionStore.manifest(in: session.directoryURL))
+        XCTAssertThrowsError(try RecordingSessionStore.setStatus("interrupted", note: nil, in: session.directoryURL))
+    }
+
+    func testAManifestNeverNamesAMovieOutsideItsFolder() {
+        let folder = root.appendingPathComponent("session", isDirectory: true)
+        for name in ["", ".", "..", "../take.mp4", "nested/take.mp4", "/tmp/take.mp4", "take\0.mp4"] {
+            XCTAssertNil(RecordingSessionStore.Manifest(status: "recording", filename: name, createdAt: nil).mediaURL(in: folder), name)
+        }
+        XCTAssertNil(RecordingSessionStore.Manifest(status: "recording", filename: nil, createdAt: nil).mediaURL(in: folder))
+        XCTAssertEqual(RecordingSessionStore.Manifest(status: "recording", filename: "Take 1.mp4", createdAt: nil).mediaURL(in: folder),
+                       folder.appendingPathComponent("Take 1.mp4"))
+    }
+
     /// The failure toast points at the recording library only when the
     /// take's movie is actually there.
     func testTheLibraryIsMentionedOnlyWhenTheMovieExists() throws {

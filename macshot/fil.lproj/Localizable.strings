@@ -931,3 +931,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "Natapos ang pag-record nang may problema: %@";
+"Recovered an unfinished recording from %@." = "Na-recover ang isang hindi natapos na recording mula %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Mga na-recover na hindi natapos na recording: %d. Ang pinakabago ay mula %@.";

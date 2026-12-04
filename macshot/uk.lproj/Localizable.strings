@@ -931,3 +931,5 @@
 
 /* recording-durability */
 "Recording finished with a problem: %@" = "Запис завершено з проблемою: %@";
+"Recovered an unfinished recording from %@." = "Відновлено незавершений запис від %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Відновлено незавершених записів: %d. Найновіший — від %@.";

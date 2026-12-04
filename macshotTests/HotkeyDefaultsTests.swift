@@ -127,7 +127,8 @@ final class HotkeyDefaultsTests: XCTestCase {
 
     func testANewDefaultNeverTakesAChordTheUserGaveAnotherSlot() {
         // Someone bound Scroll Capture to ⌃⇧⌘S before Quick Capture's default
-        // moved there. Their shortcut stays; Quick Capture shows "None".
+        // moved there. Their shortcut stays, and Quick Capture keeps the ⇧⌘S
+        // it had before the update rather than ending up with none.
         withCleanHotkeys {
             HotkeyManager.saveHotkey(for: .scrollCapture, keyCode: UInt32(kVK_ANSI_S), modifiers: Self.controlShiftCommand)
             XCTAssertTrue(HotkeyManager.hasChosenHotkey(for: .scrollCapture))
@@ -139,8 +140,66 @@ final class HotkeyDefaultsTests: XCTestCase {
             XCTAssertEqual(scroll.keyCode, UInt32(kVK_ANSI_S), "the chord the user chose is kept")
             XCTAssertEqual(scroll.modifiers, Self.controlShiftCommand)
             let quick = HotkeyManager.readHotkey(for: .quickCapture)
-            XCTAssertEqual(quick.keyCode, 0, "the default that collides with it is cleared")
-            XCTAssertEqual(quick.modifiers, 0)
+            XCTAssertEqual(quick.keyCode, UInt32(kVK_ANSI_S), "the colliding default falls back to its old chord")
+            XCTAssertEqual(quick.modifiers, Self.commandShift)
+            XCTAssertTrue(HotkeyManager.hasChosenHotkey(for: .quickCapture), "stored, so it stays put on later launches")
+
+            HotkeyManager.resolveDuplicateHotkeys()
+            XCTAssertEqual(HotkeyManager.readHotkey(for: .quickCapture).modifiers, Self.commandShift, "settled")
+            XCTAssertEqual(HotkeyManager.readHotkey(for: .scrollCapture).modifiers, Self.controlShiftCommand)
+        }
+    }
+
+    func testRecordAreaKeepsItsOldShortcutNextToARecordScreenOnTheNewOne() {
+        // The natural pairing before the update: Record Area on its default
+        // ⇧⌘R, Record Screen set to ⌃⇧⌘R. Neither may lose its shortcut.
+        withCleanHotkeys {
+            HotkeyManager.saveHotkey(for: .recordScreen, keyCode: UInt32(kVK_ANSI_R), modifiers: Self.controlShiftCommand)
+            HotkeyManager.resolveDuplicateHotkeys()
+
+            XCTAssertEqual(HotkeyManager.displayString(for: .recordArea), HotkeyManager.modifierString(from: Self.commandShift)
+                + HotkeyManager.keyString(from: UInt32(kVK_ANSI_R)))
+            XCTAssertEqual(HotkeyManager.readHotkey(for: .recordScreen).modifiers, Self.controlShiftCommand)
+            XCTAssertFalse(UserDefaults.standard.bool(forKey: Slot.recordArea.disabledKey))
+        }
+    }
+
+    func testADefaultWhoseOldChordIsTakenTooShowsNone() {
+        withCleanHotkeys {
+            HotkeyManager.saveHotkey(for: .recordScreen, keyCode: UInt32(kVK_ANSI_R), modifiers: Self.controlShiftCommand)
+            HotkeyManager.saveHotkey(for: .scrollCapture, keyCode: UInt32(kVK_ANSI_R), modifiers: Self.commandShift)
+            HotkeyManager.resolveDuplicateHotkeys()
+
+            XCTAssertEqual(HotkeyManager.displayString(for: .recordArea), L("None"), "both of its chords are the user's")
+            XCTAssertEqual(HotkeyManager.readHotkey(for: .recordScreen).modifiers, Self.controlShiftCommand)
+            XCTAssertEqual(HotkeyManager.readHotkey(for: .scrollCapture).modifiers, Self.commandShift)
+        }
+    }
+
+    func testCaptureAreaHasNoOlderChordToFallBackTo() {
+        // Its default never moved, so a chosen ⇧⌘X elsewhere still wins.
+        XCTAssertNil(Slot.captureArea.previousDefaultModifiers)
+        withCleanHotkeys {
+            HotkeyManager.saveHotkey(for: .scrollCapture, keyCode: UInt32(kVK_ANSI_X), modifiers: Self.commandShift)
+            HotkeyManager.resolveDuplicateHotkeys()
+            XCTAssertEqual(HotkeyManager.displayString(for: .captureArea), L("None"))
+        }
+    }
+
+    func testOnlyTheMovedDefaultsHaveAnOlderChord() {
+        let moved: Set<Slot> = [.captureFullScreen, .recordArea, .historyOverlay, .captureOCR, .quickCapture]
+        for slot in Slot.allCases {
+            guard let previous = slot.previousDefaultModifiers else {
+                XCTAssertFalse(moved.contains(slot), "\(slot)'s default moved, so it needs its old chord")
+                continue
+            }
+            XCTAssertTrue(moved.contains(slot), "\(slot)'s default never moved")
+            XCTAssertEqual(previous, Self.commandShift, "the defaults before #115 were all ⇧⌘")
+            XCTAssertNotEqual(previous, slot.defaultModifiers)
+            for other in Slot.allCases where other.defaultKeyCode != 0 {
+                XCTAssertFalse(other.defaultKeyCode == slot.defaultKeyCode && other.defaultModifiers == previous,
+                               "\(slot)'s old chord is \(other)'s default")
+            }
         }
     }
 

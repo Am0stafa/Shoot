@@ -114,6 +114,18 @@ class HotkeyManager {
             default: return UInt32(controlKey | shiftKey | cmdKey)
             }
         }
+
+        /// The ⇧⌘ default a slot had before its default moved to ⌃⇧⌘ (#115).
+        /// When the user had already given the new default to another slot,
+        /// the slot keeps this one instead of ending up with no shortcut.
+        var previousDefaultModifiers: UInt32? {
+            switch self {
+            case .captureFullScreen, .recordArea, .historyOverlay, .captureOCR, .quickCapture:
+                return UInt32(cmdKey | shiftKey)
+            default:
+                return nil
+            }
+        }
     }
 
     private var hotKeyRefs: [HotkeySlot: EventHotKeyRef] = [:]
@@ -319,6 +331,11 @@ class HotkeyManager {
     /// wins over a default; otherwise registration order follows `allCases`,
     /// so the slot that keeps the chord is the one that already worked. The
     /// dead one now shows "None" instead of a shortcut that never fires.
+    ///
+    /// A default that lost to a chosen chord first falls back to the slot's
+    /// previous ⇧⌘ default, stored as its own, when that one is free: someone
+    /// who bound Record Screen to ⌃⇧⌘R next to Record Area's old ⇧⌘R keeps
+    /// both after the update, as before it.
     static func resolveDuplicateHotkeys() {
         var taken = Set<[UInt32]>()
         let chosen = HotkeySlot.allCases.filter { hasChosenHotkey(for: $0) }
@@ -326,7 +343,11 @@ class HotkeyManager {
         for slot in chosen + defaulted {
             let bound = readHotkey(for: slot)
             guard bound.modifiers != 0 || isFunctionKey(bound.keyCode) else { continue }
-            if !taken.insert([bound.keyCode, bound.modifiers]).inserted {
+            if taken.insert([bound.keyCode, bound.modifiers]).inserted { continue }
+            if defaulted.contains(slot), let previous = slot.previousDefaultModifiers,
+               taken.insert([slot.defaultKeyCode, previous]).inserted {
+                saveHotkey(for: slot, keyCode: slot.defaultKeyCode, modifiers: previous)
+            } else {
                 disableHotkey(for: slot)
             }
         }

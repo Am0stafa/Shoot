@@ -5,9 +5,20 @@
 #   scripts/build-local.sh --offline     the same for "macshot Offline" (no upload code)
 #   scripts/build-local.sh --build-only  build, sign and verify into build/local only
 #   scripts/build-local.sh --no-open     install without opening the app
+#   scripts/build-local.sh --quit, -y    quit a running copy without asking first
 #   scripts/build-local.sh --universal   build for Apple silicon and Intel (default: this Mac's
 #                                        architecture only, about half the compile time)
 #   scripts/build-local.sh --uninstall   remove the installed app (add --offline for that variant)
+#
+# Reinstalling: a copy that is running, wherever it was launched from, is
+# asked to quit the normal way, so a recording in progress is stopped and
+# saved and exports and history writes finish; then the build is installed
+# and opened again. On a terminal you are asked first (--quit skips that);
+# without a terminal and without --quit the script stops instead. It never
+# kills the app, and gives up after MACSHOT_QUIT_TIMEOUT seconds (120).
+# MACSHOT_INSTALL_DIR installs somewhere other than /Applications. One run at
+# a time per build folder and per installed app (a lock in the folder and in
+# $TMPDIR).
 #
 # Packages: the build uses exactly the versions pinned in Package.resolved
 # and, once they are checked out, doesn't contact their remotes again until
@@ -351,19 +362,132 @@ keep_dsyms() {
   done
 }
 
-# ── Install ───────────────────────────────────────────────────────────────────
-require_not_running() {
-  if pgrep -f "$installed/Contents/MacOS/" >/dev/null 2>&1; then
-    echo "$app_name is running. Quit it from its menu bar icon (Quit macshot), then run this again." >&2
-    echo "(Quitting first lets a recording or history save finish.)" >&2
-    exit 1
+# ── Locks ─────────────────────────────────────────────────────────────────────
+# mkdir is atomic, so a folder is the lock; it records its holder's pid. A
+# lock whose holder is no longer a build-local.sh process is taken over.
+held_locks=()
+
+acquire_lock() { # <lock folder> <what it guards, for the message>
+  local lock=$1 holder
+  if ! mkdir "$lock" 2>/dev/null; then
+    holder=$(cat "$lock/pid" 2>/dev/null || true)
+    if [[ -n $holder ]] && grep -q build-local <<<"$(ps -p "$holder" -o command= 2>/dev/null)"; then
+      echo "Another scripts/build-local.sh (pid $holder) is using $2. Wait for it to finish." >&2
+      return 1
+    fi
+    rm -rf "${lock:?}"
+    if ! mkdir "$lock" 2>/dev/null; then
+      echo "Could not lock $2 ($lock)." >&2
+      return 1
+    fi
   fi
+  echo "$$" > "$lock/pid"
+  held_locks+=("$lock")
 }
 
+release_locks() {
+  local lock
+  for lock in ${held_locks[@]+"${held_locks[@]}"}; do
+    if [[ $(cat "$lock/pid" 2>/dev/null) == "$$" ]]; then rm -rf "${lock:?}"; fi
+  done
+  held_locks=()
+}
+
+# ── Running copies ────────────────────────────────────────────────────────────
+# A copy launched from anywhere (/Applications, Xcode's DerivedData, a build
+# folder) counts: it would keep running the old build, and a second instance
+# quits itself at launch.
+app_is_running() {
+  [[ -n $(lsappinfo find "bundleid=$bundle_id" 2>/dev/null) ]]
+}
+
+running_copies() { # one bundle path per running copy
+  local asn info path
+  while IFS= read -r asn; do
+    if [[ -z $asn ]]; then continue; fi
+    info=$(lsappinfo info -only bundlepath "$asn" 2>/dev/null || true)
+    path=$(sed -nE 's/.*bundle path="(.*)".*/\1/p; s/.*"LSBundlePath"="(.*)".*/\1/p' <<<"$info")
+    printf '%s\n' "${path:-(location unknown)}"
+  done <<<"$(lsappinfo find "bundleid=$bundle_id" 2>/dev/null || true)"
+}
+
+is_interactive() { [[ -t 0 && -t 1 ]]; }
+
+# A running copy is quit only with consent: --quit, or a yes on a terminal.
+# Without a terminal and without --quit, nothing is quit (as before).
+confirm_quit() {
+  local answer
+  if (( quit_consent )); then return 0; fi
+  echo "$app_name is running from:"
+  running_copies | sed 's/^/  /'
+  if is_interactive; then
+    printf 'Quit it to install the new build? A recording in progress is stopped and saved first. [y/N] '
+    read -r answer || answer=""
+    case $answer in
+      [yY]|[yY][eE][sS]) quit_consent=1; return 0 ;;
+    esac
+    echo "Left it running; nothing was installed." >&2
+    return 1
+  fi
+  echo "Quit it from its menu bar icon, or run this again with --quit to quit it the normal way" >&2
+  echo "(a recording in progress is stopped and saved, exports and history writes finish)." >&2
+  return 1
+}
+
+# Asks every running copy to quit the way Quit macshot does, so
+# applicationShouldTerminate stops and saves a recording and lets exports
+# and history writes finish, then waits up to MACSHOT_QUIT_TIMEOUT seconds.
+# Never kill or pkill: macshot's SIGTERM handler re-raises with the default
+# action, which skips all of that.
+quit_running_copies() {
+  local timeout=${MACSHOT_QUIT_TIMEOUT:-120} waited=0
+  echo "Quitting $app_name…"
+  while app_is_running; do
+    if (( waited >= timeout )); then
+      echo "$app_name is still running after $timeout s; nothing was installed. It may be finishing a" >&2
+      echo "recording or an export: let it finish, quit it, then run this again (the build stays in $derived)." >&2
+      return 1
+    fi
+    # Asking again is harmless (a copy already finishing its work ignores it)
+    # and reaches a second copy if there is one.
+    if (( waited % 5 == 0 )); then send_quit; fi
+    if (( waited > 0 && waited % 15 == 0 )); then
+      echo "  still saving (${waited} s; gives up after $timeout s)…"
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+}
+
+send_quit() {
+  # The bundle id is an argument, not part of the script text. "is running"
+  # never launches the app; "ignoring application responses" doesn't wait
+  # for a quit that first finishes a recording.
+  osascript - "$bundle_id" >/dev/null 2>&1 <<'APPLESCRIPT' || true
+on run argv
+	set targetID to item 1 of argv
+	if application id targetID is running then
+		ignoring application responses
+			tell application id targetID to quit
+		end ignoring
+	end if
+end run
+APPLESCRIPT
+}
+
+# ── Install ───────────────────────────────────────────────────────────────────
+# Replaces $installed with the verified build, quitting a running copy first.
+# Sets was_running.
 install_app() {
-  require_not_running
-  local staged="/Applications/.$app_name.app.installing"
-  local previous="/Applications/.$app_name.app.previous"
+  local staged="$install_dir/.$app_name.app.installing"
+  local previous="$install_dir/.$app_name.app.previous"
+  was_running=0
+  if app_is_running; then
+    confirm_quit || return 1
+    was_running=1
+    quit_running_copies || return 1
+  fi
+  mkdir -p "$install_dir"
   rm -rf "${staged:?}" "${previous:?}"
   ditto "$app" "$staged"
   if [[ -d $installed ]]; then
@@ -371,7 +495,7 @@ install_app() {
   fi
   if ! mv "$staged" "$installed"; then
     if [[ -d $previous ]]; then mv "$previous" "$installed"; fi
-    echo "Could not install into /Applications." >&2
+    echo "Could not install into $install_dir." >&2
     return 1
   fi
   rm -rf "${previous:?}"
@@ -379,7 +503,10 @@ install_app() {
 }
 
 uninstall_app() {
-  require_not_running
+  if app_is_running; then
+    confirm_quit || return 1
+    quit_running_copies || return 1
+  fi
   if [[ -d $installed ]]; then
     rm -rf "${installed:?}"
     echo "Removed $installed"
@@ -393,17 +520,24 @@ uninstall_app() {
   echo "  if Launch at login was on, also remove macshot in System Settings › General › Login Items."
 }
 
+install_lock() { # one install at a time per bundle id, across checkouts
+  local tmp=${TMPDIR:-/tmp}
+  printf '%s/macshot-install-%s.lock\n' "${tmp%/}" "$bundle_id"
+}
+
 main() {
   variant=normal
   universal=0
+  quit_consent=0
   local install=1 open_app=1 uninstall=0 arg
   for arg in "$@"; do
     case "$arg" in
       --offline) variant=offline ;;
       --build-only) install=0 ;;
       --no-open) open_app=0 ;;
-      --uninstall) uninstall=1 ;;
+      --quit|-y) quit_consent=1 ;;
       --universal) universal=1 ;;
+      --uninstall) uninstall=1 ;;
       -h|--help) usage; return 0 ;;
       *) echo "Unknown option: $arg (see --help)" >&2; return 2 ;;
     esac
@@ -411,11 +545,24 @@ main() {
 
   cd "$(dirname "${BASH_SOURCE[0]}")/.."
   configure_variant
-  installed="/Applications/$app_name.app"
+  install_dir=${MACSHOT_INSTALL_DIR:-/Applications}
+  install_dir=${install_dir%/}
+  installed="$install_dir/$app_name.app"
+  trap release_locks EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   if (( uninstall )); then
+    acquire_lock "$(install_lock)" "$installed"
     uninstall_app
     return 0
+  fi
+
+  mkdir -p "$derived"
+  acquire_lock "$derived/.build-local.lock" "$derived"
+  # Ask (or stop) before a long build rather than after it.
+  if (( install )) && app_is_running; then
+    confirm_quit
   fi
 
   identity=$(resolve_identity)
@@ -431,9 +578,12 @@ main() {
     echo "Built $app"
     return 0
   fi
+  acquire_lock "$(install_lock)" "$installed"
   install_app
   if (( open_app )); then
     open "$installed"
+  elif (( was_running )); then
+    echo "$app_name was quit and not reopened (--no-open)."
   fi
 }
 

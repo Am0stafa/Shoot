@@ -342,6 +342,162 @@ test_verify_bundle_architectures() {
   check_contains "other architectures are reported" "expected arm64" "$output"
 }
 
+# ── Locks ─────────────────────────────────────────────────────────────────────
+test_locks() {
+  local lock="$scratch/locks/build.lock" other="$scratch/locks/other.lock" dead
+  mkdir -p "$scratch/locks"
+  held_locks=()
+  check "a free lock is taken" acquire_lock "$lock" "build/local"
+  check_equal "the lock records this run" "$$" "$(cat "$lock/pid")"
+  if acquire_lock "$lock" "build/local" 2>/dev/null; then fail "a lock held by a live run is taken twice"; else pass; fi
+  release_locks
+  check "release removes the lock" test ! -e "$lock"
+
+  ( exit 0 ) & dead=$!
+  wait "$dead"
+  mkdir "$lock" && echo "$dead" > "$lock/pid"
+  check "a lock left by a run that died is taken over" acquire_lock "$lock" "build/local"
+  release_locks
+  mkdir "$lock" && echo 1 > "$lock/pid"
+  check "a lock whose pid now belongs to another program is taken over" acquire_lock "$lock" "build/local"
+  release_locks
+
+  mkdir "$other" && echo 1 > "$other/pid"
+  release_locks
+  check "release leaves other runs' locks alone" test -d "$other"
+}
+
+# ── Running copies, quitting and installing ───────────────────────────────────
+# A pretend running copy, seen through lsappinfo. $scratch/app-state is
+# "stopped", "never" (ignores quit) or how many more polls it keeps running
+# once a quit request has arrived through osascript.
+fake_app_state() { # <state>
+  echo "$1" > "$scratch/app-state"
+  rm -f "$scratch/quit-requested"
+  : > "$scratch/osascript.calls"
+}
+
+lsappinfo() {
+  local state
+  state=$(cat "$scratch/app-state" 2>/dev/null || echo stopped)
+  case $1 in
+    find)
+      if [[ $state == stopped ]]; then return 0; fi
+      if [[ -f $scratch/quit-requested && $state != never ]]; then
+        if (( state <= 0 )); then echo stopped > "$scratch/app-state"; return 0; fi
+        echo $((state - 1)) > "$scratch/app-state"
+      fi
+      echo 'ASN:0x0-0x5f05f-"macshot":'
+      ;;
+    info)
+      echo '[ NULL ]  ASN:0x0-0x5f05f: '
+      echo '    bundle path="/Users/dev/Library/Developer/Xcode/DerivedData/macshot-x/Build/Products/Debug/macshot.app"'
+      ;;
+  esac
+}
+
+osascript() {
+  cat > "$scratch/osascript.script"
+  printf '%s\n' "$*" >> "$scratch/osascript.calls"
+  touch "$scratch/quit-requested"
+}
+
+sleep() { :; }  # the quit loop's one-second polls
+
+setup_install() {
+  variant=normal
+  configure_variant
+  bundle_id=com.example.install-test  # never a real app's id, even if a stub were missing
+  install_dir="$scratch/Applications"
+  installed="$install_dir/$app_name.app"
+  derived="$scratch/install-build"
+  app="$derived/Build/Products/Release/$app_name.app"
+  rm -rf "$install_dir" "$derived"
+  make_app "$app" "$bundle_id"
+  echo new > "$app/Contents/marker"
+  quit_consent=0
+  is_interactive() { return 1; }
+}
+
+calls_to_osascript() { grep -c . "$scratch/osascript.calls" || true; }
+
+test_install_when_nothing_runs() {
+  setup_install
+  fake_app_state stopped
+  mkdir -p "$installed/Contents"
+  echo old > "$installed/Contents/marker"
+  if install_app >/dev/null; then pass; else fail "installing over a stopped copy fails"; fi
+  check_equal "the new build replaces the old one" new "$(cat "$installed/Contents/marker")"
+  check "no staging folder is left" test ! -e "$install_dir/.$app_name.app.installing"
+  check "no previous copy is left" test ! -e "$install_dir/.$app_name.app.previous"
+  check_equal "nothing was running" 0 "$was_running"
+  check_equal "nothing was asked to quit" 0 "$(calls_to_osascript)"
+}
+
+test_install_quits_a_running_copy_with_consent() {
+  local output
+  setup_install
+  quit_consent=1
+  fake_app_state 2
+  if output=$(install_app 2>&1); then pass; else fail "installing after a graceful quit fails: $output"; fi
+  check_equal "it is installed" new "$(cat "$installed/Contents/marker")"
+  check_contains "says it is quitting" "Quitting macshot" "$output"
+  check_equal "the quit request names the bundle id" "- com.example.install-test" "$(head -1 "$scratch/osascript.calls")"
+  check_contains "the request quits through the app, not a signal" "tell application id targetID to quit" \
+    "$(cat "$scratch/osascript.script")"
+  check_contains "the request never launches a stopped app" "if application id targetID is running then" \
+    "$(cat "$scratch/osascript.script")"
+  install_app >/dev/null 2>&1 || true
+  check_equal "a later install finds it stopped" 0 "$was_running"
+}
+
+test_install_asks_on_a_terminal() {
+  local output
+  setup_install
+  is_interactive() { return 0; }
+  fake_app_state 0
+  if output=$(install_app 2>&1 <<<"n"); then fail "a no still installs"; else pass; fi
+  check "a no installs nothing" test ! -e "$installed"
+  check_equal "a no quits nothing" 0 "$(calls_to_osascript)"
+  check_contains "the question names where it runs from" "DerivedData/macshot-x" "$output"
+  if output=$(install_app 2>&1 <<<"y"); then pass; else fail "a yes doesn't install: $output"; fi
+  check_equal "a yes installs" new "$(cat "$installed/Contents/marker")"
+}
+
+test_install_stops_without_consent_or_terminal() {
+  local output
+  setup_install
+  fake_app_state never
+  if output=$(install_app 2>&1); then fail "installs over a running copy without consent"; else pass; fi
+  check_contains "points at --quit" "--quit" "$output"
+  check_equal "quits nothing" 0 "$(calls_to_osascript)"
+  check "installs nothing" test ! -e "$installed"
+}
+
+test_quit_gives_up_without_killing() {
+  local output
+  setup_install
+  quit_consent=1
+  fake_app_state never
+  if output=$(MACSHOT_QUIT_TIMEOUT=12 install_app 2>&1); then fail "installs while the app is still running"; else pass; fi
+  check_contains "explains the timeout" "still running after 12 s" "$output"
+  check_equal "asks again every five seconds" 3 "$(calls_to_osascript)"
+  check "installs nothing" test ! -e "$installed"
+}
+
+test_uninstall() {
+  local output
+  setup_install
+  mkdir -p "$installed/Contents"
+  fake_app_state never
+  if output=$(uninstall_app 2>&1); then fail "uninstalls a running app without consent"; else pass; fi
+  check "the running app stays installed" test -d "$installed"
+  fake_app_state stopped
+  output=$(uninstall_app 2>&1)
+  check "uninstall removes the app" test ! -e "$installed"
+  check_contains "uninstall mentions the kept data" "Library/Containers/com.example.install-test" "$output"
+}
+
 # ── Runner ────────────────────────────────────────────────────────────────────
 for test_function in $(declare -F | awk '$3 ~ /^test_/ { print $3 }'); do
   "$test_function"

@@ -936,6 +936,5 @@
 "Remove Pauses & Filler Words" = "Poista tauot ja täytesanat";
 "Restore Removed Pauses" = "Palauta poistetut tauot";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Leikkaa yli 0,7 sekunnin hiljaisuudet ja epäröinnit, kuten ”öö”, jättäen hieman hengitystilaa. Kumoa palauttaa ne.";
-"Moments with recorded pointer movement, clicks or keystrokes are kept." = "Hetket, joissa on tallennettua osoittimen liikettä, napsautuksia tai näppäinpainalluksia, säilytetään.";
-"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "Tässä videossa ei ole tallennettuja osoitintietoja, joten myös äänettömiä toimintoja näytöllä voidaan leikata pois.";
-"%d kept for pointer or keyboard activity" = "%d säilytettiin osoittimen tai näppäimistön käytön vuoksi";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Hetket, joissa jokin liikkuu tai muuttuu näytöllä, säilytetään, samoin tekstit, zoomaukset ja pysäytyskuvat.";
+"%d kept for on-screen activity or your edits" = "%d säilytettiin näytön tapahtumien tai muokkaustesi vuoksi";

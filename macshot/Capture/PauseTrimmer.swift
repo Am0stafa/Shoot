@@ -142,9 +142,9 @@ nonisolated enum PauseTrimmer {
         return cuts
     }
 
-    // MARK: On-screen activity
+    // MARK: Moments to keep
 
-    /// Kept before and after on-screen activity, so the viewer sees an action
+    /// Kept before and after anything visible, so the viewer sees an action
     /// coming and what it did.
     static let activityLead: Double = 0.3
     static let activityTail: Double = 0.6
@@ -206,16 +206,34 @@ nonisolated enum PauseTrimmer {
         return merged(ranges)
     }
 
-    /// `cuts` with on-screen activity taken out. A cut that activity touches
-    /// keeps only the pieces of at least `minSplitCut` around it; `kept`
-    /// counts the planned cuts that activity removed entirely.
-    static func excludingActivity(_ activity: [(Double, Double)],
-                                  from cuts: [(Double, Double)]) -> (cuts: [(Double, Double)], kept: Int) {
-        let activity = merged(activity)
+    /// Source-time ranges around frames where the screen visibly changes
+    /// (`ScreenChangeDetector`), widened like recorded activity: whatever a
+    /// click or a keystroke set off (a page loading, a log scrolling) is
+    /// kept, however long after the action it appears.
+    static func ranges(around changes: [Double]) -> [(Double, Double)] {
+        merged(changes.filter(\.isFinite).map { ($0 - activityLead, $0 + activityTail) })
+    }
+
+    /// The user's own edits a pause cut must leave whole: texts and zooms
+    /// for their full length, and the moment around each freeze frame (a
+    /// freeze inside a cut never plays).
+    static func editRanges(texts: [(Double, Double)], zooms: [(Double, Double)],
+                           freezes: [Double]) -> [(Double, Double)] {
+        let spans = (texts + zooms).filter { $0.0.isFinite && $0.1.isFinite }
+        return merged(spans + freezes.filter(\.isFinite).map { ($0 - activityLead, $0 + activityTail) })
+    }
+
+    /// `cuts` without the protected ranges (activity, screen changes, the
+    /// user's edits). A cut they touch keeps only the pieces of at least
+    /// `minSplitCut` around them; `kept` counts the planned cuts they
+    /// removed entirely.
+    static func excluding(_ protected: [(Double, Double)],
+                          from cuts: [(Double, Double)]) -> (cuts: [(Double, Double)], kept: Int) {
+        let protected = merged(protected)
         var result: [(Double, Double)] = []
         var kept = 0
         for (start, end) in cuts {
-            let overlapping = activity.filter { $0.0 < end && $0.1 > start }
+            let overlapping = protected.filter { $0.0 < end && $0.1 > start }
             guard !overlapping.isEmpty else {
                 result.append((start, end))
                 continue

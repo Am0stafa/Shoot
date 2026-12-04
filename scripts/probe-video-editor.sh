@@ -53,6 +53,7 @@ sources=(
   macshot/Capture/RecordingSessionStore.swift
   macshot/Capture/SafeNumerics.swift
   macshot/Capture/SampleBufferTiming.swift
+  macshot/Capture/ScreenChangeDetector.swift
   macshot/Capture/VideoCameraRecorder.swift
   macshot/Capture/VideoCaptionTranscriber.swift
   macshot/Capture/VideoCompositionBuilder.swift

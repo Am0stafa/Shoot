@@ -942,6 +942,5 @@
 "Remove Pauses & Filler Words" = "বিরতি ও অপ্রয়োজনীয় শব্দ সরান";
 "Restore Removed Pauses" = "সরানো বিরতি ফিরিয়ে আনুন";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "0.7 সেকেন্ডের বেশি নীরবতা এবং “উম”-এর মতো দ্বিধার শব্দ কেটে দেয়, শ্বাস নেওয়ার জন্য একটু জায়গা রেখে। পূর্বাবস্থায় ফেরালে সেগুলো ফিরে আসে।";
-"Moments with recorded pointer movement, clicks or keystrokes are kept." = "রেকর্ড করা পয়েন্টার নড়াচড়া, ক্লিক বা কীস্ট্রোকের মুহূর্তগুলো রাখা হয়।";
-"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "এই ভিডিওতে রেকর্ড করা পয়েন্টার ডেটা নেই, তাই স্ক্রিনের নীরব কাজগুলোও কেটে যেতে পারে।";
-"%d kept for pointer or keyboard activity" = "পয়েন্টার বা কিবোর্ডের কাজের জন্য %dটি রাখা হয়েছে";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "স্ক্রিনে কিছু নড়াচড়া বা বদল হলে সেই মুহূর্তগুলো রাখা হয়, আর টেক্সট, জুম ও ফ্রিজ ফ্রেমও রাখা হয়।";
+"%d kept for on-screen activity or your edits" = "স্ক্রিনের কাজ বা আপনার সম্পাদনার জন্য %dটি রাখা হয়েছে";

@@ -942,6 +942,5 @@
 "Remove Pauses & Filler Words" = "Αφαίρεση παύσεων και λέξεων-γεμισμάτων";
 "Restore Removed Pauses" = "Επαναφορά αφαιρεμένων παύσεων";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Αφαιρεί σιωπές μεγαλύτερες από 0,7 δ. και διστακτικούς ήχους όπως «εμ», αφήνοντας λίγο χώρο για ανάσα. Η αναίρεση τις επαναφέρει.";
-"Moments with recorded pointer movement, clicks or keystrokes are kept." = "Οι στιγμές με καταγεγραμμένη κίνηση δείκτη, κλικ ή πατήματα πλήκτρων διατηρούνται.";
-"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "Αυτό το βίντεο δεν έχει καταγεγραμμένα δεδομένα δείκτη, οπότε μπορεί να αφαιρεθούν και σιωπηλές ενέργειες στην οθόνη.";
-"%d kept for pointer or keyboard activity" = "Διατηρήθηκαν %d λόγω δραστηριότητας δείκτη ή πληκτρολογίου";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Οι στιγμές όπου κάτι κινείται ή αλλάζει στην οθόνη διατηρούνται, όπως και τα κείμενα, τα ζουμ και τα παγωμένα καρέ.";
+"%d kept for on-screen activity or your edits" = "Διατηρήθηκαν %d λόγω δραστηριότητας στην οθόνη ή των επεξεργασιών σας";

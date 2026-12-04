@@ -938,6 +938,5 @@
 "Remove Pauses & Filler Words" = "Xóa khoảng lặng và từ đệm";
 "Restore Removed Pauses" = "Khôi phục khoảng lặng đã xóa";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Cắt các khoảng lặng dài hơn 0,7 giây và những tiếng ngập ngừng như “ờ”, chừa lại một chút khoảng thở. Hoàn tác sẽ khôi phục chúng.";
-"Moments with recorded pointer movement, clicks or keystrokes are kept." = "Những khoảnh khắc có ghi lại chuyển động con trỏ, lần nhấp hoặc phím bấm sẽ được giữ lại.";
-"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "Video này không có dữ liệu con trỏ được ghi lại, nên các thao tác im lặng trên màn hình cũng có thể bị cắt.";
-"%d kept for pointer or keyboard activity" = "Giữ lại %d khoảng do có hoạt động của con trỏ hoặc bàn phím";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Những khoảnh khắc có thứ gì đó chuyển động hoặc thay đổi trên màn hình sẽ được giữ lại, cùng với văn bản, thu phóng và khung hình dừng.";
+"%d kept for on-screen activity or your edits" = "Giữ lại %d khoảng do có hoạt động trên màn hình hoặc chỉnh sửa của bạn";

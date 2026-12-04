@@ -158,15 +158,52 @@ final class PauseTrimmerTests: XCTestCase {
                     (5.0, 5.9),   // keep 5.0-5.7
                     (6.5, 6.8),   // 6.6-6.8 is too short to bother: dropped
                     (8.0, 9.0)]   // untouched
-        let result = PauseTrimmer.excludingActivity(activity, from: cuts)
+        let result = PauseTrimmer.excluding(activity, from: cuts)
         XCTAssertEqual(rounded(result.cuts), [[1.0, 1.7], [5.0, 5.7], [8.0, 9.0]])
         XCTAssertEqual(result.kept, 2)
     }
 
     func testAPauseAroundAnActionLosesOnlyItsIdleEnds() {
-        let result = PauseTrimmer.excludingActivity([(3.0, 4.0)], from: [(1.0, 6.0)])
+        let result = PauseTrimmer.excluding([(3.0, 4.0)], from: [(1.0, 6.0)])
         XCTAssertEqual(rounded(result.cuts), [[1.0, 3.0], [4.0, 6.0]])
         XCTAssertEqual(result.kept, 0)
+    }
+
+    /// The narrator stops at 9.45 s, clicks Run at 10.0 s and rests the
+    /// pointer while the build log scrolls until 15.7 s; the next word comes
+    /// at 16.0 s. The click alone protected only 9.7–10.7 s, so 5 s of build
+    /// output was cut: the viewer saw the click, then the finished log.
+    func testWhatAClickSetsOffStaysUntilTheScreenSettles() {
+        let words = [w("build", 9.0, 9.45), w("done", 16.0, 16.4)]
+        let planned = PauseTrimmer.cutRanges(words: words, trimStart: 9.0, trimEnd: 16.4)
+        XCTAssertEqual(rounded(planned), [[9.6, 15.85]])
+        let click = [(10.0 - PauseTrimmer.activityLead, 10.1 + PauseTrimmer.activityTail)]
+        // The log scrolls: a new frame every 0.2 s, 10.2 s to 15.6 s.
+        let log = PauseTrimmer.ranges(around: (51...78).map { Double($0) / 5 })
+        let result = PauseTrimmer.excluding(click + log, from: planned)
+        XCTAssertTrue(result.cuts.isEmpty, "the whole wait is visible: \(result.cuts)")
+        XCTAssertEqual(result.kept, 1)
+        // Once the log stops at 13 s, the still screen until the next word goes.
+        let shortLog = PauseTrimmer.ranges(around: (51...65).map { Double($0) / 5 })
+        XCTAssertEqual(rounded(PauseTrimmer.excluding(click + shortLog, from: planned).cuts), [[13.6, 15.85]])
+    }
+
+    func testScreenChangesAreWidenedLikeActivityAndMerged() {
+        let lead = PauseTrimmer.activityLead, tail = PauseTrimmer.activityTail
+        XCTAssertEqual(rounded(PauseTrimmer.ranges(around: [5.0, 2.0, 2.4, .nan])),
+                       rounded([(2.0 - lead, 2.4 + tail), (5.0 - lead, 5.0 + tail)]))
+    }
+
+    func testTextsZoomsAndFreezeFramesAreLeftWhole() {
+        // A title over the silent opening, a zoom, and a freeze at 12 s.
+        let edits = PauseTrimmer.editRanges(texts: [(0, 3)], zooms: [(20, 23.5)], freezes: [12])
+        let planned = [(0.0, 2.35), (11.35, 13.35), (19.0, 25.0), (30.0, 31.0)]
+        let result = PauseTrimmer.excluding(edits, from: planned)
+        XCTAssertEqual(rounded(result.cuts), [[11.35, 11.7], [12.6, 13.35], [19.0, 20.0], [23.5, 25.0], [30.0, 31.0]]
+            .filter { $0[1] - $0[0] >= PauseTrimmer.minSplitCut })
+        XCTAssertFalse(result.cuts.contains { $0.0 < 12 && $0.1 > 12 }, "the freeze must still play")
+        XCTAssertFalse(result.cuts.contains { $0.0 < 3 }, "the title keeps its full three seconds")
+        XCTAssertEqual(result.kept, 1)
     }
 
     func testPlannedCutsNeverOverlapActivity() {
@@ -185,7 +222,7 @@ final class PauseTrimmerTests: XCTestCase {
                 let start = next() * 60
                 return (start, start + 0.1 + next() * 5)
             })
-            let result = PauseTrimmer.excludingActivity(activity, from: cuts)
+            let result = PauseTrimmer.excluding(activity, from: cuts)
             for cut in result.cuts {
                 XCTAssertFalse(activity.contains { $0.0 < cut.1 - 1e-9 && $0.1 > cut.0 + 1e-9 },
                                "\(cut) overlaps \(activity)")

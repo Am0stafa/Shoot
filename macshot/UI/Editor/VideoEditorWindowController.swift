@@ -741,14 +741,16 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Pauses
 
-    /// A Remove Pauses run is transcribing.
+    /// A Remove Pauses run is transcribing or reading frames.
     var isRemovingPauses: Bool { pauseTask != nil }
 
     /// Transcribes on this Mac (once per window), then cuts pauses and
-    /// hesitations, keeping every moment with recorded pointer, click or
-    /// keystroke activity: silence in a screen demo often means the presenter
-    /// is clicking. Replaces any earlier automatic cuts; one Undo restores
-    /// everything.
+    /// hesitations. Silence in a screen demo often means the presenter is
+    /// clicking, typing or waiting for a result, so every moment where
+    /// something happens on screen stays: recorded pointer, click and
+    /// keystroke activity, frames that visibly change, and the user's own
+    /// texts, zooms and freezes. Replaces any earlier automatic cuts; one
+    /// Undo restores everything.
     func removePauses() {
         guard pauseTask == nil else { return }
         showStatus(L("Finding pauses…"), persist: true)
@@ -775,11 +777,20 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                     self.showStatus(L("No speech was recognized"), isError: true)
                     return
                 }
+                let project = self.editorDocument.project
+                let planned = PauseTrimmer.cutRanges(words: transcript.words, trimStart: project.trimStart,
+                                                     trimEnd: project.trimEnd, fillers: fillers)
                 let activity = await Task.detached(priority: .userInitiated) {
                     recording.map { PauseTrimmer.activityRanges(in: $0) } ?? []
                 }.value
                 guard !Task.isCancelled else { return }
-                self.applyPauseCuts(words: transcript.words, fillers: fillers, activity: activity)
+                var protected = activity + Self.editRanges(in: self.editorDocument.project)
+                // Frames are read only where a cut is still planned.
+                let candidates = PauseTrimmer.excluding(protected, from: planned).cuts
+                let changes = try await self.screenChanges(in: candidates)
+                guard !Task.isCancelled else { return }
+                protected += PauseTrimmer.ranges(around: changes)
+                self.applyPauseCuts(planned, protecting: protected)
             } catch {
                 // A cancelled recognition can fail with Speech's own error.
                 guard !Task.isCancelled, !(error is CancellationError) else { return }
@@ -803,12 +814,36 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         pauseRun = nil
     }
 
-    /// Replaces earlier automatic cuts with the pauses in `words`, minus
-    /// on-screen activity, as one undo step.
-    private func applyPauseCuts(words: [CaptionTimeline.Word], fillers: Set<String>, activity: [(Double, Double)]) {
-        let p = editorDocument.project
-        let planned = PauseTrimmer.cutRanges(words: words, trimStart: p.trimStart, trimEnd: p.trimEnd, fillers: fillers)
-        let (ranges, kept) = PauseTrimmer.excludingActivity(activity, from: planned)
+    /// Texts and zooms stay whole, and so does the moment of each freeze.
+    private static func editRanges(in project: VideoProject) -> [(Double, Double)] {
+        PauseTrimmer.editRanges(texts: project.texts.map { ($0.startTime, $0.endTime) },
+                                zooms: project.zooms.map { ($0.startTime, $0.endTime) },
+                                freezes: project.freezes.map(\.atTime))
+    }
+
+    /// Times in `spans` where the recording visibly changes, within the
+    /// crop the edit shows.
+    private func screenChanges(in spans: [(Double, Double)]) async throws -> [Double] {
+        guard !spans.isEmpty else { return [] }
+        // A reader of its own, so the scan never shares a track with playback.
+        let asset = AVURLAsset(url: editorDocument.source.mediaURL,
+                               options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+            throw ScreenChangeDetector.ScanError.unreadable
+        }
+        // The crop is relative to the upright video; a rotated track's frames aren't.
+        let upright = try await track.load(.preferredTransform).isIdentity
+        let crop = upright ? VideoProjectLimits.normalizedRect(editorDocument.project.crop)
+                           : CGRect(x: 0, y: 0, width: 1, height: 1)
+        return try await ScreenChangeDetector.changeTimes(.init(asset: asset, track: track, spans: spans, crop: crop,
+                                                                lease: editorDocument.source.lease))
+    }
+
+    /// Replaces earlier automatic cuts with the planned pauses minus the
+    /// protected moments, as one undo step.
+    private func applyPauseCuts(_ planned: [(Double, Double)], protecting protected: [(Double, Double)]) {
+        // Edits made while the run was working are kept as well.
+        let (ranges, kept) = PauseTrimmer.excluding(protected + Self.editRanges(in: editorDocument.project), from: planned)
         var added = 0
         var saved = 0.0
         editorDocument.edit([.segments, .render, .timing]) { project in
@@ -826,7 +861,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         inspector.rebuild()
         var message = added == 0 ? L("No pauses to remove")
             : String(format: L("Removed %d pauses (%d s shorter)"), added, Int(saved.rounded()))
-        if kept > 0 { message += " · " + String(format: L("%d kept for pointer or keyboard activity"), kept) }
+        if kept > 0 { message += " · " + String(format: L("%d kept for on-screen activity or your edits"), kept) }
         showStatus(message)
     }
 

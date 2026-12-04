@@ -622,13 +622,9 @@ final class VideoInspectorView: NSView {
         // One run at a time; the status line shows it working.
         remove.isEnabled = controller?.isRemovingPauses != true
         add(remove)
-        // Recorded pointer, click and keystroke data keeps on-screen actions.
-        let hasActivityData = document.recording.map { !$0.isEmpty || !$0.keys.isEmpty } ?? false
-        let activity = hasActivityData
-            ? L("Moments with recorded pointer movement, clicks or keystrokes are kept.")
-            : L("This video has no recorded pointer data, so silent on-screen actions can be cut too.")
         add(note(L("Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back.")
-                 + "\n" + activity, symbol: "waveform.badge.minus"))
+                 + "\n" + L("Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames."),
+                 symbol: "waveform.badge.minus"))
         if hasAutoCuts {
             // Also stops a run in progress, which would bring cuts back.
             add(button(L("Restore Removed Pauses"), symbol: "arrow.uturn.backward", action: #selector(restorePauses)))

@@ -936,6 +936,5 @@
 "Remove Pauses & Filler Words" = "Ta bort pauser och utfyllnadsord";
 "Restore Removed Pauses" = "Återställ borttagna pauser";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Klipper bort tystnad över 0,7 s och tvekljud som ”öh”, med lite andrum kvar. Ångra tar tillbaka dem.";
-"Moments with recorded pointer movement, clicks or keystrokes are kept." = "Stunder med inspelade pekarrörelser, klick eller tangenttryckningar behålls.";
-"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "Den här videon saknar inspelade pekardata, så tysta händelser på skärmen kan också klippas bort.";
-"%d kept for pointer or keyboard activity" = "%d behölls på grund av pekar- eller tangentbordsaktivitet";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Stunder när något rör sig eller ändras på skärmen behålls, liksom texter, zoomningar och stillbilder.";
+"%d kept for on-screen activity or your edits" = "%d behölls på grund av aktivitet på skärmen eller dina redigeringar";

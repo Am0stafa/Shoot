@@ -940,6 +940,5 @@
 "Remove Pauses & Filler Words" = "Удалить паузы и слова-паразиты";
 "Restore Removed Pauses" = "Вернуть удалённые паузы";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Вырезает паузы длиннее 0,7 с и запинки вроде «э-э», оставляя немного воздуха. «Отменить» вернёт их.";
-"Moments with recorded pointer movement, clicks or keystrokes are kept." = "Моменты с записанными движениями указателя, щелчками или нажатиями клавиш сохраняются.";
-"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "В этом видео нет записанных данных указателя, поэтому беззвучные действия на экране тоже могут быть вырезаны.";
-"%d kept for pointer or keyboard activity" = "Сохранено из-за действий указателя или клавиатуры: %d";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Моменты, когда на экране что-то движется или меняется, сохраняются, как и тексты, масштабирование и стоп-кадры.";
+"%d kept for on-screen activity or your edits" = "Сохранено из-за действий на экране или ваших правок: %d";

@@ -940,6 +940,5 @@
 "Remove Pauses & Filler Words" = "Elimină pauzele și cuvintele de umplutură";
 "Restore Removed Pauses" = "Restaurează pauzele eliminate";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Taie liniștea mai lungă de 0,7 s și ezitările precum „ăă”, lăsând puțin loc de respirat. Anulează le readuce.";
-"Moments with recorded pointer movement, clicks or keystrokes are kept." = "Momentele cu mișcări ale cursorului, clicuri sau apăsări de taste înregistrate sunt păstrate.";
-"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "Acest videoclip nu are date înregistrate ale cursorului, așa că pot fi tăiate și acțiunile silențioase de pe ecran.";
-"%d kept for pointer or keyboard activity" = "%d păstrate din cauza activității cursorului sau tastaturii";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Momentele în care ceva se mișcă sau se schimbă pe ecran sunt păstrate, la fel ca textele, zoomurile și cadrele înghețate.";
+"%d kept for on-screen activity or your edits" = "%d păstrate din cauza activității pe ecran sau a modificărilor tale";

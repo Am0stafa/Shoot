@@ -921,6 +921,5 @@
 "Remove Pauses & Filler Words" = "Rimuovi pause e intercalari";
 "Restore Removed Pauses" = "Ripristina le pause rimosse";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Taglia i silenzi più lunghi di 0,7 s e le esitazioni come «ehm», lasciando un po' di respiro. Annulla li ripristina.";
-"Moments with recorded pointer movement, clicks or keystrokes are kept." = "I momenti con movimenti del puntatore, clic o tasti premuti registrati vengono mantenuti.";
-"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "Questo video non ha dati del puntatore registrati, quindi possono essere tagliate anche azioni silenziose sullo schermo.";
-"%d kept for pointer or keyboard activity" = "%d mantenute per attività del puntatore o della tastiera";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "I momenti in cui qualcosa si muove o cambia sullo schermo vengono mantenuti, così come testi, zoom e fermi immagine.";
+"%d kept for on-screen activity or your edits" = "%d mantenute per attività sullo schermo o per le tue modifiche";

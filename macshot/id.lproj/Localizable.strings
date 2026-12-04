@@ -938,6 +938,5 @@
 "Remove Pauses & Filler Words" = "Hapus Jeda & Kata Pengisi";
 "Restore Removed Pauses" = "Pulihkan Jeda yang Dihapus";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Memotong jeda hening lebih dari 0,7 dtk dan keraguan seperti “eh”, dengan sedikit ruang untuk bernapas. Urungkan akan mengembalikannya.";
-"Moments with recorded pointer movement, clicks or keystrokes are kept." = "Momen dengan gerakan penunjuk, klik, atau ketukan tombol yang terekam tetap dipertahankan.";
-"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "Video ini tidak memiliki data penunjuk yang terekam, jadi tindakan tanpa suara di layar juga bisa terpotong.";
-"%d kept for pointer or keyboard activity" = "%d dipertahankan karena aktivitas penunjuk atau keyboard";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Momen saat sesuatu bergerak atau berubah di layar tetap dipertahankan, begitu juga teks, zoom, dan bingkai beku.";
+"%d kept for on-screen activity or your edits" = "%d dipertahankan karena aktivitas di layar atau hasil edit Anda";

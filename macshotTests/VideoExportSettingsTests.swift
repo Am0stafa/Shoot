@@ -132,6 +132,26 @@ final class VideoExportSettingsTests: XCTestCase {
         XCTAssertEqual(try export(.pointSize, retina, frame(padding: nil)), CGSize(width: 2000, height: 1200))
     }
 
+    /// The cap is not only for Retina takes: a full-screen take on a 1x
+    /// 2560×1440 display, or a file from elsewhere (no pointer data, so 1x),
+    /// would otherwise default to a huge, slow GIF.
+    func testTheOnScreenDefaultIsCappedForTakesThatAreNotRetina() throws {
+        let display = CGSize(width: 2560, height: 1440)
+        for density: CGFloat in [1, .nan, 0] {
+            // With the recording look's 8% padding the canvas is ~2790 × 1670.
+            XCTAssertEqual(try export(.pointSize, display, frame(), pixelsPerPoint: density, gif: true),
+                           CGSize(width: 1280, height: 766), "\(density)")
+            XCTAssertEqual(try export(.pointSize, CGSize(width: 1920, height: 1080), frame(padding: nil),
+                                      pixelsPerPoint: density, gif: true), CGSize(width: 1280, height: 720), "\(density)")
+            let rows = try menu(display, frame(), pixelsPerPoint: density, gif: true)
+            XCTAssertFalse(rows.contains { $0.resolution == .pointSize }, "the 1280 row stands for it")
+            XCTAssertTrue(rows.contains { $0.resolution == .longEdge(1280) })
+        }
+        // Barely over the cap: no 1280 row to resample to, so the take's own size.
+        XCTAssertEqual(try export(.pointSize, CGSize(width: 1300, height: 800), frame(padding: nil),
+                                  pixelsPerPoint: 1, gif: true), CGSize(width: 1300, height: 800))
+    }
+
     func testIntentsRoundTripAndAnOldRatioMigratesToOriginal() throws {
         let (defaults, name) = try ScratchDefaults.make(prefix: "VideoExportSettingsTests")
         defer { ScratchDefaults.discard(name) }

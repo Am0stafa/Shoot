@@ -81,15 +81,21 @@ enum VideoExportResolutionMenu {
         return available.first { $0.resolution == wanted } ?? available[0]
     }
 
-    /// What the on-screen size amounts to on a canvas: Original when the take
-    /// isn't Retina, the 1280 long edge when the point size is larger, the
-    /// long edge it coincides with, or its own size.
+    /// What the on-screen size amounts to on a canvas: the 1280 long edge
+    /// when it is larger than that (Retina or not), Original when the take is
+    /// already at its on-screen size (not Retina, or unknown), the long edge
+    /// it coincides with, or its own size.
     private static func resolvedPointSize(long: CGFloat, pixelsPerPoint: CGFloat) -> VideoExportResolution {
-        guard long.isFinite, long > 0, pixelsPerPoint.isFinite, pixelsPerPoint > 1 else { return .original }
-        let points = long / pixelsPerPoint
-        guard points < long * minimumReduction else { return .original }
+        guard long.isFinite, long > 0 else { return .original }
+        let density = pixelsPerPoint.isFinite ? max(1, pixelsPerPoint) : 1
+        let points = long / density
         let limit = VideoExportResolution.pointSizeLongEdgeLimit
-        if points > CGFloat(limit) { return .longEdge(limit) }
+        if points > CGFloat(limit) {
+            // Every take is capped. A canvas barely over the cap gets no
+            // 1280 row (`minimumReduction`), so it keeps its own size.
+            return CGFloat(limit) < long * minimumReduction ? .longEdge(limit) : .original
+        }
+        guard points < long * minimumReduction else { return .original }
         // Within 2 px, rounding to even pixels can make both the same size.
         if let same = VideoExportResolution.longEdges.first(where: { abs(CGFloat($0) - points) < 2 }) {
             return .longEdge(same)

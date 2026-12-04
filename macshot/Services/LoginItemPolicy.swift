@@ -83,9 +83,11 @@ extension LoginItemPolicy {
     /// Registers this copy again at launch when the user wants it and it
     /// isn't registered. Throws what SMAppService throws.
     @MainActor static func repairAtLaunch(wants: Bool, bundleURL: URL = Bundle.main.bundleURL) throws {
+        // Reading the status asks Background Task Management; skip it when
+        // there is nothing to repair.
+        guard wants, mayRegisterAtLaunch(bundleURL: bundleURL) else { return }
         let service = SMAppService.mainApp
-        guard action(wants: wants, status: service.status) == .register,
-              mayRegisterAtLaunch(bundleURL: bundleURL) else { return }
+        guard action(wants: wants, status: service.status) == .register else { return }
         try service.register()
     }
 

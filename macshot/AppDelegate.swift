@@ -216,6 +216,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// Transient toast for failures that would otherwise be invisible — a save
     /// that couldn't be written, a recording that produced no file.
     private var errorToastController: UploadToastController?
+    /// Who gets that toast next: a failure at once, a notice once it's free.
+    private var failureToastQueue = FailureToastQueue()
     private var recordingEngine: RecordingEngine?
     private var terminatingAfterRecording = false
     private let terminationCoordinator = ApplicationTerminationCoordinator()
@@ -1070,7 +1072,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         settingsController?.refreshHotkeyFields()
         let refused = hotkeyFailureReporter.slotsToReport(failed: hotkeys.failedSlots)
         if !refused.isEmpty {
-            showFailureToast(HotkeyManager.failureMessage(for: refused))
+            showNoticeToast {
+                // Worded when it goes up: a shortcut fixed while it waited
+                // behind a failure toast is left out.
+                let stillRefused = refused.filter { HotkeyManager.shared.failedSlots.contains($0) }
+                return stillRefused.isEmpty ? nil : HotkeyManager.failureMessage(for: stillRefused)
+            }
         }
     }
 
@@ -2419,14 +2426,37 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// Reports a failure the user needs to know about. Losing a capture without
     /// any indication is worse than any error message.
     func showFailureToast(_ message: String) {
-        errorToastController?.dismiss()
+        failureToastQueue.postFailure()
+        putUpFailureToast(message)
+    }
+
+    /// Tells the user something that lost nothing: a link that was ignored, a
+    /// shortcut macOS refused. It never covers a failure toast; it waits until
+    /// that one is gone and is worded then (nil: nothing left to say).
+    func showNoticeToast(_ notice: @escaping () -> String?) {
+        guard let text = failureToastQueue.postNotice(notice) else { return }
+        putUpFailureToast(text)
+    }
+
+    private func putUpFailureToast(_ message: String) {
+        if let replaced = errorToastController {
+            // Replaced, not gone: the queue already knows what shows next.
+            replaced.onDismiss = nil
+            replaced.dismiss()
+        }
         let toast = UploadToastController()
         errorToastController = toast
-        toast.onDismiss = { [weak self] in
-            self?.errorToastController = nil
+        toast.onDismiss = { [weak self, weak toast] in
+            guard let self, let toast, self.errorToastController === toast else { return }
+            self.errorToastController = nil
+            if let next = self.failureToastQueue.toastDidGoAway() {
+                self.putUpFailureToast(next)
+            }
         }
         toast.show(status: message)
         toast.showError(message: message, asUploadFailure: false)
+        // No screen to show it on: count it as gone, or notices would wait forever.
+        if !toast.isOnScreen { toast.dismiss() }
     }
 
     func showPin(image: NSImage) {
@@ -2753,7 +2783,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private func noteIgnoredURLSchemeRequest() {
         guard !didNoteIgnoredURLSchemeRequest else { return }
         didNoteIgnoredURLSchemeRequest = true
-        showFailureToast(L("macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them."))
+        showNoticeToast {
+            URLSchemeAccess.isEnabled ? nil
+                : L("macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them.")
+        }
     }
 
     /// Handle macshot:// URL scheme actions from external tools (Raycast, Alfred, etc.).

@@ -15,6 +15,9 @@ class UploadToastController {
     private let toastWidth: CGFloat = 380
     private let cornerRadius: CGFloat = 14
 
+    /// False when `show(status:)` found no screen to show it on.
+    var isOnScreen: Bool { window != nil }
+
     func show(status: String) {
         guard let screen = NSScreen.preferred else { return }
         let screenFrame = screen.frame

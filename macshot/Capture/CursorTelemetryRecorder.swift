@@ -70,37 +70,146 @@ nonisolated final class CursorTelemetryWriter {
 /// Decides which records a pointer poll produces. Stationary polls write
 /// nothing; the first change after a pause is preceded by a "hold" sample
 /// at the resting position, so playback never drifts across a pause.
+///
+/// Button states alone miss a click whose press and release both fall
+/// between two polls, which is how a trackpad's tap to click arrives. The
+/// window server's running count of presses still counts it, so a count
+/// that advanced further than the states explain becomes the clicks the
+/// polls missed.
 nonisolated struct PointerSampler {
     static let sampleInterval: Double = 0.008
     static let holdThreshold: Double = 0.02
+    /// How long a recovered tap holds its button: about one video frame.
+    static let tapDuration: Double = 1.0 / 60
+    /// A count advancing further than this between two polls is no burst of
+    /// clicks (the counter was reset or misread): it only moves the baseline.
+    static let maxPressesPerPoll = 8
+    /// A hold sample lands at least this long before a recovered click.
+    private static let holdLead: Double = 0.001
+
     private var lastX: Float = .nan
     private var lastY: Float = .nan
     private var lastWritten: Double = -.infinity
+    private var lastSampleTime: Double?
     private var buttonsDown: [Bool] = [false, false, false]
+    /// Press counts at the previous poll, per button.
+    private var pressCounts: [UInt32?] = [nil, nil, nil]
+    /// Presses the button state showed before the press count included them.
+    private var uncountedPresses: [Int] = [0, 0, 0]
 
-    mutating func sample(time now: Double, x: Float, y: Float, buttons: [Bool]) -> [CursorTelemetry.Event] {
+    /// - Parameters:
+    ///   - buttons: Left, right and other button states.
+    ///   - pressCounts: The window server's running press count for each
+    ///     button, read before `buttons`, or fewer (or none) where there is
+    ///     no count to compare.
+    ///   - pressAge: Seconds since a button's latest press. Called only when
+    ///     the polls missed a press.
+    mutating func sample(time now: Double, x: Float, y: Float, buttons: [Bool], pressCounts counts: [UInt32] = [],
+                         pressAge: (Int) -> Double = { _ in 0 }) -> [CursorTelemetry.Event] {
         let kinds: [CursorTelemetry.Button] = [.left, .right, .other]
-        var events: [CursorTelemetry.Event] = []
-        for (index, down) in buttons.prefix(3).enumerated() where down != buttonsDown[index] {
+        var changes: [(time: Double, button: CursorTelemetry.Button, down: Bool)] = []
+        for (index, down) in buttons.prefix(3).enumerated() {
+            let wasDown = buttonsDown[index]
             buttonsDown[index] = down
-            events.append(.button(time: now, button: kinds[index], down: down, x: x, y: y))
+            let presses = pressesSinceLastPoll(index, pressed: down && !wasDown,
+                                               count: index < counts.count ? counts[index] : nil)
+            let transitions = Self.transitions(wasDown: wasDown, isDown: down, presses: presses)
+            // An ordinary press or release is stamped when the poll saw it.
+            let times = transitions.count > 1
+                ? Self.times(for: transitions, after: lastSampleTime ?? now, until: now, latestPress: now - pressAge(index))
+                : [now]
+            for (isDown, time) in zip(transitions, times) { changes.append((time, kinds[index], isDown)) }
+        }
+        // Several buttons' recovered clicks interleave in time. Ties keep
+        // their order, so a tap's release never precedes its press.
+        if changes.count > 1 {
+            changes = changes.enumerated()
+                .sorted { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }
+                .map(\.element)
+        }
+        var events: [CursorTelemetry.Event] = changes.map {
+            .button(time: $0.time, button: $0.button, down: $0.down, x: x, y: y)
         }
         if events.isEmpty, x != lastX || y != lastY { events.append(.move(time: now, x: x, y: y)) }
         if !events.isEmpty {
-            if lastX.isFinite, now - lastWritten > Self.holdThreshold {
-                events.insert(.move(time: now - Self.sampleInterval, x: lastX, y: lastY), at: 0)
+            // After a pause, first record where the pointer rested, ahead of
+            // everything this poll found (a recovered click predates it).
+            let hold = min(now - Self.sampleInterval, (changes.first?.time ?? now) - Self.holdLead)
+            if lastX.isFinite, now - lastWritten > Self.holdThreshold, hold > lastWritten {
+                events.insert(.move(time: hold, x: lastX, y: lastY), at: 0)
             }
             lastWritten = now
         }
         lastX = x; lastY = y
+        lastSampleTime = now
         return events
+    }
+
+    /// Drops the press counts, so presses made while sampling was paused are
+    /// never taken for clicks the polls missed.
+    mutating func forgetPresses() {
+        pressCounts = [nil, nil, nil]
+        uncountedPresses = [0, 0, 0]
+        lastSampleTime = nil
+    }
+
+    /// Presses of one button since the previous poll: the one its state
+    /// showed, plus any the window server counted that the state missed.
+    private mutating func pressesSinceLastPoll(_ index: Int, pressed: Bool, count: UInt32?) -> Int {
+        let seen = pressed ? 1 : 0
+        guard let count else { return seen }
+        defer { pressCounts[index] = count }
+        guard let previous = pressCounts[index] else { return seen }
+        // The counter wraps around; so does the difference.
+        var counted = Int(count &- previous)
+        guard counted <= Self.maxPressesPerPoll else {
+            uncountedPresses[index] = 0
+            return seen
+        }
+        // Counts of presses the state already showed at an earlier poll.
+        let settled = min(uncountedPresses[index], counted)
+        uncountedPresses[index] -= settled
+        counted -= settled
+        if seen > counted {
+            uncountedPresses[index] = min(uncountedPresses[index] + seen - counted, Self.maxPressesPerPoll)
+        }
+        return max(counted, seen)
+    }
+
+    /// A button's changes between two polls (true = pressed), given its
+    /// state at each and the presses in between. A held button is released
+    /// first, each press goes down and back up, and a button still held ends
+    /// on its last press.
+    static func transitions(wasDown: Bool, isDown: Bool, presses: Int) -> [Bool] {
+        var result: [Bool] = wasDown ? [false] : []
+        for _ in 0..<max(0, presses) { result += [true, false] }
+        if isDown, result.last == false { result.removeLast() }
+        return result
+    }
+
+    /// Times for several changes between the polls at `previousPoll` and
+    /// `now`. The latest press happened at `latestPress` (the window server
+    /// knows); earlier changes are spread evenly before it, and a release
+    /// after it follows a tap's length later, never past `now`.
+    static func times(for transitions: [Bool], after previousPoll: Double, until now: Double,
+                      latestPress: Double) -> [Double] {
+        let start = min(previousPoll, now)
+        guard let last = transitions.lastIndex(of: true) else { return transitions.map { _ in now } }
+        let press = latestPress > start && latestPress <= now
+            ? latestPress
+            : start + (now - start) * Double(last + 1) / Double(transitions.count + 1)
+        return transitions.indices.map { index in
+            index < last ? start + (press - start) * Double(index + 1) / Double(last + 1)
+                : index == last ? press : min(press + tapDuration * Double(index - last), now)
+        }
     }
 }
 
 /// Samples the pointer during a recording and streams it to a telemetry file.
 ///
-/// Position and buttons are polled on a background queue with Core Graphics
-/// calls that need no Input Monitoring permission. The cursor image is read on
+/// Position, buttons and press counts are polled on a background queue with
+/// Core Graphics calls that need no Input Monitoring permission; the counts
+/// recover taps too quick for the polls to see. The cursor image is read on
 /// the main thread (AppKit) at a lower rate and deduplicated. Keystrokes arrive
 /// from the existing keystroke overlay's event tap when that feature is on.
 final class CursorTelemetryRecorder {
@@ -177,6 +286,8 @@ final class CursorTelemetryRecorder {
         queue.async { [weak self] in
             guard let self, self.paused else { return }
             self.paused = false
+            // Clicks made while paused are not part of the take.
+            self.sampler.forgetPresses()
             self.writer?.append(.resume(time: now, pausedDuration: pausedDuration))
             self.writer?.flush()
         }
@@ -207,15 +318,27 @@ final class CursorTelemetryRecorder {
 
     // MARK: Sampling
 
+    /// Press counters for the left and right buttons, which catch a trackpad
+    /// tap (or a two-finger tap) between two polls. The other-button counter
+    /// also counts side buttons, which aren't clicks, so it is left out.
+    nonisolated private static let pressEventTypes: [CGEventType] = [.leftMouseDown, .rightMouseDown]
+
     nonisolated private func samplePointer(origin: CGPoint, size: CGSize) {
         guard let writer, !paused else { return }
         guard let location = CGEvent(source: nil)?.location else { return }
         let now = Self.hostNow()
         let (x, y) = Self.normalized(location, origin: origin, size: size)
+        // Counts before states: a press landing between the two reads then
+        // shows in the state first, which the sampler matches to the count
+        // on a later poll instead of taking it for a second click.
+        let presses = Self.pressEventTypes.map { CGEventSource.counterForEventType(.combinedSessionState, eventType: $0) }
         let buttons = [CGMouseButton.left, .right, .center].map {
             CGEventSource.buttonState(.combinedSessionState, button: $0)
         }
-        for event in sampler.sample(time: now, x: x, y: y, buttons: buttons) { writer.append(event) }
+        let events = sampler.sample(time: now, x: x, y: y, buttons: buttons, pressCounts: presses) { index in
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: Self.pressEventTypes[index])
+        }
+        for event in events { writer.append(event) }
         let wall = CFAbsoluteTimeGetCurrent()
         if wall - lastFlush >= 0.5 {
             writer.flush()

@@ -90,8 +90,27 @@ final class VideoExportAudioTests: XCTestCase {
     }
 
     /// Saving High without edits copies the source file, which would ship
-    /// both tracks; a two-track take renders instead.
-    func testTheCopyPathNeverShipsSeparateTracks() {
+    /// both tracks; a two-track take renders instead. This goes through the
+    /// decision the editor makes (`needsRender`), with the fixture's own
+    /// metadata as the editor loads it.
+    func testTheCopyPathNeverShipsSeparateTracks() async throws {
+        let source = try await RecordingMediaFixture.mixedMovie(in: directory)
+        let metadata = try await PreparedVideoSource.loadMetadata(for: AVURLAsset(url: source))
+        XCTAssertEqual(metadata.audioTrackCount, 2)
+        func needsRender(audioTracks: Int, muted: Bool = false) -> Bool {
+            let project = VideoProject(sourceDuration: metadata.duration, look: VideoLook())
+            project.muted = muted
+            let original = VideoSceneGeometry.layout(contentSize: metadata.size, crop: project.crop,
+                                                     frame: project.look.frame)?.canvasSize
+            return VideoEditorExporter.needsRender(format: .mp4, quality: .high, scale: 1, sourceSize: metadata.size,
+                                                   originalSize: original, project: project, drawsOverSource: false,
+                                                   audioTrackCount: audioTracks)
+        }
+        XCTAssertTrue(needsRender(audioTracks: metadata.audioTrackCount), "an untouched two-track take was copied")
+        XCTAssertFalse(needsRender(audioTracks: 1), "the same take with one track is copied as is")
+        XCTAssertFalse(needsRender(audioTracks: 0))
+        XCTAssertTrue(needsRender(audioTracks: 2, muted: true), "muting renders, to drop the audio")
+
         XCTAssertTrue(VideoEditorExporter.mixesAudio(sourceTrackCount: 2, muted: false))
         XCTAssertTrue(VideoEditorExporter.mixesAudio(sourceTrackCount: 3, muted: false))
         XCTAssertFalse(VideoEditorExporter.mixesAudio(sourceTrackCount: 2, muted: true))

@@ -180,6 +180,41 @@ final class VideoExportSettingsTests: XCTestCase {
         XCTAssertEqual(pick(.longEdge(1280), current: .longEdge(2560), on: smallCanvas, gif: false), .longEdge(1280))
     }
 
+    /// Saving copies the source when nothing would change it. Original is
+    /// fitted to 4096 px and rounded to even pixels, so a source that isn't
+    /// already that size renders: the file is always the size the menu shows.
+    func testTheSourceIsCopiedOnlyWhenItIsWhatTheMenuShows() throws {
+        let plain = VideoProject(sourceDuration: 2, look: VideoLook())
+        func needsRender(_ source: CGSize, format: VideoExportSettings.Format = .mp4, quality: VideoQuality = .high,
+                         scale: CGFloat = 1, project: VideoProject? = nil, drawsOverSource: Bool = false) throws -> Bool {
+            let original = try size(source, frame(padding: nil), scale: 1)
+            return VideoEditorExporter.needsRender(format: format, quality: quality, scale: scale, sourceSize: source,
+                                                   originalSize: original, project: project ?? plain,
+                                                   drawsOverSource: drawsOverSource, audioTrackCount: 1)
+        }
+        let take = CGSize(width: 3024, height: 1964)
+        XCTAssertFalse(try needsRender(take), "an untouched take at Original High is copied as is")
+        // A 5K take: the menu's Original is 4096 × 2304, never the 5120 copy.
+        XCTAssertEqual(try size(CGSize(width: 5120, height: 2880), frame(padding: nil), scale: 1),
+                       CGSize(width: 4096, height: 2304))
+        XCTAssertTrue(try needsRender(CGSize(width: 5120, height: 2880)))
+        // An odd-sized file: the menu shows 1918 × 1078.
+        XCTAssertTrue(try needsRender(CGSize(width: 1919, height: 1079)))
+        // A rotated file's upright size can carry float noise; still the same size.
+        XCTAssertFalse(try needsRender(CGSize(width: 1080.0000000000002, height: 1920)))
+
+        XCTAssertTrue(try needsRender(take, format: .gif))
+        XCTAssertTrue(try needsRender(take, quality: .medium))
+        XCTAssertTrue(try needsRender(take, scale: 1280 / 3024))
+        XCTAssertTrue(try needsRender(take, drawsOverSource: true))
+        let trimmed = VideoProject(sourceDuration: 2, look: VideoLook())
+        trimmed.trimStart = 0.5
+        XCTAssertTrue(try needsRender(take, project: trimmed))
+        XCTAssertTrue(VideoEditorExporter.needsRender(format: .mp4, quality: .high, scale: 1, sourceSize: take,
+                                                      originalSize: nil, project: plain, drawsOverSource: false,
+                                                      audioTrackCount: 1), "no layout, no promise")
+    }
+
     func testIntentsRoundTripAndAnOldRatioMigratesToOriginal() throws {
         let (defaults, name) = try ScratchDefaults.make(prefix: "VideoExportSettingsTests")
         defer { ScratchDefaults.discard(name) }

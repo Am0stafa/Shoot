@@ -197,11 +197,32 @@ final class VideoEditorExporter {
 
     /// Whether saving must render (otherwise the source file is copied as is).
     func needsRender(_ settings: VideoExportSettings) -> Bool {
-        let project = document.project
-        return settings.format == .gif || scale(for: settings) < 0.999 || settings.quality != .high
-            || project.hasEdits || document.cursorIsEditable || document.cameraURL != nil
-            || (document.overlaysAreEditable && document.hasKeystrokes)
-            || Self.mixesAudio(sourceTrackCount: document.audioTrackCount, muted: project.muted)
+        Self.needsRender(format: settings.format, quality: settings.quality, scale: scale(for: settings),
+                         sourceSize: document.contentSize, originalSize: outputSize(scale: 1),
+                         project: document.project,
+                         drawsOverSource: document.cursorIsEditable || document.cameraURL != nil
+                            || (document.overlaysAreEditable && document.hasKeystrokes),
+                         audioTrackCount: document.audioTrackCount)
+    }
+
+    /// Copying the source is right only when the copy is exactly what a
+    /// render would write: an MP4 at High and at the Original size the menu
+    /// shows, with nothing edited or drawn over it, and one audio track at
+    /// most.
+    /// - Parameters:
+    ///   - sourceSize: Upright source size in pixels.
+    ///   - originalSize: The canvas Original renders, fitted to the encoder's
+    ///     limit and rounded to even pixels: a 5K or odd-sized source renders
+    ///     instead of shipping a size the menu never showed.
+    ///   - drawsOverSource: An editable pointer, keystrokes or a camera.
+    static func needsRender(format: VideoExportSettings.Format, quality: VideoQuality, scale: CGFloat,
+                            sourceSize: CGSize, originalSize: CGSize?, project: VideoProject,
+                            drawsOverSource: Bool, audioTrackCount: Int) -> Bool {
+        guard format == .mp4, quality == .high, scale >= 0.999, let originalSize,
+              sourceSize.width.rounded() == originalSize.width,
+              sourceSize.height.rounded() == originalSize.height else { return true }
+        return project.hasEdits || drawsOverSource
+            || mixesAudio(sourceTrackCount: audioTrackCount, muted: project.muted)
     }
 
     /// A source with several audio tracks (microphone and system audio kept

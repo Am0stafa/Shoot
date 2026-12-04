@@ -66,27 +66,74 @@ final class PixelExactOutputTests: XCTestCase {
         XCTAssertEqual(damaged, [], "every pixel must reach the export unchanged")
     }
 
-    /// The same through a file, as Open… loads it (a bitmap rep, not a
-    /// wrapped CGImage).
-    func testEditorExportsKeepEveryPixelOfAHighDpiFile() throws {
-        let editor = EditorView()
-        for pixels in [404, 407, 410, 1_001] {
-            let data = NSMutableData()
-            let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
-            CGImageDestinationAddImage(destination, Checkerboard.cgImage(width: pixels, height: 9),
-                                       [kCGImagePropertyDPIWidth: 300, kCGImagePropertyDPIHeight: 300] as CFDictionary)
-            XCTAssertTrue(CGImageDestinationFinalize(destination))
-            let file = try XCTUnwrap(NSImage(data: data as Data))
-            XCTAssertLessThan(file.size.width, CGFloat(pixels) / 2, "the file's 300 dpi sets its point size")
+    /// A checkerboard PNG at 300 dpi, opened the way Open… opens it (a bitmap
+    /// rep whose point size comes from the dpi, not a wrapped CGImage).
+    private func highDpiFile(pixels: Int, height: Int) throws -> NSImage {
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, Checkerboard.cgImage(width: pixels, height: height),
+                                   [kCGImagePropertyDPIWidth: 300, kCGImagePropertyDPIHeight: 300] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let file = try XCTUnwrap(NSImage(data: data as Data))
+        XCTAssertLessThan(file.size.width, CGFloat(pixels) / 2, "the file's 300 dpi sets its point size")
+        return file
+    }
 
-            editor.frame = NSRect(origin: .zero, size: file.size)
-            editor.screenshotImage = file
-            editor.applySelection(NSRect(origin: .zero, size: file.size))
+    private func makeEditor(showing image: NSImage) -> EditorView {
+        let editor = EditorView()
+        editor.frame = NSRect(origin: .zero, size: image.size)
+        editor.screenshotImage = image
+        editor.applySelection(NSRect(origin: .zero, size: image.size))
+        return editor
+    }
+
+    func testEditorExportsKeepEveryPixelOfAHighDpiFile() throws {
+        for pixels in [404, 407, 410, 1_001] {
+            let editor = makeEditor(showing: try highDpiFile(pixels: pixels, height: 9))
             let grid = try PixelGrid(try XCTUnwrap(editor.captureSelectedRegion()))
             XCTAssertEqual(grid.width, pixels)
             XCTAssertEqual(grid.height, 9)
             try grid.assertCheckerboard(originX: 0, originY: 0)
         }
+    }
+
+    /// Copy, Save, uploads, projects and history all encode through
+    /// HistoryImageSnapshot.Image, which used to take AppKit's screen-matched
+    /// copy of the export: a 300 dpi file still came out about half as wide.
+    func testCopiedSavedAndHistoryOutputsKeepEveryPixelOfAHighDpiFile() throws {
+        try withDefaults(["downscaleRetina": false, "imageFormat": "png"]) {
+            for pixels in [404, 1_001] {
+                let editor = makeEditor(showing: try highDpiFile(pixels: pixels, height: 9))
+                let export = try XCTUnwrap(editor.captureSelectedRegion())
+
+                let prepared = try ImageEncoder.PreparedImage(export)
+                let encoded = try PixelGrid(try prepared.pixelsForEncoding())
+                XCTAssertEqual(encoded.width, pixels, "saved and uploaded pixels")
+                try encoded.assertCheckerboard(originX: 0, originY: 0)
+
+                let clipboard = ImageEncoder.clipboardRepresentations(for: prepared, includeConfiguredFormat: false)
+                let png = try XCTUnwrap(clipboard.first { $0.type == .png }?.data)
+                let source = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil))
+                let copied = try PixelGrid(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil)))
+                XCTAssertEqual(copied.width, pixels, "copied pixels")
+                XCTAssertEqual(copied.height, 9)
+                try copied.assertCheckerboard(originX: 0, originY: 0)
+
+                let history = try HistoryImageSnapshot(image: export, rawImage: nil, annotations: nil, editState: nil)
+                XCTAssertEqual(history.composited.pixels.width, pixels, "history pixels")
+            }
+        }
+    }
+
+    /// Inverting a 300 dpi file in the editor used to replace it, for good,
+    /// with AppKit's smaller screen-matched copy.
+    func testInvertKeepsEveryPixelOfAHighDpiFile() throws {
+        let editor = makeEditor(showing: try highDpiFile(pixels: 404, height: 60))
+        editor.handleToolbarAction(.invertColors)
+        let grid = try PixelGrid(try XCTUnwrap(editor.screenshotImage))
+        XCTAssertEqual(grid.width, 404)
+        XCTAssertEqual(grid.height, 60)
+        try grid.assertCheckerboard(originX: 1, originY: 0)  // black and white swapped
     }
 
     func testTheBackingBitmapIsTheImagesOwnPixels() throws {
@@ -99,12 +146,35 @@ final class PixelExactOutputTests: XCTestCase {
         let bitmapImage = NSImage(size: rep.size)
         bitmapImage.addRepresentation(rep)
         XCTAssertEqual(bitmapImage.backingCGImage?.width, 404)
+    }
 
-        // Drawn on demand: no pixels of its own, so it renders as before.
-        let drawn = NSImage(size: NSSize(width: 10, height: 10), flipped: false) { rect in
+    /// Drawn on demand (a beautified capture) or vector (PDF): no pixels of
+    /// their own, so they render exactly as AppKit renders them for the
+    /// screen. Rendering at the point size instead would halve a Retina
+    /// export with beautify on.
+    func testImagesWithoutABitmapRenderAsBefore() throws {
+        let drawn = NSImage(size: NSSize(width: 30, height: 20), flipped: false) { rect in
             NSColor.red.setFill(); rect.fill(); return true
         }
-        XCTAssertNotNil(drawn.backingCGImage)
+        let pdfData = NSMutableData()
+        var box = CGRect(x: 0, y: 0, width: 30, height: 20)
+        let consumer = try XCTUnwrap(CGDataConsumer(data: pdfData))
+        let pdfContext = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &box, nil))
+        pdfContext.beginPDFPage(nil)
+        pdfContext.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
+        pdfContext.fill(box)
+        pdfContext.endPDFPage()
+        pdfContext.closePDF()
+        let pdf = try XCTUnwrap(NSImage(data: pdfData as Data))
+        XCTAssertTrue(pdf.representations.first is NSPDFImageRep)
+
+        for (name, image) in [("drawn", drawn), ("pdf", pdf)] {
+            let screen = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+            let backing = try XCTUnwrap(image.backingCGImage, name)
+            XCTAssertEqual(backing.width, screen.width, name)
+            XCTAssertEqual(backing.height, screen.height, name)
+            XCTAssertEqual(try ImageEncoder.PreparedImage(image).image.pixels.width, screen.width, name)
+        }
     }
 
     // MARK: - Overlay crop

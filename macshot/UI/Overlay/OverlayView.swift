@@ -1789,7 +1789,7 @@ class OverlayView: NSView {
         setBoundsOrigin(NSPoint(x: -m, y: -m))
         // Every canvas size change (crop, growth, undo, redo) goes through
         // here, so the top bar's pixel size can't go stale.
-        if let cg = screenshotImage?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+        if let cg = screenshotImage?.backingCGImage,
            let topBar = chromeParentView?.subviews.compactMap({ $0 as? EditorTopBarView }).first {
             topBar.updateSizeLabel(width: cg.width, height: cg.height)
         }
@@ -3959,7 +3959,7 @@ class OverlayView: NSView {
         rebuildToolbarLayout()
 
         // Keep the editor top-bar size label in sync (the canvas may have grown).
-        if let cg = screenshotImage?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+        if let cg = screenshotImage?.backingCGImage,
            let topBar = chromeParentView?.subviews.compactMap({ $0 as? EditorTopBarView }).first {
             topBar.updateSizeLabel(width: cg.width, height: cg.height)
         }
@@ -4187,9 +4187,10 @@ class OverlayView: NSView {
         needsDisplay = true
     }
 
-    /// Colour-inverted copy of an image, or nil when it can't be read.
+    /// Colour-inverted copy of an image, or nil when it can't be read. From
+    /// its own pixels, so inverting in the editor keeps every one of them.
     static func invertedCopy(of image: NSImage) -> NSImage? {
-        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+        guard let cgImage = image.backingCGImage,
               let filter = CIFilter(name: "CIColorInvert") else { return nil }
         filter.setValue(CIImage(cgImage: cgImage), forKey: kCIInputImageKey)
         guard let output = filter.outputImage,
@@ -4581,7 +4582,7 @@ class OverlayView: NSView {
     /// Image pixels per canvas point, for the "1 mm = N px" summary.
     var imagePixelsPerPoint: CGFloat {
         guard let image = screenshotImage, image.size.width > 0,
-              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+              let cg = image.backingCGImage else {
             return window?.backingScaleFactor ?? 2
         }
         return CGFloat(cg.width) / image.size.width

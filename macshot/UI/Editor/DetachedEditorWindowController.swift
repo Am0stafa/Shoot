@@ -210,7 +210,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
             self?.contentRevision &+= 1
             self?.refreshDoneButtonVisibility()
         }
-        if let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+        if let cg = image.backingCGImage {
             topBar.updateSizeLabel(width: cg.width, height: cg.height)
         }
 
@@ -828,7 +828,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
     @available(macOS 14.0, *)
     func overlayViewDidRequestRemoveBackground() {
         guard let image = overlayView?.captureSelectedRegion(),
-              let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+              let cgImage = image.backingCGImage else { return }
         let request = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
         DispatchQueue.global(qos: .userInitiated).async {
@@ -908,7 +908,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
         view.addCaptureImage(image)
 
         // Update top bar size label
-        if let cg = view.screenshotImage?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+        if let cg = view.screenshotImage?.backingCGImage,
            let container = window?.contentView {
             for sub in container.subviews {
                 if let topBar = sub as? EditorTopBarView {

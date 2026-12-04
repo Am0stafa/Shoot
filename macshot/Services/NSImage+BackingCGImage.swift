@@ -15,12 +15,15 @@ extension NSImage {
             let pixels: CGImage?
             if let bitmap = rep as? NSBitmapImageRep {
                 pixels = bitmap.cgImage
-            } else if rep.pixelsWide != NSImageRepMatchesDevice {
+            } else if rep is NSCustomImageRep || rep is NSPDFImageRep || rep.pixelsWide == NSImageRepMatchesDevice {
+                // Resolution-independent: no pixels to preserve. A beautified
+                // capture is drawn on demand, and rendering it at its point
+                // size here would halve a Retina export.
+                pixels = nil
+            } else {
                 // Pixel-backed (NSImage(cgImage:size:) and the like): an
                 // identity transform asks for the rep's own pixels.
                 pixels = rep.cgImage(forProposedRect: nil, context: nil, hints: [.ctm: NSAffineTransform()])
-            } else {
-                pixels = nil  // resolution-independent: nothing to preserve
             }
             if let pixels, pixels.width * pixels.height > (best.map { $0.width * $0.height } ?? 0) {
                 best = pixels

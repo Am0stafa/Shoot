@@ -99,6 +99,15 @@ final class RecordingSessionStoreTests: XCTestCase {
                        "nothing was recorded")
     }
 
+    /// The toast names a delivered take's problem as a problem, not a failure.
+    func testADeliveredTakeWithAProblemIsNotReportedAsFailed() {
+        let warning = MP4WriterSession.WriterError.audioOverload
+        XCTAssertEqual(AppDelegate.recordingProblemMessage(warning, delivered: true),
+                       String(format: L("Recording finished with a problem: %@"), warning.localizedDescription))
+        XCTAssertEqual(AppDelegate.recordingProblemMessage(warning, delivered: false),
+                       String(format: L("Recording failed: %@"), warning.localizedDescription))
+    }
+
     func testManifestsReadLenientlyAndAStatusChangeKeepsEveryOtherField() throws {
         let session = try RecordingSessionStore(filename: "Take", root: root)
         let url = session.directoryURL.appendingPathComponent(RecordingSessionStore.manifestFilename)

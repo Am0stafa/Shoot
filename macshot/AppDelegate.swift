@@ -3127,6 +3127,13 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         updateRecoveredRecordingsNotice()
     }
 
+    /// The failure toast for a take. A delivered movie had a problem; a take
+    /// with no movie to deliver failed.
+    static func recordingProblemMessage(_ error: Error, delivered: Bool) -> String {
+        String(format: delivered ? L("Recording finished with a problem: %@") : L("Recording failed: %@"),
+               error.localizedDescription)
+    }
+
     /// Recordings that open in the video editor keep the pointer, clicks and
     /// keystrokes as data (default on).
     static let editablePointerDefaultsKey = "recordEditablePointer"
@@ -3162,8 +3169,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             if let error = error {
                 // Interrupted capture can still have a playable partial file.
                 // Explain the interruption while delivering that file below.
-                let format = url == nil ? L("Recording failed: %@") : L("Recording finished with a problem: %@")
-                self.showFailureToast(String(format: format, error.localizedDescription))
+                self.showFailureToast(Self.recordingProblemMessage(error, delivered: url != nil))
             }
 
             if let url = url {

@@ -1,14 +1,30 @@
 import AppKit
 
-/// Offers, once, the takes that a crash, a force quit or a power loss cut
-/// short (see `RecordingRecovery`): one non-activating notice with Open and
-/// Show in Finder. The takes stay where they are in the recording library.
+/// Offers the takes that never reached the user (see `RecordingRecovery`):
+/// one non-activating notice with Open and Show in Finder. The takes stay
+/// where they are in the recording library.
+///
+/// The notice is never in a capture: it hides while macshot captures or
+/// records (`setHidden`), and a scan that finishes meanwhile waits for the
+/// capture to end. It leaves after `visibleDuration` on screen. Only an answer
+/// (Open, Show in Finder, or a click on the notice) retires its takes, so an
+/// unanswered notice returns at the next launch.
 @MainActor
 enum RecoveredRecordingsNotice {
-    private static var toast: UploadToastController?
+    /// Seconds on screen before an unanswered notice leaves. The GUI probe
+    /// shortens it.
+    static var visibleDuration: TimeInterval = 60
 
-    /// Scans the recording library off the main thread and shows the notice
-    /// if anything was recovered.
+    private static var toast: UploadToastController?
+    /// Takes found while the notice was hidden, shown once it may appear.
+    private static var waitingTakes: [RecordingRecovery.Take]?
+    private(set) static var isHidden = false
+
+    /// The notice's panel while it is up.
+    static var panel: NSPanel? { toast?.panel }
+
+    /// Scans the recording library off the main thread and offers whatever
+    /// was found.
     ///
     /// - Parameters:
     ///   - cutoff: This launch's time: takes started since are never touched.
@@ -21,7 +37,24 @@ enum RecoveredRecordingsNotice {
             let takes = await Task.detached(priority: .utility) {
                 await RecordingRecovery.scan(createdBefore: cutoff)
             }.value
-            guard !takes.isEmpty else { return }
+            present(takes)
+        }
+    }
+
+    /// Shows the notice for `takes` now, or once macshot stops capturing.
+    static func present(_ takes: [RecordingRecovery.Take]) {
+        guard !takes.isEmpty else { return }
+        if isHidden { waitingTakes = takes } else { show(takes) }
+    }
+
+    /// Hides the notice while macshot captures the screen or records, and
+    /// brings it back (or shows one that waited) once it is done.
+    static func setHidden(_ hidden: Bool) {
+        guard hidden != isHidden else { return }
+        isHidden = hidden
+        toast?.setTemporarilyHidden(hidden)
+        if !hidden, let takes = waitingTakes {
+            waitingTakes = nil
             show(takes)
         }
     }
@@ -40,6 +73,13 @@ enum RecoveredRecordingsNotice {
             : String(format: L("Recovered %d unfinished recordings. The newest is from %@."), takes.count, date)
     }
 
+    /// What Show in Finder selects: a single take's movie, or else the take
+    /// folders. Those share the library folder, so Finder opens one window
+    /// for them instead of one per take.
+    static func finderSelection(for takes: [RecordingRecovery.Take]) -> [URL] {
+        takes.count == 1 ? takes.map(\.mediaURL) : takes.map(\.directoryURL)
+    }
+
     private static func show(_ takes: [RecordingRecovery.Take]) {
         guard let newest = takes.max(by: { $0.createdAt < $1.createdAt }),
               let message = message(for: takes) else { return }
@@ -49,15 +89,22 @@ enum RecoveredRecordingsNotice {
         notice.onDismiss = { [weak notice] in
             if let notice, toast === notice { toast = nil }
         }
-        let movies = takes.map(\.mediaURL)
+        let selection = finderSelection(for: takes)
         notice.showNotice(message, actions: [
             .init(title: L("Open")) {
+                acknowledge(takes)
                 VideoEditorWindowController.open(url: newest.mediaURL, deleteOnClose: false)
             },
             .init(title: L("Show in Finder")) {
-                NSWorkspace.shared.activateFileViewerSelecting(movies)
+                acknowledge(takes)
+                NSWorkspace.shared.activateFileViewerSelecting(selection)
             },
-        ])
+        ], dismissAfter: visibleDuration, onClickAway: { acknowledge(takes) })
+    }
+
+    /// The user answered the notice: its takes are not offered again.
+    private static func acknowledge(_ takes: [RecordingRecovery.Take]) {
+        Task.detached(priority: .utility) { RecordingRecovery.acknowledge(takes) }
     }
 
     /// Dates follow the language macshot is shown in.

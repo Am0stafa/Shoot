@@ -1,15 +1,16 @@
 import AVFoundation
 
-/// Finds takes that a crash, a force quit or a power loss cut short.
+/// Finds takes that never reached the user.
 ///
-/// Such a take keeps its session folder, with `session.plist` still at
-/// "recording": only the engine's completion ever changes that status, and
-/// nothing read it, so the take sat unnoticed in the library. No take of this
-/// process can be running when it launches, so a session still "recording"
-/// that was created before launch is stale. `scan` marks each one
-/// "interrupted", so it is offered once, and returns those whose movie still
-/// plays: a fragmented MP4 keeps every fragment completed before the cut.
-/// Nothing is moved or deleted (recording originals are durable).
+/// A take cut short by a crash, a force quit or a power loss keeps its
+/// session folder with `session.plist` still at "recording": only the engine's
+/// completion ever changes that status. No take of this process can be
+/// running when it launches, so a session still "recording" that was created
+/// before launch is stale. `scan` returns those whose movie still plays (a
+/// fragmented MP4 keeps every fragment completed before the cut) and marks
+/// them "undelivered": they stay on offer at every launch until the user
+/// answers the notice (`acknowledge`). Nothing is moved or deleted
+/// (recording originals are durable).
 nonisolated enum RecordingRecovery {
     struct Take: Equatable, Sendable {
         let directoryURL: URL
@@ -20,11 +21,11 @@ nonisolated enum RecordingRecovery {
         let duration: Double
     }
 
-    /// Stored in the manifest of a take the scan marks interrupted.
+    /// Stored in the manifest of a take a crash or force quit cut off.
     static let interruptionNote = "macshot quit before this recording finished."
 
     /// Call off the main thread: it reads every session's manifest and opens
-    /// the movie of each stale one. Newest first.
+    /// the movie of each candidate. Newest first.
     ///
     /// - Parameter cutoff: Only sessions created before this are considered,
     ///   so a take this process has started in the meantime is never touched.
@@ -40,18 +41,33 @@ nonisolated enum RecordingRecovery {
             guard let values = try? folder.resourceValues(forKeys: Set(keys)),
                   values.isDirectory == true, values.isSymbolicLink != true,
                   let manifest = RecordingSessionStore.manifest(in: folder),
-                  manifest.status == RecordingSessionStore.Status.recording,
+                  manifest.status == RecordingSessionStore.Status.recording
+                      || manifest.status == RecordingSessionStore.Status.undelivered,
                   let createdAt = manifest.createdAt ?? values.creationDate,
                   createdAt < threshold else { continue }
-            // Marked before the movie is opened, so a take that turns out not
-            // to play isn't examined again at every launch.
-            try? RecordingSessionStore.setStatus(RecordingSessionStore.Status.interrupted,
-                                                 note: interruptionNote, in: folder)
-            guard let mediaURL = manifest.mediaURL(in: folder), isRegularFile(mediaURL),
+            // Marked before the movie is opened, so a movie that fails to
+            // load, or takes the process down with it, is never examined
+            // again. A take whose manifest can't be written isn't opened.
+            let cutOff = manifest.status == RecordingSessionStore.Status.recording
+            guard (try? RecordingSessionStore.setStatus(RecordingSessionStore.Status.interrupted,
+                       note: cutOff ? interruptionNote : nil, in: folder)) != nil,
+                  let mediaURL = manifest.mediaURL(in: folder), isRegularFile(mediaURL),
                   let duration = await playableDuration(of: mediaURL) else { continue }
+            // It plays: it stays on offer until the user answers the notice.
+            try? RecordingSessionStore.setStatus(RecordingSessionStore.Status.undelivered, note: nil, in: folder)
             takes.append(Take(directoryURL: folder, mediaURL: mediaURL, createdAt: createdAt, duration: duration))
         }
         return takes.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    /// The user answered the notice (Open, Show in Finder, or a click that
+    /// dismissed it): its takes are not offered again. They stay in the
+    /// library, and their manifests keep every other field.
+    static func acknowledge(_ takes: [Take]) {
+        for take in takes {
+            try? RecordingSessionStore.setStatus(RecordingSessionStore.Status.interrupted,
+                                                 note: nil, in: take.directoryURL)
+        }
     }
 
     /// The length of a movie with at least one video track, or nil when it

@@ -380,7 +380,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             }
         }
 
-        // Offer, once, any take a crash, force quit or power loss cut short.
+        // Offer, until answered, any take a crash, force quit or power loss
+        // cut short.
         RecoveredRecordingsNotice.offer(createdBefore: launchDate, afterExitOf: otherPIDs)
 
         // Replay requests on the next run-loop turn so AppKit has completely
@@ -1151,6 +1152,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var backgroundWindowRestoreObserver: NSObjectProtocol?
     private var stashedWindowCloseObserver: NSObjectProtocol?
 
+    /// The recovered-recordings notice stays out of every screenshot and
+    /// recording: hidden from the start of a capture until macshot is neither
+    /// showing its overlay, counting down to a recording, nor recording.
+    private func updateRecoveredRecordingsNotice() {
+        RecoveredRecordingsNotice.setHidden(isCapturing || recordingScreen != nil || recordingEngine != nil)
+    }
+
     /// True when floating thumbnails or pin windows are visible.
     var hasVisibleFloatingPanels: Bool {
         !thumbnailControllers.isEmpty || !pinControllers.isEmpty
@@ -1453,6 +1461,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         measureCaptureTiming("hide thumbnails before capture") {
             for tc in thumbnailControllers { tc.hideWindow() }
         }
+        updateRecoveredRecordingsNotice()
 
         let delay = UserDefaults.standard.integer(forKey: "captureDelaySeconds")
         trace?.mark("capture delay read delay=\(delay)")
@@ -1543,6 +1552,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         pendingQuickCaptureMode = false
         pendingScrollCaptureMode = false
         pendingRestoreLastArea = false
+        updateRecoveredRecordingsNotice()
     }
 
     private func performCapture(fromMenu: Bool) {
@@ -1875,6 +1885,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         measureCaptureTiming("restore thumbnails") {
             for tc in thumbnailControllers { tc.showWindow() }
         }
+        // Stays hidden when the capture continues as a recording.
+        updateRecoveredRecordingsNotice()
         if refocusPreviousApp {
             // Restore AFTER another app takes focus so the stashed windows
             // come back behind it instead of on top. See
@@ -3104,6 +3116,10 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         selectionBorderOverlay?.close()
         selectionBorderOverlay = nil
         removeDelayEscMonitors()
+        // No recording follows.
+        recordingScreenRect = .zero
+        recordingScreen = nil
+        updateRecoveredRecordingsNotice()
     }
 
     /// Recordings that open in the video editor keep the pointer, clicks and
@@ -3175,6 +3191,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             }
         }
         recordingEngine = engine
+        updateRecoveredRecordingsNotice()
 
         // Always show selection border so user knows what area is being recorded
         // (may already exist from countdown — recreate to be safe)
@@ -3562,6 +3579,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         recordingScreenRect = .zero
         recordingScreen = nil
         exitRecordingMenuBarMode()
+        updateRecoveredRecordingsNotice()
     }
 
     func overlayDidRequestScrollCapture(_ controller: OverlayWindowController, rect: NSRect, screen: NSScreen) {

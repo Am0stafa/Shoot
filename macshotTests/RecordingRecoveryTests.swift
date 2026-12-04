@@ -1,8 +1,9 @@
 import AVFoundation
 import XCTest
 
-/// Takes cut short by a crash, a force quit or a power loss are found once at
-/// launch, re-marked "interrupted", and never moved or deleted.
+/// Takes cut short by a crash, a force quit or a power loss, and takes that
+/// never reached the user (Quit, a failed finalization), are offered at each
+/// launch until the user answers the notice, and never moved or deleted.
 final class RecordingRecoveryTests: XCTestCase {
     private var root: URL!
     private var scratch: URL!
@@ -22,16 +23,23 @@ final class RecordingRecoveryTests: XCTestCase {
     /// A session folder as `RecordingSessionStore` writes it.
     @discardableResult
     private func session(status: String, createdAt: Date, filename: String = "Take.mp4",
-                         name: String = UUID().uuidString) throws -> URL {
+                         name: String = UUID().uuidString, error: String? = nil) throws -> URL {
         let folder = root.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let manifest: [String: Any] = ["version": 1, "createdAt": createdAt, "filename": filename, "status": status]
+        var manifest: [String: Any] = ["version": 1, "createdAt": createdAt, "filename": filename, "status": status]
+        if let error { manifest["error"] = error }
         try PropertyListSerialization.data(fromPropertyList: manifest, format: .xml, options: 0)
             .write(to: folder.appendingPathComponent(RecordingSessionStore.manifestFilename))
         return folder
     }
 
     private func status(of folder: URL) -> String? { RecordingSessionStore.manifest(in: folder)?.status }
+
+    private func note(of folder: URL) throws -> String? {
+        let data = try Data(contentsOf: folder.appendingPathComponent(RecordingSessionStore.manifestFilename))
+        let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        return plist["error"] as? String
+    }
 
     /// Every file under the library with its contents, manifests aside.
     private func contents() throws -> [String: Data] {
@@ -77,7 +85,9 @@ final class RecordingRecoveryTests: XCTestCase {
         XCTAssertTrue(abandoned, "no fragment was flushed before finishWriting")
     }
 
-    func testATakeCutOffMidRecordingIsOfferedOnceAndNothingIsDeleted() async throws {
+    /// An unanswered notice leaves after a minute, so the take comes back at
+    /// the next launch; once the user answers, it is retired.
+    func testATakeCutOffMidRecordingStaysOnOfferUntilAnsweredAndNothingIsDeleted() async throws {
         let launch = Date()
         let folder = try session(status: "recording", createdAt: launch.addingTimeInterval(-3600))
         let movie = folder.appendingPathComponent("Take.mp4")
@@ -94,15 +104,39 @@ final class RecordingRecoveryTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(take.duration, 8)
         // Manifests keep whole seconds.
         XCTAssertEqual(take.createdAt.timeIntervalSince1970, launch.addingTimeInterval(-3600).timeIntervalSince1970, accuracy: 1)
-        XCTAssertEqual(status(of: folder), "interrupted")
+        XCTAssertEqual(status(of: folder), "undelivered")
+        XCTAssertEqual(try note(of: folder), RecordingRecovery.interruptionNote)
         XCTAssertEqual(try contents(), before, "recovery must never move, change or delete the take's files")
 
-        let again = await RecordingRecovery.scan(root: root, createdBefore: launch)
-        XCTAssertTrue(again.isEmpty, "a take is offered once")
+        let unanswered = await RecordingRecovery.scan(root: root, createdBefore: launch.addingTimeInterval(600))
+        XCTAssertEqual(unanswered, takes, "an unanswered notice comes back at the next launch")
+
+        RecordingRecovery.acknowledge(unanswered)
+        XCTAssertEqual(status(of: folder), "interrupted")
+        XCTAssertEqual(try note(of: folder), RecordingRecovery.interruptionNote)
+        let answered = await RecordingRecovery.scan(root: root, createdBefore: launch.addingTimeInterval(1200))
+        XCTAssertTrue(answered.isEmpty, "an answered take is not offered again")
         XCTAssertEqual(try contents(), before)
     }
 
-    func testOnlyStaleRecordingSessionsAreConsidered() async throws {
+    /// Quit, or a finalization that failed, leaves a movie the user never
+    /// got. It is offered like a cut-off take and keeps its own error.
+    func testATakeThatNeverReachedTheUserIsOfferedWithItsOwnError() async throws {
+        let launch = Date()
+        let cause = "The recording encoder did not finish writing in time."
+        let folder = try session(status: "undelivered", createdAt: launch.addingTimeInterval(-300), error: cause)
+        try FileManager.default.copyItem(at: try await RecordingMediaFixture.mixedMovie(in: scratch),
+                                         to: folder.appendingPathComponent("Take.mp4"))
+        let takes = await RecordingRecovery.scan(root: root, createdBefore: launch)
+        XCTAssertEqual(takes.map { $0.directoryURL.resolvingSymlinksInPath().path }, [folder.resolvingSymlinksInPath().path])
+        XCTAssertEqual(status(of: folder), "undelivered")
+        XCTAssertEqual(try note(of: folder), cause)
+        RecordingRecovery.acknowledge(takes)
+        XCTAssertEqual(status(of: folder), "interrupted")
+        XCTAssertEqual(try note(of: folder), cause)
+    }
+
+    func testOnlySessionsFromEarlierRunsAreConsidered() async throws {
         // Mid-second, like a real launch.
         let launch = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down) + 0.6)
         let movie = try await RecordingMediaFixture.mixedMovie(in: scratch)
@@ -112,8 +146,10 @@ final class RecordingRecoveryTests: XCTestCase {
         // one's manifest rounds its start down to before the launch.
         let live = try session(status: "recording", createdAt: launch.addingTimeInterval(2))
         let sameSecond = try session(status: "recording", createdAt: launch.addingTimeInterval(0.3))
+        // Ended by this run without reaching the user: the next launch offers it.
+        let failedNow = try session(status: "undelivered", createdAt: launch.addingTimeInterval(5))
         let notASession = try session(status: "recording", createdAt: launch.addingTimeInterval(-60), name: "Editor Sources")
-        for folder in [complete, interrupted, live, sameSecond, notASession] {
+        for folder in [complete, interrupted, live, sameSecond, failedNow, notASession] {
             try FileManager.default.copyItem(at: movie, to: folder.appendingPathComponent("Take.mp4"))
         }
         let before = try contents()
@@ -123,6 +159,7 @@ final class RecordingRecoveryTests: XCTestCase {
         XCTAssertEqual(status(of: interrupted), "interrupted")
         XCTAssertEqual(status(of: live), "recording", "a take of this launch must never be touched")
         XCTAssertEqual(status(of: sameSecond), "recording", "a take of this launch must never be touched")
+        XCTAssertEqual(status(of: failedNow), "undelivered", "a take of this launch must never be touched")
         XCTAssertEqual(status(of: notASession), "recording")
         XCTAssertEqual(try contents(), before)
     }
@@ -134,6 +171,8 @@ final class RecordingRecoveryTests: XCTestCase {
         try Data("pointer data".utf8).write(to: noMovie.appendingPathComponent(CursorTelemetry.filename))
         let damaged = try session(status: "recording", createdAt: stale)
         try Data("not a movie".utf8).write(to: damaged.appendingPathComponent("Take.mp4"))
+        let damagedUndelivered = try session(status: "undelivered", createdAt: stale, error: "kept")
+        try Data("not a movie".utf8).write(to: damagedUndelivered.appendingPathComponent("Take.mp4"))
         // Names a playable movie outside its own folder: still not offered.
         let escaping = try session(status: "recording", createdAt: stale, filename: "../Take.mp4")
         try FileManager.default.copyItem(at: try await RecordingMediaFixture.mixedMovie(in: scratch),
@@ -142,11 +181,41 @@ final class RecordingRecoveryTests: XCTestCase {
 
         let takes = await RecordingRecovery.scan(root: root, createdBefore: launch)
         XCTAssertTrue(takes.isEmpty)
-        for folder in [noMovie, damaged, escaping] {
-            XCTAssertEqual(status(of: folder), "interrupted", "a stale take is examined once")
+        for folder in [noMovie, damaged, damagedUndelivered, escaping] {
+            XCTAssertEqual(status(of: folder), "interrupted", "a take that does not play is examined once")
             XCTAssertEqual(RecordingSessionStore.manifest(in: folder)?.filename, folder == escaping ? "../Take.mp4" : "Take.mp4")
         }
+        XCTAssertEqual(try note(of: damagedUndelivered), "kept")
         XCTAssertEqual(try contents(), before, "an unreadable take is still never deleted")
+    }
+
+    /// The scan marks a take before opening its movie, so a movie that takes
+    /// the process down is never opened again. A take it can't mark is left
+    /// for a later launch rather than opened unguarded.
+    func testATakeWhoseManifestCannotBeWrittenIsNotOpened() async throws {
+        let launch = Date()
+        let folder = try session(status: "recording", createdAt: launch.addingTimeInterval(-60))
+        try FileManager.default.copyItem(at: try await RecordingMediaFixture.mixedMovie(in: scratch),
+                                         to: folder.appendingPathComponent("Take.mp4"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+        let takes = await RecordingRecovery.scan(root: root, createdBefore: launch)
+        XCTAssertTrue(takes.isEmpty)
+        XCTAssertEqual(status(of: folder), "recording")
+    }
+
+    /// Several takes live in separate folders: selecting their movies opened
+    /// one Finder window per take.
+    func testShowInFinderOpensOneWindowForSeveralTakes() {
+        let takes = (0..<3).map { index in
+            let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            return RecordingRecovery.Take(directoryURL: folder, mediaURL: folder.appendingPathComponent("Take \(index).mp4"),
+                                          createdAt: Date(timeIntervalSince1970: Double(index)), duration: 1)
+        }
+        XCTAssertEqual(RecoveredRecordingsNotice.finderSelection(for: [takes[0]]), [takes[0].mediaURL])
+        let selection = RecoveredRecordingsNotice.finderSelection(for: takes)
+        XCTAssertEqual(selection, takes.map(\.directoryURL))
+        XCTAssertEqual(Set(selection.map { $0.deletingLastPathComponent().standardizedFileURL }).count, 1)
     }
 
     func testTheNewestTakeComesFirstAndNamesTheNotice() async throws {

@@ -52,6 +52,10 @@ struct RecordingSessionStore: Sendable {
         static let recording = "recording"
         static let complete = "complete"
         static let interrupted = "interrupted"
+        /// The movie exists but never reached the user: the take was
+        /// recovered and the user has not answered its notice yet. Every
+        /// launch offers it (`RecordingRecovery`) until the user does.
+        static let undelivered = "undelivered"
     }
 
     /// The small, versioned property list remains readable even if a new

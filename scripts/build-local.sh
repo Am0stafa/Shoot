@@ -18,10 +18,16 @@
 #
 # Verification: before installing, the signed app is checked: its bundle id,
 # the embedded macshotOCR.xpc service and its id, the app's sandbox, no
-# sandboxed XPC service, and no Google sign-in URL type in the offline app.
+# sandboxed XPC service, no Google sign-in URL type in the offline app, and
+# the update and revision keys below.
 #
-# Updates: a build made from source never updates itself (see
-# macshot/Services/BuildOrigin.swift). Pull the latest code and run this again.
+# Updates: a build made from source never updates itself. Its Info.plist
+# loses the Sparkle feed and key (macshot/Services/BuildOrigin.swift keeps the
+# updater off without them), so pull the latest code and run this again.
+# The branch and commit it was built from ("-dirty" with uncommitted or
+# untracked files) go into Info.plist as MacshotSourceRevision and show in
+# Settings › About. The dSYMs of the last 10 builds stay in build/local/dSYMs
+# (build/local-offline/dSYMs) for symbolicating crash reports.
 set -euo pipefail
 
 usage() {
@@ -67,12 +73,30 @@ resolve_identity() {
 }
 
 # ── Build ─────────────────────────────────────────────────────────────────────
-build_app() {
-  local version build_number log
-  # The first "## [x.y.z…]" heading of the changelog. No pipe into head:
-  # with pipefail, a writer cut off early would fail the whole script.
+# "<branch>@<commit>", with "-dirty" when tracked files changed or untracked
+# files exist (a new .swift file is compiled even before it is committed).
+source_revision() {
+  local branch commit
+  branch=$(git symbolic-ref --short -q HEAD || echo detached)
+  commit=$(git rev-parse --short=10 HEAD 2>/dev/null || echo unknown)
+  if [[ -n $(git status --porcelain 2>/dev/null) ]]; then
+    commit="$commit-dirty"
+  fi
+  printf '%s@%s\n' "$branch" "$commit"
+}
+
+# Sets version (the changelog's first heading), build_number (the commit
+# count, so it only grows on a branch that merges instead of rebasing) and
+# revision.
+describe_build() {
+  # No pipe into head: under pipefail a writer cut off early fails the script.
   version=$(awk -F'[][]' '/^## \[[0-9]/ { print $2; exit }' CHANGELOG.md)
   build_number=$(git rev-list --count HEAD 2>/dev/null || echo 1)
+  revision=$(source_revision)
+}
+
+build_app() {
+  local log
   local args=(
     -project macshot.xcodeproj
     -scheme macshot
@@ -95,13 +119,12 @@ build_app() {
       MACSHOT_PRODUCT_NAME="$app_name"
       INFOPLIST_KEY_CFBundleDisplayName="$app_name"
       INFOPLIST_KEY_CFBundleName="$app_name"
-      INFOPLIST_KEY_SUFeedURL="https://raw.githubusercontent.com/sw33tLie/macshot/main/appcast-offline.xml"
     )
   fi
 
   mkdir -p "$derived"
   log="$derived/build.log"
-  echo "Building $app_name ${version:-?} (build $build_number)…"
+  echo "Building $app_name ${version:-?} (build $build_number, $revision)…"
   if ! xcodebuild "${args[@]}" build >"$log" 2>&1; then
     grep -E "error:" "$log" | sort -u | head -20 >&2 || true
     echo "Build failed. Full log: $log" >&2
@@ -111,10 +134,19 @@ build_app() {
   [[ -d $app ]] || { echo "The build produced no app at $app" >&2; return 1; }
 }
 
-# Variant-specific Info.plist and entitlements, before signing. Sets
-# $entitlements to the file the app is signed with.
+# Info.plist and entitlements, before signing (no build phase can do this:
+# the project has no run-script phases). Sets $entitlements to the file the
+# app is signed with.
 prepare_bundle() {
   local plist="$app/Contents/Info.plist" index url_name key
+  # A build made from source never updates itself: without a feed or key
+  # Sparkle has nothing to check, and BuildOrigin keeps the updater off even
+  # when the app is signed with a Developer ID certificate.
+  plutil -remove SUFeedURL "$plist" >/dev/null 2>&1 || true
+  plutil -remove SUPublicEDKey "$plist" >/dev/null 2>&1 || true
+  plutil -replace SUEnableAutomaticChecks -bool NO "$plist"
+  plutil -replace MacshotSourceRevision -string "$revision" "$plist"
+
   entitlements=macshot/macshot.entitlements
   if [[ $variant != offline ]]; then
     return 0
@@ -225,12 +257,44 @@ verify_bundle() { # <app> <bundle id> <variant>
       index=$((index + 1))
     done
   fi
+  for value in SUFeedURL SUPublicEDKey; do
+    if [[ -n $(plist_value "$plist" "$value") ]]; then
+      problems+=("Info.plist still has $value: a build made from source must not update itself")
+    fi
+  done
+  if [[ -z $(plist_value "$plist" MacshotSourceRevision) ]]; then
+    problems+=("Info.plist has no MacshotSourceRevision")
+  fi
 
   if (( ${#problems[@]} )); then
     echo "The built app failed verification:" >&2
     printf '  - %s\n' "${problems[@]}" >&2
     return 1
   fi
+}
+
+# Keeps the app's and the OCR service's dSYMs for the last 10 builds, in
+# $derived/dSYMs/<build>-<commit>[-dirty-<time>], so a crash report from any
+# of them can be symbolicated (match the report's UUIDs with
+# `dwarfdump --uuid`, then use atos or Xcode). Each build overwrites the
+# products folder, dSYMs included.
+keep_dsyms() {
+  local products="$derived/Build/Products/Release" store="$derived/dSYMs"
+  local commit=${revision##*@} target name old kept=0
+  target="$store/$build_number-$commit"
+  # A dirty tree can be built many times at one commit; keep each build.
+  if [[ $commit == *-dirty ]]; then target="$target-$(date +%Y%m%d-%H%M%S)"; fi
+  rm -rf "${target:?}"
+  mkdir -p "$target"
+  for name in "$app_name.app.dSYM" macshotOCR.xpc.dSYM; do
+    if [[ -d $products/$name ]]; then ditto "$products/$name" "$target/$name"; fi
+  done
+  # Newest first; the folder names never contain newlines.
+  # shellcheck disable=SC2012
+  ls -1t "$store" | while IFS= read -r old; do
+    kept=$((kept + 1))
+    if (( kept > 10 )); then rm -rf "${store:?}/$old"; fi
+  done
 }
 
 # ── Install ───────────────────────────────────────────────────────────────────
@@ -299,10 +363,12 @@ main() {
   fi
 
   identity=$(resolve_identity)
+  describe_build
   build_app
   prepare_bundle
   sign_app
   verify_bundle "$app" "$bundle_id" "$variant"
+  keep_dsyms
 
   if (( ! install )); then
     echo "Built $app"
@@ -315,7 +381,9 @@ main() {
 }
 
 # Sourcing the script (scripts/test-build-local.sh does) defines the functions
-# without building anything.
+# without building anything. The exit keeps bash from reading on in this file
+# after a long build, in case it was edited meanwhile.
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   main "$@"
+  exit $?
 fi

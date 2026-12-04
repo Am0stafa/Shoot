@@ -291,6 +291,10 @@ final class CountdownPanelTests: XCTestCase {
         XCTAssertEqual(panel.contentView?.acceptsFirstMouse(for: nil), true,
                        "the first click must call the countdown off, not just focus the panel")
         click(panel)
+        XCTAssertEqual(clicks, 0, "it acts after the click is handled: acting closes and releases the panel")
+        let handled = expectation(description: "the click's turn of the main queue")
+        DispatchQueue.main.async { handled.fulfill() }
+        wait(for: [handled], timeout: 10)
         XCTAssertEqual(clicks, 1)
 
         panel.onClick = nil
@@ -305,7 +309,8 @@ final class CountdownPanelTests: XCTestCase {
     }
 
     func testThePanelStaysOnItsScreen() throws {
-        let screen = try XCTUnwrap(NSScreen.main, "no main screen in this environment")
+        try XCTSkipIf(NSScreen.main == nil, "no main screen in this environment")
+        let screen = try XCTUnwrap(NSScreen.main)
         let frame = screen.frame
         for corner in [NSPoint(x: frame.minX, y: frame.minY), NSPoint(x: frame.maxX, y: frame.maxY)] {
             let panel = CountdownPanel(centeredAt: corner, on: screen)

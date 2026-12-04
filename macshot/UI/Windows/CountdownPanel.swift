@@ -98,11 +98,13 @@ final class CountdownContentView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { onClick != nil }
 
     override func mouseDown(with event: NSEvent) {
-        if let onClick {
-            onClick()
-        } else {
+        guard let onClick else {
             super.mouseDown(with: event)
+            return
         }
+        // Once the event is handled: calling the countdown off closes and
+        // releases this panel, which must not happen inside its own event.
+        DispatchQueue.main.async { onClick() }
     }
 }
 

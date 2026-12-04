@@ -924,3 +924,6 @@
 "Return to stack when editor closes" = "Tillbaka till stapeln när redigeraren stängs";
 "  Click on preview:" = "  Klick på förhandsvisning:";
 "  When opened in Editor:" = "  När den öppnas i redigeraren:";
+
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Aktivera skärminspelning och öppna sedan macshot igen";

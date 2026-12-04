@@ -926,3 +926,6 @@
 "Return to stack when editor closes" = "Przywróć do stosu po zamknięciu edytora";
 "  Click on preview:" = "  Kliknięcie podglądu:";
 "  When opened in Editor:" = "  Po otwarciu w edytorze:";
+
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Włącz nagrywanie ekranu, a następnie uruchom ponownie macshot";

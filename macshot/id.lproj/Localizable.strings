@@ -926,3 +926,6 @@
 "Return to stack when editor closes" = "Kembali ke tumpukan saat editor ditutup";
 "  Click on preview:" = "  Klik pada pratinjau:";
 "  When opened in Editor:" = "  Saat dibuka di Editor:";
+
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Aktifkan Perekaman Layar, lalu tutup dan buka kembali macshot";

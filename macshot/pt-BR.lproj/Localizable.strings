@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Voltar à pilha ao fechar o editor";
 "  Click on preview:" = "  Clique na prévia:";
 "  When opened in Editor:" = "  Ao abrir no editor:";
+
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Ative a Gravação de Tela e abra o macshot novamente";

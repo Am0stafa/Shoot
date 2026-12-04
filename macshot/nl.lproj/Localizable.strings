@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Terug in stapel na sluiten editor";
 "  Click on preview:" = "  Klik op voorvertoning:";
 "  When opened in Editor:" = "  Bij openen in editor:";
+
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Schakel schermopname in en open macshot opnieuw";

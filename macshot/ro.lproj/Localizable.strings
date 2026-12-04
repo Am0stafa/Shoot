@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Revino în stivă la închiderea editorului";
 "  Click on preview:" = "  Clic pe previzualizare:";
 "  When opened in Editor:" = "  La deschiderea în editor:";
+
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Activează Înregistrarea ecranului, apoi redeschide macshot";

@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "关闭编辑器后返回堆叠";
 "  Click on preview:" = "  点击预览:";
 "  When opened in Editor:" = "  在编辑器中打开时:";
+
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "启用屏幕录制，然后退出并重新打开 macshot";

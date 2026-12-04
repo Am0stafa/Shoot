@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Vissza a verembe a szerkesztő bezárásakor";
 "  Click on preview:" = "  Kattintás az előnézetre:";
 "  When opened in Editor:" = "  Szerkesztőben megnyitva:";
+
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Engedélyezd a képernyőfelvételt, majd indítsd újra a macshot-ot";

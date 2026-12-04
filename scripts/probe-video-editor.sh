@@ -98,6 +98,7 @@ sources=(
   macshot/UI/Editor/VideoEditorWindowController.swift
   macshot/UI/Editor/VideoEditorWindowController+Export.swift
   macshot/UI/Popover/ColorPickerView.swift
+  macshot/UI/Popover/ForeignTextEditing.swift
   macshot/UI/Popover/PopoverHelper.swift
   macshot/UI/Tools/ScopedUndoTextView.swift
   macshot/UI/Windows/MediaExportProgressController.swift

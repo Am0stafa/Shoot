@@ -638,7 +638,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MP4WriterSession.parkedWriterCount > 0
+        terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MP4WriterSession.parkedWritersHoldUpQuit
                                            || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites,
             drain: { [weak self] in
                 if let self, let engine = self.recordingEngine {
@@ -651,9 +651,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 }
                 await MediaExportCoordinator.shared.waitUntilIdle()
                 await ScreenshotHistory.shared.waitUntilIdle()
-                // A take whose finalization outlived its watchdog gets one
-                // more window to complete before the process exits.
-                _ = await MP4WriterSession.waitForParkedWriters(timeout: MP4WriterSession.defaultFinalizationTimeout)
+                // A take whose finalization outlived its watchdog gets one more
+                // window (15 s from then) to complete before the process exits.
+                // After it the writer no longer counts as active work, so the
+                // retried Quit exits even if AVFoundation never completes it.
+                _ = await MP4WriterSession.waitForParkedWritersBeforeQuit()
             }, terminate: { sender.terminate(nil) })
     }
 

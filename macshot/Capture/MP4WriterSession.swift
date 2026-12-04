@@ -30,14 +30,16 @@ final class MP4WriterSession: @unchecked Sendable {
     private var finishWritingStarted = false
     /// How long the final drain and `finishWriting` may take before the take
     /// is reported as not finished. The file is never deleted when it expires.
+    /// A writer parked then holds up Quit for this long again.
     private let finalizationTimeout: TimeInterval
     #if DEBUG
     /// Test seam: the audio inputs and the final drain accept nothing more,
     /// as when the encoder stalls.
     var encoderStalledForTesting = false
-    /// Test seam: `finishWriting` counts as started when the drain ends, but
-    /// AVFoundation is only asked this much later, as when finishing hangs.
-    var finishWritingDelayForTesting: TimeInterval = 0
+    /// Test seam: once `finishWriting` counts as started, the call is handed
+    /// here instead of made, so a test can make it later or never, as when
+    /// finishing hangs.
+    var finishWritingGateForTesting: ((@escaping () -> Void) -> Void)?
     #endif
     private var maintenanceTimer: DispatchSourceTimer?
     private var startupDeadline: TimeInterval?
@@ -307,8 +309,8 @@ final class MP4WriterSession: @unchecked Sendable {
                 }
             }
             #if DEBUG
-            if self.finishWritingDelayForTesting > 0 {
-                self.queue.asyncAfter(deadline: .now() + self.finishWritingDelayForTesting, execute: startFinishWriting)
+            if let gate = self.finishWritingGateForTesting {
+                gate(startFinishWriting)
                 return
             }
             #endif
@@ -363,7 +365,7 @@ final class MP4WriterSession: @unchecked Sendable {
     /// case AVFoundation still completes it.
     private func finalizationDidTimeOut(_ writer: AVAssetWriter) {
         if writer.status == .writing {
-            Self.parkedWriters.insert(writer)
+            Self.parkedWriters.insert(writer, holdingUpQuitFor: finalizationTimeout)
             if !finishWritingStarted {
                 // Marks every input that is still draining as finished.
                 finishWritingStarted = true
@@ -391,17 +393,24 @@ final class MP4WriterSession: @unchecked Sendable {
     /// Writers still finishing after their take was reported.
     nonisolated static var parkedWriterCount: Int { parkedWriters.count }
 
-    /// Waits until every parked writer has completed, or `timeout` passes.
-    /// Quit uses it so a take whose finalization outlived its watchdog gets
-    /// one more chance to complete before the process exits. Returns whether
-    /// none is left.
-    nonisolated static func waitForParkedWriters(timeout: TimeInterval) async -> Bool {
-        let deadline = ProcessInfo.processInfo.systemUptime + timeout
-        while parkedWriters.count > 0 {
-            guard ProcessInfo.processInfo.systemUptime < deadline else { return false }
-            do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return parkedWriters.count == 0 }
+    /// Whether Quit should still wait for a parked writer. Each one holds Quit
+    /// up for one more `finalizationTimeout` after it was parked, in case
+    /// AVFoundation still completes its movie, and never after that:
+    /// AVFoundation may never complete it, and Quit is retried after its drain
+    /// until nothing holds it up.
+    nonisolated static var parkedWritersHoldUpQuit: Bool {
+        parkedWriters.holdUpQuit(at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// Quit's wait for parked writers. Returns once none holds Quit up, each
+    /// having completed or run out of time, and reports whether all completed.
+    /// A movie left unfinished keeps every completed fragment, and its take is
+    /// undelivered, so the next launch offers it.
+    nonisolated static func waitForParkedWritersBeforeQuit() async -> Bool {
+        while parkedWritersHoldUpQuit {
+            do { try await Task.sleep(nanoseconds: 50_000_000) } catch { break }
         }
-        return true
+        return parkedWriters.count == 0
     }
 
     private func fail(_ error: Error) {
@@ -720,14 +729,15 @@ final class MP4WriterSession: @unchecked Sendable {
 }
 
 /// Strong references to asset writers that must outlive their session. Used
-/// from writer queues and AVFoundation's completion threads.
+/// from writer queues, AVFoundation's completion threads and Quit.
 nonisolated private final class ParkedAssetWriters: @unchecked Sendable {
     private let lock = NSLock()
-    private var writers: [ObjectIdentifier: AVAssetWriter] = [:]
+    /// Each writer, with the system uptime until which it holds up Quit.
+    private var writers: [ObjectIdentifier: (writer: AVAssetWriter, quitDeadline: TimeInterval)] = [:]
 
-    func insert(_ writer: AVAssetWriter) {
+    func insert(_ writer: AVAssetWriter, holdingUpQuitFor duration: TimeInterval) {
         lock.lock(); defer { lock.unlock() }
-        writers[ObjectIdentifier(writer)] = writer
+        writers[ObjectIdentifier(writer)] = (writer, ProcessInfo.processInfo.systemUptime + duration)
     }
 
     func remove(_ writer: AVAssetWriter) {
@@ -738,5 +748,13 @@ nonisolated private final class ParkedAssetWriters: @unchecked Sendable {
     var count: Int {
         lock.lock(); defer { lock.unlock() }
         return writers.count
+    }
+
+    /// Whether a writer still holds up Quit at system uptime `now`. Once false
+    /// it stays false until another writer is parked, so no Quit retry can
+    /// find the same writer holding it up again.
+    func holdUpQuit(at now: TimeInterval) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return writers.values.contains { now < $0.quitDeadline }
     }
 }

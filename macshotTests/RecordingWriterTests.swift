@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import ScreenCaptureKit
 import XCTest
@@ -884,21 +885,34 @@ final class RecordingWriterTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(try decodedTimes(url).count, 50)
     }
 
-    /// The realistic hang: every input drained and `finishWriting` is running
-    /// when the deadline passes. The take is reported unfinished, the writer
-    /// stays parked until AVFoundation completes the movie, and the bounded
-    /// wait Quit uses sees it go.
-    func testATimeoutWhileFinishWritingRunsKeepsTheWriterUntilItCompletes() async throws {
-        let noneParked = await MP4WriterSession.waitForParkedWriters(timeout: 10)
+    /// Waits until no writer is parked, or `timeout` passes. Returns whether
+    /// none is left.
+    private func waitForParkedWriters(timeout: TimeInterval) async -> Bool {
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        while MP4WriterSession.parkedWriterCount > 0 {
+            guard ProcessInfo.processInfo.systemUptime < deadline else { return false }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return true
+    }
+
+    /// Finishes a two-second take while `finishWriting` is held back, as when
+    /// finishing hangs: the watchdog reports the take unfinished after
+    /// `finalizationTimeout` and parks the writer. AVFoundation is asked to
+    /// finish the movie only when the returned call is released.
+    private func parkedTake(named name: String,
+                            finalizationTimeout: TimeInterval) async throws -> (url: URL, finishWriting: HeldCall) {
+        let noneParked = await waitForParkedWriters(timeout: 10)
         XCTAssertTrue(noneParked, "an earlier test left a writer parked")
-        let url = directory.appendingPathComponent("finishing.mp4")
+        let url = directory.appendingPathComponent(name)
         let writer = try MP4WriterSession.make(queue: queue, url: url, width: 64, height: 64, fps: 30,
-            recordSystemAudio: false, recordMicAudio: false, finalizationTimeout: 0.2)
+            recordSystemAudio: false, recordMicAudio: false, finalizationTimeout: finalizationTimeout)
         let pixels = try RecordingMediaFixture.pixels()
         for frame in 0..<60 {
             try await append(writer, time: 100 + Double(frame) / 30, buffer: pixels)
         }
-        queue.sync { writer.finishWritingDelayForTesting = 1.5 }
+        let finishWriting = HeldCall()
+        queue.sync { writer.finishWritingGateForTesting = { finishWriting.hold($0) } }
         writer.requestStop(atSourceTime: CMTime(value: 102, timescale: 1))
         do {
             try await writer.finish()
@@ -908,13 +922,83 @@ final class RecordingWriterTests: XCTestCase {
         }
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "the take was deleted")
         XCTAssertEqual(MP4WriterSession.parkedWriterCount, 1, "the finishing writer must stay alive")
-        let stillFinishing = await MP4WriterSession.waitForParkedWriters(timeout: 0.1)
-        XCTAssertFalse(stillFinishing, "the wait must give up at its bound")
-        let completed = await MP4WriterSession.waitForParkedWriters(timeout: 15)
+        return (url, finishWriting)
+    }
+
+    /// The realistic hang: every input drained and `finishWriting` is running
+    /// when the deadline passes. The take is reported unfinished, the writer
+    /// stays parked until AVFoundation completes the movie, and Quit's wait
+    /// ends as soon as it does.
+    func testATimeoutWhileFinishWritingRunsKeepsTheWriterUntilItCompletes() async throws {
+        let (url, finishWriting) = try await parkedTake(named: "finishing.mp4", finalizationTimeout: 2)
+        defer { queue.async { finishWriting.release() } }
+        XCTAssertTrue(MP4WriterSession.parkedWritersHoldUpQuit, "Quit must wait for a writer parked just now")
+        let start = ProcessInfo.processInfo.systemUptime
+        queue.async { finishWriting.release() }
+        let completed = await MP4WriterSession.waitForParkedWritersBeforeQuit()
         XCTAssertTrue(completed, "the parked writer was never released")
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 1.5,
+                          "Quit kept waiting after the movie completed")
         // AVFoundation completed the movie after the take was reported.
         let duration = try await AVURLAsset(url: url).load(.duration)
         XCTAssertEqual(duration.seconds, 2, accuracy: 0.1)
         XCTAssertGreaterThanOrEqual(try decodedTimes(url).count, 60)
+    }
+
+    /// The hang the watchdog exists for: AVFoundation never completes the
+    /// movie. Quit waits for the parked writer once, for at most its
+    /// finalization timeout, then the Quit it retries exits. When the writer
+    /// still counted as active work on that retry, every retry drained again
+    /// and Quit, logout, a Sparkle install and Restart macshot never finished.
+    func testQuitWaitsOnceForAWriterThatNeverFinishes() async throws {
+        let (url, finishWriting) = try await parkedTake(named: "never-finishes.mp4", finalizationTimeout: 1)
+        defer { queue.async { finishWriting.release() } }
+        let termination = ApplicationTerminationCoordinator()
+        var drains = 0
+        var retries: [NSApplication.TerminateReply] = []
+        let exited = expectation(description: "the retried Quit exits")
+        // What applicationShouldTerminate does about parked writers. `terminate`
+        // stands in for NSApp.terminate(nil), which asks again; a regression
+        // stops after a few rounds instead of draining through later tests.
+        func quit() -> NSApplication.TerminateReply {
+            termination.request(hasActiveWork: MP4WriterSession.parkedWritersHoldUpQuit, drain: {
+                drains += 1
+                let completed = await MP4WriterSession.waitForParkedWritersBeforeQuit()
+                XCTAssertFalse(completed, "the movie must still be unfinished")
+            }, terminate: {
+                guard retries.count < 3 else { return }
+                let reply = quit()
+                retries.append(reply)
+                if reply == .terminateNow { exited.fulfill() }
+            })
+        }
+        let start = ProcessInfo.processInfo.systemUptime
+        XCTAssertEqual(quit(), .terminateCancel, "Quit must give the parked writer its window")
+        await fulfillment(of: [exited], timeout: 10)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 3, "Quit waited past the writer's window")
+        XCTAssertEqual(drains, 1, "Quit waited for the writer more than once")
+        XCTAssertEqual(retries, [.terminateNow])
+        XCTAssertEqual(MP4WriterSession.parkedWriterCount, 1, "the movie was still finishing when Quit went ahead")
+        XCTAssertEqual(quit(), .terminateNow, "a later Quit must not wait for the writer again")
+
+        // AVFoundation completes the movie after all, and no writer stays parked.
+        queue.async { finishWriting.release() }
+        let released = await waitForParkedWriters(timeout: 15)
+        XCTAssertTrue(released, "the parked writer was never released")
+        XCTAssertGreaterThanOrEqual(try decodedTimes(url).count, 60)
+    }
+}
+
+/// A call held back until `release()`, which makes it at most once. Used on
+/// the writer queue only.
+nonisolated private final class HeldCall: @unchecked Sendable {
+    private var call: (() -> Void)?
+
+    func hold(_ call: @escaping () -> Void) { self.call = call }
+
+    func release() {
+        let call = self.call
+        self.call = nil
+        call?()
     }
 }

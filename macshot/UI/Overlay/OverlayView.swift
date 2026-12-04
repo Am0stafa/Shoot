@@ -815,6 +815,10 @@ class OverlayView: NSView {
                 autoMeasurePreview = nil
                 hoveredAnnotation = nil
                 selectedAnnotation = nil
+                // A double-click under way can no longer copy (#375).
+                pendingDoubleClickCopy = nil
+                doubleClickUndoBaseline = nil
+                textToolDoubleClickCopyDeadline = 0
                 needsDisplay = true
                 // Unavailable optional overlays stay off. Ask for Input
                 // Monitoring only when the user explicitly enables one, not
@@ -7053,7 +7057,14 @@ class OverlayView: NSView {
         lastMouseUpAt = event.timestamp
         if pendingDoubleClickCopy != nil {
             pendingDoubleClickCopy = nil
-            completeDoubleClickCopy()
+            if isDoubleClickToCopyEnabled {
+                completeDoubleClickCopy()
+            } else {
+                // Recording setup began between the press and the release:
+                // the gesture no longer means "copy this screenshot".
+                doubleClickUndoBaseline = nil
+                textToolDoubleClickCopyDeadline = 0
+            }
             return
         }
         spaceRepositioning = false
@@ -7305,11 +7316,15 @@ class OverlayView: NSView {
         mouseDown(with: single)
     }
 
-    /// A capture-overlay gesture only. In the editor a double-click selects or
-    /// edits what is under it, as in any document editor; treating it as
-    /// "copy" there copied the whole image and closed the window.
+    /// A screenshot-overlay gesture only. In the editor a double-click selects
+    /// or edits what is under it, as in any document editor; treating it as
+    /// "copy" there copied the whole image and closed the window. In recording
+    /// setup the second click of a double-click that snapped a window turned
+    /// the take into a screenshot (#375), and scroll capture is already past
+    /// that choice.
     private var isDoubleClickToCopyEnabled: Bool {
-        !isEditorMode && (UserDefaults.standard.object(forKey: "doubleClickToCopy") as? Bool ?? true)
+        guard !isEditorMode, !isRecording, !isScrollCapturing else { return false }
+        return UserDefaults.standard.object(forKey: "doubleClickToCopy") as? Bool ?? true
     }
 
     private func hasPendingTextToolDoubleClickCopy(for event: NSEvent) -> Bool {

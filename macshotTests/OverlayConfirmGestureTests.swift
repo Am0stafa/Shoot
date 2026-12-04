@@ -144,6 +144,83 @@ final class OverlayConfirmGestureTests: XCTestCase {
         }
     }
 
+    // MARK: - Recording setup and scroll capture (#375)
+
+    private let recordingSetup: [String: Any?] = [
+        "recordMicAudio": false, "recordWebcam": false,
+        "recordMouseHighlight": false, "recordKeystroke": false,
+    ]
+
+    private func makeIdleOverlay() -> (OverlayView, RecordingOverlayDelegate) {
+        let view = OverlayView()
+        view.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+        view.screenshotImage = ImageProbe.quadrantImage(width: 400, height: 300)
+        let delegate = RecordingOverlayDelegate()
+        view.overlayDelegate = delegate
+        return (view, delegate)
+    }
+
+    /// Record Area: the first click of a double-click (snapping a window, or
+    /// selecting the screen) finishes the selection and enters recording
+    /// setup. The second click used to copy a screenshot and drop the take.
+    func testADoubleClickThatEntersRecordingSetupDoesNotCopy() {
+        withDefaults(settings.merging(recordingSetup) { $1 }) {
+            let (view, delegate) = makeIdleOverlay()
+            delegate.onEnterRecordingMode = { [unowned view] in view.isRecording = true }
+            view.autoEnterRecordingMode = true
+            doubleClick(view, at: NSPoint(x: 100, y: 100))
+
+            XCTAssertEqual(delegate.enterRecordingRequests, 1)
+            XCTAssertTrue(view.isRecording, "still setting up the take")
+            XCTAssertEqual(delegate.confirms, 0, "the second click must not turn the take into a screenshot")
+        }
+    }
+
+    /// The same double-click on a screenshot capture still copies.
+    func testTheSameDoubleClickOnAScreenshotStillCopies() {
+        withDefaults(settings) {
+            let (view, delegate) = makeIdleOverlay()
+            doubleClick(view, at: NSPoint(x: 100, y: 100))
+            XCTAssertEqual(delegate.confirms, 1)
+        }
+    }
+
+    func testDoubleClicksDuringRecordingSetupNeverCopy() {
+        withDefaults(settings.merging(recordingSetup) { $1 }) {
+            let (view, delegate) = makeSelectedOverlay()
+            view.isRecording = true
+            doubleClick(view, at: NSPoint(x: 100, y: 100))   // inside the selection
+            doubleClick(view, at: NSPoint(x: 10, y: 10))     // outside it
+            XCTAssertEqual(delegate.confirms, 0)
+            XCTAssertTrue(view.isRecording)
+            XCTAssertEqual(view.state, .selected)
+        }
+    }
+
+    /// Entering recording setup between the second press and its release
+    /// drops the pending copy.
+    func testAPendingCopyIsDroppedWhenRecordingSetupBegins() {
+        withDefaults(settings.merging(recordingSetup) { $1 }) {
+            let (view, delegate) = makeSelectedOverlay()
+            let point = NSPoint(x: 100, y: 100)
+            view.mouseDown(with: mouse(.leftMouseDown, at: point))
+            view.mouseUp(with: mouse(.leftMouseUp, at: point))
+            view.mouseDown(with: mouse(.leftMouseDown, at: point, clickCount: 2))
+            view.isRecording = true
+            view.mouseUp(with: mouse(.leftMouseUp, at: point, clickCount: 2))
+            XCTAssertEqual(delegate.confirms, 0)
+        }
+    }
+
+    func testDoubleClickDuringScrollCaptureDoesNotCopy() {
+        withDefaults(settings) {
+            let (view, delegate) = makeSelectedOverlay()
+            view.isScrollCapturing = true
+            doubleClick(view, at: NSPoint(x: 100, y: 100))
+            XCTAssertEqual(delegate.confirms, 0)
+        }
+    }
+
     // MARK: - Injected ⌘C (#477)
 
     func testCommandCRightAfterAnAnnotationDragDoesNotConfirm() {

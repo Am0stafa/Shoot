@@ -275,12 +275,17 @@ final class RecordingOverlayDelegate: OverlayViewDelegate {
     var cancels = 0
     var enterRecordingRequests = 0
     var scrollCaptureRects: [NSRect] = []
+    /// Stands in for the window controller, which puts the view in recording setup.
+    var onEnterRecordingMode: (() -> Void)?
 
     func overlayViewDidRequestOCR() { ocrRequests += 1 }
     func overlayViewDidRequestQuickSave() { quickSaveRequests += 1 }
     func overlayViewDidConfirm() { confirms += 1 }
     func overlayViewDidCancel() { cancels += 1 }
-    func overlayViewDidRequestEnterRecordingMode() { enterRecordingRequests += 1 }
+    func overlayViewDidRequestEnterRecordingMode() {
+        enterRecordingRequests += 1
+        onEnterRecordingMode?()
+    }
     func overlayViewDidRequestScrollCapture(rect: NSRect) { scrollCaptureRects.append(rect) }
 
     func overlayViewDidFinishSelection(_ rect: NSRect) {}

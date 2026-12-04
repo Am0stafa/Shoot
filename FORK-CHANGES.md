@@ -33,7 +33,9 @@ never go in `CHANGELOG.md`, which follows upstream.
   - the update feed is removed and the revision stamped;
   - dSYMs are kept;
   - builds target this Mac's architecture by default;
-  - a running copy is quit gracefully and the new build reopened;
+  - a running copy is quit gracefully, after asking, and the new build
+    reopened; a copy with a window open is asked about again just before
+    it quits;
   - stale copies are unregistered from LaunchServices;
   - `--setup` does a first install.
 - `scripts/run-tests.sh` summarizes results with jq instead of inline Python.

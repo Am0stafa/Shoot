@@ -56,16 +56,31 @@ git checkout production-ready && git pull --ff-only
 scripts/build-local.sh
 ```
 
-If macshot is running, from anywhere, the script first asks whether to quit it.
-It then quits it the way Quit macshot does: a recording in progress is
-stopped and saved, and exports and history writes finish. Then it installs
-the new build and opens it again. It never kills the app; after
-`MACSHOT_QUIT_TIMEOUT` seconds (default 120) it gives up and installs
+If macshot is running, from anywhere, the script asks whether to quit it
+before the build starts. It then quits it the way Quit macshot does:
+
+- Exports and history writes finish first.
+- A recording in progress is stopped. Its take is kept in macshot's
+  recordings folder, but it isn't opened in the editor or saved where takes
+  usually go. Find it in Finder (**Go › Go to Folder…**) under
+  `~/Library/Containers/com.sw33tlie.macshot.macshot/Data/Library/Application Support/com.sw33tlie.macshot/Recordings/`
+  (`com.sw33tlie.macshot.offline` for the offline app).
+- Open windows close without asking to save. An image editor's capture that
+  wasn't copied, saved or added to history is lost, with its annotations.
+  So while macshot has a window open (an image editor, the video editor or
+  Settings; macshot then shows in the Dock), the script asks again just
+  before it quits, even with `--quit` or a yes given before the build.
+  Without a terminal, it stops instead. An editor that was minimized when
+  you took another capture no longer keeps macshot in the Dock and isn't
+  noticed, so save your work before updating.
+
+Then it installs the new build and opens it again. It never kills the app;
+after `MACSHOT_QUIT_TIMEOUT` seconds (default 120) it gives up and installs
 nothing. Settings, history and permissions carry over.
 
 | Option | What it does |
 |---|---|
-| `--quit`, `-y` | Quit a running copy without asking first. Without a terminal, the script stops unless this is given. |
+| `--quit`, `-y` | Quit a running copy without asking first, unless it has a window open. Without a terminal, the script stops unless this is given. |
 | `--no-open` | Install without opening the app. |
 | `--build-only` | Build, sign and verify into `build/local` without installing. |
 | `--offline` | Build `macshot Offline.app` (`com.sw33tlie.macshot.offline`), with no upload code. It has its own settings and permissions. |

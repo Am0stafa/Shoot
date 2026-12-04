@@ -402,12 +402,15 @@ test_locks() {
 # ── Running copies, quitting and installing ───────────────────────────────────
 # A pretend running copy, seen through lsappinfo. $scratch/app-state is
 # "stopped", "never" (ignores quit) or how many more polls it keeps running
-# once a quit request has arrived through osascript.
+# once a quit request has arrived through osascript. It shows in the Dock
+# (type Foreground: a window is open) after fake_open_window.
 fake_app_state() { # <state>
   echo "$1" > "$scratch/app-state"
-  rm -f "$scratch/quit-requested"
+  rm -f "$scratch/quit-requested" "$scratch/app-type"
   : > "$scratch/osascript.calls"
 }
+
+fake_open_window() { echo Foreground > "$scratch/app-type"; }
 
 lsappinfo() {
   local state
@@ -422,6 +425,13 @@ lsappinfo() {
       echo 'ASN:0x0-0x5f05f-"macshot":'
       ;;
     info)
+      # As macOS 27 prints them: -only leaves the other fields [ NULL ].
+      if [[ ${3:-} == applicationtype ]]; then
+        printf '[ NULL ]  [ NULL ]  \n    bundleID=[ NULL ] \n    bundle path=[ NULL ] \n'
+        printf ' !cgsConnection !signalled type="%s" flavor=[ NULL ]  Version=[ NULL ]  Arch=!!none \n' \
+          "$(cat "$scratch/app-type" 2>/dev/null || echo UIElement)"
+        return 0
+      fi
       echo '[ NULL ]  ASN:0x0-0x5f05f: '
       echo '    bundle path="/Users/dev/Library/Developer/Xcode/DerivedData/macshot-x/Build/Products/Debug/macshot.app"'
       ;;
@@ -533,6 +543,83 @@ test_quit_stops_when_automation_is_refused() {
   check_contains "points at the Automation setting" "Privacy & Security › Automation" "$output"
   check_equal "gives up at once instead of waiting out the timeout" 1 "$(calls_to_osascript)"
   check "installs nothing" test ! -e "$installed"
+}
+
+# ── A copy with a window open ─────────────────────────────────────────────────
+# Quitting closes an image editor without asking to save, so --quit and a
+# yes given before the build don't cover a copy with a window open.
+test_application_type() {
+  check_equal "macOS 27's format" Foreground \
+    "$(lsappinfo() { printf ' !cgsConnection !signalled type="Foreground" flavor=3 Version="1" \n'; }; application_type ASN:0x0-0x1)"
+  check_equal "the older format" UIElement \
+    "$(lsappinfo() { printf '"LSBundlePath"="/x.app"\n"ApplicationType"="UIElement"\n'; }; application_type ASN:0x0-0x1)"
+  check_equal "a copy that has quit meanwhile" "" \
+    "$(lsappinfo() { printf '[ NULL ]  [ NULL ]  \n !cgsConnection !signalled type=[ NULL ] flavor=[ NULL ] \n'; }; application_type ASN:0x0-0x1)"
+}
+
+test_a_window_open_is_asked_about_even_with_quit() {
+  local output
+  setup_install
+  quit_consent=1  # --quit
+  is_interactive() { return 0; }
+  fake_app_state 0
+  fake_open_window
+  if output=$(install_app 2>&1 <<<"n"); then fail "--quit quits a copy with a window open without asking"; else pass; fi
+  check_contains "names the copy with the window" "macshot.app  (a window is open)" "$output"
+  check_contains "says what quitting loses" "an image editor's unsaved capture and annotations are lost" "$output"
+  check_contains "asks" "Quit it anyway? [y/N]" "$output"
+  check_equal "a no quits nothing" 0 "$(calls_to_osascript)"
+  check "a no installs nothing" test ! -e "$installed"
+  if output=$(install_app 2>&1 <<<"y"); then pass; else fail "a yes to quitting anyway doesn't install: $output"; fi
+  check_equal "a yes quits it" 1 "$(calls_to_osascript)"
+  check_equal "a yes installs" new "$(cat "$installed/Contents/marker")"
+}
+
+test_a_window_open_stops_without_a_terminal() {
+  local output
+  setup_install
+  quit_consent=1  # --quit
+  fake_app_state never
+  fake_open_window
+  if output=$(install_app 2>&1); then fail "--quit without a terminal quits a copy with a window open"; else pass; fi
+  check_contains "says what to do" "Save or close its windows, then run this again (nothing was installed)" "$output"
+  check_equal "quits nothing" 0 "$(calls_to_osascript)"
+  check "installs nothing" test ! -e "$installed"
+  if output=$(uninstall_app 2>&1); then fail "--uninstall --quit quits a copy with a window open"; else pass; fi
+  check_contains "uninstalling stops too" "(nothing was removed)" "$output"
+  check_equal "uninstalling quits nothing" 0 "$(calls_to_osascript)"
+}
+
+test_a_yes_before_the_build_doesnt_cover_a_window_opened_since() {
+  local output
+  setup_install
+  is_interactive() { return 0; }
+  fake_app_state 0
+  if confirm_quit_before_build <<<"y" > "$scratch/before-build.out" 2>&1; then pass; else
+    fail "a yes before the build stops it: $(cat "$scratch/before-build.out")"
+  fi
+  check_contains "the question says where a take goes" "keeps its take only in macshot's recordings" \
+    "$(cat "$scratch/before-build.out")"
+  check_equal "the yes is consent to quit it" 1 "$quit_consent"
+  fake_open_window  # an editor opened during the build
+  if output=$(install_app 2>&1 <<<"n"); then fail "a yes before the build covers a window opened since"; else pass; fi
+  check_contains "asks again" "Quit it anyway? [y/N]" "$output"
+  check_equal "quits nothing" 0 "$(calls_to_osascript)"
+  check "installs nothing" test ! -e "$installed"
+}
+
+test_a_window_open_before_the_build() {
+  local output
+  setup_install
+  quit_consent=1  # --quit
+  fake_app_state never
+  fake_open_window
+  if output=$(confirm_quit_before_build 2>&1); then fail "--quit without a terminal builds for a copy with a window open"; else pass; fi
+  check_contains "stops before the build" "--quit doesn't cover them (nothing was built)" "$output"
+  is_interactive() { return 0; }
+  if output=$(confirm_quit_before_build 2>&1 </dev/null); then pass; else fail "on a terminal the build stops: $output"; fi
+  check_contains "on a terminal, says it will ask again" "you'll be asked again just before it quits" "$output"
+  check_equal "and quits nothing yet" 0 "$(calls_to_osascript)"
 }
 
 test_uninstall() {

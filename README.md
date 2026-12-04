@@ -61,7 +61,7 @@ brew install --cask macshot
 
 ```bash
 scripts/build-local.sh --setup   # first time on a Mac: checks Xcode, offers the signing identity, builds and installs
-scripts/build-local.sh           # afterwards: rebuild; quits the running copy, installs and reopens it
+scripts/build-local.sh           # afterwards: rebuild; asks to quit the running copy, installs and reopens it
 ```
 
 macOS ties Screen Recording and the other permissions to the app's signature. `--setup` offers to create a signing identity, a self-signed certificate in your login keychain used for code signing only. With it, permissions survive rebuilds. Without it the build is signed ad hoc, and macOS asks for those permissions again after every rebuild. A build made from source doesn't update itself: pull and run `scripts/build-local.sh` again. `scripts/build-local.sh --help` lists the options, such as the offline variant, a build without installing, and uninstalling. [docs/fork.md](docs/fork.md) covers updating, keeping one copy, and troubleshooting permissions.

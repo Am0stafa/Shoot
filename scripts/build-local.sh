@@ -8,17 +8,25 @@
 #   scripts/build-local.sh --offline     the same for "macshot Offline" (no upload code)
 #   scripts/build-local.sh --build-only  build, sign and verify into build/local only
 #   scripts/build-local.sh --no-open     install without opening the app
-#   scripts/build-local.sh --quit, -y    quit a running copy without asking first
+#   scripts/build-local.sh --quit, -y    quit a running copy without asking first, unless it
+#                                        has a window open (below)
 #   scripts/build-local.sh --universal   build for Apple silicon and Intel (default: this Mac's
 #                                        architecture only, about half the compile time)
 #   scripts/build-local.sh --uninstall   remove the installed app (add --offline for that variant)
 #
 # Reinstalling: a copy that is running, wherever it was launched from, is
-# asked to quit the normal way, so a recording in progress is stopped and
-# saved and exports and history writes finish; then the build is installed
-# and opened again. On a terminal you are asked first (--quit skips that);
-# without a terminal and without --quit the script stops instead. It never
-# kills the app, and gives up after MACSHOT_QUIT_TIMEOUT seconds (120).
+# asked to quit the way Quit macshot does: exports and history writes
+# finish, and a recording in progress is stopped. Its take is kept in
+# macshot's recordings folder but not opened or saved where takes usually go
+# (docs/fork.md says where it is). Then the build is installed and opened
+# again. On a terminal you are asked before the build (--quit skips that);
+# without a terminal and without --quit the script stops instead.
+# Quitting closes macshot's windows without asking to save, so an image
+# editor's unsaved capture and annotations are lost. While a copy has a
+# window open (an image editor, the video editor or Settings: it then shows
+# in the Dock), you are asked again just before it quits, --quit or not, and
+# without a terminal the script stops. It never kills the app, and gives up
+# after MACSHOT_QUIT_TIMEOUT seconds (120).
 # MACSHOT_INSTALL_DIR installs somewhere other than /Applications. One run at
 # a time per build folder and per installed app (a lock in the folder and in
 # $TMPDIR).
@@ -410,47 +418,110 @@ release_locks() {
 # A copy launched from anywhere (/Applications, Xcode's DerivedData, a build
 # folder) counts: it would keep running the old build, and a second instance
 # quits itself at launch.
-app_is_running() {
-  [[ -n $(lsappinfo find "bundleid=$bundle_id" 2>/dev/null) ]]
+running_asns() { lsappinfo find "bundleid=$bundle_id" 2>/dev/null || true; }
+
+app_is_running() { [[ -n $(running_asns) ]]; }
+
+# Foreground while the copy shows in the Dock, UIElement otherwise. macshot
+# shows in the Dock while it has a window open: an image editor, the video
+# editor or Settings. lsappinfo prints type="…" (older systems:
+# "ApplicationType"="…").
+application_type() { # <asn>
+  local info
+  info=$(lsappinfo info -only applicationtype "$1" 2>/dev/null || true)
+  sed -nE 's/.*[[:space:]]type="([^"]*)".*/\1/p; s/.*"ApplicationType"="([^"]*)".*/\1/p' <<<"$info"
 }
 
-running_copies() { # one bundle path per running copy
-  local asn info path
+has_open_window() { # true when a running copy has a window open
+  local asn
+  while IFS= read -r asn; do
+    if [[ -n $asn && $(application_type "$asn") == Foreground ]]; then return 0; fi
+  done <<<"$(running_asns)"
+  return 1
+}
+
+running_copies() { # one line per running copy: where it runs from, and whether a window is open
+  local asn info path note
   while IFS= read -r asn; do
     if [[ -z $asn ]]; then continue; fi
     info=$(lsappinfo info -only bundlepath "$asn" 2>/dev/null || true)
     path=$(sed -nE 's/.*bundle path="(.*)".*/\1/p; s/.*"LSBundlePath"="(.*)".*/\1/p' <<<"$info")
-    printf '%s\n' "${path:-(location unknown)}"
-  done <<<"$(lsappinfo find "bundleid=$bundle_id" 2>/dev/null || true)"
+    note=""
+    if [[ $(application_type "$asn") == Foreground ]]; then note="  (a window is open)"; fi
+    printf '%s%s\n' "${path:-(location unknown)}" "$note"
+  done <<<"$(running_asns)"
 }
 
 is_interactive() { [[ -t 0 && -t 1 ]]; }
 
 # Says where the running copies run from (a DerivedData or build folder copy
 # is otherwise easy to miss), then asks for consent to quit them.
-report_and_confirm_quit() {
+report_and_confirm_quit() { # <what quitting is for> <what happens without it>
   echo "$app_name is running from:"
   running_copies | sed 's/^/  /'
-  confirm_quit
+  confirm_quit "$@"
 }
 
 # A running copy is quit only with consent: --quit, or a yes on a terminal.
 # Without a terminal and without --quit, nothing is quit (as before).
-confirm_quit() {
+confirm_quit() { # <what quitting is for> <what happens without it>
   local answer
   if (( quit_consent )); then return 0; fi
   if is_interactive; then
-    printf 'Quit it to install the new build? A recording in progress is stopped and saved first. [y/N] '
+    echo "Quitting stops a recording in progress and keeps its take only in macshot's recordings"
+    echo "folder (docs/fork.md says where); exports and history writes finish first."
+    printf 'Quit it to %s? [y/N] ' "$1"
     read -r answer || answer=""
     case $answer in
       [yY]|[yY][eE][sS]) quit_consent=1; return 0 ;;
     esac
-    echo "Left it running; nothing was installed." >&2
+    echo "Left it running; $2." >&2
     return 1
   fi
   echo "Quit it from its menu bar icon, or run this again with --quit to quit it the normal way" >&2
-  echo "(a recording in progress is stopped and saved, exports and history writes finish)." >&2
+  echo "(exports and history writes finish; a recording in progress is stopped and kept)." >&2
   return 1
+}
+
+describe_open_window() {
+  echo "$app_name has a window open (an image editor, the video editor or Settings). Quitting closes"
+  echo "it without asking to save: an image editor's unsaved capture and annotations are lost."
+}
+
+# Quitting closes every window without asking to save, so a copy with a
+# window open is asked about right before it quits, every time: neither
+# --quit nor a yes given before the build covers it (the window may have
+# opened since). Without a terminal, nothing is quit.
+confirm_quit_with_open_window() { # <what happens without it>
+  local answer
+  if ! has_open_window; then return 0; fi
+  if is_interactive; then
+    describe_open_window
+    printf 'Quit it anyway? [y/N] '
+    read -r answer || answer=""
+    case $answer in
+      [yY]|[yY][eE][sS]) return 0 ;;
+    esac
+    echo "Left it running; $1." >&2
+    return 1
+  fi
+  describe_open_window >&2
+  echo "Save or close its windows, then run this again ($1)." >&2
+  return 1
+}
+
+# Before a long build: ask now (or stop) rather than after it. A copy with a
+# window open is asked about again just before it quits.
+confirm_quit_before_build() {
+  report_and_confirm_quit "install the new build" "nothing was built" || return 1
+  if has_open_window; then
+    if ! is_interactive; then
+      describe_open_window >&2
+      echo "Save or close its windows, then run this again; --quit doesn't cover them (nothing was built)." >&2
+      return 1
+    fi
+    echo "It has a window open: you'll be asked again just before it quits."
+  fi
 }
 
 # Asks every running copy to quit the way Quit macshot does, so
@@ -636,7 +707,8 @@ install_app() {
   local previous="$install_dir/.$app_name.app.previous"
   was_running=0
   if app_is_running; then
-    report_and_confirm_quit || return 1
+    report_and_confirm_quit "install the new build" "nothing was installed" || return 1
+    confirm_quit_with_open_window "nothing was installed" || return 1
     was_running=1
     quit_running_copies || return 1
   fi
@@ -657,7 +729,8 @@ install_app() {
 
 uninstall_app() {
   if app_is_running; then
-    report_and_confirm_quit || return 1
+    report_and_confirm_quit "uninstall it" "nothing was removed" || return 1
+    confirm_quit_with_open_window "nothing was removed" || return 1
     quit_running_copies || return 1
   fi
   launchservices_cleanup --uninstall
@@ -750,8 +823,8 @@ $app_name is $state. Next:
      Screen & System Audio Recording), then capture from its menu bar icon.
   2. Microphone, camera and keystroke permissions are asked for when you first
      turn those recording options on.
-  3. To update: git pull, then scripts/build-local.sh (it quits macshot, installs
-     and reopens it; your settings and permissions stay).
+  3. To update: git pull, then scripts/build-local.sh (it asks to quit macshot,
+     installs and reopens it; your settings and permissions stay).
   4. Branches, syncing with upstream, backing up the signing identity and fixing
      permissions: docs/fork.md
 EOF
@@ -802,9 +875,8 @@ main() {
     setup_preflight
     setup_signing_identity
   fi
-  # Ask (or stop) before a long build rather than after it.
   if (( install )) && app_is_running; then
-    report_and_confirm_quit
+    confirm_quit_before_build
   fi
 
   identity=$(resolve_identity)

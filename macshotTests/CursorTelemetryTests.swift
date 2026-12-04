@@ -454,6 +454,18 @@ final class KeystrokeAndCaptionTimelineTests: XCTestCase {
         XCTAssertEqual(labels.map(\.text), ["⌘ C"])
     }
 
+    func testCharactersTypedWithOptionAreTyping() {
+        // An e-mail address typed on a German layout (⌥L is "@"), then a
+        // word jump and a ⌥Space launcher. Takes recorded with All
+        // Keystrokes, or by older builds, hold such presses.
+        let option = KeystrokeTimeline.optionMask
+        let keys = [key(0, "a"), key(0.2, "@", option), key(0.4, "b"), key(1, "←", option), key(2, "Space", option)]
+        XCTAssertEqual(KeystrokeTimeline.labels(from: keys, shortcutsOnly: false).map(\.text),
+                       ["a", "a@", "a@b", "⌥ ←", "⌥ Space"])
+        XCTAssertEqual(KeystrokeTimeline.labels(from: keys, shortcutsOnly: true).map(\.text), ["⌥ ←", "⌥ Space"],
+                       "Shortcuts only must hide what was typed with ⌥")
+    }
+
     func testActiveLabelFades() {
         let labels = [KeystrokeTimeline.Label(start: 1, end: 2, text: "⌘ C")]
         XCTAssertNil(KeystrokeTimeline.active(at: 0.5, in: labels))

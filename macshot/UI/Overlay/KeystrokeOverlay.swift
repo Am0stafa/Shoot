@@ -147,10 +147,12 @@ class KeystrokeOverlay: NSPanel {
     /// What one key-down event leaves behind: the press for the take's
     /// keystroke track, as `KeystrokeCapturePolicy` allows it for the take's
     /// `mode`, and the text of the live pill. The pill shows key caps: every
-    /// key when `pillShowsAll` is on, otherwise only presses with ⌘, ⌃ or ⌥.
-    /// An autorepeat leaves nothing, and a bare modifier press is never
-    /// recorded. Reads only the event's own fields, so it is safe off the
-    /// main thread.
+    /// key when `pillShowsAll` is on, otherwise only key combinations
+    /// (`KeystrokeTimeline.isShortcut`), so a character typed with ⌥ never
+    /// shows. Takes that don't open with an editable pointer keep the pill in
+    /// their pixels. An autorepeat leaves nothing, and a bare modifier press
+    /// is never recorded. Reads only the event's own fields, so it is safe
+    /// off the main thread.
     nonisolated static func press(from event: CGEvent, mode: CursorTelemetry.KeystrokeMode,
                                   pillShowsAll: Bool) -> (recorded: KeystrokeCapturePolicy.RecordedKey?, pill: String?) {
         guard event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return (nil, nil) }
@@ -165,15 +167,14 @@ class KeystrokeOverlay: NSPanel {
                                                          text: typedText(keyCode, event: event),
                                                          allKeys: mode.includesTyping)
 
-        let hasModifier = !flags.intersection([.command, .control, .option]).isEmpty
-        guard pillShowsAll || hasModifier else { return (recorded, nil) }
+        let keyCap = keyNameFromCode(keyCode, event: event)
+        guard pillShowsAll || KeystrokeTimeline.isShortcut(modifiers: mods, key: keyCap) else { return (recorded, nil) }
         // Built from CGEvent fields: NSEvent(cgEvent:) can crash off the main thread.
         var parts: [String] = []
         if flags.contains(.control) { parts.append("⌃") }
         if flags.contains(.option) { parts.append("⌥") }
         if flags.contains(.shift) { parts.append("⇧") }
         if flags.contains(.command) { parts.append("⌘") }
-        let keyCap = keyNameFromCode(keyCode, event: event)
         if !keyCap.isEmpty { parts.append(keyCap) }
         let pill = parts.joined(separator: " ")
         return (recorded, pill.isEmpty ? nil : pill)

@@ -39,10 +39,29 @@ final class KeystrokeCapturePolicyTests: XCTestCase {
     func testShortcutsOnlyKeepsKeyCombinations() {
         for (code, mods, text) in [(kVK_ANSI_C, command, "c"), (kVK_ANSI_A, control, "A"),
                                    (kVK_ANSI_V, option | command, "v"), (kVK_ANSI_4, command | shift, "$"),
-                                   (kVK_ANSI_L, option, "@")] {
+                                   (kVK_ANSI_L, option | control, "L"), (kVK_LeftArrow, option, "←"),
+                                   (kVK_Delete, option, "⌫"), (kVK_Space, option, "Space"),
+                                   (kVK_RightArrow, option | shift, "→")] {
             let key = shortcutsOnly(code, mods, text)
             XCTAssertEqual(key, KeystrokeCapturePolicy.RecordedKey(keyCode: UInt16(code), modifiers: mods, characters: text))
         }
+    }
+
+    func testShortcutsOnlyKeepsCharactersTypedWithOptionAsTimingOnly() {
+        // ⌥ types ordinary characters on many layouts: an e-mail address or
+        // a password on a German or Polish keyboard.
+        let typing: [(Int, UInt32, String)] = [
+            (kVK_ANSI_L, option, "@"), (kVK_ANSI_5, option, "["), (kVK_ANSI_8, option, "{"), (kVK_ANSI_7, option, "|"),
+            (kVK_ANSI_A, option, "ą"), (kVK_ANSI_L, option, "ł"), (kVK_ANSI_Z, option | shift, "Ż"),
+            (kVK_ANSI_Minus, option | shift, "—"), (kVK_ANSI_S, option, "ß"),
+        ]
+        for (code, mods, text) in typing {
+            XCTAssertEqual(shortcutsOnly(code, mods, text), .timingOnly, "\(text) typed with ⌥ kept more than its timing")
+        }
+        // Only named keys make ⌥ a shortcut, not any text longer than one
+        // character ("ß" uppercases to "SS").
+        XCTAssertFalse(KeystrokeTimeline.isShortcut(modifiers: option, key: "SS"))
+        XCTAssertTrue(KeystrokeTimeline.isShortcut(modifiers: option, key: "F5"))
     }
 
     func testShortcutsOnlyKeepsSpecialKeys() {
@@ -257,6 +276,39 @@ final class KeystrokeTapEventTests: XCTestCase {
         let hidden = press(typed, .allKeystrokes, pillShowsAll: false)
         XCTAssertEqual(hidden.recorded, RecordedKey(keyCode: UInt16(kVK_ANSI_H), modifiers: 0, characters: "h"))
         XCTAssertNil(hidden.pill)
+    }
+
+    func testShortcutsOnlyNeitherRecordsNorShowsCharactersTypedWithOption() throws {
+        // German ⌥L types "@", Polish Pro ⌥A types "ą", US ⌥⇧- types "—".
+        let typing: [(Int, CGEventFlags, String)] = [(kVK_ANSI_L, .maskAlternate, "@"), (kVK_ANSI_A, .maskAlternate, "ą"),
+                                                     (kVK_ANSI_Minus, [.maskAlternate, .maskShift], "—")]
+        for (code, flags, text) in typing {
+            let event = try keyDown(code, flags, typing: text)
+            let result = press(event, .shortcutsOnly, pillShowsAll: false)
+            XCTAssertEqual(result.recorded, .timingOnly, "\(text) kept more than its timing")
+            // A take that doesn't open with an editable pointer keeps the
+            // pill in its pixels.
+            XCTAssertNil(result.pill, "\(text) shown as a shortcut")
+            let all = press(event, .allKeystrokes, pillShowsAll: true)
+            XCTAssertEqual(all.recorded, RecordedKey(keyCode: UInt16(code), modifiers: UInt32(flags.rawValue),
+                                                     characters: text), "All Keystrokes keeps what was typed")
+            XCTAssertNotNil(all.pill)
+        }
+    }
+
+    func testOptionWithANamedKeyIsStillAShortcut() throws {
+        // Word jumps and deletes, and ⌥Space launchers.
+        for (code, typed, name) in [(kVK_LeftArrow, "\u{1C}", "←"), (kVK_Delete, "\u{8}", "⌫"),
+                                    (kVK_Space, "\u{A0}", "Space")] {
+            let result = press(try keyDown(code, .maskAlternate, typing: typed), .shortcutsOnly, pillShowsAll: false)
+            XCTAssertEqual(result.recorded, RecordedKey(keyCode: UInt16(code), modifiers: KeystrokeTimeline.optionMask,
+                                                        characters: name))
+            XCTAssertEqual(result.pill, "⌥ \(name)")
+        }
+        let paste = press(try keyDown(kVK_ANSI_V, [.maskAlternate, .maskCommand], typing: "v"), .shortcutsOnly,
+                          pillShowsAll: false)
+        XCTAssertEqual(paste.recorded?.characters, "v")
+        XCTAssertEqual(paste.pill, "⌥ ⌘ V")
     }
 
     func testAutorepeatLeavesNothing() throws {

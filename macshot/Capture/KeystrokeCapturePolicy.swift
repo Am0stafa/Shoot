@@ -4,13 +4,16 @@ import Foundation
 /// file never holds more than the keystroke mode the user chose.
 ///
 /// All Keystrokes records every key with its typed text. Shortcuts Only keeps
-/// the text of key combinations (⌘, ⌃ or ⌥ held) and of special keys (Return,
-/// Tab, arrows, function keys…). Every other key is stored as a timing-only
-/// press: no text, key code 0, no modifiers. The key code and Shift alone
-/// would let anyone rebuild the typed text through the keyboard layout, so
-/// neither survives. The press times keep Studio's typing features working
-/// (auto zoom on typing bursts, hiding the pointer while typing), and
-/// `KeystrokeTimeline` never shows a press without text.
+/// the text of key combinations (`KeystrokeTimeline.isShortcut`: ⌘ or ⌃
+/// held, or ⌥ with a named key such as ⌥← or ⌥Space) and of special keys
+/// (Return, Tab, arrows, function keys…). Every other key is stored as a
+/// timing-only press: no text, key code 0, no modifiers. That includes
+/// characters typed with ⌥, which many layouts use for ordinary typing (⌥L
+/// is "@" on German). The key code and Shift alone would let anyone rebuild
+/// the typed text through the keyboard layout, so neither survives. The
+/// press times keep Studio's typing features working (auto zoom on typing
+/// bursts, hiding the pointer while typing), and `KeystrokeTimeline` never
+/// shows a press without text.
 nonisolated enum KeystrokeCapturePolicy {
     struct RecordedKey: Equatable, Sendable {
         var keyCode: UInt16
@@ -35,8 +38,8 @@ nonisolated enum KeystrokeCapturePolicy {
         guard !text.isEmpty else { return nil }
         let key = RecordedKey(keyCode: keyCode, modifiers: modifiers, characters: text)
         if allKeys { return key }
-        let chordMasks = KeystrokeTimeline.commandMask | KeystrokeTimeline.controlMask | KeystrokeTimeline.optionMask
-        let isChord = modifiers & chordMasks != 0
-        return isChord || KeystrokeTimeline.commandSymbols.contains(text) ? key : .timingOnly
+        let keepsText = KeystrokeTimeline.isShortcut(modifiers: modifiers, key: text)
+            || KeystrokeTimeline.commandSymbols.contains(text)
+        return keepsText ? key : .timingOnly
     }
 }

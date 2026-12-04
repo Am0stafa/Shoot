@@ -762,7 +762,10 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         // The new controls start out blank, like at init: fill them from the
         // imported values (checkboxes, popups, refused shortcuts in red), or
         // they show defaults until Settings is closed and opened again.
-        loadSettings()
+        // The import has just applied Launch at login, which decided like a
+        // click on the checkbox: a status read that hasn't caught up must not
+        // undo it. Settings reconciles the next time it becomes key.
+        loadSettings(reconcilingLoginItem: false)
         showTab(id: previouslySelected)
     }
 
@@ -2812,7 +2815,8 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         }
     }
 
-    private func loadSettings() {
+    /// `reconcilingLoginItem`: see `LoginItemPolicy.currentPresentation(reconciling:)`.
+    private func loadSettings(reconcilingLoginItem: Bool = true) {
         // Load shortcut fields
         refreshShortcutDisplaysForKeyboardLayout()
 
@@ -2867,7 +2871,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         default: thumbnailCornerPopup.selectItem(at: 0)
         }
 
-        refreshLaunchAtLoginStatus()
+        refreshLaunchAtLoginStatus(reconciling: reconcilingLoginItem)
 
         hideMenuBarIconCheckbox.state = UserDefaults.standard.bool(forKey: "hideMenuBarIcon") ? .on : .off
 

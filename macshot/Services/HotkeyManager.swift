@@ -136,6 +136,12 @@ class HotkeyManager {
     /// marks it, the status menu doesn't show it, and AppDelegate reports it.
     var failedSlots: Set<HotkeySlot> { Set(registrationFailures.keys) }
 
+    /// Called once registration has taken effect: after `registerAll` when
+    /// not suspended, and after `resume()`. A `registerAll` while Settings
+    /// records a shortcut asks macOS nothing, so whoever shows the refused
+    /// chords (the status menu, Settings) must look again only from here.
+    var onDidRegister: (() -> Void)?
+
     private init() {}
 
     /// Register a callback for a hotkey slot. Reads keyCode/modifiers from UserDefaults.
@@ -174,6 +180,7 @@ class HotkeyManager {
     func registerAll(captureArea: @escaping () -> Void, captureFullScreen: @escaping () -> Void, recordArea: @escaping () -> Void, recordScreen: @escaping () -> Void, historyOverlay: @escaping () -> Void, captureOCR: @escaping () -> Void, quickCapture: @escaping () -> Void, scrollCapture: @escaping () -> Void, openFromClipboard: @escaping () -> Void, captureLastArea: @escaping () -> Void, pinFromClipboard: @escaping () -> Void, clearHistory: @escaping () -> Void, recordGIF: @escaping () -> Void) {
         unregisterAll()
         Self.resolveDuplicateHotkeys()
+        defer { didRegister() }
         register(slot: .captureArea, callback: captureArea)
         register(slot: .captureFullScreen, callback: captureFullScreen)
         register(slot: .recordArea, callback: recordArea)
@@ -229,7 +236,11 @@ class HotkeyManager {
             UnregisterEventHotKey(ref)
         }
         hotKeyRefs.removeAll()
-        registrationFailures.removeAll()
+        // While suspended, nothing is registered and nothing is asked of
+        // macOS: the refusals of the last real registration stand until
+        // resume() asks again, so the status menu and Settings keep them
+        // instead of advertising a refused chord in the meantime.
+        if !isSuspended { registrationFailures.removeAll() }
         if let handler = eventHandlerRef {
             RemoveEventHandler(handler)
             eventHandlerRef = nil
@@ -257,6 +268,12 @@ class HotkeyManager {
         for (slot, callback) in callbacks {
             register(slot: slot, callback: callback)
         }
+        didRegister()
+    }
+
+    private func didRegister() {
+        guard !isSuspended else { return }
+        onDidRegister?()
     }
 
     deinit { unregisterAll() }

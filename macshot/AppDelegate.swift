@@ -894,6 +894,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     private func rebuildStatusBarMenu() {
+        statusMenuRefusedHotkeys = HotkeyManager.shared.failedSlots
         let menu = NSMenu()
         menu.autoenablesItems = false
 
@@ -1052,14 +1053,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// Refused shortcuts already reported, so re-registering doesn't repeat it.
     private var hotkeyFailureReporter = HotkeyFailureReporter()
 
+    /// The refused slots the status menu was last built with.
+    private var statusMenuRefusedHotkeys: Set<HotkeyManager.HotkeySlot> = []
+
     /// A chord macOS refused never fires: keep it out of the status menu, mark
-    /// it in Settings if that's open, and say so once.
-    private func hotkeysDidRegister(refusedBefore: Set<HotkeyManager.HotkeySlot>) {
+    /// it in Settings if that's open, and say so once. HotkeyManager calls
+    /// this whenever registration takes effect, including when Settings
+    /// resumes the hotkeys after recording a shortcut, so a menu rebuilt while
+    /// they were suspended is brought up to date too.
+    private func hotkeysDidRegister() {
         let hotkeys = HotkeyManager.shared
-        // While Settings records a shortcut nothing is registered; resume()
-        // registers again and Settings refreshes after it.
         guard !hotkeys.isSuspended else { return }
-        if hotkeys.failedSlots != refusedBefore, statusItem != nil {
+        if hotkeys.failedSlots != statusMenuRefusedHotkeys, statusItem != nil {
             rebuildStatusBarMenu()
         }
         settingsController?.refreshHotkeyFields()
@@ -1070,8 +1075,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     private func registerHotkey() {
-        let refusedBefore = HotkeyManager.shared.failedSlots
-        defer { hotkeysDidRegister(refusedBefore: refusedBefore) }
+        // Also called after resume(), which Settings triggers without coming here.
+        HotkeyManager.shared.onDidRegister = { [weak self] in self?.hotkeysDidRegister() }
         // Stamp entry time at the very FIRST instruction of each callback so
         // any runloop wake-up cost before startCapture is attributed.
         let stamp: () -> Void = { [weak self] in

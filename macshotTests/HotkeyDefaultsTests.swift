@@ -266,6 +266,52 @@ final class HotkeyRegistrationFailureTests: XCTestCase {
         }
     }
 
+    // MARK: - While Settings records a shortcut
+
+    func testARefusalOutlivesARegistrationWhileSuspended() {
+        // Settings suspends the hotkeys to record one. Moving a capture-menu
+        // item meanwhile re-registers (unregisterAll, then each slot) and
+        // rebuilds the status menu. Nothing is asked of macOS then, so the
+        // menu must keep leaving the refused chord out.
+        withSlotBound {
+            let held = holdChord()
+            defer { if let held { UnregisterEventHotKey(held) } }
+            let hotkeys = HotkeyManager.shared
+            hotkeys.register(slot: slot, callback: {})
+            XCTAssertTrue(hotkeys.failedSlots.contains(slot))
+
+            hotkeys.suspend()
+            defer { if hotkeys.isSuspended { hotkeys.resume() } }
+            hotkeys.unregisterAll()
+            hotkeys.register(slot: slot, callback: {})
+            XCTAssertTrue(hotkeys.failedSlots.contains(slot), "nothing was registered, so the last answer stands")
+            let item = NSMenuItem(title: slot.label, action: nil, keyEquivalent: "")
+            HotkeyManager.applyMenuShortcut(for: slot, to: item)
+            XCTAssertEqual(item.keyEquivalent, "", "a menu rebuilt now still leaves the refused chord out")
+
+            hotkeys.resume()
+            XCTAssertTrue(hotkeys.failedSlots.contains(slot), "resume() asked again, and it is still taken")
+        }
+    }
+
+    func testResumingTellsWhoeverShowsTheRefusals() {
+        // AppDelegate rebuilds the status menu and refreshes Settings from
+        // here; Esc in the recorder resumes without registering anything else.
+        withSlotBound {
+            let hotkeys = HotkeyManager.shared
+            var told = 0
+            hotkeys.onDidRegister = { told += 1 }
+            defer { hotkeys.onDidRegister = nil }
+
+            hotkeys.register(slot: slot, callback: {})
+            hotkeys.suspend()
+            XCTAssertEqual(told, 0, "suspending changes nothing the menu shows")
+            hotkeys.resume()
+            XCTAssertEqual(told, 1)
+            XCTAssertFalse(hotkeys.failedSlots.contains(slot), "nothing else holds the chord")
+        }
+    }
+
     func testAShortcutFieldBuiltAfterARefusalShowsIt() {
         // A settings import rebuilds the Shortcuts tab after the hotkeys have
         // registered again: the new fields must carry the marking themselves.

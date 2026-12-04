@@ -693,7 +693,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         appMenu.addItem(NSMenuItem.separator())
         // ⌘, opens Settings from an editor window too, not only from the
         // menu bar menu. Disabled under a capture overlay (validateMenuItem).
-        let settingsItem = appMenu.addItem(withTitle: L("Settings..."), action: #selector(openSettings), keyEquivalent: ",")
+        let settingsItem = appMenu.addItem(withTitle: L("Settings..."), action: #selector(openSettingsFromAppMenu), keyEquivalent: ",")
         settingsItem.target = self
         appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(withTitle: "Quit macshot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -2801,6 +2801,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         settingsController?.showWindow()
     }
 
+    /// ⌘, from the app menu. An open Settings window only comes forward:
+    /// showWindow() reloads every field from UserDefaults and recenters the
+    /// window, which would move it and throw away a field still being edited
+    /// (an API key is saved only when its field commits).
+    @objc private func openSettingsFromAppMenu() {
+        if let window = settingsController?.window, window.isVisible {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        openSettings()
+    }
+
     // MARK: - Quit
 
     @objc private func checkForUpdates() {
@@ -3868,7 +3881,7 @@ extension AppDelegate: NSMenuItemValidation {
     /// overlay owns the keyboard until the capture ends. (The status bar menu
     /// doesn't auto-enable its items, so this only affects the main menu.)
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(openImageFromMenu) || menuItem.action == #selector(openSettings) {
+        if menuItem.action == #selector(openImageFromMenu) || menuItem.action == #selector(openSettingsFromAppMenu) {
             return overlayControllers.isEmpty
         }
         return true

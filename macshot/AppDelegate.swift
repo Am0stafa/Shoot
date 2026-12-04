@@ -3039,8 +3039,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     }
 
     /// The take's one countdown, over the live screen with the recorded area
-    /// marked. The webcam preview stays live through it and the take reuses
-    /// it, as it does "Hide recording controls".
+    /// marked. The webcam preview stays live through it for the take to
+    /// reuse, and "Hide recording controls" still applies to the take.
     private func startRecordingCountdown(seconds: Int, rect: NSRect, screen: NSScreen,
                                          fpsOverride: Int?, onStopOverride: String?,
                                          existingWebcam: WebcamOverlay?, hideHUD: Bool) {

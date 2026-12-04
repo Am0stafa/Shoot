@@ -73,7 +73,8 @@ final class VideoExportReportingTests: XCTestCase {
         let coordinator = MediaExportCoordinator()
         let toasts = Toasts(), gate = Gate()
         var editor: Editor? = Editor()
-        weak var closed = editor
+        weak var closed: Editor?
+        closed = editor
         let source = directory.appendingPathComponent("take.mp4")
         try Data("take".utf8).write(to: source)
         let snapshot = try VideoSourceSnapshot.prepare(url: source, deleteOnClose: false,

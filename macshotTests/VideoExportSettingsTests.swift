@@ -240,7 +240,7 @@ final class VideoExportSettingsTests: XCTestCase {
         for value in ["", "1919", "-1", "Points", "original "] {
             XCTAssertNil(VideoExportResolution(storedValue: value), value)
         }
-        for resolution in [VideoExportResolution.original, .pointSize] + VideoExportResolution.longEdges.map { .longEdge($0) } {
+        for resolution in [VideoExportResolution.original, .pointSize] + VideoExportResolution.longEdges.map({ .longEdge($0) }) {
             XCTAssertEqual(VideoExportResolution(storedValue: resolution.storedValue), resolution)
         }
         defaults.set("not a size", forKey: VideoExportSettings.resolutionKey)

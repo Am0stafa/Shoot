@@ -67,12 +67,16 @@ before the build starts. It then quits it the way Quit macshot does:
   (`com.sw33tlie.macshot.offline` for the offline app).
 - Open windows close without asking to save. An image editor's capture that
   wasn't copied, saved or added to history is lost, with its annotations.
-  So while macshot has a window open (an image editor, the video editor or
-  Settings; macshot then shows in the Dock), the script asks again just
-  before it quits, even with `--quit` or a yes given before the build.
-  Without a terminal, it stops instead. An editor that was minimized when
-  you took another capture no longer keeps macshot in the Dock and isn't
-  noticed, so save your work before updating.
+  So while macshot has a window open (an image or video editor, minimized
+  or not, or Settings; macshot then shows in the Dock), the script asks
+  again just before it quits, even with `--quit` or a yes given before the
+  build. Without a terminal, it stops instead.
+- A copy built before macshot kept every open editor in the Dock (its
+  `Info.plist` has no `MacshotDockShowsOpenEditors`) can leave the Dock
+  while a minimized editor is still open. The script can't tell whether one
+  is, so it treats that copy the same way: it asks again, and stops without
+  a terminal. This happens once, on the first update from such a copy; quit
+  it from its menu bar icon first if you'd rather not be asked.
 
 Then it installs the new build and opens it again. It never kills the app;
 after `MACSHOT_QUIT_TIMEOUT` seconds (default 120) it gives up and installs
@@ -80,7 +84,7 @@ nothing. Settings, history and permissions carry over.
 
 | Option | What it does |
 |---|---|
-| `--quit`, `-y` | Quit a running copy without asking first, unless it has a window open. Without a terminal, the script stops unless this is given. |
+| `--quit`, `-y` | Quit a running copy without asking first, unless it has a window open or is an older build that may have one (above). Without a terminal, the script stops unless this is given. |
 | `--no-open` | Install without opening the app. |
 | `--build-only` | Build, sign and verify into `build/local` without installing. |
 | `--offline` | Build `macshot Offline.app` (`com.sw33tlie.macshot.offline`), with no upload code. It has its own settings and permissions. |
@@ -103,6 +107,8 @@ Every build is checked before it is installed:
 - no Google sign-in URL type in the offline app;
 - no update feed;
 - the revision stamp;
+- the `MacshotDockShowsOpenEditors` key, so the next update can trust the
+  installed copy's Dock icon;
 - the architectures.
 
 The build log is `build/local/build.log`.

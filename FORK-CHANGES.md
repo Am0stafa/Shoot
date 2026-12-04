@@ -17,6 +17,18 @@ How the fork is built, installed and kept in sync is in
 Add a dated line here when a change lands on `production-ready`. Fork notes
 never go in `CHANGELOG.md`, which follows upstream.
 
+## 2026-12-05
+
+- macshot stays in the Dock while any image or video editor is open,
+  minimized ones included, and every editor that opens puts it back
+  there. A Dock
+  click with only minimized windows brings one back instead of opening
+  Settings. A GIF opened through the video editor no longer keeps later
+  video editors from handing focus back when they close.
+- `scripts/build-local.sh` asks again before quitting a copy built before
+  that change when it is out of the Dock, since it may be hiding a
+  minimized editor, and it verifies that new builds declare the change.
+
 ## 2026-12-04
 
 - Development builds of the OCR service no longer pin upstream's signing

@@ -122,6 +122,44 @@ final class PixelExactOutputTests: XCTestCase {
         }
     }
 
+    /// A plain capture of most of the screen is a crop of the screenshot,
+    /// with no compositing. A crop keeps its whole source alive, so a small
+    /// selection (a pin, say) gets pixels of its own instead.
+    func testPlainCapturesCropMostOfTheScreenAndCopySmallSelections() throws {
+        let view = Checkerboard.overlay(points: NSSize(width: 120, height: 90), scale: 2)
+        let source = try XCTUnwrap(view.screenshotImage?.backingCGImage)
+
+        view.applySelection(NSRect(x: 10.3, y: 7.7, width: 100.6, height: 70.2))
+        let large = try XCTUnwrap(view.captureSelectedRegion())
+        XCTAssertEqual(try bitmap(of: large).bytesPerRow, source.bytesPerRow, "a crop shares the screenshot's rows")
+        var snapped = view.pixelSnappedSelectionRect
+        try PixelGrid(large).assertCheckerboard(originX: Int(snapped.minX * 2), originY: Int((90 - snapped.maxY) * 2))
+
+        view.applySelection(NSRect(x: 10.3, y: 7.7, width: 30.6, height: 20.2))
+        let small = try XCTUnwrap(view.captureSelectedRegion())
+        let smallBitmap = try bitmap(of: small)
+        XCTAssertEqual(smallBitmap.bytesPerRow, smallBitmap.width * 4, "a small selection owns its pixels")
+        snapped = view.pixelSnappedSelectionRect
+        try PixelGrid(small).assertCheckerboard(originX: Int(snapped.minX * 2), originY: Int((90 - snapped.maxY) * 2))
+    }
+
+    func testAnAnnotatedCaptureIsStillComposited() throws {
+        let view = Checkerboard.overlay(points: NSSize(width: 120, height: 90), scale: 2)
+        view.applySelection(NSRect(x: 0, y: 0, width: 120, height: 90))
+        view.annotations = [Annotation(tool: .filledRectangle, startPoint: NSPoint(x: 10, y: 10),
+                                       endPoint: NSPoint(x: 40, y: 40), color: .red, strokeWidth: 2)]
+
+        let pixel = try PixelGrid(try XCTUnwrap(view.captureSelectedRegion())).rgba(50, 120)  // (25, 30) pt
+        XCTAssertGreaterThan(pixel[0], 200, "the annotation is drawn: \(pixel)")
+        XCTAssertLessThan(pixel[1], 60, "the annotation is drawn: \(pixel)")
+        try PixelGrid(try XCTUnwrap(view.captureSelectedRegionRaw())).assertCheckerboard(originX: 0, originY: 0)
+    }
+
+    private func bitmap(of image: NSImage) throws -> CGImage {
+        let rep = try XCTUnwrap(image.representations.first)
+        return try XCTUnwrap(rep.cgImage(forProposedRect: nil, context: nil, hints: [.ctm: NSAffineTransform()]))
+    }
+
     // MARK: - Editor canvas growth
 
     /// An image pasted off the canvas edge grows the canvas. The growth used

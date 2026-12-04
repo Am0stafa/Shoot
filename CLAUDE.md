@@ -398,7 +398,7 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 ## Build & Run
 
 - Open `macshot.xcodeproj` in Xcode
-- Build & Run (Cmd+R). The app target has no development team, so Xcode signs it to run locally on any Mac.
+- Build & Run (Cmd+R). No target pins a development team, so Xcode signs the app and its OCR service to run locally on any Mac. An upstream target can bring a team back (the OCR service did); `BuildConfigurationTests` and fork CI fail when one does.
 - Grant Screen Recording permission when prompted
 - App appears as icon in menu bar (no dock icon)
 - Click menu bar icon → "Capture Screen" or use global hotkey (default: Cmd+Shift+X)

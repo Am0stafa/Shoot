@@ -51,6 +51,7 @@ macshot/
 │   ├── RecordingEngine.swift           # Screen recording to durable MP4 originals
 │   ├── RecordingConfiguration.swift    # A take's fixed settings; area snapped to whole pixels (capturedRect)
 │   ├── RecordingPowerActivity.swift    # Display kept awake while recording, system sleep only held off while paused
+│   ├── CaptureCountdown.swift          # Delay countdown state machine (Esc from any app), CountdownPlan, RecordHotkeyAction
 │   ├── ScrollCaptureController.swift   # Scroll capture session: frame grabs, manual/auto scroll, HUD callbacks
 │   ├── ScrollFrameMatcher.swift        # Pure: exact scroll shift, ignoring navbars, sidebars, fixed backgrounds, pinned boxes
 │   ├── ScrollStitcher.swift            # Pure: appends new rows; sticky content appears once (tested pixel-exact)
@@ -81,6 +82,7 @@ macshot/
 │   ├── OCRServiceClient.swift          # Sends OCR to macshotOCR.xpc; timeouts, fast fallback, service replacement
 │   ├── OCRServiceProtocol.swift        # Shared XPC interface + wire format (also compiled into the service)
 │   ├── HotkeyManager.swift            # Global keyboard shortcut (Carbon RegisterEventHotKey)
+│   ├── HotkeyManager+Transient.swift   # Short-lived Carbon bindings (Escape during a countdown)
 │   ├── KeyboardShortcutMatcher.swift   # Layout-aware character matching for shortcuts
 │   ├── ToolShortcutManager.swift       # Single-key overlay tool shortcuts
 │   ├── EditorCommandShortcutManager.swift  # Configurable undo/redo chords
@@ -158,7 +160,8 @@ macshot/
 │       ├── UploadToastController.swift        # Upload progress/success toast
 │       ├── RecordingControlView.swift         # Click-through recording control overlay
 │       ├── RecordingToastView.swift           # Toast notification after recording completes
-│       ├── CountdownView.swift                # Delay capture countdown display
+│       ├── CountdownView.swift                # Countdown number disc
+│       ├── CountdownPanel.swift               # Non-activating countdown panel + "Press Esc to cancel" hint
 │       └── PermissionOnboardingController.swift  # First-run permission guide
 │
 ├── Info.plist
@@ -177,7 +180,7 @@ macshotOCRService/                      # macshotOCR.xpc target, embedded in Con
 - Registers global hotkey via HotkeyManager
 - On trigger: ScreenCaptureManager captures all screens → creates one OverlayWindowController per screen
 - Implements `OverlayWindowControllerDelegate` — handles confirm, cancel, pin, OCR, recording, scroll capture, upload, delay
-- Manages: `overlayControllers[]`, `thumbnailControllers[]`, `pinControllers[]`, `ocrController`, `recordingEngine`, `scrollCaptureController`
+- Manages: `overlayControllers[]`, `thumbnailControllers[]`, `pinControllers[]`, `ocrController`, `recordingEngine`, `captureCountdown`, `scrollCaptureController`
 
 #### OverlayView — The Main Interaction Surface
 The core canvas view. Handles selection state machine, annotation rendering, input routing, and toolbar positioning. Tool-specific creation/update/finish logic is delegated to `AnnotationToolHandler` implementations in `UI/Tools/`.
@@ -332,13 +335,13 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 ### Advanced
 - **Editor Window:** Standalone resizable window for post-capture editing, full annotation tools, zoom 0.1x–8x via NSScrollView
 - **Video Editor:** Standalone video editor window for trimming, exporting, and uploading recorded videos
-- **Screen Recording:** MP4/GIF, annotation mode during recording, configurable FPS (up to 120fps), mouse click highlighting, system audio capture, display kept awake while recording (not while paused)
+- **Screen Recording:** MP4/GIF, annotation mode during recording, configurable FPS (up to 120fps), mouse click highlighting, system audio capture, display kept awake while recording (not while paused), set up on the live screen with the area outside the take dimmed through the take
 - **Scroll Capture:** Automatic scroll detection + stitching. `ScrollFrameMatcher` matches only the columns that scroll, cancels fixed backgrounds and leaves out navbars (translucent too) and pinned boxes; `ScrollStitcher` shows headers, sidebars and bottom banners once
 - **Auto-Redact:** Right-click filled rect → regex patterns (emails, phones, SSN, credit cards, IPs, AWS keys, bearer tokens)
 - **Barcode/QR Detection:** Live Vision detection with decoded payload, open/copy actions
 - **Floating Thumbnail:** Stackable, draggable, auto-dismiss, quick actions
 - **Screenshot History:** Local storage with thumbnails, "Recent Captures" menu, visual history overlay panel
-- **Delay Capture:** Configurable countdown (3s, 5s, 10s)
+- **Delay Capture:** Configurable countdown (3s, 5s, 10s) that leaves the target app active; Esc cancels it from any app. A take counts down once, right before it starts
 - **Color Opacity:** Adjustable per annotation via custom color picker
 - **Smooth Pencil Strokes:** Toggle in settings
 - **Zoom:** 0.1x–8x, scroll/pinch, pan, clickable label to edit percentage
@@ -368,6 +371,11 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 - **Editor saves keep their original state.** Capture the image, cloned annotations, edit state and editor revision together before showing a save panel or starting an asynchronous output. Save completion must not combine an older image with current annotations, overwrite an already submitted newer history edit, mark subsequent edits clean, or close the editor after failure.
 - **Filename components are sanitized one by one.** Both rendered templates and direct recording names use `FilenameSanitizer`. Template expansion is one pass: window titles containing `{date}` or `{random}` stay literal. Preserve complete Unicode characters while capping UTF-8 length, and sanitize again at the direct recording boundary. A `/` in an image filename template creates subfolders (`FilenameFormatter.formatRelativePath`): every component is sanitized separately, empty/`.`/`..` components are dropped so saves stay inside the save folder, and `ImageSaveService.createSubfolders` only creates folders below an existing save folder. Slashes inside token values (window titles, app names) never create folders.
 - **Report failures the user can't otherwise see.** A capture that fails to save or a recording that produces no file used to disappear silently (a `#if DEBUG` log at most). Anything that can lose a user's capture must surface: `ImageSaveService.onFailure` is wired to `AppDelegate.showFailureToast(_:)` at launch, and the recording completion handler reports its error the same way. Never swallow such a failure into an ignored `false` completion.
+- **A take is set up on the live screen and counts down once.** `OverlayWindowController.enterRecordingMode()` clears the frozen screenshot as scroll capture does (#206); the overlay dims outside the selection with `OverlayView.selectionScrimAlpha`. `SelectionBorderOverlay` draws the same scrim and border for the countdown and the take (it is excluded from the stream); it goes up before the overlay is dismissed and is reused, never rebuilt, so the dimming never blinks off. Capture Delay counts down before the freeze for screenshots only; Record Area and Record Screen skip it and count down once, right before the take (`CountdownPlan`), keeping the webcam preview and "Hide recording controls".
+- **One countdown, never dropped.** `AppDelegate.captureCountdown` is the only countdown (`CaptureCountdown`, kind `.screenshot` or `.recording`). `canStartCapture` is false while it exists; the record hotkeys toggle (`RecordHotkeyAction`: stop the take, or call off its countdown), as does `macshot://stop-recording`. It is cleared only from its own completion or cancel closure: a dropped countdown would keep its Escape binding and timer. Cancelling a screenshot countdown runs `abandonPendingCapture()` (pending flags, stashed windows, previews); cancelling a take's runs `abandonPendingTake()`.
+- **macshot's own previews stay out of takes.** From the moment a take is requested until it ends or its countdown is called off, floating previews are held off screen (`FloatingThumbnailController.holdOffScreen`/`releaseOffScreenHold`, which also stops an editor close from sliding one back). Don't exclude the whole app from the stream instead: pins, editors and previews opened during a take must stay recordable.
+- **Double-click to copy is a screenshot-overlay gesture.** It never fires in the editor, in recording setup (#375) or in scroll capture; `isDoubleClickToCopyEnabled` owns that rule.
+- **Alerts from the overlay go through `runAlertAboveOverlay`.** The overlay sits at level 257, above an alert's level; an alert run there opens behind it and its modal session blocks the overlay.
 - **Recording originals are durable.** `RecordingSessionStore` gives each take a unique Application Support folder. Do not delete or sweep these on editor close or failed export. `AtomicMediaSave` stages output on the destination volume and publishes it atomically; keep heavy copying off the main thread and preserve the old destination on failure.
 - **Sparse system audio must not starve the writer.** `RecordingAudioSilence` provides bounded PCM chunks only when an empty system queue holds up another writer input. Never allocate silence for an entire gap, synthesize microphone samples, or discard the final audio queue when an encoder temporarily refuses input. Finish readiness callbacks must keep draining queued real audio; persistent overload remains a visible failure.
 - **Exports outlive their windows.** Register media exports, audio mixes and recording copies with `MediaExportCoordinator`. Retain their input/directory leases until the worker actually completes, including cancellation. Gate atomic publication with `MediaExportCancellation.beginPublication` so a completed save cannot be reported as cancelled. `ApplicationTerminationCoordinator` keeps the normal event loop running while work drains, then retries Quit; `terminateLater` stalled MainActor completions in the native macOS 27 probe.
@@ -388,7 +396,8 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
   - `dismissOverlays(refocusPreviousApp: true)` (default) calls `returnFocusIfNeeded()`. Pass `false` only when macshot creates floating panels immediately after (pin, upload toast, recording HUD).
   - **Pattern for pin/upload/OCR-window paths:** an overlay dismiss that creates a floating panel afterward should: (1) save `previousApp` locally, (2) `dismissOverlays(refocusPreviousApp: false)`, (3) create the panel, (4) manually `app.activate(options: .activateIgnoringOtherApps)` on the saved app. See `overlayDidRequestPin` and `overlayDidRequestUpload`. (This originally guarded against the `NSApp.hide(nil)` fallback, which no longer exists; the ordering still gives the panel a clean hand-off.)
   - Every window close (editor, video editor, OCR, preferences) calls `returnFocusIfNeeded()` — never inline `setActivationPolicy`/`activate` directly.
-  - All floating panels (thumbnails, pins, upload toasts, HUD, overlays) must set `hidesOnDeactivate = false` so they survive app deactivation. Pin windows must use `orderFrontRegardless()` instead of `makeKeyAndOrderFront` to avoid activating macshot.
+  - All floating panels (thumbnails, pins, upload toasts, HUD, countdowns, overlays) must set `hidesOnDeactivate = false` so they survive app deactivation. Pin windows must use `orderFrontRegardless()` instead of `makeKeyAndOrderFront` to avoid activating macshot.
+  - Countdowns never activate macshot, or the app being captured loses its hover states, open menus and active window chrome. `CountdownPanel` is a borderless `.nonactivatingPanel` that can't become key, shown with `orderFrontRegardless()`. Escape reaches it from any app through a transient Carbon hotkey (`HotkeyManager.registerTransient`: no Input Monitoring, the key never reaches the frontmost app) with a local monitor as fallback. A cancelled screenshot countdown hands focus back only if macshot became active meanwhile.
   - `NSApp.activate(options: .activateIgnoringOtherApps)` is the only reliable way to switch focus to another app — plain `activate()` and `NSApp.deactivate()` do not reliably transfer focus on macOS 26.
   - `NSApp.hide(nil)` transfers focus but hides ALL windows and can suspend the Carbon event loop that global hotkeys depend on — don't reintroduce it.
 

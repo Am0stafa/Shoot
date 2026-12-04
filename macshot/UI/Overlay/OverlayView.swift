@@ -4108,18 +4108,23 @@ class OverlayView: NSView {
 
         let bytesPerRow = cgImage.bytesPerRow
         let bytesPerPixel = cgImage.bitsPerPixel / 8
-        guard bytesPerPixel >= 4 else {
+        // Only 8-bit pixels with alpha can be scanned byte by byte. Anything
+        // else (no alpha at all, gray, 16-bit or float) counts as opaque:
+        // reading some other byte as alpha made the canvas shrink around
+        // content that byte happened to be 0 for.
+        let alphaInfo = CGImageAlphaInfo(rawValue: cgImage.bitmapInfo.rawValue & CGBitmapInfo.alphaInfoMask.rawValue)
+        let hasAlpha = alphaInfo == .premultipliedFirst || alphaInfo == .first
+            || alphaInfo == .premultipliedLast || alphaInfo == .last
+        guard hasAlpha, bytesPerPixel == 4, cgImage.bitsPerComponent == 8 else {
             return NSRect(x: 0, y: 0, width: CGFloat(w) / scale, height: CGFloat(h) / scale)
         }
 
-        // Alpha channel offset depends on bitmap info
-        let alphaInfo = CGImageAlphaInfo(rawValue: cgImage.bitmapInfo.rawValue & CGBitmapInfo.alphaInfoMask.rawValue)
-        let alphaOffset: Int
-        switch alphaInfo {
-        case .premultipliedFirst, .first, .noneSkipFirst: alphaOffset = 0
-        case .premultipliedLast, .last, .noneSkipLast: alphaOffset = 3
-        default: alphaOffset = 3
-        }
+        // Where alpha sits in memory: "first" and "last" name its place in a
+        // 32-bit word, and a little-endian word stores its bytes reversed
+        // (screen captures are BGRA: premultiplied first, 32-bit little).
+        let alphaFirstInWord = alphaInfo == .premultipliedFirst || alphaInfo == .first
+        let littleEndian = cgImage.byteOrderInfo == .order32Little
+        let alphaOffset = alphaFirstInWord != littleEndian ? 0 : 3
 
         var minRow = h, maxRow = 0, minCol = w, maxCol = 0
 

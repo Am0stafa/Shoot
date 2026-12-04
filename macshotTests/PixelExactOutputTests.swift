@@ -260,6 +260,38 @@ final class PixelExactOutputTests: XCTestCase {
         XCTAssertEqual(grid.rgba(0, 0)[3], 0, "the new column is empty")
     }
 
+    /// Screen captures are BGRA: alpha is the last byte of each pixel. The
+    /// scan for the image's opaque area read the first byte (blue) instead,
+    /// so adding a capture to one whose top was black or red shrank the
+    /// canvas and cut that part of the screenshot away.
+    func testCanvasGrowthKeepsDarkEdgesOfABGRACapture() throws {
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 80, height: 60, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
+        context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 80, height: 30))   // bottom half white
+        context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 30, width: 80, height: 30))  // top half black: blue 0
+        let capture = NSImage(cgImage: try XCTUnwrap(context.makeImage()), size: NSSize(width: 40, height: 30))
+        let editor = makeEditor(showing: capture)
+        editor.annotations = [belowTheCanvas()]
+
+        editor.expandCanvasToFitAnnotations()
+
+        XCTAssertEqual(editor.screenshotImage?.size, NSSize(width: 40, height: 40), "the black top is kept")
+        let grid = try PixelGrid(try XCTUnwrap(editor.screenshotImage))
+        XCTAssertEqual(grid.rgba(10, 0), [0, 0, 0, 255], "the black top is still there")
+    }
+
+    /// A 10x10-pt image stamp just below the canvas, as Add Capture places it.
+    private func belowTheCanvas() -> Annotation {
+        let stamp = Annotation(tool: .stamp, startPoint: NSPoint(x: 0, y: -10), endPoint: NSPoint(x: 10, y: 0),
+                               color: .clear, strokeWidth: 0)
+        stamp.stampImage = ImageProbe.solidImage(width: 10, height: 10)
+        return stamp
+    }
+
     // MARK: - Editor crop
 
     private func dragCrop(in editor: EditorView, from start: NSPoint, to end: NSPoint) {

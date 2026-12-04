@@ -52,10 +52,18 @@ struct RecordingSessionStore: Sendable {
         static let recording = "recording"
         static let complete = "complete"
         static let interrupted = "interrupted"
-        /// The movie exists but never reached the user: the take was
+        /// The movie exists but never reached the user: macshot quit during
+        /// the take, the movie could not be finalized, or the take was
         /// recovered and the user has not answered its notice yet. Every
         /// launch offers it (`RecordingRecovery`) until the user does.
         static let undelivered = "undelivered"
+
+        /// How a take ends. A movie that exists but was not delivered stays
+        /// on offer; anything else is complete, or interrupted after a problem.
+        static func ending(delivered: Bool, movieExists: Bool, failed: Bool) -> String {
+            if movieExists && !delivered { return undelivered }
+            return failed ? interrupted : complete
+        }
     }
 
     /// The small, versioned property list remains readable even if a new

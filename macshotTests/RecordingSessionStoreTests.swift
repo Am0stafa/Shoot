@@ -85,6 +85,20 @@ final class RecordingSessionStoreTests: XCTestCase {
         }
     }
 
+    /// A movie that exists but never reaches the user stays on offer for the
+    /// next launch, whether macshot quit or the movie wasn't finalized.
+    func testATakeEndsUndeliveredOnlyWhenItsMovieExistsButWasNotDelivered() {
+        typealias Status = RecordingSessionStore.Status
+        XCTAssertEqual(Status.ending(delivered: true, movieExists: true, failed: false), Status.complete)
+        XCTAssertEqual(Status.ending(delivered: true, movieExists: true, failed: true), Status.interrupted,
+                       "delivered with a warning")
+        XCTAssertEqual(Status.ending(delivered: false, movieExists: true, failed: false), Status.undelivered, "Quit")
+        XCTAssertEqual(Status.ending(delivered: false, movieExists: true, failed: true), Status.undelivered,
+                       "finalization failed or timed out")
+        XCTAssertEqual(Status.ending(delivered: false, movieExists: false, failed: true), Status.interrupted,
+                       "nothing was recorded")
+    }
+
     func testManifestsReadLenientlyAndAStatusChangeKeepsEveryOtherField() throws {
         let session = try RecordingSessionStore(filename: "Take", root: root)
         let url = session.directoryURL.appendingPathComponent(RecordingSessionStore.manifestFilename)

@@ -6,11 +6,12 @@ import AVFoundation
 /// session folder with `session.plist` still at "recording": only the engine's
 /// completion ever changes that status. No take of this process can be
 /// running when it launches, so a session still "recording" that was created
-/// before launch is stale. `scan` returns those whose movie still plays (a
-/// fragmented MP4 keeps every fragment completed before the cut) and marks
-/// them "undelivered": they stay on offer at every launch until the user
-/// answers the notice (`acknowledge`). Nothing is moved or deleted
-/// (recording originals are durable).
+/// before launch is stale. A take ended by Quit, or whose movie could not be
+/// finalized, is "undelivered". `scan` returns both kinds while their movie
+/// still plays: a fragmented MP4 keeps every fragment completed before the
+/// cut. They stay on offer at every launch until the user answers the notice
+/// (`acknowledge`). Nothing is moved or deleted (recording originals are
+/// durable).
 nonisolated enum RecordingRecovery {
     struct Take: Equatable, Sendable {
         let directoryURL: URL

@@ -883,4 +883,38 @@ final class RecordingWriterTests: XCTestCase {
         XCTAssertGreaterThan(duration.seconds, 1.5)
         XCTAssertGreaterThanOrEqual(try decodedTimes(url).count, 50)
     }
+
+    /// The realistic hang: every input drained and `finishWriting` is running
+    /// when the deadline passes. The take is reported unfinished, the writer
+    /// stays parked until AVFoundation completes the movie, and the bounded
+    /// wait Quit uses sees it go.
+    func testATimeoutWhileFinishWritingRunsKeepsTheWriterUntilItCompletes() async throws {
+        let noneParked = await MP4WriterSession.waitForParkedWriters(timeout: 10)
+        XCTAssertTrue(noneParked, "an earlier test left a writer parked")
+        let url = directory.appendingPathComponent("finishing.mp4")
+        let writer = try MP4WriterSession.make(queue: queue, url: url, width: 64, height: 64, fps: 30,
+            recordSystemAudio: false, recordMicAudio: false, finalizationTimeout: 0.2)
+        let pixels = try RecordingMediaFixture.pixels()
+        for frame in 0..<60 {
+            try await append(writer, time: 100 + Double(frame) / 30, buffer: pixels)
+        }
+        queue.sync { writer.finishWritingDelayForTesting = 1.5 }
+        writer.requestStop(atSourceTime: CMTime(value: 102, timescale: 1))
+        do {
+            try await writer.finish()
+            XCTFail("A finish that outlived its deadline must not report a finished take")
+        } catch {
+            XCTAssertEqual(error as? MP4WriterSession.WriterError, .finalizationTimedOut)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "the take was deleted")
+        XCTAssertEqual(MP4WriterSession.parkedWriterCount, 1, "the finishing writer must stay alive")
+        let stillFinishing = await MP4WriterSession.waitForParkedWriters(timeout: 0.1)
+        XCTAssertFalse(stillFinishing, "the wait must give up at its bound")
+        let completed = await MP4WriterSession.waitForParkedWriters(timeout: 15)
+        XCTAssertTrue(completed, "the parked writer was never released")
+        // AVFoundation completed the movie after the take was reported.
+        let duration = try await AVURLAsset(url: url).load(.duration)
+        XCTAssertEqual(duration.seconds, 2, accuracy: 0.1)
+        XCTAssertGreaterThanOrEqual(try decodedTimes(url).count, 60)
+    }
 }

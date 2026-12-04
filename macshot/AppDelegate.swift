@@ -380,8 +380,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             }
         }
 
-        // Offer, until answered, any take a crash, force quit or power loss
-        // cut short.
+        // Offer any take that never reached the user: cut short by a crash,
+        // force quit or power loss, ended by Quit, or never finalized.
         RecoveredRecordingsNotice.offer(createdBefore: launchDate, afterExitOf: otherPIDs)
 
         // Replay requests on the next run-loop turn so AppKit has completely
@@ -638,17 +638,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites,
+        terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MP4WriterSession.parkedWriterCount > 0
+                                           || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites,
             drain: { [weak self] in
                 if let self, let engine = self.recordingEngine {
                     self.terminatingAfterRecording = true
                     await withCheckedContinuation { continuation in
                         self.recordingTerminationWaiter = continuation
-                        engine.stopRecording()
+                        // Not delivered: the next launch offers the take.
+                        engine.stopRecordingForQuit()
                     }
                 }
                 await MediaExportCoordinator.shared.waitUntilIdle()
                 await ScreenshotHistory.shared.waitUntilIdle()
+                // A take whose finalization outlived its watchdog gets one
+                // more window to complete before the process exits.
+                _ = await MP4WriterSession.waitForParkedWriters(timeout: MP4WriterSession.defaultFinalizationTimeout)
             }, terminate: { sender.terminate(nil) })
     }
 

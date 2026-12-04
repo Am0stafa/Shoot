@@ -35,6 +35,9 @@ final class MP4WriterSession: @unchecked Sendable {
     /// Test seam: the audio inputs and the final drain accept nothing more,
     /// as when the encoder stalls.
     var encoderStalledForTesting = false
+    /// Test seam: `finishWriting` counts as started when the drain ends, but
+    /// AVFoundation is only asked this much later, as when finishing hangs.
+    var finishWritingDelayForTesting: TimeInterval = 0
     #endif
     private var maintenanceTimer: DispatchSourceTimer?
     private var startupDeadline: TimeInterval?
@@ -288,19 +291,28 @@ final class MP4WriterSession: @unchecked Sendable {
             guard remaining == 0, !self.finishWritingStarted else { return }
             self.finishWritingStarted = true
             writer.endSession(atSourceTime: end)
-            writer.finishWriting { [weak self] in
-                Self.parkedWriters.remove(writer)
-                guard let self = self else { return }
-                self.queue.async {
-                    // A warning (audio dropped under overload, a format
-                    // change) still leaves a complete, playable movie.
-                    if writer.status == .completed {
-                        self.complete(.success(Finished(warning: self.firstError)))
-                    } else {
-                        self.complete(.failure(self.firstError ?? writer.error ?? WriterError.appendFailed))
+            let startFinishWriting = { [weak self] in
+                writer.finishWriting {
+                    Self.parkedWriters.remove(writer)
+                    guard let self = self else { return }
+                    self.queue.async {
+                        // A warning (audio dropped under overload, a format
+                        // change) still leaves a complete, playable movie.
+                        if writer.status == .completed {
+                            self.complete(.success(Finished(warning: self.firstError)))
+                        } else {
+                            self.complete(.failure(self.firstError ?? writer.error ?? WriterError.appendFailed))
+                        }
                     }
                 }
             }
+            #if DEBUG
+            if self.finishWritingDelayForTesting > 0 {
+                self.queue.asyncAfter(deadline: .now() + self.finishWritingDelayForTesting, execute: startFinishWriting)
+                return
+            }
+            #endif
+            startFinishWriting()
         }
         if let input = videoInput {
             var done = false
@@ -376,8 +388,21 @@ final class MP4WriterSession: @unchecked Sendable {
     /// until AVFoundation's own completion handler runs.
     nonisolated private static let parkedWriters = ParkedAssetWriters()
 
-    /// Writers still finishing after their take was reported. For tests.
+    /// Writers still finishing after their take was reported.
     nonisolated static var parkedWriterCount: Int { parkedWriters.count }
+
+    /// Waits until every parked writer has completed, or `timeout` passes.
+    /// Quit uses it so a take whose finalization outlived its watchdog gets
+    /// one more chance to complete before the process exits. Returns whether
+    /// none is left.
+    nonisolated static func waitForParkedWriters(timeout: TimeInterval) async -> Bool {
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        while parkedWriters.count > 0 {
+            guard ProcessInfo.processInfo.systemUptime < deadline else { return false }
+            do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return parkedWriters.count == 0 }
+        }
+        return true
+    }
 
     private func fail(_ error: Error) {
         guard firstError == nil, finalResult == nil else { return }

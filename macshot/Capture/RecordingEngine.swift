@@ -43,6 +43,9 @@ final class RecordingEngine: NSObject {
     private var writerSession: MP4WriterSession?
     private var outputURL: URL?
     private var storedSession: RecordingSessionStore?
+    /// Set when macshot quits during the take: its completion is not
+    /// delivered, so the take is left for the next launch to offer.
+    private var deliveryDeferred = false
 
     // MARK: - Mic capture
 
@@ -189,6 +192,15 @@ final class RecordingEngine: NSObject {
     }
 
     func stopRecording() {
+        stopRecording(error: nil)
+    }
+
+    /// Ends the take because macshot is quitting: it is finalized into the
+    /// recording library but never delivered, so it stays on offer for the
+    /// next launch. Also covers a take the user already stopped and that is
+    /// still finalizing.
+    func stopRecordingForQuit() {
+        deliveryDeferred = true
         stopRecording(error: nil)
     }
 
@@ -498,14 +510,16 @@ final class RecordingEngine: NSObject {
         captureError = nil
         let stored = storedSession
         storedSession = nil
+        let mediaExists = stored.map { FileManager.default.fileExists(atPath: $0.mediaURL.path) } ?? false
         if let stored = stored {
-            recordingQueue.async {
-                stored.close(status: error == nil ? "complete" : "interrupted", error: error)
-            }
+            // A movie that never reaches the user (Quit, or a finalization
+            // failure) stays on offer for the next launch.
+            let status = RecordingSessionStore.Status.ending(delivered: url != nil && !deliveryDeferred,
+                                                             movieExists: mediaExists, failed: error != nil)
+            recordingQueue.async { stored.close(status: status, error: error) }
         }
         if let error = error, let stored = stored {
-            onCompletion?(url, Self.completionError(error, mediaURL: stored.mediaURL,
-                mediaExists: FileManager.default.fileExists(atPath: stored.mediaURL.path)))
+            onCompletion?(url, Self.completionError(error, mediaURL: stored.mediaURL, mediaExists: mediaExists))
         } else {
             onCompletion?(url, error)
         }

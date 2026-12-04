@@ -31,7 +31,7 @@ nonisolated enum BuildOrigin {
 
     /// Info.plist key scripts/build-local.sh stamps into a build made from
     /// source: "<branch>@<commit>", with "-dirty" when the working tree had
-    /// uncommitted changes. Releases don't have it.
+    /// uncommitted changes or untracked files. Releases don't have it.
     static let sourceRevisionKey = "MacshotSourceRevision"
 
     /// The revision a copy was built from; nil for a release.

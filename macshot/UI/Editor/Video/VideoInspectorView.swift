@@ -617,8 +617,11 @@ final class VideoInspectorView: NSView {
         // Cut dead air and “um” / “uh” in one click.
         add(InspectorSectionHeader(L("Pauses")))
         let hasAutoCuts = document.project.cuts.contains { $0.isAutomatic }
-        add(button(hasAutoCuts ? L("Remove Pauses Again") : L("Remove Pauses & Filler Words"),
-                   symbol: "scissors", action: #selector(removePauses)))
+        let remove = button(hasAutoCuts ? L("Remove Pauses Again") : L("Remove Pauses & Filler Words"),
+                            symbol: "scissors", action: #selector(removePauses))
+        // One run at a time; the status line shows it working.
+        remove.isEnabled = controller?.isRemovingPauses != true
+        add(remove)
         // Recorded pointer, click and keystroke data keeps on-screen actions.
         let hasActivityData = document.recording.map { !$0.isEmpty || !$0.keys.isEmpty } ?? false
         let activity = hasActivityData
@@ -627,6 +630,7 @@ final class VideoInspectorView: NSView {
         add(note(L("Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back.")
                  + "\n" + activity, symbol: "waveform.badge.minus"))
         if hasAutoCuts {
+            // Also stops a run in progress, which would bring cuts back.
             add(button(L("Restore Removed Pauses"), symbol: "arrow.uturn.backward", action: #selector(restorePauses)))
         }
 

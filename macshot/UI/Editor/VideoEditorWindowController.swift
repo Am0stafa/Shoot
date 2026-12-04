@@ -32,7 +32,9 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     var savedRevision: UInt64?
     private var statusTimer: Timer?
     private var captionTask: Task<Void, Never>?
+    /// The Remove Pauses run in progress; one at a time.
     private var pauseTask: Task<Void, Never>?
+    private var pauseRun: UUID?
     /// The take's transcript and its language, kept for this window so
     /// removing pauses again (after an undo or a new trim) is instant.
     private var transcript: (words: [CaptionTimeline.Word], language: String?)?
@@ -294,7 +296,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         captionTask?.cancel()
-        pauseTask?.cancel()
+        cancelPauseRun()
         // Commit an in-progress inline text edit before the final save.
         stage?.tearDown()
         editorDocument?.saveNow(synchronously: true)
@@ -730,7 +732,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                 self.inspector.rebuild()
                 self.showStatus(String(format: L("Added %d captions"), captions.count))
             } catch {
-                guard !(error is CancellationError) else { return }
+                // A cancelled recognition can fail with Speech's own error.
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
                 self.showStatus(error.localizedDescription, isError: true)
             }
         }
@@ -738,17 +741,23 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Pauses
 
+    /// A Remove Pauses run is transcribing.
+    var isRemovingPauses: Bool { pauseTask != nil }
+
     /// Transcribes on this Mac (once per window), then cuts pauses and
     /// hesitations, keeping every moment with recorded pointer, click or
     /// keystroke activity: silence in a screen demo often means the presenter
     /// is clicking. Replaces any earlier automatic cuts; one Undo restores
     /// everything.
     func removePauses() {
-        pauseTask?.cancel()
+        guard pauseTask == nil else { return }
         showStatus(L("Finding pauses…"), persist: true)
+        let run = UUID()
+        pauseRun = run
         let recording = editorDocument.recording
         pauseTask = Task { [weak self] in
             guard let self else { return }
+            defer { self.finishPauseRun(run) }
             do {
                 let transcript: (words: [CaptionTimeline.Word], language: String?)
                 if let cached = self.transcript {
@@ -772,10 +781,26 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                 guard !Task.isCancelled else { return }
                 self.applyPauseCuts(words: transcript.words, fillers: fillers, activity: activity)
             } catch {
-                guard !(error is CancellationError) else { return }
+                // A cancelled recognition can fail with Speech's own error.
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
                 self.showStatus(error.localizedDescription, isError: true)
             }
         }
+        inspector.rebuild()
+    }
+
+    private func finishPauseRun(_ run: UUID) {
+        guard pauseRun == run else { return }
+        pauseRun = nil
+        pauseTask = nil
+        inspector.rebuild()
+    }
+
+    /// Stops a run in progress without applying anything.
+    private func cancelPauseRun() {
+        pauseTask?.cancel()
+        pauseTask = nil
+        pauseRun = nil
     }
 
     /// Replaces earlier automatic cuts with the pauses in `words`, minus
@@ -806,6 +831,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func restorePauses() {
+        // A run still working would bring the cuts back when it finishes.
+        cancelPauseRun()
         editorDocument.edit([.segments, .render, .timing]) { $0.cuts.removeAll { $0.isAutomatic } }
         editorDocument.select(editorDocument.selection)
         showStatus(L("Pauses restored"))

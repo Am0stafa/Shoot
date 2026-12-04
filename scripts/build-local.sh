@@ -426,13 +426,19 @@ running_copies() { # one bundle path per running copy
 
 is_interactive() { [[ -t 0 && -t 1 ]]; }
 
+# Says where the running copies run from (a DerivedData or build folder copy
+# is otherwise easy to miss), then asks for consent to quit them.
+report_and_confirm_quit() {
+  echo "$app_name is running from:"
+  running_copies | sed 's/^/  /'
+  confirm_quit
+}
+
 # A running copy is quit only with consent: --quit, or a yes on a terminal.
 # Without a terminal and without --quit, nothing is quit (as before).
 confirm_quit() {
   local answer
   if (( quit_consent )); then return 0; fi
-  echo "$app_name is running from:"
-  running_copies | sed 's/^/  /'
   if is_interactive; then
     printf 'Quit it to install the new build? A recording in progress is stopped and saved first. [y/N] '
     read -r answer || answer=""
@@ -630,7 +636,7 @@ install_app() {
   local previous="$install_dir/.$app_name.app.previous"
   was_running=0
   if app_is_running; then
-    confirm_quit || return 1
+    report_and_confirm_quit || return 1
     was_running=1
     quit_running_copies || return 1
   fi
@@ -651,7 +657,7 @@ install_app() {
 
 uninstall_app() {
   if app_is_running; then
-    confirm_quit || return 1
+    report_and_confirm_quit || return 1
     quit_running_copies || return 1
   fi
   launchservices_cleanup --uninstall
@@ -798,7 +804,7 @@ main() {
   fi
   # Ask (or stop) before a long build rather than after it.
   if (( install )) && app_is_running; then
-    confirm_quit
+    report_and_confirm_quit
   fi
 
   identity=$(resolve_identity)

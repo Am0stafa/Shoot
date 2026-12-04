@@ -478,6 +478,7 @@ test_install_quits_a_running_copy_with_consent() {
   if output=$(install_app 2>&1); then pass; else fail "installing after a graceful quit fails: $output"; fi
   check_equal "it is installed" new "$(cat "$installed/Contents/marker")"
   check_contains "says it is quitting" "Quitting macshot" "$output"
+  check_contains "names where the copy runs from, also with --quit" "DerivedData/macshot-x" "$output"
   check_equal "the quit request names the bundle id" "- com.example.install-test" "$(head -1 "$scratch/osascript.calls")"
   check_contains "the request quits through the app, not a signal" "tell application id targetID to quit" \
     "$(cat "$scratch/osascript.script")"

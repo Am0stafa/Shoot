@@ -103,6 +103,18 @@ enum VideoExportResolutionMenu {
         return .pointSize
     }
 
+    /// The intent after the user picks the row standing for `picked`.
+    /// Picking the row the current intent already selects changes nothing:
+    /// the on-screen size (GIF's default) often shows as the 1280 row, and a
+    /// size the canvas is too small for shows as Original, so confirming the
+    /// row that is already selected must not replace what it stands for.
+    static func intent(afterPicking picked: VideoExportResolution, current: VideoExportResolution,
+                       canvas: CGSize, pixelsPerPoint: CGFloat, offersPointSize: Bool) -> VideoExportResolution {
+        let selected = choice(for: current, canvas: canvas, pixelsPerPoint: pixelsPerPoint,
+                              offersPointSize: offersPointSize)
+        return selected.resolution == picked ? current : picked
+    }
+
     /// Menu title for a choice rendered at `size`.
     static func title(for resolution: VideoExportResolution, size: CGSize) -> String {
         let dimensions = "\(Int(size.width)) × \(Int(size.height))"
@@ -196,6 +208,15 @@ final class VideoEditorExporter {
     /// separate) is never copied as is: its export mixes them into one track.
     static func mixesAudio(sourceTrackCount: Int, muted: Bool) -> Bool {
         !muted && sourceTrackCount > 1
+    }
+
+    /// The intent after picking a row of the resolution menu for the
+    /// settings' format: unchanged when that row is the one already selected.
+    func resolution(afterPicking picked: VideoExportResolution, in settings: VideoExportSettings) -> VideoExportResolution {
+        guard let canvas = exactCanvasSize else { return picked }
+        return VideoExportResolutionMenu.intent(afterPicking: picked, current: settings.resolution, canvas: canvas,
+                                                pixelsPerPoint: document.pixelsPerPoint,
+                                                offersPointSize: settings.format == .gif)
     }
 
     /// Canvas size the export will have: the size its menu choice shows.

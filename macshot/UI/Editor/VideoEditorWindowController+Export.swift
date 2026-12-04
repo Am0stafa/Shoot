@@ -404,7 +404,7 @@ final class VideoExportPanel: NSView {
 
     /// Lists the sizes this canvas offers for the current format, each titled
     /// with the exact size an export writes, and selects the remembered
-    /// choice. Selecting never rewrites the remembered intent: a 2560 choice
+    /// choice. Showing it never rewrites the remembered intent: a 2560 choice
     /// shown as Original on a small take still means 2560 on a large one.
     private func fillResolutions() {
         resolutionPopup.removeAllItems()
@@ -420,10 +420,15 @@ final class VideoExportPanel: NSView {
         resolutionPopup.selectItem(at: resolutions.firstIndex(of: selected) ?? 0)
     }
 
+    /// The pop-up sends its action even when the selected row is picked
+    /// again; that keeps the intent the row stands for (such as GIF's
+    /// on-screen size shown as the 1280 row).
     @objc private func resolutionChanged() {
         let i = resolutionPopup.indexOfSelectedItem
-        guard resolutions.indices.contains(i) else { return }
-        settings.resolution = resolutions[i]
+        guard resolutions.indices.contains(i), let exporter = controller?.exporter else { return }
+        let intent = exporter.resolution(afterPicking: resolutions[i], in: settings)
+        guard intent != settings.resolution else { return }
+        settings.resolution = intent
         changed()
     }
 

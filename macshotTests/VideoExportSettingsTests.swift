@@ -152,6 +152,34 @@ final class VideoExportSettingsTests: XCTestCase {
                                   pixelsPerPoint: 1, gif: true), CGSize(width: 1300, height: 800))
     }
 
+    /// The pop-up sends its action when the selected row is picked again.
+    /// That must keep the intent the row stands for, or confirming GIF's
+    /// default 1280 row would silently replace the on-screen default.
+    func testPickingTheSelectedRowAgainKeepsWhatItStandsFor() throws {
+        func pick(_ picked: VideoExportResolution, current: VideoExportResolution, on canvas: CGSize,
+                  gif: Bool = true) -> VideoExportResolution {
+            VideoExportResolutionMenu.intent(afterPicking: picked, current: current, canvas: canvas,
+                                             pixelsPerPoint: 2, offersPointSize: gif)
+        }
+        let fullScreenCanvas = try canvas(CGSize(width: 3024, height: 1964), frame(padding: nil))
+        XCTAssertEqual(VideoExportResolutionMenu.choice(for: .pointSize, canvas: fullScreenCanvas, pixelsPerPoint: 2,
+                                                        offersPointSize: true).resolution, .longEdge(1280))
+        XCTAssertEqual(pick(.longEdge(1280), current: .pointSize, on: fullScreenCanvas), .pointSize)
+        // So a later 900×500-pt region still exports at its on-screen size.
+        let regionCanvas = try canvas(CGSize(width: 1800, height: 1000), frame(padding: nil))
+        XCTAssertEqual(VideoExportResolutionMenu.choice(for: .pointSize, canvas: regionCanvas, pixelsPerPoint: 2,
+                                                        offersPointSize: true).resolution, .pointSize)
+        // Any other row is a real choice.
+        XCTAssertEqual(pick(.longEdge(960), current: .pointSize, on: fullScreenCanvas), .longEdge(960))
+        XCTAssertEqual(pick(.original, current: .pointSize, on: fullScreenCanvas), .original)
+        XCTAssertEqual(pick(.pointSize, current: .longEdge(960), on: regionCanvas), .pointSize)
+        // A size this canvas is too small for shows as Original; confirming
+        // it keeps the size for the next, larger take.
+        let smallCanvas = try canvas(CGSize(width: 1528, height: 928), frame(padding: nil))
+        XCTAssertEqual(pick(.original, current: .longEdge(2560), on: smallCanvas, gif: false), .longEdge(2560))
+        XCTAssertEqual(pick(.longEdge(1280), current: .longEdge(2560), on: smallCanvas, gif: false), .longEdge(1280))
+    }
+
     func testIntentsRoundTripAndAnOldRatioMigratesToOriginal() throws {
         let (defaults, name) = try ScratchDefaults.make(prefix: "VideoExportSettingsTests")
         defer { ScratchDefaults.discard(name) }

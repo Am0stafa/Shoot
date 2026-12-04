@@ -4070,10 +4070,7 @@ class OverlayView: NSView {
     private func translateAnnotationsWithCanvas(dx: CGFloat, dy: CGFloat) {
         for ann in annotations {
             let bake = ann.bakedBlurNSImage
-            ann.move(dx: dx, dy: dy)
-            if ann.tool == .loupe, let source = ann.loupeSourceRect {
-                ann.loupeSourceRect = source.offsetBy(dx: dx, dy: dy)
-            }
+            ann.moveWithImage(dx: dx, dy: dy)
             // Loupes always keep a source and are re-baked by
             // `rebindEffectSourcesToCanvas`, so a crop can't leave one showing
             // pixels that were cut away.

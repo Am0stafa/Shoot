@@ -56,6 +56,32 @@ final class EditorHandoffTests: XCTestCase {
         XCTAssertEqual(arrow.startPoint, NSPoint(x: 20.5, y: 30.5), "the overlay's own annotation is untouched")
     }
 
+    /// A two-circle loupe's small circle marks the pixels it magnifies. A
+    /// drag moves only the lens, but the hand-over moves the image, so the
+    /// source has to move with it or the editor magnifies the wrong place.
+    func testATwoCircleLoupeKeepsMagnifyingTheSamePixels() throws {
+        let view = Checkerboard.overlay(points: NSSize(width: 120, height: 90), scale: 2)
+        view.applySelection(drag)
+        let loupe = Self.twoCircleLoupe()
+        view.annotations = [loupe]
+
+        let handoff = try XCTUnwrap(OverlayWindowController.editorHandoff(from: view, crossScreenImage: nil))
+        let moved = try XCTUnwrap(handoff.annotations.first)
+        XCTAssertEqual(moved.startPoint, NSPoint(x: 19.5, y: 22.5))
+        XCTAssertEqual(moved.loupeSourceRect, NSRect(x: 39.5, y: 12.5, width: 10, height: 10),
+                       "the source circle moves with the image")
+        XCTAssertEqual(loupe.loupeSourceRect, NSRect(x: 50, y: 20, width: 10, height: 10),
+                       "the overlay's own loupe is untouched")
+    }
+
+    /// Lens on the left, its source circle further right.
+    private static func twoCircleLoupe() -> Annotation {
+        let loupe = Annotation(tool: .loupe, startPoint: NSPoint(x: 30, y: 30), endPoint: NSPoint(x: 50, y: 50),
+                               color: .white, strokeWidth: 2)
+        loupe.loupeSourceRect = NSRect(x: 50, y: 20, width: 10, height: 10)
+        return loupe
+    }
+
     func testAStitchedCrossDisplayImageIsHandedOverAsIs() throws {
         let view = Checkerboard.overlay(points: NSSize(width: 120, height: 90), scale: 2)
         view.applySelection(drag)
@@ -85,7 +111,8 @@ final class EditorHandoffTests: XCTestCase {
         controller.applySelection(drag)
         let view = try XCTUnwrap(overlayView(of: controller), "the controller's view")
         view.annotations = [Annotation(tool: .arrow, startPoint: NSPoint(x: 20.5, y: 30.5),
-                                       endPoint: NSPoint(x: 50, y: 40), color: .red, strokeWidth: 3)]
+                                       endPoint: NSPoint(x: 50, y: 40), color: .red, strokeWidth: 3),
+                            Self.twoCircleLoupe()]
         let delegate = PinRecorder()
         controller.overlayDelegate = delegate
 
@@ -94,6 +121,9 @@ final class EditorHandoffTests: XCTestCase {
         let data = try XCTUnwrap(delegate.annotationData, "a pin with annotations keeps them editable")
         XCTAssertEqual(data.rawImage.size, NSSize(width: 50.5, height: 40), "the raw image is the snapped crop")
         XCTAssertEqual(data.annotations.first?.startPoint, NSPoint(x: 10, y: 23))
+        let loupe = try XCTUnwrap(data.annotations.first { $0.tool == .loupe })
+        XCTAssertEqual(loupe.loupeSourceRect, NSRect(x: 39.5, y: 12.5, width: 10, height: 10),
+                       "a reopened loupe magnifies the pixels it did in the capture")
     }
 
     private func overlayView(of controller: OverlayWindowController) -> OverlayView? {

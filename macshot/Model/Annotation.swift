@@ -535,6 +535,17 @@ class Annotation {
         }
     }
 
+    /// Move this annotation together with the image under it (a crop, canvas
+    /// growth, the hand-over to the editor or to editable history). Unlike a
+    /// drag, a two-circle loupe's source circle moves too: it marks pixels,
+    /// and those moved.
+    func moveWithImage(dx: CGFloat, dy: CGFloat) {
+        move(dx: dx, dy: dy)
+        if tool == .loupe, let source = loupeSourceRect {
+            loupeSourceRect = source.offsetBy(dx: dx, dy: dy)
+        }
+    }
+
     // MARK: - Geometry helpers
 
     /// Approximate the arc length of a cubic bezier by sampling.

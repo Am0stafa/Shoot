@@ -516,7 +516,7 @@ class OverlayWindowController {
         let origin = view.pixelSnappedSelectionRect.origin
         let shifted = annotations.map { ann -> Annotation in
             let c = ann.clone()
-            c.move(dx: -origin.x, dy: -origin.y)
+            c.moveWithImage(dx: -origin.x, dy: -origin.y)
             return c
         }
         return CaptureAnnotationData(
@@ -883,7 +883,7 @@ extension OverlayWindowController: OverlayViewDelegate {
         let origin = view.pixelSnappedSelectionRect.origin
         let annotations = view.annotations.map { annotation -> Annotation in
             let copy = annotation.clone()
-            copy.move(dx: -origin.x, dy: -origin.y)
+            copy.moveWithImage(dx: -origin.x, dy: -origin.y)
             return copy
         }
         return (image, annotations)

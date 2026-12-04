@@ -85,8 +85,8 @@ macOS ties Screen Recording and the other permissions to the app's signature. Wi
 - **Scroll capture** — auto-detects vertical or horizontal scrolling, stitches with Apple Vision, live preview panel beside the capture region
 - **Capture delay** — 3/5/10/30 second countdown before capture, set via menu bar. Escape to cancel.
 - **Multi-monitor** — captures all screens simultaneously; drag a selection across screens for a stitched image
-- **Quick save** — `Cmd+Shift+S` to select and save/copy instantly without annotation. Enter key also saves/copies based on preference.
-- **Quick OCR** — `Cmd+Shift+T` to select and extract text instantly
+- **Quick save** — `Ctrl+Shift+Cmd+S` to select and save/copy instantly without annotation. Enter key also saves/copies based on preference.
+- **Quick OCR** — `Ctrl+Shift+Cmd+T` to select and extract text instantly
 - **Move mode (optional)** — turn on **Settings → General → Start captures in move mode** and dragging inside a new selection repositions it until you pick an annotation tool; Space and the Move Selection button move the area at any time
 
 ### Annotation Tools
@@ -146,7 +146,7 @@ macOS ties Screen Recording and the other permissions to the app's signature. Wi
 - **Background removal** — Apple Vision foreground mask (macOS 14+)
 - **Pin to screen** — floating always-on-top window
 - **Floating thumbnail** — auto-dismiss preview with Copy/Save/Pin/Edit/Upload
-- **Screenshot history with editable annotations** — menu bar submenu + drop-down history panel (`Cmd+Shift+H`). Re-open any capture in the editor with live annotations preserved — edit, then press Done to save back. Drag-and-drop, Quick Look, and right-click actions
+- **Screenshot history with editable annotations** — menu bar submenu + drop-down history panel (`Ctrl+Shift+Cmd+H`). Re-open any capture in the editor with live annotations preserved — edit, then press Done to save back. Drag-and-drop, Quick Look, and right-click actions
 - **QR & barcode detection** — inline Open/Copy actions
 - **Snap alignment guides** — annotations snap to midlines and edges
 - **Liquid Glass theme** (macOS 26 Tahoe) — render toolbars, popovers, and HUDs as Apple's translucent Liquid Glass material
@@ -163,11 +163,13 @@ macOS ties Screen Recording and the other permissions to the app's signature. Wi
 | Shortcut | Action |
 |---|---|
 | `Cmd+Shift+X` | Capture Area |
-| `Cmd+Shift+F` | Capture Full Screen |
-| `Cmd+Shift+S` | Quick Capture (instant save) |
-| `Cmd+Shift+T` | Capture OCR (instant text extraction) |
-| `Cmd+Shift+R` | Record Area |
-| `Cmd+Shift+H` | Show History Panel |
+| `Ctrl+Shift+Cmd+F` | Capture Full Screen |
+| `Ctrl+Shift+Cmd+S` | Quick Capture (instant save) |
+| `Ctrl+Shift+Cmd+T` | Capture OCR (instant text extraction) |
+| `Ctrl+Shift+Cmd+R` | Record Area |
+| `Ctrl+Shift+Cmd+H` | Show History Panel |
+
+A global hotkey works in every app, so it takes that shortcut away from all of them. Apart from Capture Area, the defaults therefore use `Ctrl+Shift+Cmd`, leaving `Cmd+Shift+S` (Save As, and Save Project in macshot's editor), `Cmd+Shift+R` (reload), `Cmd+Shift+T` (reopen tab), `Cmd+Shift+F` (find in files) and `Cmd+Shift+H` (Finder's Home) to the apps that use them. Shortcuts you set yourself are kept.
 
 **General** (during capture)
 

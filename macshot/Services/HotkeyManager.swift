@@ -100,10 +100,18 @@ class HotkeyManager {
             }
         }
 
+        /// A Carbon hotkey takes its chord away from every app, macshot's own
+        /// windows included, so only Capture Area keeps the classic ⇧⌘. The
+        /// other defaults use ⌃⇧⌘: ⇧⌘S is Save Project in the editor and Save
+        /// As in the video editor, and ⇧⌘R/T/F/H are hard reload, reopen tab,
+        /// find in files and Finder's Home elsewhere (#115).
         var defaultModifiers: UInt32 {
+            // keyCode 0 is the A key: a slot without a default key must not
+            // get modifiers, or it would register ⇧⌘A.
+            guard defaultKeyCode != 0 else { return 0 }
             switch self {
-            case .recordScreen, .scrollCapture, .openFromClipboard, .captureLastArea, .pinFromClipboard, .clearHistory, .recordGIF: return 0
-            default: return UInt32(cmdKey | shiftKey)
+            case .captureArea: return UInt32(cmdKey | shiftKey)
+            default: return UInt32(controlKey | shiftKey | cmdKey)
             }
         }
     }
@@ -269,20 +277,31 @@ class HotkeyManager {
         return displaced
     }
 
-    /// Clear any slot whose chord an earlier slot already has. Settings import
-    /// and older builds can leave duplicates behind; registration order follows
-    /// `allCases`, so the slot that keeps the chord is the one that already
-    /// worked, and the dead one now shows "None" instead of a shortcut that
-    /// never fires.
+    /// Clear any slot whose chord another slot already has. Settings import
+    /// and older builds can leave duplicates behind, and a new default can land
+    /// on a chord the user already gave another slot. A chord the user chose
+    /// wins over a default; otherwise registration order follows `allCases`,
+    /// so the slot that keeps the chord is the one that already worked. The
+    /// dead one now shows "None" instead of a shortcut that never fires.
     static func resolveDuplicateHotkeys() {
         var taken = Set<[UInt32]>()
-        for slot in HotkeySlot.allCases {
+        let chosen = HotkeySlot.allCases.filter { hasChosenHotkey(for: $0) }
+        let defaulted = HotkeySlot.allCases.filter { !hasChosenHotkey(for: $0) }
+        for slot in chosen + defaulted {
             let bound = readHotkey(for: slot)
             guard bound.modifiers != 0 || isFunctionKey(bound.keyCode) else { continue }
             if !taken.insert([bound.keyCode, bound.modifiers]).inserted {
                 disableHotkey(for: slot)
             }
         }
+    }
+
+    /// Whether the slot's chord was stored by the user (Settings, an import,
+    /// or Reset to default), rather than coming from its default.
+    static func hasChosenHotkey(for slot: HotkeySlot) -> Bool {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: slot.disabledKey) else { return false }
+        return defaults.integer(forKey: slot.keyCodeKey) != 0 || defaults.integer(forKey: slot.modifiersKey) != 0
     }
 
     /// Save a hotkey to UserDefaults.

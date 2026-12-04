@@ -768,7 +768,8 @@ class OverlayView: NSView {
     private var annotationResizeOrigControlPoint: NSPoint = .zero
     private var annotationResizeMouseStart: NSPoint = .zero
     private var annotationDeleteButtonRect: NSRect = .zero
-    private var annotationEditButtonRect: NSRect = .zero
+    /// The selected label's edit (pencil) button, where the last draw put it.
+    private(set) var annotationEditButtonRect: NSRect = .zero
     /// Resize handle on a two-circle loupe's SOURCE circle (.zero when none).
     private var loupeSourceHandleRect: NSRect = .zero
     private var annotationResizeHandleRects: [(ResizeHandle, NSRect)] = []

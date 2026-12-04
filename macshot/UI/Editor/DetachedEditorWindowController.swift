@@ -97,6 +97,25 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// An editor for an already set-up `view` with no window: the close check
+    /// and the outputs run the same code as in a window, without putting one
+    /// on screen (tests). The view's current state is the clean baseline.
+    convenience init(windowlessFor view: OverlayView, fromCapture: Bool = false) {
+        self.init()
+        screenshotNeverOutput = fromCapture
+        view.overlayDelegate = self
+        observeContentChanges(of: view)
+        overlayView = view
+        captureCleanBaseline(view)
+    }
+
+    private func observeContentChanges(of view: OverlayView) {
+        view.onContentChanged = { [weak self] in
+            self?.contentRevision &+= 1
+            self?.refreshDoneButtonVisibility()
+        }
+    }
+
     private func show(image: NSImage, tool: AnnotationTool?, color: NSColor?, strokeWidth: CGFloat?, annotations: [Annotation]) {
         let imgSize = image.size
         // screens can be empty while displays are asleep; a force unwrap here
@@ -206,10 +225,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
             self?.overlayView?.commitTextFieldIfNeeded()
             self?.overlayViewDidConfirm()
         }
-        view.onContentChanged = { [weak self] in
-            self?.contentRevision &+= 1
-            self?.refreshDoneButtonVisibility()
-        }
+        observeContentChanges(of: view)
         if let cg = image.backingCGImage {
             topBar.updateSizeLabel(width: cg.width, height: cg.height)
         }
@@ -490,22 +506,26 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         if let scrollView = notification.object as? NSScrollView { topBar?.updateZoom(scrollView.magnification) }
     }
 
+    /// Whether closing has to ask "Save changes?".
+    ///
+    /// Typing that has not left the text box is an edit too: it is committed
+    /// first, so it counts instead of closing without a word, and Save & Close
+    /// saves it. Only warn when the user actually changed something since the
+    /// editor's clean baseline (captured at open, after existing annotations +
+    /// edit state were applied). Annotation/image edits change the undo
+    /// identity; beautify and effects changes show up in the edit state,
+    /// compared by value. We do NOT byte-compare re-serialized state — that
+    /// was unstable (re-encoded PNGs / float JSON) and nagged on a pristine
+    /// close. Same rule whether or not the entry is linked to history.
+    func closeNeedsConfirmation() -> Bool {
+        guard let view = overlayView else { return false }
+        view.commitTextFieldIfNeeded()
+        return isDirty()
+    }
+
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard let view = overlayView else { return true }
-        // Typing that has not left the text box is an edit too — commit it so
-        // it counts toward "Save changes?" instead of closing without a word.
-        view.commitTextFieldIfNeeded()
-
-        // Only warn when the user actually changed something since the editor's
-        // clean baseline (captured at open, after existing annotations + edit
-        // state were applied). Annotation/image edits change the undo identity; beautify
-        // and effects changes show up in the edit state, compared by value. We do
-        // NOT byte-compare re-serialized state — that was unstable (re-encoded
-        // PNGs / float JSON) and nagged on a pristine close. Same rule whether or
-        // not the entry is linked to history.
-        let hasChanges = isDirty()
-
-        guard hasChanges else { return true }
+        guard closeNeedsConfirmation() else { return true }
 
         let alert = NSAlert()
         alert.messageText = L("Save changes?")
@@ -563,7 +583,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
 
     /// One output action owns its image, editable data and clean-state marker.
     /// A file-save completion must not combine that image with later edits.
-    private struct HistorySave {
+    struct HistorySave {
         let image: NSImage
         let annotationData: CaptureAnnotationData?
         let undoState: UUID
@@ -571,11 +591,13 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         let revision: UInt64
     }
 
-    private func captureHistorySave() -> HistorySave? {
-        // Every editor output and Done renders through here. The top bar's
-        // buttons do not pass through the canvas, so text still being typed
-        // would otherwise be left out — and a re-edited label, already lifted
-        // out of the annotations, written back to history without it.
+    /// Every editor output renders through here: Done, Copy, Save, Save As,
+    /// Save & Close, Pin, Upload, Share, drag-out and project saves.
+    func captureHistorySave() -> HistorySave? {
+        // The top bar's buttons do not pass through the canvas, so text still
+        // being typed would otherwise be left out — and a re-edited label,
+        // already lifted out of the annotations, written back to history
+        // without it.
         overlayView?.commitTextFieldIfNeeded()
         guard let view = overlayView, let composited = view.captureSelectedRegion() else { return nil }
         return HistorySave(image: applyPostProcessing(composited), annotationData: currentAnnotationData(),

@@ -353,17 +353,102 @@ final class TextOutputCommitTests: XCTestCase {
         }
     }
 
+    // MARK: - The label's edit button
+
+    /// Select the label with a click, then render the overlay once, as the
+    /// screen would, so its controls (and its edit button) are where a click
+    /// can find them.
+    private func editButtonCenter(of label: Annotation, in view: OverlayView) throws -> NSPoint {
+        click(view, at: NSPoint(x: label.textDrawRect.midX, y: label.textDrawRect.midY))
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let button = view.annotationEditButtonRect
+        XCTAssertNotEqual(button, .zero, "a selected label shows its edit button")
+        return NSPoint(x: button.midX, y: button.midY)
+    }
+
+    private func click(_ view: OverlayView, at point: NSPoint) {
+        view.mouseDown(with: mouse(.leftMouseDown, at: point))
+        view.mouseUp(with: mouse(.leftMouseUp, at: point))
+    }
+
+    /// Escape in the box, the way its key binding delivers it.
+    private func pressEscape(in view: OverlayView) throws {
+        let textView = try XCTUnwrap(view.textEditView)
+        textView.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+    }
+
+    func testEscapeAfterTheEditButtonPutsTheLabelBackUnchanged() throws {
+        try withDefaults(settings) {
+            let delegate = OutputProbeDelegate()
+            let view = makeOverlay(delegate)
+            let original = try label("Keep me", at: NSPoint(x: 120, y: 160), in: view)
+            let arrow = addArrow(to: view)
+            let undoDepth = view.undoStack.count
+
+            click(view, at: try editButtonCenter(of: original, in: view))
+            XCTAssertNotNil(view.textEditView, "the edit button opens the label for editing")
+            XCTAssertFalse(view.annotations.contains { $0 === original }, "the label is lifted off the canvas")
+            try retype("Scratch that", in: view)
+            try pressEscape(in: view)
+
+            XCTAssertNil(view.textEditView)
+            XCTAssertTrue(view.annotations.first === original, "the label returns at its old depth")
+            XCTAssertTrue(view.annotations.last === arrow)
+            XCTAssertEqual(texts(view), ["Keep me"])
+            XCTAssertEqual(view.undoStack.count, undoDepth, "cancelling adds no undo step")
+        }
+    }
+
+    func testRelabellingThroughTheEditButtonIsOneUndoStep() throws {
+        try withDefaults(settings) {
+            let delegate = OutputProbeDelegate()
+            let view = makeOverlay(delegate)
+            let original = try label("Before", at: NSPoint(x: 120, y: 160), in: view)
+            addArrow(to: view)
+
+            click(view, at: try editButtonCenter(of: original, in: view))
+            try retype("After", in: view)
+            view.handleToolbarAction(.copy)
+            XCTAssertEqual(delegate.requests.first?.labels, ["After"], "Copy renders the label being edited")
+            XCTAssertTrue(view.annotations.first === original, "re-editing keeps the same label in its place")
+
+            view.undo()
+            XCTAssertEqual(texts(view), ["Before"], "one undo returns the previous wording")
+            XCTAssertEqual(view.annotations.count, 2)
+        }
+    }
+
     // MARK: - Editor
+
+    /// No beautify or effects on the editor's outputs, and red text (over
+    /// the fixture's blue quadrant) so the rendered label is easy to find.
+    private var editorSettings: [String: Any?] {
+        settings.merging([
+            "beautifyEnabled": false, "effectsPreset": nil, "effectsBrightness": nil,
+            "effectsContrast": nil, "effectsSaturation": nil, "effectsSharpness": nil,
+            "lastUsedColor": nil,
+        ]) { _, editor in editor }
+    }
+
+    private func makeEditor(_ delegate: OutputProbeDelegate? = nil) -> EditorView {
+        let editor = EditorView()
+        editor.frame = NSRect(x: 0, y: 0, width: 300, height: 200)
+        editor.screenshotImage = ImageProbe.quadrantImage(width: 300, height: 200)
+        if let delegate {
+            delegate.view = editor
+            editor.overlayDelegate = delegate
+        }
+        editor.applySelection(NSRect(x: 0, y: 0, width: 300, height: 200))
+        return editor
+    }
 
     /// The editor's close prompt compares undo state, which text in the box
     /// doesn't touch until it is committed — so the window's close check
     /// commits first.
     func testTypingInTheEditorCountsAsAnEditOnceCommitted() throws {
         try withDefaults(settings) {
-            let editor = EditorView()
-            editor.frame = NSRect(x: 0, y: 0, width: 300, height: 200)
-            editor.screenshotImage = ImageProbe.quadrantImage(width: 300, height: 200)
-            editor.applySelection(NSRect(x: 0, y: 0, width: 300, height: 200))
+            let editor = makeEditor()
             let clean = editor.undoStateIdentity
 
             try typeText("Note", at: NSPoint(x: 80, y: 120), in: editor)
@@ -375,6 +460,127 @@ final class TextOutputCommitTests: XCTestCase {
             XCTAssertEqual(image.size, NSSize(width: 300, height: 200))
             XCTAssertEqual(texts(editor), ["Note"])
         }
+    }
+
+    /// The editor's own toolbar (Copy, Save, Pin…) goes through the same
+    /// handleToolbarAction as the overlay's.
+    func testEditorToolbarOutputsIncludeTextStillBeingTyped() throws {
+        var actions: [(ToolbarButtonAction, String)] = [
+            (.copy, "copy"), (.save, "save"), (.pin, "pin"), (.ocr, "ocr"), (.share, "share"),
+        ]
+        #if !OFFLINE
+        actions.append((.upload, "upload"))
+        #endif
+        try withDefaults(editorSettings) {
+            for (action, request) in actions {
+                let delegate = OutputProbeDelegate()
+                let editor = makeEditor(delegate)
+                try typeText("Step 1", at: NSPoint(x: 80, y: 120), in: editor)
+                editor.handleToolbarAction(action)
+                XCTAssertEqual(delegate.requests.map(\.name), [request])
+                XCTAssertEqual(delegate.requests.first?.labels, ["Step 1"],
+                               "editor \(request) must render the text that was still in the box")
+            }
+        }
+    }
+
+    func testEditorToolbarCopyDuringAReEditIncludesTheEditedLabel() throws {
+        try withDefaults(editorSettings) {
+            let delegate = OutputProbeDelegate()
+            let editor = makeEditor(delegate)
+            let original = try label("Before", at: NSPoint(x: 80, y: 120), in: editor)
+            editor.editTextAnnotation(original)
+            try retype("After", in: editor)
+
+            editor.handleToolbarAction(.copy)
+            XCTAssertEqual(delegate.requests.first?.labels, ["After"])
+            XCTAssertTrue(editor.annotations.first === original)
+        }
+    }
+
+    /// Done, Copy, Save, Save & Close and every other output of the editor
+    /// window render through captureHistorySave, which the top bar reaches
+    /// without passing through the canvas.
+    func testEditorWindowOutputsIncludeTextStillBeingTyped() throws {
+        try withDefaults(editorSettings) {
+            let editor = makeEditor()
+            let controller = DetachedEditorWindowController(windowlessFor: editor)
+            try typeText("Done", at: NSPoint(x: 80, y: 120), in: editor)
+
+            let save = try XCTUnwrap(controller.captureHistorySave())
+            XCTAssertNil(editor.textEditView, "the box was committed")
+            XCTAssertEqual(save.annotationData?.annotations.compactMap(\.text), ["Done"],
+                           "the editable copy keeps the label")
+            let label = try XCTUnwrap(editor.annotations.first)
+            let raw = try XCTUnwrap(save.annotationData?.rawImage)
+            XCTAssertTrue(try rendersSomething(in: label.textDrawRect, of: save.image, over: raw),
+                          "the saved image shows the text")
+            XCTAssertEqual(save.undoState, editor.undoStateIdentity, "the save covers the committed label")
+        }
+    }
+
+    func testEditorWindowOutputsIncludeALabelBeingReEdited() throws {
+        try withDefaults(editorSettings) {
+            let editor = makeEditor()
+            let original = try label("Before", at: NSPoint(x: 80, y: 120), in: editor)
+            let controller = DetachedEditorWindowController(windowlessFor: editor)
+            editor.editTextAnnotation(original)
+            try retype("After", in: editor)
+
+            let save = try XCTUnwrap(controller.captureHistorySave())
+            XCTAssertEqual(save.annotationData?.annotations.compactMap(\.text), ["After"],
+                           "a label being re-edited must not vanish from Done or Save")
+            XCTAssertTrue(editor.annotations.first === original)
+        }
+    }
+
+    func testClosingAnEditorWithTextStillBeingTypedAsksToSave() throws {
+        try withDefaults(editorSettings) {
+            let editor = makeEditor()
+            let controller = DetachedEditorWindowController(windowlessFor: editor)
+            XCTAssertFalse(controller.closeNeedsConfirmation(), "an untouched editor closes without asking")
+
+            try typeText("Unsaved", at: NSPoint(x: 80, y: 120), in: editor)
+            XCTAssertTrue(controller.closeNeedsConfirmation(), "text in the box is an unsaved edit")
+            XCTAssertEqual(texts(editor), ["Unsaved"], "and a label now, so Save & Close keeps it")
+        }
+    }
+
+    func testClosingAnEditorDuringAReEditAsksToSave() throws {
+        try withDefaults(editorSettings) {
+            let editor = makeEditor()
+            let original = try label("Saved", at: NSPoint(x: 80, y: 120), in: editor)
+            let controller = DetachedEditorWindowController(windowlessFor: editor)
+
+            editor.editTextAnnotation(original)
+            XCTAssertFalse(controller.closeNeedsConfirmation(), "opening a label and leaving it is not an edit")
+            XCTAssertTrue(editor.annotations.first === original, "and the label is back")
+
+            editor.editTextAnnotation(original)
+            try retype("Edited", in: editor)
+            XCTAssertTrue(controller.closeNeedsConfirmation(), "a relabel still in the box is an unsaved edit")
+            XCTAssertTrue(editor.annotations.first === original)
+            XCTAssertEqual(texts(editor), ["Edited"])
+        }
+    }
+
+    /// Whether any pixel inside `rect` (canvas points, bottom-left origin)
+    /// differs between the two renders of the same canvas.
+    private func rendersSomething(in rect: NSRect, of image: NSImage, over raw: NSImage) throws -> Bool {
+        let drawn = try PixelGrid(image)
+        let bare = try PixelGrid(raw)
+        XCTAssertEqual(drawn.width, bare.width)
+        XCTAssertEqual(drawn.height, bare.height)
+        let scale = CGFloat(drawn.width) / image.size.width
+        let area = rect.intersection(NSRect(origin: .zero, size: image.size))
+        guard !area.isEmpty else { return false }
+        for y in Int(((image.size.height - area.maxY) * scale).rounded(.down))..<Int(((image.size.height - area.minY) * scale).rounded(.up)) {
+            for x in Int((area.minX * scale).rounded(.down))..<Int((area.maxX * scale).rounded(.up))
+            where x < drawn.width && y < drawn.height && drawn.rgba(x, y) != bare.rgba(x, y) {
+                return true
+            }
+        }
+        return false
     }
 }
 

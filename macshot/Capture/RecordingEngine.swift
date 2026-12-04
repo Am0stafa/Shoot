@@ -500,8 +500,7 @@ final class RecordingEngine: NSObject {
         storedSession = nil
         if let stored = stored {
             recordingQueue.async {
-                try? stored.update(status: error == nil ? "complete" : "interrupted", error: error)
-                stored.removeIfEmpty()
+                stored.close(status: error == nil ? "complete" : "interrupted", error: error)
             }
         }
         if let error = error, let stored = stored {

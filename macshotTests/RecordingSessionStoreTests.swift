@@ -52,6 +52,39 @@ final class RecordingSessionStoreTests: XCTestCase {
         }
     }
 
+    /// Pointer data is written from setup on. A start that never wrote a
+    /// frame (no permission, an instant stop) left it beside the manifest,
+    /// and the folder stayed in the library forever.
+    func testAStartThatNeverWroteAFrameLeavesNoFolder() throws {
+        let header = CursorTelemetry.Header(sourcePointSize: CGSize(width: 800, height: 600),
+            pixelSize: CGSize(width: 1600, height: 1200), frameRate: 30,
+            cursorHiddenInVideo: true, overlaysInTelemetry: true)
+        var sampled = try CursorTelemetry.encodeHeader(header)
+        for step in 0..<50 { // the pointer moved while the stream never delivered a frame
+            CursorTelemetry.encode(.move(time: 100 + Double(step) / 125, x: 0.5, y: Float(step) / 50), into: &sampled)
+        }
+        for pointerData in [try CursorTelemetry.encodeHeader(header), sampled] {
+            let session = try RecordingSessionStore(filename: "Take", root: root)
+            try pointerData.write(to: session.directoryURL.appendingPathComponent(CursorTelemetry.filename))
+            session.close(status: RecordingSessionStore.Status.interrupted, error: MP4WriterSession.WriterError.noFrames)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: session.directoryURL.path))
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
+    }
+
+    /// Anything besides pointer data keeps the folder whole, pointer data included.
+    func testClosingATakeKeepsEverythingItRecorded() throws {
+        for kept in ["Take.mp4", VideoCameraRecorder.filename] {
+            let session = try RecordingSessionStore(filename: "Take", root: root)
+            let pointerData = session.directoryURL.appendingPathComponent(CursorTelemetry.filename)
+            try Data("pointer".utf8).write(to: pointerData)
+            try Data("recorded".utf8).write(to: session.directoryURL.appendingPathComponent(kept))
+            session.close(status: RecordingSessionStore.Status.undelivered, error: nil)
+            XCTAssertEqual(try Data(contentsOf: pointerData), Data("pointer".utf8), kept)
+            XCTAssertEqual(RecordingSessionStore.manifest(in: session.directoryURL)?.status, "undelivered", kept)
+        }
+    }
+
     func testManifestsReadLenientlyAndAStatusChangeKeepsEveryOtherField() throws {
         let session = try RecordingSessionStore(filename: "Take", root: root)
         let url = session.directoryURL.appendingPathComponent(RecordingSessionStore.manifestFilename)

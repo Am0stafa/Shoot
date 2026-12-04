@@ -117,6 +117,10 @@ struct VideoExportToasts: VideoExportNotifying {
     #endif
 
     private static func present(_ configure: (UploadToastController) -> Void) {
+        // Without a display the toast could never show or dismiss itself.
+        guard NSScreen.preferred != nil else { return }
+        // One result at a time, like the app's failure toast.
+        for shown in Self.visible { shown.dismiss() }
         let toast = UploadToastController()
         Self.visible.append(toast)
         toast.onDismiss = { [weak toast] in Self.visible.removeAll { $0 === toast } }

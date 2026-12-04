@@ -603,6 +603,17 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Keyboard
 
+    enum EscapeAction: Equatable { case exitCrop, deselect, passThrough }
+
+    /// What Esc does in the editor. It is the reflex for leaving Crop or
+    /// deselecting, so it never cancels a running export: only the progress
+    /// panel's Cancel button does.
+    static func escapeAction(isCropping: Bool, hasSelection: Bool) -> EscapeAction {
+        if isCropping { return .exitCrop }
+        if hasSelection { return .deselect }
+        return .passThrough
+    }
+
     /// Handles editor shortcuts; returns false to let the event continue.
     func handleKeyDown(_ event: NSEvent) -> Bool {
         if let responder = window?.firstResponder as? NSTextView, responder.isEditable { return false }
@@ -616,10 +627,11 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         case 51 where editorDocument.selection != nil, 117 where editorDocument.selection != nil:
             editorDocument.deleteSelection(); return true
         case 53:
-            if let job = activeExportJob { job.cancel(); return true }
-            if stage.isCropping { toggleCrop(); return true }
-            if editorDocument.selection != nil { editorDocument.select(nil); return true }
-            return false
+            switch Self.escapeAction(isCropping: stage.isCropping, hasSelection: editorDocument.selection != nil) {
+            case .exitCrop: toggleCrop(); return true
+            case .deselect: editorDocument.select(nil); return true
+            case .passThrough: return false
+            }
         default: break
         }
         guard mods.isEmpty else { return false }

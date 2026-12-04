@@ -104,6 +104,7 @@ macshot/
 │   │   ├── OverlayView+ScrollCaptureHUD.swift  # Scroll capture progress bar + stop button
 │   │   ├── OverlayView+WindowSnapping.swift    # Window detection + snap highlight drawing
 │   │   ├── OverlayWindowController.swift       # One per screen: fullscreen borderless overlay window
+│   │   ├── OverlayKeyboardFocus.swift  # Which overlay takes the keyboard back after another app activates
 │   │   └── ColorWheelRenderer.swift    # Radial color wheel for right-click quick color pick
 │   │
 │   ├── Editor/
@@ -388,6 +389,7 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
   - **Pattern for pin/upload/OCR-window paths:** an overlay dismiss that creates a floating panel afterward should: (1) save `previousApp` locally, (2) `dismissOverlays(refocusPreviousApp: false)`, (3) create the panel, (4) manually `app.activate(options: .activateIgnoringOtherApps)` on the saved app. See `overlayDidRequestPin` and `overlayDidRequestUpload`. (This originally guarded against the `NSApp.hide(nil)` fallback, which no longer exists; the ordering still gives the panel a clean hand-off.)
   - Every window close (editor, video editor, OCR, preferences) calls `returnFocusIfNeeded()` — never inline `setActivationPolicy`/`activate` directly.
   - All floating panels (thumbnails, pins, upload toasts, HUD, overlays) must set `hidesOnDeactivate = false` so they survive app deactivation. Pin windows must use `orderFrontRegardless()` instead of `makeKeyAndOrderFront` to avoid activating macshot.
+  - The overlay is a non-activating panel, so another app activating mid-capture (⌘-Tab) takes the keyboard while the overlay still covers the screen. `otherAppDidActivate` makes an overlay key again 0.15 s later (taken inside the notification, the key was lost again): only one already showing its capture (`OverlayKeyboardFocus`), never during scroll capture or a recording.
   - `NSApp.activate(options: .activateIgnoringOtherApps)` is the only reliable way to switch focus to another app — plain `activate()` and `NSApp.deactivate()` do not reliably transfer focus on macOS 26.
   - `NSApp.hide(nil)` transfers focus but hides ALL windows and can suspend the Carbon event loop that global hotkeys depend on — don't reintroduce it.
 

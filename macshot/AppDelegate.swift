@@ -1934,16 +1934,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         isCapturing && !overlayControllers.isEmpty && recordingEngine == nil && scrollCaptureController == nil
     }
 
-    /// The overlay that should have the keyboard: the one holding a selection,
-    /// else the one under the pointer.
+    /// The overlay that should have the keyboard: of those showing their
+    /// capture, the one holding a selection, else the one under the pointer.
     private func keyboardOverlayController() -> OverlayWindowController? {
-        if let selected = overlayControllers.first(where: {
-            $0.selectionRect.width >= 1 && $0.selectionRect.height >= 1
-        }) {
-            return selected
+        let candidates = overlayControllers.map {
+            OverlayKeyboardFocus.Candidate(isPresented: $0.isPresented, hasSelection: $0.hasSelection,
+                                           screenFrame: $0.screen.frame)
         }
-        let pointer = NSEvent.mouseLocation
-        return overlayControllers.first { $0.screen.frame.contains(pointer) } ?? overlayControllers.first
+        return OverlayKeyboardFocus.target(among: candidates, pointer: NSEvent.mouseLocation)
+            .map { overlayControllers[$0] }
     }
 
     @objc private func spaceDidChange() {

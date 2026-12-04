@@ -279,6 +279,9 @@ class OverlayWindowController {
         return state != .idle
     }
 
+    /// Whether this display's overlay is on screen, i.e. its capture landed.
+    var isPresented: Bool { overlayWindow?.isVisible ?? false }
+
     func makeKey() {
         overlayWindow?.ignoresMouseEvents = false
         overlayWindow?.makeKeyAndOrderFront(nil)

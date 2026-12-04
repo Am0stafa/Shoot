@@ -408,20 +408,23 @@ final class VideoTimelineMediaTests: XCTestCase {
         document.endGesture()
         await drainMainQueue()
         XCTAssertEqual(playback.itemGeneration, 3)
-        let draggedDuration = try await XCTUnwrap(playback.player.currentItem).asset.load(.duration).seconds
-        XCTAssertEqual(draggedDuration, 2 - 0.6, accuracy: 0.02)
+        let draggedItem = try XCTUnwrap(playback.player.currentItem)
 
         // A long drag still updates the preview every interval while it lasts.
-        playback.gestureSwapInterval = 0.2
+        // Nothing slow runs between that swap and this edit, so the interval
+        // has not passed yet and the swap is held back.
+        playback.gestureSwapInterval = 1
         document.beginGesture()
         document.edit(VideoTimelineView.dragChange(for: .cut(cut.id))) { $0.cuts[0].endTime = 1.0 }
         await drainMainQueue()
-        XCTAssertEqual(playback.itemGeneration, 3)
-        try await Task.sleep(nanoseconds: 600_000_000)
+        XCTAssertEqual(playback.itemGeneration, 3, "held back: the last swap was just now")
+        try await Task.sleep(nanoseconds: 2_000_000_000)
         XCTAssertEqual(playback.itemGeneration, 4, "the held-back swap lands while the drag continues")
         document.endGesture()
         await drainMainQueue()
         XCTAssertEqual(playback.itemGeneration, 4, "nothing left to swap at the end")
+        let draggedDuration = try await draggedItem.asset.load(.duration).seconds
+        XCTAssertEqual(draggedDuration, 2 - 0.6, accuracy: 0.02, "the gesture's end swapped to its final cut")
 
         // Removing the last cut returns to the plain source: one swap.
         document.edit([.segments, .render, .timing]) { $0.cuts.removeAll() }

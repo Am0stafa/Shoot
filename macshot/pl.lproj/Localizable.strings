@@ -252,6 +252,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Skróty nadal działają. Aby przywrócić ikonę, uruchom ponownie macshot.";
 "Check for updates automatically" = "Sprawdzaj aktualizacje automatycznie";
 "Check for beta updates" = "Sprawdzaj aktualizacje beta";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Ta kopia została zbudowana z kodu źródłowego, więc nie aktualizuje się sama. Aby zaktualizować, pobierz najnowszy kod i zbuduj ponownie.";
 "Thumbnail" = "Miniatura";
 "  Dismiss after:" = "  Zamknij po:";
 "seconds before auto-dismiss (0 = never)" = "sekundach (0 = nigdy)";

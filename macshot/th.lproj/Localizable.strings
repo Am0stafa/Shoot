@@ -271,6 +271,7 @@
 "Move down" = "เลื่อนลง";
 "Check for updates automatically" = "ตรวจสอบอัปเดตอัตโนมัติ";
 "Check for beta updates" = "ตรวจสอบอัปเดตเบต้า";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "สำเนานี้สร้างจากซอร์สโค้ด จึงไม่อัปเดตตัวเอง หากต้องการอัปเดต ให้ดึงโค้ดล่าสุดแล้วบิลด์ใหม่";
 "Thumbnail" = "ภาพขนาดย่อ";
 "  Dismiss after:" = "  ปิดหลังจาก:";
 "seconds before auto-dismiss (0 = never)" = "วินาทีก่อนปิดอัตโนมัติ (0 = ไม่ปิด)";

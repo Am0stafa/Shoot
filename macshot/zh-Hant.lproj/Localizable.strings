@@ -271,6 +271,7 @@
 "Move down" = "下移";
 "Check for updates automatically" = "自動檢查更新";
 "Check for beta updates" = "檢查測試版更新";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "此副本是從原始碼建置的，因此不會自動更新。若要更新，請拉取最新程式碼並重新建置。";
 "Thumbnail" = "縮圖";
 "  Dismiss after:" = "  自動關閉：";
 "seconds before auto-dismiss (0 = never)" = "秒後自動關閉（0 = 永不）";

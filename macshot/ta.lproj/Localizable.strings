@@ -259,6 +259,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "விரைவு விசைகள் செயல்படும். ஐகானை மீண்டும் காட்ட, macshot-ஐ மறுதொடக்கம் செய்யுங்கள்.";
 "Check for updates automatically" = "புதுப்பிப்புகளைத் தானாகச் சரிபார்";
 "Check for beta updates" = "பீட்டா புதுப்பிப்புகளைச் சரிபார்";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "இந்த நகல் மூலக் குறியீட்டிலிருந்து உருவாக்கப்பட்டது, எனவே இது தானாகப் புதுப்பிக்கப்படாது. புதுப்பிக்க, சமீபத்திய குறியீட்டைப் பெற்று மீண்டும் உருவாக்குங்கள்.";
 "Thumbnail" = "சிறுபடம்";
 "  Dismiss after:" = "  பிறகு மறை:";
 "seconds before auto-dismiss (0 = never)" = "தானாக மறைவதற்கு முன் வினாடிகள் (0 = ஒருபோதும் இல்லை)";

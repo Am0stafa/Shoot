@@ -267,6 +267,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Tipkovni prečaci i dalje rade. Za ponovni prikaz ikone ponovno pokrenite macshot.";
 "Check for updates automatically" = "Automatski provjeravaj ažuriranja";
 "Check for beta updates" = "Provjeri beta ažuriranja";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Ova je kopija izgrađena iz izvornog koda pa se ne ažurira sama. Za ažuriranje preuzmite najnoviji kod i ponovno je izgradite.";
 "Thumbnail" = "Minijatura";
 "  Dismiss after:" = "  Odbaci nakon:";
 "seconds before auto-dismiss (0 = never)" = "sekundi prije automatskog odbacivanja (0 = nikad)";

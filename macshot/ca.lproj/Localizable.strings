@@ -247,6 +247,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Les dreceres segueixen funcionant. Per mostrar la icona de nou, reinicieu macshot.";
 "Check for updates automatically" = "Cercar actualitzacions automàticament";
 "Check for beta updates" = "Cercar actualitzacions beta";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Aquesta còpia s'ha compilat a partir del codi font, per això no s'actualitza sola. Per actualitzar-la, baixeu el codi més recent i torneu a compilar.";
 "Thumbnail" = "Miniatura";
 "  Dismiss after:" = "  Descartar després de:";
 "seconds before auto-dismiss (0 = never)" = "segons abans de descartar automàticament (0 = mai)";

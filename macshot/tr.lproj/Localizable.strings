@@ -251,6 +251,7 @@
 "Enter any SF Symbol name (e.g. camera.fill) or pick a preset. Browse names in Apple's SF Symbols app. Invalid names fall back to the default icon." = "Herhangi bir SF Symbol adı girin (örn. camera.fill) veya bir hazır ayar seçin. Adlara Apple'ın SF Symbols uygulamasından göz atın. Geçersiz adlar varsayılan simgeye döner.";
 "Check for updates automatically" = "Güncellemeleri otomatik denetle";
 "Check for beta updates" = "Beta güncellemelerini denetle";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Bu kopya kaynak koddan derlendiği için kendini güncellemez. Güncellemek için en son kodu indirip yeniden derleyin.";
 "Thumbnail" = "Küçük Resim";
 "  Dismiss after:" = "  Kapatma süresi:";
 "seconds before auto-dismiss (0 = never)" = "saniye sonra otomatik kapat (0 = asla)";

@@ -251,6 +251,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Sneltoetsen werken nog steeds. Start macshot opnieuw op om het pictogram weer te tonen.";
 "Check for updates automatically" = "Automatisch op updates controleren";
 "Check for beta updates" = "Controleren op bèta-updates";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Deze kopie is gebouwd vanuit de broncode en werkt zichzelf daarom niet bij. Haal de nieuwste code op en bouw opnieuw om bij te werken.";
 "Thumbnail" = "Miniatuur";
 "  Dismiss after:" = "  Verberg na:";
 "seconds before auto-dismiss (0 = never)" = "seconden voor automatisch verbergen (0 = nooit)";

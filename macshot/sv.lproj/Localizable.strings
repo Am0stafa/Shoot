@@ -258,6 +258,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Kortkommandon fungerar fortfarande. F\U00F6r att visa ikonen igen, starta om macshot.";
 "Check for updates automatically" = "S\U00F6k efter uppdateringar automatiskt";
 "Check for beta updates" = "S\U00F6k efter betauppdateringar";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Den h\U00E4r kopian \U00E4r byggd fr\U00E5n k\U00E4llkoden och uppdaterar sig d\U00E4rf\U00F6r inte sj\U00E4lv. H\U00E4mta den senaste koden och bygg igen f\U00F6r att uppdatera.";
 "Thumbnail" = "Miniatyrbild";
 "  Dismiss after:" = "  St\U00E4ng efter:";
 "seconds before auto-dismiss (0 = never)" = "sekunder f\U00F6re automatisk st\U00E4ngning (0 = aldrig)";

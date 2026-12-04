@@ -258,6 +258,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Genvejstaster virker stadig. For at vise ikonet igen skal du genstarte macshot.";
 "Check for updates automatically" = "S\U00F8g efter opdateringer automatisk";
 "Check for beta updates" = "S\U00F8g efter betaopdateringer";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Denne kopi er bygget fra kildekoden, så den opdaterer ikke sig selv. Hent den nyeste kode, og byg igen for at opdatere.";
 "Thumbnail" = "Miniature";
 "  Dismiss after:" = "  Luk efter:";
 "seconds before auto-dismiss (0 = never)" = "sekunder f\U00F8r automatisk lukning (0 = aldrig)";

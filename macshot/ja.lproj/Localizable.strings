@@ -248,6 +248,7 @@
 "Move down" = "下へ移動";
 "Check for updates automatically" = "自動的にアップデートを確認";
 "Check for beta updates" = "ベータアップデートを確認";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "このコピーはソースコードからビルドされたため、自動では更新されません。更新するには、最新のコードを取得してもう一度ビルドしてください。";
 "Thumbnail" = "サムネイル";
 "  Dismiss after:" = "  自動非表示:";
 "seconds before auto-dismiss (0 = never)" = "秒後に自動非表示 (0 = 無効)";

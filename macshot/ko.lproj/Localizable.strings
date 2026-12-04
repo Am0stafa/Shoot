@@ -248,6 +248,7 @@
 "Move down" = "아래로 이동";
 "Check for updates automatically" = "자동으로 업데이트 확인";
 "Check for beta updates" = "베타 업데이트 확인";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "이 사본은 소스 코드로 빌드되어 자동으로 업데이트되지 않습니다. 업데이트하려면 최신 코드를 받아 다시 빌드하세요.";
 "Thumbnail" = "썸네일";
 "  Dismiss after:" = "  자동 닫기:";
 "seconds before auto-dismiss (0 = never)" = "초 후 자동 닫기 (0 = 사용 안 함)";

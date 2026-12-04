@@ -263,6 +263,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Τα πλήκτρα συντόμευσης λειτουργούν ακόμα. Για εμφάνιση του εικονιδίου, επανεκκινήστε το macshot.";
 "Check for updates automatically" = "Αυτόματος έλεγχος ενημερώσεων";
 "Check for beta updates" = "Έλεγχος για ενημερώσεις beta";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Αυτό το αντίγραφο δημιουργήθηκε από τον πηγαίο κώδικα, επομένως δεν ενημερώνεται αυτόματα. Για ενημέρωση, κατεβάστε τον πιο πρόσφατο κώδικα και δημιουργήστε το ξανά.";
 "Thumbnail" = "Μικρογραφία";
 "  Dismiss after:" = "  Απόκρυψη μετά από:";
 "seconds before auto-dismiss (0 = never)" = "δευτερόλεπτα πριν την αυτόματη απόκρυψη (0 = ποτέ)";

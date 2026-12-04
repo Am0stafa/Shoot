@@ -258,6 +258,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Hurtigtastene fungerer fortsatt. For \U00E5 vise ikonet igjen, start macshot p\U00E5 nytt.";
 "Check for updates automatically" = "Se etter oppdateringer automatisk";
 "Check for beta updates" = "Se etter betaoppdateringer";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Denne kopien er bygd fra kildekoden, s\U00E5 den oppdaterer seg ikke selv. Hent den nyeste koden og bygg p\U00E5 nytt for \U00E5 oppdatere.";
 "Thumbnail" = "Miniatyrbilde";
 "  Dismiss after:" = "  Lukk etter:";
 "seconds before auto-dismiss (0 = never)" = "sekunder f\U00F8r automatisk lukking (0 = aldri)";

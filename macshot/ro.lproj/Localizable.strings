@@ -251,6 +251,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Scurtăturile funcționează în continuare. Pentru a afișa din nou pictograma, repornește macshot.";
 "Check for updates automatically" = "Verifică actualizările automat";
 "Check for beta updates" = "Verifică actualizările beta";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Această copie a fost compilată din codul sursă, așa că nu se actualizează singură. Pentru actualizare, descarcă cel mai recent cod și compilează din nou.";
 "Thumbnail" = "Miniatură";
 "  Dismiss after:" = "  Închide după:";
 "seconds before auto-dismiss (0 = never)" = "secunde înainte de închidere automată (0 = niciodată)";

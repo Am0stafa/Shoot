@@ -271,6 +271,7 @@
 "Move down" = "Di chuyển xuống";
 "Check for updates automatically" = "Tự động kiểm tra cập nhật";
 "Check for beta updates" = "Kiểm tra bản cập nhật beta";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Bản này được dựng từ mã nguồn nên không tự cập nhật. Để cập nhật, hãy tải mã mới nhất về và dựng lại.";
 "Thumbnail" = "Ảnh thu nhỏ";
 "  Dismiss after:" = "  Ẩn sau:";
 "seconds before auto-dismiss (0 = never)" = "giây trước khi tự động ẩn (0 = không bao giờ)";

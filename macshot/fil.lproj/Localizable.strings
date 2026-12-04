@@ -268,6 +268,7 @@
 "Move down" = "Ilipat pababa";
 "Check for updates automatically" = "Awtomatikong tingnan ang mga update";
 "Check for beta updates" = "Tingnan ang mga beta update";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Na-build ang kopyang ito mula sa source code, kaya hindi ito kusang nag-a-update. Para mag-update, kunin ang pinakabagong code at i-build itong muli.";
 "Thumbnail" = "Thumbnail";
 "  Dismiss after:" = "  I-dismiss pagkatapos ng:";
 "seconds before auto-dismiss (0 = never)" = "segundo bago mag-auto-dismiss (0 = hindi kailanman)";

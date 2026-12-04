@@ -251,6 +251,7 @@
 "Enter any SF Symbol name (e.g. camera.fill) or pick a preset. Browse names in Apple's SF Symbols app. Invalid names fall back to the default icon." = "הזן שם SF Symbol כלשהו (למשל camera.fill) או בחר ערכה מוגדרת מראש. עיין בשמות באפליקציית SF Symbols של Apple. שמות לא חוקיים חוזרים לסמל ברירת המחדל.";
 "Check for updates automatically" = "בדוק עדכונים באופן אוטומטי";
 "Check for beta updates" = "בדוק עדכוני בטא";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "עותק זה נבנה מקוד המקור, ולכן אינו מתעדכן מעצמו. כדי לעדכן, משוך את הקוד העדכני ובנה מחדש.";
 "Thumbnail" = "תמונה ממוזערת";
 "  Dismiss after:" = "  סגור אחרי:";
 "seconds before auto-dismiss (0 = never)" = "שניות לסגירה אוטומטית (0 = אף פעם)";

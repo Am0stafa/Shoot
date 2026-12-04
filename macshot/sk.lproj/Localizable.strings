@@ -267,6 +267,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Klávesové skratky stále fungujú. Pre opätovné zobrazenie ikony znovu spusťte macshot.";
 "Check for updates automatically" = "Automaticky kontrolovať aktualizácie";
 "Check for beta updates" = "Kontrolovať beta aktualizácie";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Táto kópia bola zostavená zo zdrojového kódu, preto sa sama neaktualizuje. Na aktualizáciu stiahnite najnovší kód a zostavte ju znova.";
 "Thumbnail" = "Náhľad";
 "  Dismiss after:" = "  Skryť po:";
 "seconds before auto-dismiss (0 = never)" = "sekund pred automatickým skrytím (0 = nikdy)";

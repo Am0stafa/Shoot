@@ -258,6 +258,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Pikanäppäimet toimivat edelleen. Näytä kuvake uudelleen käynnistämällä macshot.";
 "Check for updates automatically" = "Tarkista päivitykset automaattisesti";
 "Check for beta updates" = "Tarkista beetapäivitykset";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Tämä kopio on käännetty lähdekoodista, joten se ei päivity itsestään. Päivitä hakemalla uusin koodi ja kääntämällä se uudelleen.";
 "Thumbnail" = "Pienoiskuva";
 "  Dismiss after:" = "  Hylkää jälkeen:";
 "seconds before auto-dismiss (0 = never)" = "sekuntia ennen automaattista hylkäämistä (0 = ei koskaan)";

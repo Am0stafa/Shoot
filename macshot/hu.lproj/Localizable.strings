@@ -259,6 +259,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "A gyorsbillentyűk továbbra is működnek. Az ikon újbóli megjelenítéséhez indítsd újra a macshot-ot.";
 "Check for updates automatically" = "Frissítések automatikus keresése";
 "Check for beta updates" = "Béta frissítések keresése";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Ez a példány forráskódból készült, ezért nem frissíti magát. A frissítéshez töltsd le a legújabb kódot, és fordítsd le újra.";
 "Thumbnail" = "Bélyegkép";
 "  Dismiss after:" = "  Eltüntetés ennyi idő után:";
 "seconds before auto-dismiss (0 = never)" = "másodperc az automatikus eltüntetés előtt (0 = soha)";

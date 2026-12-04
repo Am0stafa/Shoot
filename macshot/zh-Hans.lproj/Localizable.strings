@@ -248,6 +248,7 @@
 "Move down" = "下移";
 "Check for updates automatically" = "自动检查更新";
 "Check for beta updates" = "检查测试版更新";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "此副本是从源代码构建的，因此不会自动更新。若要更新，请拉取最新代码并重新构建。";
 "Thumbnail" = "缩略图";
 "  Dismiss after:" = "  自动消失:";
 "seconds before auto-dismiss (0 = never)" = "秒后自动消失（0 = 永不）";

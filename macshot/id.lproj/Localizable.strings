@@ -268,6 +268,7 @@
 "Move down" = "Pindah ke bawah";
 "Check for updates automatically" = "Periksa pembaruan secara otomatis";
 "Check for beta updates" = "Periksa pembaruan beta";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Salinan ini dibangun dari kode sumber, jadi tidak memperbarui dirinya sendiri. Untuk memperbarui, ambil kode terbaru lalu bangun ulang.";
 "Thumbnail" = "Thumbnail";
 "  Dismiss after:" = "  Tutup setelah:";
 "seconds before auto-dismiss (0 = never)" = "detik sebelum ditutup otomatis (0 = tidak pernah)";

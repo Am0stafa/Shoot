@@ -255,6 +255,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "हॉटकी अभी भी काम करेंगी। आइकन फिर से दिखाने के लिए macshot पुनः लॉन्च करें।";
 "Check for updates automatically" = "स्वचालित रूप से अपडेट जाँचें";
 "Check for beta updates" = "बीटा अपडेट जाँचें";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "यह कॉपी सोर्स कोड से बिल्ड की गई है, इसलिए यह अपने-आप अपडेट नहीं होती। अपडेट करने के लिए नवीनतम कोड प्राप्त करें और फिर से बिल्ड करें।";
 "Thumbnail" = "थंबनेल";
 "  Dismiss after:" = "  इसके बाद खारिज करें:";
 "seconds before auto-dismiss (0 = never)" = "सेकंड में स्वतः खारिज (0 = कभी नहीं)";

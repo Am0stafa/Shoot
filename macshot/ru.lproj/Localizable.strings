@@ -267,6 +267,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Горячие клавиши по-прежнему работают. Чтобы вернуть значок, перезапустите macshot.";
 "Check for updates automatically" = "Автоматически проверять обновления";
 "Check for beta updates" = "Проверять бета-обновления";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Эта копия собрана из исходного кода, поэтому не обновляется сама. Чтобы обновить, загрузите последний код и соберите приложение заново.";
 "Thumbnail" = "Миниатюра";
 "  Dismiss after:" = "  Скрывать через:";
 "seconds before auto-dismiss (0 = never)" = "секунд до автоскрытия (0 = никогда)";

@@ -1846,7 +1846,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         dismissOverlays()
     }
 
-    private func dismissOverlays(refocusPreviousApp: Bool = true) {
+    /// `restoreThumbnails: false` keeps the floating previews hidden: a take
+    /// is about to start, and anything macshot shows would be recorded.
+    private func dismissOverlays(refocusPreviousApp: Bool = true, restoreThumbnails: Bool = true) {
         captureTimingTrace?.mark("dismissOverlays entered refocus=\(refocusPreviousApp)")
         autoreleasepool {
             for controller in overlayControllers {
@@ -1857,8 +1859,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         captureTimingTrace?.mark("overlay controllers dismissed")
         isCapturing = false
         // Restore hidden thumbnails
-        measureCaptureTiming("restore thumbnails") {
-            for tc in thumbnailControllers { tc.showWindow() }
+        if restoreThumbnails {
+            measureCaptureTiming("restore thumbnails") {
+                for tc in thumbnailControllers { tc.showWindow() }
+            }
         }
         if refocusPreviousApp {
             // Restore AFTER another app takes focus so the stashed windows
@@ -3008,8 +3012,10 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         // dismissOverlays with refocus → returnFocusIfNeeded, which activates
         // the previous app. This reliably transfers focus AND mouse event
         // routing. The recording UI is all non-activating panels, so it
-        // appears without stealing focus back.
-        dismissOverlays()
+        // appears without stealing focus back. Floating previews stay hidden
+        // until the take ends: they would be recorded.
+        dismissOverlays(restoreThumbnails: false)
+        for tc in thumbnailControllers { tc.holdOffScreen() }
         previousApp = nil
 
         let delay = CountdownPlan.secondsBeforeTake(
@@ -3062,13 +3068,14 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     }
 
     /// The take was called off before it started: take down what was put up
-    /// for it.
+    /// for it and bring the floating previews back.
     private func abandonPendingTake() {
         selectionBorderOverlay?.close()
         selectionBorderOverlay = nil
         pendingRecordingOutput = RecordingOutput()
         recordingScreenRect = .zero
         recordingScreen = nil
+        for tc in thumbnailControllers { tc.releaseOffScreenHold() }
     }
 
     /// Marks the recorded area: a scrim outside it and a border on its edge.
@@ -3555,6 +3562,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         recordingScreenRect = .zero
         recordingScreen = nil
         exitRecordingMenuBarMode()
+        // The floating previews held off screen for the take come back.
+        for tc in thumbnailControllers { tc.releaseOffScreenHold() }
     }
 
     func overlayDidRequestScrollCapture(_ controller: OverlayWindowController, rect: NSRect, screen: NSScreen) {

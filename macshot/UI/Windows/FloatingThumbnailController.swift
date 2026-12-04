@@ -340,6 +340,11 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     var returnsToStackOnNextEditorClose: Bool { editing.returnsOnNextEditorClose }
     /// Called when the preview leaves the stack to wait for its editor.
     var onSuspended: (() -> Void)?
+    /// True while a take is set up or recording: the preview stays off screen,
+    /// even if its editor closes, because anything on screen is recorded.
+    private(set) var isHeldOffScreen = false
+    /// Whether the preview may be on screen right now.
+    var mayAppearOnScreen: Bool { !isSuspended && !isHeldOffScreen }
 
     // Action callbacks
     var onCopy:     (() -> Void)?
@@ -526,9 +531,14 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         guard let window = window, let screen = NSScreen.preferred else { return }
         let finalFrame = NSRect(origin: origin, size: targetFrame.size)
         targetFrame = finalFrame
+        window.alphaValue = restingAlpha
+        guard !isHeldOffScreen else {
+            // Back on the stack, but on screen only once the take is over.
+            window.setFrame(finalFrame, display: false)
+            return
+        }
         let screenFrame = screen.visibleFrame
         let startX = corner.isLeft ? screenFrame.minX - finalFrame.width - 10 : screenFrame.maxX + 10
-        window.alphaValue = restingAlpha
         window.setFrame(NSRect(x: startX, y: finalFrame.minY, width: finalFrame.width, height: finalFrame.height), display: false)
         window.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup({ ctx in
@@ -571,8 +581,22 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
 
     func hideWindow() { window?.orderOut(nil) }
     func showWindow() {
-        guard !isSuspended else { return }
+        guard mayAppearOnScreen else { return }
         window?.orderFront(nil)
+    }
+
+    /// Keeps the preview off screen for a take, from its setup to its end:
+    /// otherwise it would be recorded.
+    func holdOffScreen() {
+        isHeldOffScreen = true
+        window?.orderOut(nil)
+    }
+
+    /// The take is over or was called off: the preview comes back.
+    func releaseOffScreenHold() {
+        guard isHeldOffScreen else { return }
+        isHeldOffScreen = false
+        showWindow()
     }
 
     /// Update the displayed image (e.g. after editor saves new annotations).

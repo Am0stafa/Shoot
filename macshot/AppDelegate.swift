@@ -3113,6 +3113,10 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                                  onStopOverride: String?,
                                  existingWebcam: WebcamOverlay? = nil,
                                  hideHUD: Bool = false) {
+        // The border, overlays, camera placement and the take all use the
+        // exact area the video holds: whole pixels with even sides.
+        let rect = RecordingConfiguration.capturedRect(for: rect, displayBounds: screen.frame,
+                                                       backingScale: screen.backingScaleFactor) ?? rect
         let engine = RecordingEngine()
         let output = pendingRecordingOutput
         pendingRecordingOutput = RecordingOutput()

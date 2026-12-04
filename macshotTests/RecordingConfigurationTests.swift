@@ -42,6 +42,51 @@ final class RecordingConfigurationTests: XCTestCase {
         XCTAssertEqual(config.sourceRect.width, CGFloat(config.pixelWidth))
     }
 
+    func testRetinaHalfPointSelectionCropsWholeDevicePixels() throws {
+        // A freehand drag on a 2x display often starts or ends on a half
+        // point, giving odd device-pixel sides and an origin off the grid.
+        let config = try make(rect: CGRect(x: 20.25, y: 100.75, width: 300.5, height: 200.5), scale: 2)
+        for edge in [config.sourceRect.minX, config.sourceRect.minY, config.sourceRect.maxX, config.sourceRect.maxY] {
+            XCTAssertEqual(edge * 2, (edge * 2).rounded(), "crop edge off the device-pixel grid: \(config.sourceRect)")
+        }
+        XCTAssertEqual(config.sourceRect.width * 2, CGFloat(config.pixelWidth), "crop and output differ: resampled")
+        XCTAssertEqual(config.sourceRect.height * 2, CGFloat(config.pixelHeight), "crop and output differ: resampled")
+        XCTAssertEqual(config.pixelWidth, 600)
+        XCTAssertEqual(config.pixelHeight, 400)
+        XCTAssertEqual(config.capturedRect, CGRect(x: 20.5, y: 101.5, width: 300, height: 200))
+        XCTAssertEqual(config.sourceRect, CGRect(x: 20.5, y: 778.5, width: 300, height: 200))
+        // Pointer data is normalized to the captured area, so one point of
+        // pointer travel is exactly two video pixels.
+        let region = CursorTelemetryRecorder.globalRegion(forAppKitRect: config.capturedRect)
+        XCTAssertEqual(region.size, config.capturedRect.size)
+        XCTAssertEqual(CGFloat(config.pixelWidth) / region.width, 2)
+        XCTAssertEqual(CGFloat(config.pixelHeight) / region.height, 2)
+    }
+
+    func testOverlaysAndTheTakeUseTheSameStableArea() throws {
+        let display = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let rects = [CGRect(x: 20.25, y: 100.75, width: 300.5, height: 200.5),
+                     CGRect(x: 1619.6, y: 0, width: 300.4, height: 1080),
+                     CGRect(x: 0.3, y: 0.7, width: 1919.4, height: 1079.2),
+                     display]
+        for scale: CGFloat in [1, 2] {
+            for rect in rects {
+                let snapped = try XCTUnwrap(RecordingConfiguration.capturedRect(for: rect, displayBounds: display,
+                                                                                backingScale: scale))
+                XCTAssertEqual(try make(rect: rect, display: display, scale: scale).capturedRect, snapped)
+                XCTAssertTrue(display.contains(snapped), "\(rect) at \(scale)x left the display: \(snapped)")
+                // beginRecording hands the snapped area to the engine, which
+                // snaps it again: that must not move it.
+                XCTAssertEqual(RecordingConfiguration.capturedRect(for: snapped, displayBounds: display,
+                                                                   backingScale: scale), snapped)
+            }
+        }
+        XCTAssertEqual(RecordingConfiguration.capturedRect(for: display, displayBounds: display, backingScale: 2), display,
+                       "a full-screen take is already on the grid")
+        XCTAssertNil(RecordingConfiguration.capturedRect(for: CGRect(x: 1900, y: 0, width: 100, height: 100),
+                                                         displayBounds: display, backingScale: 2))
+    }
+
     func testSecondaryDisplayGeometryIsDisplayLocal() throws {
         let config = try make(rect: CGRect(x: -1400, y: 800, width: 200, height: 100),
                               display: CGRect(x: -1440, y: 0, width: 1440, height: 900))

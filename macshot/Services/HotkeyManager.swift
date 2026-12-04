@@ -114,6 +114,9 @@ class HotkeyManager {
     /// settings import) only stores callbacks; `resume()` arms them.
     private(set) var isSuspended = false
     private var eventHandlerRef: EventHandlerRef?
+    /// Short-lived bindings such as Escape during a countdown
+    /// (HotkeyManager+Transient.swift).
+    var transients = TransientHotkeyTable()
 
     private init() {}
 
@@ -163,7 +166,7 @@ class HotkeyManager {
         register(slot: .recordGIF, callback: recordGIF)
     }
 
-    private func installEventHandler() {
+    func installEventHandler() {
         guard eventHandlerRef == nil else { return }
         var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
@@ -178,6 +181,10 @@ class HotkeyManager {
                 GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                                   nil, MemoryLayout<EventHotKeyID>.size, nil, &hotkeyID)
 
+                if hotkeyID.signature == HotkeyManager.transientSignature {
+                    mgr.dispatchTransient(id: hotkeyID.id)
+                    return noErr
+                }
                 if let slot = HotkeySlot(rawValue: Int(hotkeyID.id)), let callback = mgr.callbacks[slot] {
                     os_log("CARBON HANDLER ENTERED slot=%{public}d abs=%{public}.6f isMain=%{public}@",
                            log: hotkeyLog, type: .info,
@@ -203,14 +210,18 @@ class HotkeyManager {
             UnregisterEventHotKey(ref)
         }
         hotKeyRefs.removeAll()
-        if let handler = eventHandlerRef {
+        // A countdown's Escape outlives re-registering the slots.
+        if let handler = eventHandlerRef, transients.entries.isEmpty {
             RemoveEventHandler(handler)
             eventHandlerRef = nil
         }
     }
 
-    /// Legacy — kept for backward compatibility.
-    func unregister() { unregisterAll() }
+    /// Full teardown at quit: the slots and any transient binding.
+    func unregister() {
+        removeAllTransients()
+        unregisterAll()
+    }
 
     /// Stop every global hotkey without forgetting its callback. Carbon hotkeys
     /// are taken before any window sees the key, so while Settings records a
@@ -222,6 +233,7 @@ class HotkeyManager {
             UnregisterEventHotKey(ref)
         }
         hotKeyRefs.removeAll()
+        suspendTransients()
     }
 
     /// Re-register every slot that has a callback, from the stored bindings.
@@ -230,6 +242,7 @@ class HotkeyManager {
         for (slot, callback) in callbacks {
             register(slot: slot, callback: callback)
         }
+        resumeTransients()
     }
 
     deinit { unregisterAll() }

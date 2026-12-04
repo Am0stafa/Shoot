@@ -120,6 +120,30 @@ final class OverlayConfirmGestureTests: XCTestCase {
         }
     }
 
+    private func doubleClick(_ view: OverlayView, at point: NSPoint) {
+        view.mouseDown(with: mouse(.leftMouseDown, at: point))
+        view.mouseUp(with: mouse(.leftMouseUp, at: point))
+        view.mouseDown(with: mouse(.leftMouseDown, at: point, clickCount: 2))
+        view.mouseUp(with: mouse(.leftMouseUp, at: point, clickCount: 2))
+    }
+
+    /// The whole canvas is the selection in the editor, so a double-click on a
+    /// shape used to copy the image (and close the editor after copying).
+    func testDoubleClickInTheEditorNeverCopies() {
+        withDefaults(settings) {
+            let editor = EditorView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+            editor.screenshotImage = ImageProbe.quadrantImage(width: 400, height: 300)
+            editor.applySelection(NSRect(x: 0, y: 0, width: 400, height: 300))
+            let delegate = RecordingOverlayDelegate()
+            editor.overlayDelegate = delegate
+            for tool in [AnnotationTool.arrow, .number, .select] {
+                editor.currentTool = tool
+                doubleClick(editor, at: NSPoint(x: 100, y: 100))
+            }
+            XCTAssertEqual(delegate.confirms, 0, "a double-click in the editor acts on what is under it")
+        }
+    }
+
     // MARK: - Injected ⌘C (#477)
 
     func testCommandCRightAfterAnAnnotationDragDoesNotConfirm() {

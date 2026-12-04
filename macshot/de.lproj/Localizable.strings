@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Nach Schließen des Editors zurück in den Stapel";
 "  Click on preview:" = "  Klick auf Vorschau:";
 "  When opened in Editor:" = "  Beim Öffnen im Editor:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Mit „Nur Kurzbefehle“ aufgenommen: Getippter Text wurde nicht gespeichert. Um Eingaben anzuzeigen, wählen Sie vor der Aufnahme „Alle Tastenanschläge“.";

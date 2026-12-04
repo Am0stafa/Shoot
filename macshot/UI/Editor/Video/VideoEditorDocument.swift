@@ -84,6 +84,8 @@ final class VideoEditorDocument {
     var overlaysAreEditable: Bool { recording?.header.overlaysInTelemetry == true }
     var hasPointerData: Bool { recording?.isEmpty == false }
     var hasKeystrokes: Bool { !(recording?.keys.isEmpty ?? true) }
+    /// A Shortcuts Only take kept typing out of its keystrokes.
+    var keystrokesExcludeTyping: Bool { recording?.header.keystrokesIncludeTyping == false }
 
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }

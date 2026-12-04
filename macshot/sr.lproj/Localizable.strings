@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "Врати у гомилу након затварања уређивача";
 "  Click on preview:" = "  Клик на преглед:";
 "  When opened in Editor:" = "  При отварању у уређивачу:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Снимљено са „Само пречице“: укуцани текст није сачуван. Да бисте приказали куцање, пре снимања изаберите „Сви притисци тастера“.";

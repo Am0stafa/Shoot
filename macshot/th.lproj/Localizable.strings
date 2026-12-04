@@ -926,3 +926,6 @@
 "Return to stack when editor closes" = "กลับเข้ากองเมื่อปิดตัวแก้ไข";
 "  Click on preview:" = "  คลิกที่ภาพตัวอย่าง:";
 "  When opened in Editor:" = "  เมื่อเปิดในตัวแก้ไข:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "บันทึกด้วยโหมด “เฉพาะปุ่มลัด”: ไม่มีการเก็บข้อความที่พิมพ์ไว้ หากต้องการแสดงการพิมพ์ ให้เลือก “การกดปุ่มทั้งหมด” ก่อนบันทึก";

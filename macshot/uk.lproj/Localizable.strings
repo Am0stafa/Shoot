@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Повернути в стос після закриття редактора";
 "  Click on preview:" = "  Клік по превʼю:";
 "  When opened in Editor:" = "  Під час редагування:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Записано в режимі «Лише скорочення»: набраний текст не збережено. Щоб показувати введення, перед записом виберіть «Усі натискання клавіш».";

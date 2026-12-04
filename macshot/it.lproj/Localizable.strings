@@ -909,3 +909,6 @@
 "Return to stack when editor closes" = "Torna nella pila alla chiusura dell’editor";
 "  Click on preview:" = "  Clic sull’anteprima:";
 "  When opened in Editor:" = "  All’apertura nell’editor:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Registrato con «Solo scorciatoie»: il testo digitato non è stato salvato. Per mostrare la digitazione, scegli «Tutti i tasti» prima di registrare.";

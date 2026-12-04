@@ -926,3 +926,6 @@
 "Return to stack when editor closes" = "エディタを閉じたらスタックに戻す";
 "  Click on preview:" = "  プレビューをクリック:";
 "  When opened in Editor:" = "  エディタで開いたとき:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "「ショートカットのみ」で録画したため、入力したテキストは保存されていません。入力内容を表示するには、録画前に「すべてのキー入力」を選択してください。";

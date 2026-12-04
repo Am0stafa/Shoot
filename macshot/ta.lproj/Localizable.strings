@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "எடிட்டர் மூடியதும் அடுக்கிற்குத் திருப்பு";
 "  Click on preview:" = "  முன்னோட்டத்தில் கிளிக்:";
 "  When opened in Editor:" = "  எடிட்டரில் திறக்கும்போது:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "\"குறுக்குவழிகள் மட்டும்\" பயன்முறையில் பதிவுசெய்யப்பட்டது: தட்டச்சு செய்த உரை சேமிக்கப்படவில்லை. தட்டச்சைக் காட்ட, பதிவுசெய்வதற்கு முன் \"அனைத்து விசை அழுத்தங்களும்\" என்பதைத் தேர்ந்தெடுக்கவும்.";

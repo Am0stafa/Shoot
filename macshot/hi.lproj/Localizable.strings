@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "एडिटर बंद होने पर स्टैक में लौटाएँ";
 "  Click on preview:" = "  पूर्वावलोकन पर क्लिक:";
 "  When opened in Editor:" = "  एडिटर में खोलने पर:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "\"केवल शॉर्टकट\" के साथ रिकॉर्ड किया गया: टाइप किया गया टेक्स्ट सहेजा नहीं गया। टाइपिंग दिखाने के लिए रिकॉर्डिंग से पहले \"सभी कीस्ट्रोक\" चुनें।";

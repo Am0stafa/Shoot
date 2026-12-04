@@ -924,3 +924,6 @@
 "Return to stack when editor closes" = "Tilbake i stabelen når redigeringsverktøyet lukkes";
 "  Click on preview:" = "  Klikk på forhåndsvisning:";
 "  When opened in Editor:" = "  Når den åpnes i redigering:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Tatt opp med «Kun snarveier»: skrevet tekst ble ikke lagret. Velg «Alle tastetrykk» før opptak for å vise skriving.";

@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "إعادة إلى المكدس عند إغلاق المحرر";
 "  Click on preview:" = "  النقر على المعاينة:";
 "  When opened in Editor:" = "  عند الفتح في المحرر:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "سُجّل بوضع «الاختصارات فقط»: لم يُحفظ النص المكتوب. لعرض الكتابة، اختر «كل ضغطات المفاتيح» قبل التسجيل.";

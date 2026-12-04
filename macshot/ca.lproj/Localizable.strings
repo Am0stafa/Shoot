@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "Torna a la pila en tancar l’editor";
 "  Click on preview:" = "  Clic a la previsualització:";
 "  When opened in Editor:" = "  En obrir a l’editor:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Enregistrat amb «Només dreceres»: el text escrit no s'ha desat. Per mostrar l'escriptura, trieu «Totes les pulsacions» abans d'enregistrar.";

@@ -924,3 +924,6 @@
 "Return to stack when editor closes" = "Palauta pinoon, kun editori suljetaan";
 "  Click on preview:" = "  Esikatselun napsautus:";
 "  When opened in Editor:" = "  Kun avataan editorissa:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Nauhoitettu tilassa ”Vain pikanäppäimet”: kirjoitettua tekstiä ei tallennettu. Jos haluat näyttää kirjoittamisen, valitse ennen nauhoitusta ”Kaikki näppäinpainallukset”.";

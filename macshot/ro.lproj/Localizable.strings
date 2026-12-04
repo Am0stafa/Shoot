@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Revino în stivă la închiderea editorului";
 "  Click on preview:" = "  Clic pe previzualizare:";
 "  When opened in Editor:" = "  La deschiderea în editor:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Înregistrat cu „Doar scurtături”: textul tastat nu a fost salvat. Pentru a afișa tastarea, alege „Toate apăsările de taste” înainte de înregistrare.";

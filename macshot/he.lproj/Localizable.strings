@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "החזר לערימה כשהעורך נסגר";
 "  Click on preview:" = "  לחיצה על התצוגה המקדימה:";
 "  When opened in Editor:" = "  בעת פתיחה בעורך:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "הוקלט במצב „קיצורים בלבד”: הטקסט שהוקלד לא נשמר. כדי להציג הקלדה, בחר „כל ההקשות” לפני ההקלטה.";

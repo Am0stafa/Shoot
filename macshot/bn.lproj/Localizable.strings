@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "এডিটর বন্ধ হলে স্ট্যাকে ফেরান";
 "  Click on preview:" = "  প্রিভিউতে ক্লিক:";
 "  When opened in Editor:" = "  এডিটরে খোলার সময়:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "\"শুধু শর্টকাট\" দিয়ে রেকর্ড করা হয়েছে: টাইপ করা লেখা সংরক্ষণ করা হয়নি। টাইপিং দেখাতে রেকর্ডিংয়ের আগে \"সব কীস্ট্রোক\" বেছে নিন।";

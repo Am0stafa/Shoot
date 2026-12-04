@@ -151,6 +151,50 @@ final class PixelExactOutputTests: XCTestCase {
         try grid.assertCheckerboard(originX: -21, originY: 0, columns: 21..<221)
         XCTAssertEqual(grid.rgba(0, 0)[3], 0, "the new column is empty")
     }
+
+    // MARK: - Cross-screen selections
+
+    func testAStitchedSelectionIsExactOnTheDisplayItStartedOn() throws {
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let left = CrossScreenStitch.Screen(frame: NSRect(x: 0, y: 0, width: 100, height: 80),
+            image: NSImage(cgImage: Checkerboard.cgImage(width: 200, height: 160), size: NSSize(width: 100, height: 80)))
+        let right = CrossScreenStitch.Screen(frame: NSRect(x: 100, y: 0, width: 100, height: 80),
+            image: NSImage(cgImage: Checkerboard.cgImage(width: 200, height: 160), size: NSSize(width: 100, height: 80)))
+        // A trackpad drag across both displays: between pixels on every edge.
+        let selection = NSRect(x: 50.3, y: 10.7, width: 100.45, height: 40.2)
+
+        let image = try XCTUnwrap(CrossScreenStitch.render(selection: selection, scale: 2, colorSpace: space,
+                                                           screens: [left, right]))
+        XCTAssertEqual(image.size, NSSize(width: 100.5, height: 40), "the selection snapped to the 2x grid")
+        let grid = try PixelGrid(image)
+        XCTAssertEqual(grid.width, 201)
+        XCTAssertEqual(grid.height, 80)
+        // Both 200-px checkerboards line up, so the whole result is one
+        // checkerboard starting at the snapped selection's pixel (50.5, 50.5).
+        try grid.assertCheckerboard(originX: 101, originY: 59)
+    }
+
+    func testAStitchedSelectionKeepsTheStartingDisplaysGridNextToA1xDisplay() throws {
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let retina = CrossScreenStitch.Screen(frame: NSRect(x: 0, y: 0, width: 100, height: 80),
+            image: NSImage(cgImage: Checkerboard.cgImage(width: 200, height: 160), size: NSSize(width: 100, height: 80)))
+        let external = CrossScreenStitch.Screen(frame: NSRect(x: 100, y: 0, width: 100, height: 80),
+            image: NSImage(cgImage: Checkerboard.cgImage(width: 100, height: 80), size: NSSize(width: 100, height: 80)))
+        let selection = NSRect(x: 60, y: 20, width: 80, height: 30)
+
+        let image = try XCTUnwrap(CrossScreenStitch.render(selection: selection, scale: 2, colorSpace: space,
+                                                           screens: [retina, external]))
+        let grid = try PixelGrid(image)
+        XCTAssertEqual(grid.width, 160)
+        XCTAssertEqual(grid.height, 60)
+        try grid.assertCheckerboard(originX: 120, originY: 60, columns: 0..<80)
+    }
+
+    func testAStitchOfNothingIsNil() throws {
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        XCTAssertNil(CrossScreenStitch.render(selection: NSRect(x: 0, y: 0, width: 0.2, height: 10), scale: 2,
+                                              colorSpace: space, screens: []))
+    }
 }
 
 // MARK: - Fixtures

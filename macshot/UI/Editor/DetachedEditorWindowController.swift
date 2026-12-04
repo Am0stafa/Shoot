@@ -1000,38 +1000,7 @@ private class AddCaptureOverlayHandler: NSObject, OverlayWindowControllerDelegat
     func overlayCrossScreenImage(_ controller: OverlayWindowController) -> NSImage? {
         let others = overlayControllers.filter { $0 !== controller && $0.remoteSelectionRect.width >= 1 }
         guard !others.isEmpty else { return nil }
-        // Use AppDelegate's stitch method via direct replication (avoid tight coupling)
-        let primaryOrigin = controller.screen.frame.origin
-        let primarySel = controller.selectionRect
-        let globalRect = NSRect(x: primarySel.origin.x + primaryOrigin.x,
-                                y: primarySel.origin.y + primaryOrigin.y,
-                                width: primarySel.width, height: primarySel.height)
-        let scale = controller.screen.backingScaleFactor
-        let pixelW = Int(globalRect.width * scale)
-        let pixelH = Int(globalRect.height * scale)
-        let cs = CGColorSpace(name: CGColorSpace.sRGB)!
-        guard let cgCtx = CGContext(data: nil, width: pixelW, height: pixelH,
-                                     bitsPerComponent: 8, bytesPerRow: pixelW * 4,
-                                     space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        cgCtx.scaleBy(x: scale, y: scale)
-        let allControllers = [controller] + others
-        for c in allControllers {
-            guard let screenshot = c.screenshotImage else { continue }
-            let screenFrame = c.screen.frame
-            let drawX = screenFrame.origin.x - globalRect.origin.x
-            let drawY = screenFrame.origin.y - globalRect.origin.y
-            let drawRect = NSRect(x: drawX, y: drawY, width: screenFrame.width, height: screenFrame.height)
-            cgCtx.saveGState()
-            cgCtx.clip(to: CGRect(x: 0, y: 0, width: globalRect.width, height: globalRect.height))
-            let nsContext = NSGraphicsContext(cgContext: cgCtx, flipped: false)
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = nsContext
-            screenshot.draw(in: drawRect, from: .zero, operation: .copy, fraction: 1.0)
-            NSGraphicsContext.restoreGraphicsState()
-            cgCtx.restoreGState()
-        }
-        guard let cgImage = cgCtx.makeImage() else { return nil }
-        return NSImage(cgImage: cgImage, size: globalRect.size)
+        return controller.crossScreenImage(with: others)
     }
 
     func overlayDidChangeSnapMode(_ controller: OverlayWindowController) {

@@ -152,6 +152,8 @@ class OverlayWindowController {
     private(set) var screen: NSScreen = NSScreen.main ?? NSScreen.screens.first ?? NSScreen()
     var screenshotImage: NSImage? { overlayView?.screenshotImage }
     var selectionRect: NSRect { overlayView?.selectionRect ?? .zero }
+    /// The selection on this display's pixel grid: the region outputs render.
+    var pixelSnappedSelectionRect: NSRect { overlayView?.pixelSnappedSelectionRect ?? .zero }
     var remoteSelectionRect: NSRect { overlayView?.remoteSelectionRect ?? .zero }
 
     // Session recording overrides (from toolbar popover, nil = use UserDefaults default)
@@ -559,8 +561,8 @@ class OverlayWindowController {
     }
 
     /// Where a pin of the current selection came from. Read before dismiss()
-    /// resets the selection. A cross-screen capture is stitched from the
-    /// unsnapped rect, at most half a point from this one.
+    /// resets the selection. A cross-screen capture is stitched from this
+    /// same snapped rect.
     private func pinSource(capturedSize: NSSize) -> PinSource? {
         guard let view = overlayView else { return nil }
         let rect = view.pixelSnappedSelectionRect.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)

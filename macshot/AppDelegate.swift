@@ -2866,65 +2866,6 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
     }
 
-    private func stitchCrossScreenCapture(primary: OverlayWindowController, others: [OverlayWindowController]) -> NSImage? {
-        let primaryOrigin = primary.screen.frame.origin
-        let primarySelRect = primary.selectionRect
-        // Global selection rect
-        let globalRect = NSRect(x: primarySelRect.origin.x + primaryOrigin.x,
-                                y: primarySelRect.origin.y + primaryOrigin.y,
-                                width: primarySelRect.width, height: primarySelRect.height)
-
-        // Determine scale from primary screen
-        let scale: CGFloat
-        if let screenshot = primary.screenshotImage,
-           let cg = screenshot.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-            scale = CGFloat(cg.width) / screenshot.size.width
-        } else {
-            scale = primary.screen.backingScaleFactor
-        }
-
-        let pixelW = Int(globalRect.width * scale)
-        let pixelH = Int(globalRect.height * scale)
-        // Use the source image's color space to avoid expensive conversion
-        let cs: CGColorSpace
-        if let screenshot = primary.screenshotImage,
-           let cg = screenshot.cgImage(forProposedRect: nil, context: nil, hints: nil),
-           let srcCS = cg.colorSpace {
-            cs = srcCS
-        } else {
-            cs = CGColorSpace(name: CGColorSpace.sRGB)!
-        }
-        guard let cgCtx = CGContext(data: nil, width: pixelW, height: pixelH,
-                                     bitsPerComponent: 8, bytesPerRow: pixelW * 4,
-                                     space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-
-        cgCtx.scaleBy(x: scale, y: scale)
-
-        // Draw each screen's contribution
-        let allControllers = [primary] + others
-        for controller in allControllers {
-            guard let screenshot = controller.screenshotImage else { continue }
-            let screenFrame = controller.screen.frame
-            // Where this screen sits relative to the global selection rect
-            let drawX = screenFrame.origin.x - globalRect.origin.x
-            let drawY = screenFrame.origin.y - globalRect.origin.y
-            let drawRect = NSRect(x: drawX, y: drawY, width: screenFrame.width, height: screenFrame.height)
-
-            cgCtx.saveGState()
-            // Clip to only the portion within our output bounds
-            cgCtx.clip(to: CGRect(x: 0, y: 0, width: globalRect.width, height: globalRect.height))
-            let nsContext = NSGraphicsContext(cgContext: cgCtx, flipped: false)
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = nsContext
-            screenshot.draw(in: drawRect, from: .zero, operation: .copy, fraction: 1.0)
-            NSGraphicsContext.restoreGraphicsState()
-            cgCtx.restoreGState()
-        }
-
-        guard let cgImage = cgCtx.makeImage() else { return nil }
-        return NSImage(cgImage: cgImage, size: globalRect.size)
-    }
-
     func overlayDidRequestPin(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?, source: PinSource?) {
         ScreenshotHistory.shared.add(
             image: image,
@@ -3799,7 +3740,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     func overlayCrossScreenImage(_ controller: OverlayWindowController) -> NSImage? {
         let others = overlayControllers.filter { $0 !== controller && $0.remoteSelectionRect.width >= 1 && $0.remoteSelectionRect.height >= 1 }
         guard !others.isEmpty else { return nil }
-        return stitchCrossScreenCapture(primary: controller, others: others)
+        return controller.crossScreenImage(with: others)
     }
 
     func overlayDidChangeSnapMode(_ controller: OverlayWindowController) {

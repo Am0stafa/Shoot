@@ -2180,8 +2180,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             guard let image = controller?.image else { return }
             self?.runOCR(on: image)
         }
-        controller.onDelete = {
-            if let id = historyEntryID {
+        controller.onDelete = { [weak controller] in
+            // The card's current entry: Pin, Upload or an editor save may
+            // have given it one since it was shown.
+            if let id = controller?.historyEntryID ?? historyEntryID {
                 ScreenshotHistory.shared.removeEntry(id: id)
             }
         }
@@ -2318,18 +2320,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         corner.isLeft ? frame.minX + padding : frame.maxX - width - padding
     }
 
-    /// Pin and Upload keep what they act on in history. A card from a normal
-    /// capture already has its entry; writing another one listed the same shot
-    /// twice in Recent Captures. Only a card without a live entry gets one.
+    /// Pin and Upload keep what they act on in history, under the card's own
+    /// entry while it has one, so rotating or deleting the card later acts on
+    /// the right entry.
     private func recordThumbnailInHistory(_ controller: FloatingThumbnailController) {
-        if let id = controller.historyEntryID, ScreenshotHistory.shared.containsEntry(id: id) { return }
-        let data = controller.annotationData
-        controller.historyEntryID = ScreenshotHistory.shared.add(
-            image: controller.image,
-            rawImage: data?.rawImage,
-            annotations: data?.annotations,
-            editState: data?.editState
-        )
+        controller.historyEntryID = ScreenshotHistory.shared.previewEntryID(
+            existing: controller.historyEntryID, image: controller.image, annotationData: controller.annotationData)
     }
 
     /// Update a floating thumbnail's image if it matches the given history entry.

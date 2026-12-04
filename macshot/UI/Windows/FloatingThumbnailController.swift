@@ -177,6 +177,20 @@ enum ImageContextMenu {
     }
 }
 
+extension ScreenshotHistory {
+    /// The history entry a preview card's Pin or Upload keeps its image in. A
+    /// card from a confirmed capture already has a live entry, and writing
+    /// another listed the same shot twice in Recent Captures. Only a card
+    /// without one (history was off, or the entry was deleted since) gets a
+    /// new entry. Returns the entry the card carries from now on, or nil when
+    /// history is off.
+    func previewEntryID(existing id: String?, image: NSImage, annotationData: CaptureAnnotationData?) -> String? {
+        if let id, containsEntry(id: id) { return id }
+        return add(image: image, rawImage: annotationData?.rawImage,
+                   annotations: annotationData?.annotations, editState: annotationData?.editState)
+    }
+}
+
 /// What a plain click on the floating preview (outside its buttons) does.
 enum ThumbnailClickAction: String, CaseIterable {
     case dismiss

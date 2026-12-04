@@ -64,7 +64,8 @@ macshot/
 │   ├── KeystrokeTimeline.swift        # Keystroke labels + caption segmentation/SRT
 │   ├── VideoCameraRecorder.swift      # Separate webcam file aligned to the screen clock
 │   ├── CameraPlacementTrack.swift     # Webcam bubble moves/resizes during a take, replayed by the editor
-│   └── VideoCaptionTranscriber.swift  # On-device speech → caption words
+│   ├── VideoCaptionTranscriber.swift  # On-device speech → caption words
+│   └── PauseTrimmer.swift             # Pure: Remove Pauses cuts, per-language hesitations, on-screen activity guard
 │
 ├── Services/
 │   ├── ImageEncoder.swift              # PNG/JPEG/HEIC/WebP encoding, clipboard copy, resolution scaling
@@ -263,8 +264,12 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 - **Recorded pointer data.** Every take writes `cursor.mstl` (`CursorTelemetry`) beside the MP4. Takes that open in the editor with "Editable pointer" hide the system cursor from ScreenCaptureKit and exclude the click/keystroke/webcam overlay windows; the editor redraws them. Any other destination keeps them in the pixels. Telemetry is host-clock based and anchored to the writer's first frame (`MP4WriterSession` `onSessionStart`); pauses are removed exactly like the writer removes them. Telemetry and camera failures never affect the screen recording.
 - **Time-dependent motion is precomputed and pure.** Cursor smoothing (`CursorMotion`) and the camera path (`CameraPathBuilder`) are sampled deterministically so scrubbing, playback and export produce identical frames. Motion-blur averaging must weight alpha only (Core Image color matrices are unpremultiplied).
 - **Webcam.** When the camera records separately, `VideoCompositionBuilder` adds its track in lockstep with every cut/speed/freeze piece.
+- **Preview player items.** `VideoEditorPlayback` swaps its `AVPlayerItem` only when the cut/speed/freeze structure (`topologyKey`) changes, when it moves between the plain source and a composition, or when there is none; trim and visual edits only replace the composition. Only cut, speed and freeze edits carry `.timing` from timeline drags (`VideoTimelineView.dragChange`). During a gesture (`VideoEditorDocument.isInGesture`) swaps are at least `gestureSwapInterval` (150 ms) apart and the gesture's end swaps once; `itemGeneration` counts swaps for tests. Swaps resume through `seek(toSource:)`, and a requested play waits for the seek (`playAfterSeek`), at the window's preview rate (1x/1.5x/2x, never applied to exports).
+- **Timeline follows the playhead only until the user takes over (#506).** Sideways scrolls, live scrolls (gestures, momentum, scroller drags), zooming around the pointer and item drags stop following; play, explicit seeks (`seekAndReveal`) and the playhead returning into view resume it. Ticks only page forward (`PlayheadFollowPolicy`); never add a tick-driven scroll that can move backward. Route user seeks through `seekAndReveal` and user play through `startPlayback`; an item swap's resume must not reveal.
+- **Esc never cancels an export.** It leaves Crop, then deselects (`escapeAction`); cancelling belongs to the progress panel.
+- **Remove Pauses.** Transcribes on device (cached per window), plans cuts with `PauseTrimmer` and flags them `VideoCutSegment.isAutomatic` (a re-run replaces them; Restore or Undo removes them). Hesitations come from the recognizer language's list, which must hold only sounds that are not words in that language (English "um" is Portuguese "a"). Planned cuts lose any part that overlaps recorded pointer travel, clicks or keystrokes (`activityRanges`); keep that guard for anything that cuts automatically.
 - **Visual checks (screenshot editor).** `scripts/probe-annotation-workflows.sh` builds the real editor into an isolated sandboxed app, drives the Select tool, editing past the canvas edge, measure scale and `.macshot` save/reopen with synthesized events, prints PASS/FAIL, and renders its own windows to PNGs in its container.
-- **Visual checks.** `scripts/probe-video-editor.sh` builds the real editor into an isolated app; with `-D VIDEO_EDITOR_PROBE` it accepts scripted commands (`PROBE_COMMANDS` file) and renders in-process snapshots, including the preview frame. `scripts/make-studio-fixture.swift` generates a synthetic recording with pointer data.
+- **Visual checks.** `scripts/probe-video-editor.sh` builds the real editor into an isolated app; with `-D VIDEO_EDITOR_PROBE` it accepts scripted commands (`PROBE_COMMANDS` file) and renders in-process snapshots, including the preview frame. `timeline` reports the timeline's scroll origin, follow state and player item count; `scroll <points>` sends a sideways scroll-wheel event. A new source file the editor needs must be added to the script's source list. `scripts/make-studio-fixture.swift` generates a synthetic recording with pointer data.
 
 ### Undo/Redo
 
@@ -326,7 +331,7 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 
 ### Advanced
 - **Editor Window:** Standalone resizable window for post-capture editing, full annotation tools, zoom 0.1x–8x via NSScrollView
-- **Video Editor:** Standalone video editor window for trimming, exporting, and uploading recorded videos
+- **Video Editor:** Standalone video editor window for trimming, exporting, and uploading recorded videos; 1x/1.5x/2x preview speed; Remove Pauses & Filler Words (keeps recorded pointer, click and keystroke moments)
 - **Screen Recording:** MP4/GIF, annotation mode during recording, configurable FPS (up to 120fps), mouse click highlighting, system audio capture
 - **Scroll Capture:** Automatic scroll detection + stitching. `ScrollFrameMatcher` matches only the columns that scroll, cancels fixed backgrounds and leaves out navbars (translucent too) and pinned boxes; `ScrollStitcher` shows headers, sidebars and bottom banners once
 - **Auto-Redact:** Right-click filled rect → regex patterns (emails, phones, SSN, credit cards, IPs, AWS keys, bearer tokens)

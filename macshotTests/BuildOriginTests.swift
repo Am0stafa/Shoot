@@ -2,9 +2,40 @@ import Security
 import XCTest
 
 /// A build made from source must never start Sparkle: the feed ships the
-/// upstream release, which would replace the local build. Only a Developer ID
-/// signature counts as a distributed release.
+/// upstream release, which would replace the local build. A distributed
+/// release needs both a Developer ID signature and an update feed;
+/// scripts/build-local.sh strips the feed from what it builds.
 final class BuildOriginTests: XCTestCase {
+
+    private var scratch: URL!
+
+    override func setUpWithError() throws {
+        scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macshot-build-origin-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: scratch)
+    }
+
+    /// An app bundle on disk with the given Info.plist entries. Each bundle
+    /// gets its own path, so Bundle's per-path cache can't mix them up.
+    private func makeBundle(_ info: [String: Any]) throws -> Bundle {
+        let app = scratch.appendingPathComponent("Fake-\(UUID().uuidString).app", isDirectory: true)
+        let contents = app.appendingPathComponent("Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        var plist: [String: Any] = ["CFBundleIdentifier": "com.example.build-origin-test",
+                                    "CFBundlePackageType": "APPL"]
+        plist.merge(info) { _, new in new }
+        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try data.write(to: contents.appendingPathComponent("Info.plist"))
+        return try XCTUnwrap(Bundle(url: app))
+    }
+
+    private let feed = "https://raw.githubusercontent.com/sw33tLie/macshot/main/appcast.xml"
+
+    // MARK: - Signature
 
     func testTheDeveloperIDRequirementParses() {
         var requirement: SecRequirement?
@@ -29,5 +60,44 @@ final class BuildOriginTests: XCTestCase {
         let missing = FileManager.default.temporaryDirectory
             .appendingPathComponent("macshot-missing-\(UUID().uuidString).app")
         XCTAssertFalse(BuildOrigin.isDeveloperIDSigned(missing))
+    }
+
+    // MARK: - Update feed
+
+    func testABuildWithoutAFeedIsNotAReleaseEvenWithADeveloperIDSignature() throws {
+        // The case the feed check exists for: the user's own Developer ID
+        // certificate signing a build made from source.
+        let bundle = try makeBundle([:])
+        XCTAssertFalse(BuildOrigin.hasUpdateFeed(bundle))
+        XCTAssertFalse(BuildOrigin.isDistributedRelease(bundle, isDeveloperIDSigned: { _ in true }))
+    }
+
+    func testABlankFeedIsNoFeed() throws {
+        let bundle = try makeBundle(["SUFeedURL": "  \n"])
+        XCTAssertFalse(BuildOrigin.hasUpdateFeed(bundle))
+        XCTAssertFalse(BuildOrigin.isDistributedRelease(bundle, isDeveloperIDSigned: { _ in true }))
+    }
+
+    func testADeveloperIDSignedBuildWithAFeedIsARelease() throws {
+        let bundle = try makeBundle(["SUFeedURL": feed])
+        var checkedURL: URL?
+        XCTAssertTrue(BuildOrigin.isDistributedRelease(bundle, isDeveloperIDSigned: { url in
+            checkedURL = url
+            return true
+        }))
+        XCTAssertEqual(checkedURL?.standardizedFileURL, bundle.bundleURL.standardizedFileURL,
+                       "The signature check must look at the bundle itself")
+    }
+
+    func testAFeedWithoutADeveloperIDSignatureIsNotARelease() throws {
+        let bundle = try makeBundle(["SUFeedURL": feed])
+        XCTAssertTrue(BuildOrigin.hasUpdateFeed(bundle))
+        XCTAssertFalse(BuildOrigin.isDistributedRelease(bundle, isDeveloperIDSigned: { _ in false }))
+        // The real signature check: this scratch bundle isn't signed at all.
+        XCTAssertFalse(BuildOrigin.isDistributedRelease(bundle))
+    }
+
+    func testTheTestProcessIsNotADistributedRelease() {
+        XCTAssertFalse(BuildOrigin.isDistributedRelease)
     }
 }

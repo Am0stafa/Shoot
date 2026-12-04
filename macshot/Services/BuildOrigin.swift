@@ -10,9 +10,24 @@ import Security
 /// every change in it. Such builds are updated by pulling and rebuilding.
 nonisolated enum BuildOrigin {
 
-    /// True when this app bundle carries a valid Developer ID Application
-    /// signature, i.e. it is a distributed release Sparkle may update.
-    static let isDistributedRelease: Bool = isDeveloperIDSigned(Bundle.main.bundleURL)
+    /// True when this app bundle is a distributed release Sparkle may update.
+    static let isDistributedRelease: Bool = isDistributedRelease(.main)
+
+    /// A release carries a valid Developer ID Application signature and an
+    /// update feed. scripts/build-local.sh removes the feed from what it
+    /// builds, so a build made from source stays off Sparkle even when it is
+    /// signed with the user's own Developer ID certificate.
+    static func isDistributedRelease(_ bundle: Bundle,
+                                     isDeveloperIDSigned: (URL) -> Bool = BuildOrigin.isDeveloperIDSigned) -> Bool {
+        // The feed check is a dictionary lookup; the signature check reads
+        // the code directory, so it runs only when there is a feed.
+        hasUpdateFeed(bundle) && isDeveloperIDSigned(bundle.bundleURL)
+    }
+
+    /// Whether the bundle's Info.plist names a Sparkle update feed.
+    static func hasUpdateFeed(_ bundle: Bundle) -> Bool {
+        nonEmptyInfoValue("SUFeedURL", in: bundle) != nil
+    }
 
     /// The shape of every Developer ID Application signature: an Apple-rooted
     /// chain whose intermediate is the Developer ID CA and whose leaf is a
@@ -34,5 +49,11 @@ nonisolated enum BuildOrigin {
         // this cheap enough to run during startup.
         let flags = SecCSFlags(rawValue: kSecCSDoNotValidateResources)
         return SecStaticCodeCheckValidity(staticCode, flags, requirement) == errSecSuccess
+    }
+
+    private static func nonEmptyInfoValue(_ key: String, in bundle: Bundle) -> String? {
+        guard let value = bundle.object(forInfoDictionaryKey: key) as? String else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }

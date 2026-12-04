@@ -31,4 +31,16 @@ final class BuildConfigurationTests: XCTestCase {
         // The app, its tests and the OCR service each have Debug and Release.
         XCTAssertGreaterThanOrEqual(unpinned, 6, "The scan no longer finds the team settings it guards")
     }
+
+    /// Releases find their updates through the feed in the source Info.plist,
+    /// and BuildOrigin only treats a bundle with a feed as a release. Builds
+    /// made from source lose the feed in scripts/build-local.sh, never here.
+    func testTheSourceInfoPlistKeepsTheReleaseUpdateFeed() throws {
+        let data = try Data(contentsOf: Self.repoRoot.appendingPathComponent("macshot/Info.plist"))
+        let plist = try XCTUnwrap(
+            PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        let feed = try XCTUnwrap(plist["SUFeedURL"] as? String)
+        XCTAssertTrue(feed.hasPrefix("https://"), feed)
+        XCTAssertFalse((plist["SUPublicEDKey"] as? String ?? "").isEmpty)
+    }
 }

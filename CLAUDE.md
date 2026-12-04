@@ -49,6 +49,8 @@ macshot/
 ├── Capture/
 │   ├── ScreenCaptureManager.swift      # Multi-screen capture via ScreenCaptureKit (async/await)
 │   ├── RecordingEngine.swift           # Screen recording to durable MP4 originals
+│   ├── RecordingConfiguration.swift    # A take's fixed settings; area snapped to whole pixels (capturedRect)
+│   ├── RecordingPowerActivity.swift    # Display kept awake while recording, system sleep only held off while paused
 │   ├── ScrollCaptureController.swift   # Scroll capture session: frame grabs, manual/auto scroll, HUD callbacks
 │   ├── ScrollFrameMatcher.swift        # Pure: exact scroll shift, ignoring navbars, sidebars, fixed backgrounds, pinned boxes
 │   ├── ScrollStitcher.swift            # Pure: appends new rows; sticky content appears once (tested pixel-exact)
@@ -56,7 +58,8 @@ macshot/
 │   ├── GIFExporter.swift              # Edited timeline → timestamped GIF frames
 │   ├── GIFEncoder.swift               # Bounded-memory streaming GIF writer
 │   ├── CursorTelemetry.swift          # Pointer/click/key data file format + media-clock view (CursorRecording)
-│   ├── CursorTelemetryRecorder.swift  # Samples the pointer during a take (no permissions needed)
+│   ├── CursorTelemetryRecorder.swift  # Samples the pointer during a take (no permissions needed); press counts catch taps
+│   ├── KeystrokeCapturePolicy.swift   # Pure: what the key track stores (Shortcuts Only: no typed text, timing only)
 │   ├── CursorMotion.swift             # Spring smoothing, idle/typing hiding, click timing
 │   ├── VideoSceneGeometry.swift       # Canvas/frame layout, camera path (zooms), auto-zoom planner
 │   ├── VideoSceneRenderer.swift       # Per-frame Core Image scene: frame, camera, cursor, overlays, webcam
@@ -261,6 +264,8 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 
 - **One render path.** `VideoRenderPlanner` builds every composition (preview and all exports) and the compositor renders `VideoSceneSnapshot` through `VideoSceneRenderer`: censors in content space → crop and framed placement → camera over the whole canvas (with motion blur) → text, pointer, clicks, camera bubble, keystrokes and captions in output space. Preview only lowers the render scale. Don't add effects to one path only.
 - **Recorded pointer data.** Every take writes `cursor.mstl` (`CursorTelemetry`) beside the MP4. Takes that open in the editor with "Editable pointer" hide the system cursor from ScreenCaptureKit and exclude the click/keystroke/webcam overlay windows; the editor redraws them. Any other destination keeps them in the pixels. Telemetry is host-clock based and anchored to the writer's first frame (`MP4WriterSession` `onSessionStart`); pauses are removed exactly like the writer removes them. Telemetry and camera failures never affect the screen recording.
+- **Keystrokes never hold more than the take's mode.** The Show Keystrokes mode is read once when a take starts and filtered at the source (`KeystrokeCapturePolicy`, applied in `KeystrokeOverlay` before `onKey`): Shortcuts Only keeps ⌘/⌃/⌥ combinations and special keys with their text and stores every other press as timing only (no text, key code 0, no modifiers; the key code and Shift could rebuild the text). The times keep auto zoom on typing and hide-while-typing working. The header's `keystrokeMode` makes a new Studio project start with "Shortcuts only" matching the take; files without it may hold typing (`keystrokesIncludeTyping` is true) and keep the remembered choice. Never rewrite existing `cursor.mstl` files.
+- **Clicks between polls.** Buttons are polled every 8 ms; a trackpad tap usually presses and releases between two polls. `PointerSampler` compares the window server's left/right press counts (read before the states, no permission needed) and adds the clicks the states missed at the press time the window server reports. Resuming a paused take forgets the counts.
 - **Time-dependent motion is precomputed and pure.** Cursor smoothing (`CursorMotion`) and the camera path (`CameraPathBuilder`) are sampled deterministically so scrubbing, playback and export produce identical frames. Motion-blur averaging must weight alpha only (Core Image color matrices are unpremultiplied).
 - **Webcam.** When the camera records separately, `VideoCompositionBuilder` adds its track in lockstep with every cut/speed/freeze piece.
 - **Visual checks (screenshot editor).** `scripts/probe-annotation-workflows.sh` builds the real editor into an isolated sandboxed app, drives the Select tool, editing past the canvas edge, measure scale and `.macshot` save/reopen with synthesized events, prints PASS/FAIL, and renders its own windows to PNGs in its container.
@@ -275,7 +280,7 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 ### Coordinate Systems
 - **Overlay:** View coordinates = screen frame, bottom-left origin (AppKit)
 - **Editor:** EditorView inside NSScrollView — `isInsideScrollView` makes all transforms identity. NSScrollView handles zoom/pan/centering.
-- **ScreenCaptureKit:** Top-left origin, needs conversion from AppKit bottom-left for recording crop rects
+- **ScreenCaptureKit:** Top-left origin, needs conversion from AppKit bottom-left for recording crop rects (`RecordingEngine.cropRect`). An area take records `RecordingConfiguration.capturedRect`: the selection snapped to whole pixels with even sides, so the crop equals the encoded size and nothing is resampled. `beginRecording` snaps once up front, so the border, overlays, camera placement and pointer data all use that rect; snapping is idempotent.
 - **Annotation coords:** Always relative to the overlay/editor view — shifted when transferring between overlay and editor
 
 ### Persistence (UserDefaults)
@@ -327,7 +332,7 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 ### Advanced
 - **Editor Window:** Standalone resizable window for post-capture editing, full annotation tools, zoom 0.1x–8x via NSScrollView
 - **Video Editor:** Standalone video editor window for trimming, exporting, and uploading recorded videos
-- **Screen Recording:** MP4/GIF, annotation mode during recording, configurable FPS (up to 120fps), mouse click highlighting, system audio capture
+- **Screen Recording:** MP4/GIF, annotation mode during recording, configurable FPS (up to 120fps), mouse click highlighting, system audio capture, display kept awake while recording (not while paused)
 - **Scroll Capture:** Automatic scroll detection + stitching. `ScrollFrameMatcher` matches only the columns that scroll, cancels fixed backgrounds and leaves out navbars (translucent too) and pinned boxes; `ScrollStitcher` shows headers, sidebars and bottom banners once
 - **Auto-Redact:** Right-click filled rect → regex patterns (emails, phones, SSN, credit cards, IPs, AWS keys, bearer tokens)
 - **Barcode/QR Detection:** Live Vision detection with decoded payload, open/copy actions

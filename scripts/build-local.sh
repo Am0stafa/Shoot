@@ -5,7 +5,14 @@
 #   scripts/build-local.sh --offline     the same for "macshot Offline" (no upload code)
 #   scripts/build-local.sh --build-only  build, sign and verify into build/local only
 #   scripts/build-local.sh --no-open     install without opening the app
+#   scripts/build-local.sh --universal   build for Apple silicon and Intel (default: this Mac's
+#                                        architecture only, about half the compile time)
 #   scripts/build-local.sh --uninstall   remove the installed app (add --offline for that variant)
+#
+# Packages: the build uses exactly the versions pinned in Package.resolved
+# and, once they are checked out, doesn't contact their remotes again until
+# Package.resolved changes. The log (build/local/build.log) ends with a
+# timing summary.
 #
 # Permissions: macOS ties Screen Recording, Accessibility, microphone and
 # camera permission to the app's signature. Without a signing certificate the
@@ -95,22 +102,52 @@ describe_build() {
   revision=$(source_revision)
 }
 
+# The architectures to build: this Mac's own, so whole-module optimization
+# runs once instead of twice, or both with --universal (for another Mac).
+target_archs() {
+  if (( universal )); then
+    echo "arm64 x86_64"
+  elif [[ $(sysctl -n hw.optional.arm64 2>/dev/null) == 1 ]]; then
+    echo arm64  # also when this shell runs under Rosetta
+  else
+    echo x86_64
+  fi
+}
+
+# Fingerprint of the pinned package versions the packages were last fetched for.
+package_pins() {
+  shasum -a 256 macshot.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved | awk '{ print $1 }'
+}
+
 build_app() {
-  local log
+  local log started pins_file="$derived/.package-pins"
   local args=(
     -project macshot.xcodeproj
     -scheme macshot
     -configuration Release
-    -destination 'platform=macOS'
     -derivedDataPath "$derived"
     # The system git needs no keychain access for public packages; Xcode's own
     # Git client can stall on a keychain prompt while resolving them.
     -scmProvider system
     -packageAuthorizationProvider netrc
+    # Build exactly the versions in Package.resolved; never re-resolve.
+    -onlyUsePackageVersionsFromResolvedFile
+    -showBuildTimingSummary
     CODE_SIGNING_ALLOWED=NO
     MARKETING_VERSION="${version:-0.0.0}"
     CURRENT_PROJECT_VERSION="$build_number"
   )
+  if (( universal )); then
+    args+=(-destination 'generic/platform=macOS')
+  else
+    args+=(-destination "platform=macOS,arch=$archs" ARCHS="$archs" ONLY_ACTIVE_ARCH=YES)
+  fi
+  # Once the pinned packages are checked out, don't ask their remotes for
+  # updates: rebuilds then work offline. A changed Package.resolved (after
+  # an upstream sync) fetches again.
+  if [[ -d $derived/SourcePackages/checkouts && -f $pins_file && $(cat "$pins_file") == "$(package_pins)" ]]; then
+    args+=(-skipPackageUpdates)
+  fi
   if [[ $variant == offline ]]; then
     # shellcheck disable=SC2016 # $(inherited) is for Xcode, not the shell
     args+=(
@@ -124,12 +161,15 @@ build_app() {
 
   mkdir -p "$derived"
   log="$derived/build.log"
-  echo "Building $app_name ${version:-?} (build $build_number, $revision)…"
+  echo "Building $app_name ${version:-?} (build $build_number, $revision) for $archs…"
+  started=$SECONDS
   if ! xcodebuild "${args[@]}" build >"$log" 2>&1; then
     grep -E "error:" "$log" | sort -u | head -20 >&2 || true
     echo "Build failed. Full log: $log" >&2
     return 1
   fi
+  package_pins > "$pins_file"
+  echo "Built in $((SECONDS - started)) s (timing summary at the end of $log)."
   app="$derived/Build/Products/Release/$app_name.app"
   [[ -d $app ]] || { echo "The build produced no app at $app" >&2; return 1; }
 }
@@ -221,11 +261,17 @@ entitlement_value() { # <code> <entitlement>
   printf '%s' "$value"
 }
 
+sorted_words() { # <words...>: the words on one line, sorted
+  # shellcheck disable=SC2048,SC2086 # split the arguments into words
+  printf '%s\n' $* | sort | paste -sd ' ' -
+}
+
 # Checks the signed bundle before it is installed, using PlistBuddy and
-# codesign only. Reports every problem, then fails if there was any.
-verify_bundle() { # <app> <bundle id> <variant>
-  local app=$1 expected_id=$2 variant=$3
-  local plist="$1/Contents/Info.plist" problems=() value xpc index url_name
+# codesign (and lipo for the architectures). Reports every problem, then
+# fails if there was any.
+verify_bundle() { # <app> <bundle id> <variant> [architectures]
+  local app=$1 expected_id=$2 variant=$3 expected_archs=${4:-}
+  local plist="$1/Contents/Info.plist" problems=() value xpc index url_name executable found=()
   local ocr="$app/Contents/XPCServices/macshotOCR.xpc"
 
   value=$(plist_value "$plist" CFBundleIdentifier)
@@ -264,6 +310,14 @@ verify_bundle() { # <app> <bundle id> <variant>
   done
   if [[ -z $(plist_value "$plist" MacshotSourceRevision) ]]; then
     problems+=("Info.plist has no MacshotSourceRevision")
+  fi
+  if [[ -n $expected_archs ]]; then
+    executable="$app/Contents/MacOS/$(plist_value "$plist" CFBundleExecutable)"
+    read -r -a found <<<"$(lipo -archs "$executable" 2>/dev/null || true)"
+    value=$(sorted_words ${found[@]+"${found[@]}"})
+    if [[ $value != "$(sorted_words "$expected_archs")" ]]; then
+      problems+=("the app's executable is built for '$value', expected $expected_archs")
+    fi
   fi
 
   if (( ${#problems[@]} )); then
@@ -341,6 +395,7 @@ uninstall_app() {
 
 main() {
   variant=normal
+  universal=0
   local install=1 open_app=1 uninstall=0 arg
   for arg in "$@"; do
     case "$arg" in
@@ -348,6 +403,7 @@ main() {
       --build-only) install=0 ;;
       --no-open) open_app=0 ;;
       --uninstall) uninstall=1 ;;
+      --universal) universal=1 ;;
       -h|--help) usage; return 0 ;;
       *) echo "Unknown option: $arg (see --help)" >&2; return 2 ;;
     esac
@@ -364,10 +420,11 @@ main() {
 
   identity=$(resolve_identity)
   describe_build
+  archs=$(target_archs)
   build_app
   prepare_bundle
   sign_app
-  verify_bundle "$app" "$bundle_id" "$variant"
+  verify_bundle "$app" "$bundle_id" "$variant" "$archs"
   keep_dsyms
 
   if (( ! install )); then

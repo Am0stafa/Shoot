@@ -243,6 +243,105 @@ test_keep_dsyms() {
   check "the clean build at that commit stays" test -d "$store/1000-abcdef0123"
 }
 
+# ── build_app's xcodebuild arguments ─────────────────────────────────────────
+# Stands in for xcodebuild: records the arguments, one per line, and creates
+# the product build_app looks for.
+xcodebuild() {
+  local argument previous="" derived_data=""
+  printf '%s\n' "$@" > "$scratch/xcodebuild.args"
+  for argument in "$@"; do
+    if [[ $previous == -derivedDataPath ]]; then derived_data=$argument; fi
+    previous=$argument
+  done
+  mkdir -p "$derived_data/Build/Products/Release/$app_name.app"
+}
+
+has_argument() { grep -qxF -- "$1" "$scratch/xcodebuild.args"; }
+lacks_argument() { ! has_argument "$1"; }
+argument_after() { awk -v flag="$1" 'found { print; exit } $0 == flag { found = 1 }' "$scratch/xcodebuild.args"; }
+
+setup_build() { # <variant>
+  variant=$1
+  configure_variant
+  derived="$scratch/build-$1"
+  version=4.5.0
+  build_number=1063
+  revision="work@0123456789"
+}
+
+test_build_app_for_this_mac() {
+  setup_build normal
+  universal=0
+  archs=arm64
+  build_app >/dev/null
+  check_equal "builds for one architecture" "platform=macOS,arch=arm64" "$(argument_after -destination)"
+  check "sets ARCHS" has_argument ARCHS=arm64
+  check "builds only the active architecture" has_argument ONLY_ACTIVE_ARCH=YES
+  check "uses only the pinned package versions" has_argument -onlyUsePackageVersionsFromResolvedFile
+  check "adds a timing summary" has_argument -showBuildTimingSummary
+  check "the first build fetches its packages" lacks_argument -skipPackageUpdates
+  check "never signs inside xcodebuild" has_argument CODE_SIGNING_ALLOWED=NO
+  check "stamps the version" has_argument MARKETING_VERSION=4.5.0
+  check "stamps the build number" has_argument CURRENT_PROJECT_VERSION=1063
+  check "the normal variant keeps the project's identity" lacks_argument MACSHOT_BUNDLE_ID=com.sw33tlie.macshot.offline
+  check_equal "the product is where signing looks" "$derived/Build/Products/Release/macshot.app" "$app"
+
+  mkdir -p "$derived/SourcePackages/checkouts"
+  build_app >/dev/null
+  check "a rebuild with the same pins skips package updates" has_argument -skipPackageUpdates
+  echo "an older Package.resolved" > "$derived/.package-pins"
+  build_app >/dev/null
+  check "changed pins fetch the packages again" lacks_argument -skipPackageUpdates
+}
+
+test_build_app_universal() {
+  setup_build normal
+  universal=1
+  archs=$(target_archs)
+  build_app >/dev/null
+  check_equal "a universal build targets every architecture" "generic/platform=macOS" "$(argument_after -destination)"
+  check "a universal build doesn't narrow ARCHS" lacks_argument "ARCHS=$archs"
+  check_equal "a universal build expects both architectures" "arm64 x86_64" "$archs"
+}
+
+test_build_app_offline() {
+  setup_build offline
+  universal=0
+  archs=arm64
+  build_app >/dev/null
+  check "selects the offline bundle id through MACSHOT_BUNDLE_ID" has_argument MACSHOT_BUNDLE_ID=com.sw33tlie.macshot.offline
+  check "selects the offline name through MACSHOT_PRODUCT_NAME" has_argument "MACSHOT_PRODUCT_NAME=macshot Offline"
+  # shellcheck disable=SC2016 # an Xcode setting, not a shell expansion
+  check "compiles the upload code out" has_argument 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) OFFLINE'
+  check_equal "overrides no product name or id for every target, the OCR service's included" "" \
+    "$(grep -E '^PRODUCT_(NAME|BUNDLE_IDENTIFIER)=' "$scratch/xcodebuild.args" || true)"
+  check_equal "the offline product" "$derived/Build/Products/Release/macshot Offline.app" "$app"
+}
+
+test_target_archs() {
+  local native=x86_64
+  if [[ $(sysctl -n hw.optional.arm64 2>/dev/null) == 1 ]]; then native=arm64; fi
+  universal=0
+  check_equal "this Mac's architecture by default" "$native" "$(target_archs)"
+  universal=1
+  check_equal "both with --universal" "arm64 x86_64" "$(target_archs)"
+}
+
+test_verify_bundle_architectures() {
+  local app="$scratch/archs/macshot.app" output true_archs
+  make_app "$app" com.example.macshot
+  # The fake app's executable is a copy of /usr/bin/true.
+  true_archs=$(lipo -archs /usr/bin/true | awk '{ for (i = NF; i > 0; i--) printf "%s ", $i }')
+  check "matching architectures in any order pass" \
+    verify_bundle "$app" com.example.macshot normal "$true_archs"
+  if output=$(verify_bundle "$app" com.example.macshot normal "arm64" 2>&1); then
+    fail "an executable built for other architectures passes"
+  else
+    pass
+  fi
+  check_contains "other architectures are reported" "expected arm64" "$output"
+}
+
 # ── Runner ────────────────────────────────────────────────────────────────────
 for test_function in $(declare -F | awk '$3 ~ /^test_/ { print $3 }'); do
   "$test_function"

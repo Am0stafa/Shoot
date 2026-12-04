@@ -619,8 +619,13 @@ final class VideoInspectorView: NSView {
         let hasAutoCuts = document.project.cuts.contains { $0.isAutomatic }
         add(button(hasAutoCuts ? L("Remove Pauses Again") : L("Remove Pauses & Filler Words"),
                    symbol: "scissors", action: #selector(removePauses)))
-        add(note(L("Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back."),
-                 symbol: "waveform.badge.minus"))
+        // Recorded pointer, click and keystroke data keeps on-screen actions.
+        let hasActivityData = document.recording.map { !$0.isEmpty || !$0.keys.isEmpty } ?? false
+        let activity = hasActivityData
+            ? L("Moments with recorded pointer movement, clicks or keystrokes are kept.")
+            : L("This video has no recorded pointer data, so silent on-screen actions can be cut too.")
+        add(note(L("Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back.")
+                 + "\n" + activity, symbol: "waveform.badge.minus"))
         if hasAutoCuts {
             add(button(L("Restore Removed Pauses"), symbol: "arrow.uturn.backward", action: #selector(restorePauses)))
         }

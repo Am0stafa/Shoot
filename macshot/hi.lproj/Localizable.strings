@@ -942,3 +942,6 @@
 "Remove Pauses & Filler Words" = "विराम और भराव शब्द हटाएँ";
 "Restore Removed Pauses" = "हटाए गए विराम वापस लाएँ";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "0.7 सेकंड से लंबी चुप्पी और “अं” जैसी हिचकिचाहट को काट देता है, साँस लेने के लिए थोड़ी जगह छोड़कर। पूर्ववत करने से वे वापस आ जाते हैं।";
+"Moments with recorded pointer movement, clicks or keystrokes are kept." = "रिकॉर्ड की गई पॉइंटर हलचल, क्लिक या कीस्ट्रोक वाले पल रखे जाते हैं।";
+"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "इस वीडियो में रिकॉर्ड किया गया पॉइंटर डेटा नहीं है, इसलिए स्क्रीन पर बिना आवाज़ वाली क्रियाएँ भी कट सकती हैं।";
+"%d kept for pointer or keyboard activity" = "पॉइंटर या कीबोर्ड गतिविधि के कारण %d रखे गए";

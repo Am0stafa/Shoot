@@ -940,3 +940,6 @@
 "Remove Pauses & Filler Words" = "무음 구간과 군말 제거";
 "Restore Removed Pauses" = "제거한 무음 구간 복원";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "0.7초보다 긴 무음과 ‘음’ 같은 군말을 잘라 내고, 숨 쉴 여유를 조금 남깁니다. 실행 취소하면 되돌아옵니다.";
+"Moments with recorded pointer movement, clicks or keystrokes are kept." = "기록된 포인터 이동, 클릭 또는 키 입력이 있는 순간은 유지됩니다.";
+"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "이 비디오에는 기록된 포인터 데이터가 없어서 화면의 무음 동작도 잘릴 수 있습니다.";
+"%d kept for pointer or keyboard activity" = "포인터 또는 키보드 활동 때문에 %d개 유지됨";

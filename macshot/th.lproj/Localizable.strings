@@ -938,3 +938,6 @@
 "Remove Pauses & Filler Words" = "ลบช่วงเงียบและคำเติม";
 "Restore Removed Pauses" = "คืนช่วงเงียบที่ลบไป";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "ตัดช่วงเงียบที่นานกว่า 0.7 วินาทีและเสียงลังเลอย่าง “เอ่อ” โดยเว้นช่วงหายใจไว้เล็กน้อย เลิกทำจะนำกลับมา";
+"Moments with recorded pointer movement, clicks or keystrokes are kept." = "ช่วงที่มีการบันทึกการขยับตัวชี้ การคลิก หรือการกดปุ่มจะถูกเก็บไว้";
+"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "วิดีโอนี้ไม่มีข้อมูลตัวชี้ที่บันทึกไว้ การกระทำบนหน้าจอที่ไม่มีเสียงจึงอาจถูกตัดออกด้วย";
+"%d kept for pointer or keyboard activity" = "เก็บไว้ %d ช่วงเพราะมีการใช้ตัวชี้หรือแป้นพิมพ์";

@@ -33,6 +33,9 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     private var statusTimer: Timer?
     private var captionTask: Task<Void, Never>?
     private var pauseTask: Task<Void, Never>?
+    /// The take's transcript and its language, kept for this window so
+    /// removing pauses again (after an undo or a new trim) is instant.
+    private var transcript: (words: [CaptionTimeline.Word], language: String?)?
 
     /// Opens a video in the editor.
     /// - Parameter deleteOnClose: Temporary input is removed after the editor
@@ -708,9 +711,11 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         captionTask = Task { [weak self] in
             guard let self else { return }
             do {
+                let language = VideoCaptionTranscriber.recognitionLanguage
                 let words = try await VideoCaptionTranscriber.transcribe(asset: self.editorDocument.asset,
                                                                         lease: self.editorDocument.source.lease)
                 guard !Task.isCancelled else { return }
+                self.transcript = (words, language)
                 let captions = CaptionTimeline.segments(from: words, maxWords: maxWords)
                 guard !captions.isEmpty else {
                     self.showStatus(L("No speech was recognized"), isError: true)
@@ -729,33 +734,39 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Pauses
 
-    /// Transcribes on this Mac, then cuts pauses and “um” / “uh”. Replaces any
-    /// earlier automatic cuts; one Undo restores everything.
+    /// Transcribes on this Mac (once per window), then cuts pauses and
+    /// hesitations, keeping every moment with recorded pointer, click or
+    /// keystroke activity: silence in a screen demo often means the presenter
+    /// is clicking. Replaces any earlier automatic cuts; one Undo restores
+    /// everything.
     func removePauses() {
         pauseTask?.cancel()
         showStatus(L("Finding pauses…"), persist: true)
+        let recording = editorDocument.recording
         pauseTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let words = try await VideoCaptionTranscriber.transcribe(asset: self.editorDocument.asset,
-                                                                        lease: self.editorDocument.source.lease)
+                let transcript: (words: [CaptionTimeline.Word], language: String?)
+                if let cached = self.transcript {
+                    transcript = cached
+                } else {
+                    let language = VideoCaptionTranscriber.recognitionLanguage
+                    let words = try await VideoCaptionTranscriber.transcribe(asset: self.editorDocument.asset,
+                                                                            lease: self.editorDocument.source.lease)
+                    transcript = (words, language)
+                }
                 guard !Task.isCancelled else { return }
-                let p = self.editorDocument.project
-                guard words.contains(where: { !PauseTrimmer.isFiller($0.text) }) else {
+                self.transcript = transcript
+                let fillers = PauseTrimmer.fillers(forLanguage: transcript.language)
+                guard transcript.words.contains(where: { !PauseTrimmer.isFiller($0.text, fillers: fillers) }) else {
                     self.showStatus(L("No speech was recognized"), isError: true)
                     return
                 }
-                let ranges = PauseTrimmer.cutRanges(words: words, trimStart: p.trimStart, trimEnd: p.trimEnd)
-                self.editorDocument.edit([.segments, .render, .timing]) { project in
-                    project.cuts.removeAll { $0.isAutomatic }
-                    project.cuts.append(contentsOf: ranges.map {
-                        VideoCutSegment(startTime: $0.0, endTime: $0.1, isAutomatic: true)
-                    })
-                }
-                self.inspector.rebuild()
-                let seconds = Int(PauseTrimmer.totalDuration(ranges).rounded())
-                self.showStatus(ranges.isEmpty ? L("No pauses to remove")
-                                               : String(format: L("Removed %d pauses (%d s shorter)"), ranges.count, seconds))
+                let activity = await Task.detached(priority: .userInitiated) {
+                    recording.map { PauseTrimmer.activityRanges(in: $0) } ?? []
+                }.value
+                guard !Task.isCancelled else { return }
+                self.applyPauseCuts(words: transcript.words, fillers: fillers, activity: activity)
             } catch {
                 guard !(error is CancellationError) else { return }
                 self.showStatus(error.localizedDescription, isError: true)
@@ -763,8 +774,36 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    /// Replaces earlier automatic cuts with the pauses in `words`, minus
+    /// on-screen activity, as one undo step.
+    private func applyPauseCuts(words: [CaptionTimeline.Word], fillers: Set<String>, activity: [(Double, Double)]) {
+        let p = editorDocument.project
+        let planned = PauseTrimmer.cutRanges(words: words, trimStart: p.trimStart, trimEnd: p.trimEnd, fillers: fillers)
+        let (ranges, kept) = PauseTrimmer.excludingActivity(activity, from: planned)
+        var added = 0
+        var saved = 0.0
+        editorDocument.edit([.segments, .render, .timing]) { project in
+            project.cuts.removeAll { $0.isAutomatic }
+            // A pause inside a cut made by hand is already gone.
+            let manual = project.cuts.map { ($0.startTime, $0.endTime) }
+            let fresh = ranges.filter { range in !manual.contains { $0.0 <= range.0 && $0.1 >= range.1 } }
+            let before = VideoRenderPlanner.outputDuration(project: project)
+            project.cuts.append(contentsOf: fresh.map { VideoCutSegment(startTime: $0.0, endTime: $0.1, isAutomatic: true) })
+            saved = before - VideoRenderPlanner.outputDuration(project: project)
+            added = fresh.count
+        }
+        // A replaced automatic cut can't stay selected.
+        editorDocument.select(editorDocument.selection)
+        inspector.rebuild()
+        var message = added == 0 ? L("No pauses to remove")
+            : String(format: L("Removed %d pauses (%d s shorter)"), added, Int(saved.rounded()))
+        if kept > 0 { message += " · " + String(format: L("%d kept for pointer or keyboard activity"), kept) }
+        showStatus(message)
+    }
+
     func restorePauses() {
         editorDocument.edit([.segments, .render, .timing]) { $0.cuts.removeAll { $0.isAutomatic } }
+        editorDocument.select(editorDocument.selection)
         showStatus(L("Pauses restored"))
     }
 

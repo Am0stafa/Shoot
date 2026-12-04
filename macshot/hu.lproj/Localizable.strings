@@ -940,3 +940,6 @@
 "Remove Pauses & Filler Words" = "Szünetek és töltelékszavak eltávolítása";
 "Restore Removed Pauses" = "Eltávolított szünetek visszaállítása";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Kivágja a 0,7 mp-nél hosszabb csendeket és az olyan habozásokat, mint az „ööö”, egy kis levegőt hagyva. A visszavonás visszahozza őket.";
+"Moments with recorded pointer movement, clicks or keystrokes are kept." = "A rögzített mutatómozgást, kattintást vagy billentyűleütést tartalmazó pillanatok megmaradnak.";
+"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "Ez a videó nem tartalmaz rögzített mutatóadatokat, ezért a képernyőn zajló néma műveletek is kivágódhatnak.";
+"%d kept for pointer or keyboard activity" = "%d megtartva a mutató vagy a billentyűzet használata miatt";

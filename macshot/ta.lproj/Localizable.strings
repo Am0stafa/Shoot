@@ -942,3 +942,6 @@
 "Remove Pauses & Filler Words" = "இடைநிறுத்தங்களையும் நிரப்புச் சொற்களையும் அகற்று";
 "Restore Removed Pauses" = "அகற்றிய இடைநிறுத்தங்களை மீட்டமை";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "0.7 வினாடிக்கு மேலான அமைதியையும் “உம்” போன்ற தயக்க ஒலிகளையும் வெட்டுகிறது, மூச்சுவிட சிறிது இடம் விட்டு. செயல்தவிர் அவற்றை மீட்டுத் தரும்.";
+"Moments with recorded pointer movement, clicks or keystrokes are kept." = "பதிவுசெய்யப்பட்ட சுட்டி அசைவு, கிளிக்குகள் அல்லது விசை அழுத்தங்கள் உள்ள தருணங்கள் வைக்கப்படும்.";
+"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "இந்த வீடியோவில் பதிவுசெய்யப்பட்ட சுட்டித் தரவு இல்லை, எனவே திரையில் ஒலியில்லாத செயல்களும் வெட்டப்படலாம்.";
+"%d kept for pointer or keyboard activity" = "சுட்டி அல்லது விசைப்பலகை செயல்பாட்டால் %d வைக்கப்பட்டன";

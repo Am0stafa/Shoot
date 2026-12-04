@@ -942,3 +942,6 @@
 "Remove Pauses & Filler Words" = "Уклони паузе и поштапалице";
 "Restore Removed Pauses" = "Врати уклоњене паузе";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Изрезује тишину дужу од 0,7 с и оклевања попут „ммм“, остављајући мало простора за дах. Опозови их враћа.";
+"Moments with recorded pointer movement, clicks or keystrokes are kept." = "Тренуци са снимљеним померањем показивача, кликовима или притисцима тастера се задржавају.";
+"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "Овај видео нема снимљене податке о показивачу, па се могу изрезати и тихе радње на екрану.";
+"%d kept for pointer or keyboard activity" = "Задржано због активности показивача или тастатуре: %d";

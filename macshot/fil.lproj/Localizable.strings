@@ -940,3 +940,6 @@
 "Remove Pauses & Filler Words" = "Alisin ang mga Paghinto at Filler na Salita";
 "Restore Removed Pauses" = "Ibalik ang mga Inalis na Paghinto";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Pinuputol ang mga katahimikang mas mahaba sa 0.7 s at mga pag-aalangan gaya ng “uhm”, na nag-iiwan ng kaunting puwang para huminga. Ibinabalik ito ng I-undo.";
+"Moments with recorded pointer movement, clicks or keystrokes are kept." = "Pinapanatili ang mga sandaling may naitalang galaw ng pointer, pag-click o keystroke.";
+"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "Walang naitalang data ng pointer ang video na ito, kaya maaaring maputol din ang mga tahimik na aksyon sa screen.";
+"%d kept for pointer or keyboard activity" = "%d ang pinanatili dahil sa galaw ng pointer o keyboard";

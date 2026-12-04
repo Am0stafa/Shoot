@@ -942,3 +942,6 @@
 "Remove Pauses & Filler Words" = "Duraklamaları ve Dolgu Sözcüklerini Kaldır";
 "Restore Removed Pauses" = "Kaldırılan Duraklamaları Geri Yükle";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "0,7 sn'den uzun sessizlikleri ve “ııı” gibi duraksamaları, biraz nefes payı bırakarak keser. Geri Al bunları geri getirir.";
+"Moments with recorded pointer movement, clicks or keystrokes are kept." = "Kaydedilmiş imleç hareketi, tıklama veya tuş vuruşu içeren anlar korunur.";
+"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "Bu videoda kaydedilmiş imleç verisi yok, bu yüzden ekrandaki sessiz eylemler de kesilebilir.";
+"%d kept for pointer or keyboard activity" = "İmleç veya klavye etkinliği nedeniyle %d tanesi korundu";

@@ -940,3 +940,6 @@
 "Remove Pauses & Filler Words" = "Pauzes en stopwoorden verwijderen";
 "Restore Removed Pauses" = "Verwijderde pauzes herstellen";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Knipt stiltes langer dan 0,7 s en aarzelingen zoals ‘eh’ weg, met wat ademruimte. Ongedaan maken zet ze terug.";
+"Moments with recorded pointer movement, clicks or keystrokes are kept." = "Momenten met opgenomen aanwijzerbewegingen, klikken of toetsaanslagen blijven behouden.";
+"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "Deze video heeft geen opgenomen aanwijzergegevens, dus stille handelingen op het scherm kunnen ook worden weggeknipt.";
+"%d kept for pointer or keyboard activity" = "%d behouden vanwege aanwijzer- of toetsenbordactiviteit";

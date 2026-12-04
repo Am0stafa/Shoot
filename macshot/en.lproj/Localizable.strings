@@ -939,3 +939,6 @@
 "Remove Pauses & Filler Words" = "Remove Pauses & Filler Words";
 "Restore Removed Pauses" = "Restore Removed Pauses";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back.";
+"Moments with recorded pointer movement, clicks or keystrokes are kept." = "Moments with recorded pointer movement, clicks or keystrokes are kept.";
+"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "This video has no recorded pointer data, so silent on-screen actions can be cut too.";
+"%d kept for pointer or keyboard activity" = "%d kept for pointer or keyboard activity";

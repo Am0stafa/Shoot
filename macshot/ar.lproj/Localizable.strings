@@ -942,3 +942,6 @@
 "Remove Pauses & Filler Words" = "إزالة الوقفات وكلمات الحشو";
 "Restore Removed Pauses" = "استعادة الوقفات المحذوفة";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "يقطع فترات الصمت الأطول من 0.7 ثانية وأصوات التردد مثل «إمم»، مع ترك هامش صغير للتنفس. التراجع يعيدها.";
+"Moments with recorded pointer movement, clicks or keystrokes are kept." = "تُحفظ اللحظات التي سُجّلت فيها حركة المؤشر أو النقرات أو ضغطات المفاتيح.";
+"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "لا يحتوي هذا الفيديو على بيانات مسجّلة للمؤشر، لذا قد تُقطع أيضًا الإجراءات الصامتة على الشاشة.";
+"%d kept for pointer or keyboard activity" = "أُبقي على %d بسبب نشاط المؤشر أو لوحة المفاتيح";

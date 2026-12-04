@@ -59,4 +59,124 @@ final class PauseTrimmerTests: XCTestCase {
         let old = try JSONDecoder().decode(VideoCutSegment.self, from: Data(#"{"startTime":1,"endTime":2}"#.utf8))
         XCTAssertFalse(old.isAutomatic)
     }
+
+    // MARK: Hesitations per language
+
+    func testEnglishHesitationsApplyToEnglishTranscriptsOnly() {
+        // "um" is the Portuguese article "a"; "er" is German "he" and Danish "is".
+        XCTAssertTrue(PauseTrimmer.isFiller("um", fillers: PauseTrimmer.fillers(forLanguage: "en-US")))
+        XCTAssertFalse(PauseTrimmer.isFiller("um", fillers: PauseTrimmer.fillers(forLanguage: "pt-BR")))
+        XCTAssertFalse(PauseTrimmer.isFiller("er", fillers: PauseTrimmer.fillers(forLanguage: "de_DE")))
+        XCTAssertFalse(PauseTrimmer.isFiller("er", fillers: PauseTrimmer.fillers(forLanguage: "da")))
+        XCTAssertFalse(PauseTrimmer.isFiller("um", fillers: PauseTrimmer.fillers(forLanguage: nil)))
+    }
+
+    func testLocalHesitationsAreRecognized() {
+        XCTAssertTrue(PauseTrimmer.isFiller("Äh,", fillers: PauseTrimmer.fillers(forLanguage: "de-DE")))
+        XCTAssertTrue(PauseTrimmer.isFiller("euh…", fillers: PauseTrimmer.fillers(forLanguage: "fr-CA")))
+        XCTAssertTrue(PauseTrimmer.isFiller("э-э", fillers: PauseTrimmer.fillers(forLanguage: "ru")))
+        XCTAssertTrue(PauseTrimmer.isFiller("嗯，", fillers: PauseTrimmer.fillers(forLanguage: "zh-Hans_CN")))
+        XCTAssertTrue(PauseTrimmer.isFiller("eh", fillers: PauseTrimmer.fillers(forLanguage: "no")), "Norwegian alias")
+        XCTAssertTrue(PauseTrimmer.isFiller("hmm", fillers: PauseTrimmer.fillers(forLanguage: "xx")), "neutral hums")
+    }
+
+    func testThePortugueseArticleIsNeverCutAsAHesitation() {
+        // "Eu tenho … um … carro": with English fillers "um" (here "a") would go.
+        let words = [w("Eu", 0, 0.3), w("tenho", 0.35, 0.7), w("um", 1.0, 1.15), w("carro", 1.45, 1.9)]
+        let portuguese = PauseTrimmer.cutRanges(words: words, trimStart: 0, trimEnd: 1.9,
+                                                fillers: PauseTrimmer.fillers(forLanguage: "pt-PT"))
+        XCTAssertTrue(portuguese.isEmpty)
+        let english = PauseTrimmer.cutRanges(words: words, trimStart: 0, trimEnd: 1.9)
+        XCTAssertTrue(english.contains { $0.0 <= 1.0 && $0.1 >= 1.15 }, "the English list would remove the word")
+    }
+
+    // MARK: On-screen activity
+
+    private let header = CursorTelemetry.Header(sourcePointSize: CGSize(width: 800, height: 600),
+                                                pixelSize: CGSize(width: 1600, height: 1200), frameRate: 60,
+                                                cursorHiddenInVideo: true, overlaysInTelemetry: true)
+
+    /// Pointer moves from 2.0 s to 2.5 s, a click at 4.0–4.1 s, a key at 6.0 s.
+    private var demo: CursorRecording {
+        var events: [CursorTelemetry.Event] = [.start(time: 100), .move(time: 100, x: 0.2, y: 0.2)]
+        for step in 0...10 {
+            events.append(.move(time: 102 + Double(step) * 0.05, x: 0.2 + Float(step) * 0.02, y: 0.2))
+        }
+        events += [.button(time: 104, button: .left, down: true, x: 0.4, y: 0.2),
+                   .button(time: 104.1, button: .left, down: false, x: 0.4, y: 0.2),
+                   .key(time: 106, down: true, keyCode: 0, modifiers: 0, characters: "a"),
+                   .key(time: 106.05, down: false, keyCode: 0, modifiers: 0, characters: "a")]
+        return CursorRecording(header: header, events: events)
+    }
+
+    func testActivityCoversMovementClicksAndKeysWithLeadAndTail() {
+        let activity = PauseTrimmer.activityRanges(in: demo)
+        let lead = PauseTrimmer.activityLead, tail = PauseTrimmer.activityTail
+        XCTAssertEqual(rounded(activity), rounded([(2.0 - lead, 2.5 + tail), (4.0 - lead, 4.1 + tail),
+                                                    (6.0 - lead, 6.0 + tail)]))
+    }
+
+    func testARestingHandIsNotActivity() {
+        var events: [CursorTelemetry.Event] = [.start(time: 0), .move(time: 0, x: 0.5, y: 0.5)]
+        // About 3 points of jitter in total: a hand resting on the mouse.
+        for step in 1...4 { events.append(.move(time: Double(step) * 0.1, x: 0.5 + Float(step % 2) * 0.001, y: 0.5)) }
+        XCTAssertTrue(PauseTrimmer.activityRanges(in: CursorRecording(header: header, events: events)).isEmpty)
+    }
+
+    func testMovementOutsideTheRecordedAreaIsNotActivity() {
+        // A long sweep entirely on another display.
+        var events: [CursorTelemetry.Event] = [.start(time: 0)]
+        for step in 0...10 { events.append(.move(time: 3 + Double(step) * 0.05, x: 1.5 + Float(step) * 0.05, y: 0.5)) }
+        XCTAssertTrue(PauseTrimmer.activityRanges(in: CursorRecording(header: header, events: events)).isEmpty)
+        // Leaving the area is visible, though.
+        events.insert(.move(time: 2.9, x: 0.9, y: 0.5), at: 1)
+        XCTAssertEqual(PauseTrimmer.activityRanges(in: CursorRecording(header: header, events: events)).count, 1)
+    }
+
+    func testCutsKeepTheIdlePartsAroundActivity() {
+        let activity = [(1.7, 3.1), (3.7, 4.7), (5.7, 6.6)]
+        let cuts = [(1.0, 3.0),   // activity starts inside: keep 1.0-1.7
+                    (3.8, 4.5),   // entirely during a click: dropped
+                    (5.0, 5.9),   // keep 5.0-5.7
+                    (6.5, 6.8),   // 6.6-6.8 is too short to bother: dropped
+                    (8.0, 9.0)]   // untouched
+        let result = PauseTrimmer.excludingActivity(activity, from: cuts)
+        XCTAssertEqual(rounded(result.cuts), [[1.0, 1.7], [5.0, 5.7], [8.0, 9.0]])
+        XCTAssertEqual(result.kept, 2)
+    }
+
+    func testAPauseAroundAnActionLosesOnlyItsIdleEnds() {
+        let result = PauseTrimmer.excludingActivity([(3.0, 4.0)], from: [(1.0, 6.0)])
+        XCTAssertEqual(rounded(result.cuts), [[1.0, 3.0], [4.0, 6.0]])
+        XCTAssertEqual(result.kept, 0)
+    }
+
+    func testPlannedCutsNeverOverlapActivity() {
+        // Deterministic pseudo-random layouts.
+        var seed: UInt64 = 0x5EED
+        func next() -> Double {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Double(seed >> 11) / Double(1 << 53)
+        }
+        for _ in 0..<200 {
+            let activity = (0..<Int(next() * 6)).map { _ -> (Double, Double) in
+                let start = next() * 60
+                return (start, start + 0.1 + next() * 3)
+            }
+            let cuts = PauseTrimmer.merged((0..<Int(next() * 8)).map { _ -> (Double, Double) in
+                let start = next() * 60
+                return (start, start + 0.1 + next() * 5)
+            })
+            let result = PauseTrimmer.excludingActivity(activity, from: cuts)
+            for cut in result.cuts {
+                XCTAssertFalse(activity.contains { $0.0 < cut.1 - 1e-9 && $0.1 > cut.0 + 1e-9 },
+                               "\(cut) overlaps \(activity)")
+                XCTAssertTrue(cuts.contains { $0.0 <= cut.0 && $0.1 >= cut.1 }, "\(cut) is not inside a planned cut")
+            }
+        }
+    }
+
+    func testMergedJoinsOverlappingAndTouchingRanges() {
+        XCTAssertEqual(rounded(PauseTrimmer.merged([(5, 6), (1, 2), (2, 3), (2.5, 4), (7, 7)])), [[1, 4], [5, 6]])
+    }
 }

@@ -940,3 +940,6 @@
 "Remove Pauses & Filler Words" = "移除停顿和填充词";
 "Restore Removed Pauses" = "恢复已移除的停顿";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "剪掉超过 0.7 秒的静音和“嗯”之类的犹豫声，并保留少许换气空间。撤销即可恢复。";
+"Moments with recorded pointer movement, clicks or keystrokes are kept." = "录有指针移动、点按或按键的片段会保留。";
+"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "此视频没有录制的指针数据，因此屏幕上无声的操作也可能被剪掉。";
+"%d kept for pointer or keyboard activity" = "因指针或键盘活动保留了 %d 处";

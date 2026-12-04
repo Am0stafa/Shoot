@@ -23,10 +23,18 @@ enum VideoCaptionTranscriber {
     /// chunk boundary only risks splitting one word.
     static let chunkDuration: Double = 50
 
+    /// The user's language when the recognizer supports it, else the system's.
+    private static func makeRecognizer() -> SFSpeechRecognizer? {
+        SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer()
+    }
+
+    /// Locale identifier ("en-US") of the language transcripts come out in.
+    static var recognitionLanguage: String? { makeRecognizer()?.locale.identifier }
+
     static func transcribe(asset: AVAsset, lease: TemporaryMediaLease) async throws -> [CaptionTimeline.Word] {
         defer { withExtendedLifetime(lease) {} }
         guard try await authorize() else { throw TranscriptionError.notAuthorized }
-        let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer()
+        let recognizer = makeRecognizer()
         guard let recognizer, recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
             throw TranscriptionError.unavailable
         }

@@ -940,3 +940,6 @@
 "Remove Pauses & Filler Words" = "Odstranit pauzy a vycpávková slova";
 "Restore Removed Pauses" = "Obnovit odstraněné pauzy";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Vystřihne ticho delší než 0,7 s a zaváhání jako „ehm“ a ponechá trochu prostoru na nádech. Zpět je vrátí.";
+"Moments with recorded pointer movement, clicks or keystrokes are kept." = "Okamžiky se zaznamenaným pohybem ukazatele, kliknutími nebo stisky kláves zůstanou zachovány.";
+"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "Toto video nemá zaznamenaná data ukazatele, takže se mohou vystřihnout i tiché akce na obrazovce.";
+"%d kept for pointer or keyboard activity" = "Ponecháno kvůli aktivitě ukazatele nebo klávesnice: %d";

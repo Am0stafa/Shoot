@@ -942,3 +942,6 @@
 "Remove Pauses & Filler Words" = "حذف مکث‌ها و کلمات پرکننده";
 "Restore Removed Pauses" = "بازگرداندن مکث‌های حذف‌شده";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "سکوت‌های بیش از ۰٫۷ ثانیه و مکث‌های تردیدآمیز مانند «اِم» را حذف می‌کند و کمی فضا برای نفس باقی می‌گذارد. «برگردان» آن‌ها را بازمی‌گرداند.";
+"Moments with recorded pointer movement, clicks or keystrokes are kept." = "لحظه‌هایی که حرکت نشانگر، کلیک یا فشردن کلید در آن‌ها ضبط شده است حفظ می‌شوند.";
+"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "این ویدیو دادهٔ ضبط‌شدهٔ نشانگر ندارد، بنابراین کارهای بی‌صدا روی صفحه هم ممکن است حذف شوند.";
+"%d kept for pointer or keyboard activity" = "%d مورد به‌خاطر فعالیت نشانگر یا صفحه‌کلید نگه داشته شد";

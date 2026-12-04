@@ -190,7 +190,8 @@ final class VideoTimelineView: NSView {
         }
         for c in p.cuts {
             result.append(Item(selection: .cut(c.id), lane: .edits, row: 0, start: c.startTime, end: c.endTime,
-                               title: L("Cut"), color: VideoEditorStyle.cut, symbol: "scissors"))
+                               title: L("Cut"), subtitle: c.isAutomatic ? L("Auto") : nil, color: VideoEditorStyle.cut,
+                               symbol: "scissors"))
         }
         for s in p.speeds {
             result.append(Item(selection: .speed(s.id), lane: .edits, row: 0, start: s.startTime, end: s.endTime,

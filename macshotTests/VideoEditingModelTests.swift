@@ -124,6 +124,32 @@ final class VideoCutSegmentTests: XCTestCase {
         XCTAssertFalse(segment.overlaps(startTime: 10, endTime: 12), "a cut ending where another starts doesn't overlap")
         XCTAssertFalse(segment.overlaps(startTime: 0, endTime: 5))
     }
+
+    // MARK: - Automatic cuts (Remove Pauses)
+
+    func testAutomaticCutsSurviveAProjectRoundTrip() throws {
+        let project = VideoProject(sourceDuration: 10, look: VideoLook())
+        project.cuts = [VideoCutSegment(startTime: 1, endTime: 2, isAutomatic: true), cut(4, 5)]
+        let copy = try XCTUnwrap(VideoProject.decode(project.encoded()))
+        XCTAssertEqual(copy.cuts.map(\.isAutomatic), [true, false])
+        XCTAssertEqual(copy.cuts.map(\.startTime), [1, 4])
+    }
+
+    func testProjectsSavedBeforeAutomaticCutsOpenWithEveryCutManual() throws {
+        // The flag is a new field: a project written by an older build has no
+        // such key and must still decode, keeping the cut as the user's.
+        let json = #"""
+        {"version":1,"sourceDuration":10,"trimStart":0,"trimEnd":10,
+         "cuts":[{"id":"6F1C1D3A-2C9B-4A4D-9E36-0C7E7B1B2A10","startTime":1,"endTime":2}]}
+        """#
+        let project = try XCTUnwrap(VideoProject.decode(Data(json.utf8)))
+        XCTAssertEqual(project.cuts.count, 1)
+        XCTAssertEqual(project.cuts.first?.isAutomatic, false)
+        // A wrong type for the flag costs the flag, not the cut.
+        let damaged = json.replacingOccurrences(of: #""endTime":2}"#, with: #""endTime":2,"isAutomatic":"yes"}"#)
+        let salvaged = try XCTUnwrap(VideoProject.decode(Data(damaged.utf8)))
+        XCTAssertEqual(salvaged.cuts.map(\.isAutomatic), [false])
+    }
 }
 
 /// Zoom segments animate a scale and a pan. The clamping is what keeps the

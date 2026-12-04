@@ -942,3 +942,6 @@
 "Remove Pauses & Filler Words" = "Elimina pauses i paraules de farciment";
 "Restore Removed Pauses" = "Restaura les pauses eliminades";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Retalla els silencis de més de 0,7 s i les vacil·lacions com ara «eh», deixant una mica d'espai per respirar. Desfer els recupera.";
+"Moments with recorded pointer movement, clicks or keystrokes are kept." = "Es conserven els moments amb moviment del punter, clics o pulsacions de tecles enregistrats.";
+"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "Aquest vídeo no té dades del punter enregistrades, de manera que també es poden retallar accions silencioses a la pantalla.";
+"%d kept for pointer or keyboard activity" = "%d conservades per activitat del punter o del teclat";

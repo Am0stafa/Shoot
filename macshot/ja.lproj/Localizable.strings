@@ -938,3 +938,6 @@
 "Remove Pauses & Filler Words" = "無音区間とフィラーを削除";
 "Restore Removed Pauses" = "削除した無音区間を元に戻す";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "0.7 秒を超える無音と「えー」などの言いよどみをカットし、息継ぎの余白を少し残します。取り消すと元に戻ります。";
+"Moments with recorded pointer movement, clicks or keystrokes are kept." = "記録されたポインタの移動、クリック、キー入力がある部分は残ります。";
+"This video has no recorded pointer data, so silent on-screen actions can be cut too." = "このビデオにはポインタの記録データがないため、画面上の無音の操作もカットされることがあります。";
+"%d kept for pointer or keyboard activity" = "ポインタまたはキーボードの操作があるため %d 件を残しました";

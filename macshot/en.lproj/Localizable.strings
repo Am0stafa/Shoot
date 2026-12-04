@@ -933,3 +933,4 @@
 "Allow macshot in Login Items so it opens at login." = "Allow macshot in Login Items so it opens at login.";
 "Open Login Items" = "Open Login Items";
 "Launch at login failed: %@" = "Launch at login failed: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot isn't in Login Items, so it won't open at login.";

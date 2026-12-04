@@ -441,11 +441,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// item (the release and a build from source, an ad hoc and a locally
     /// signed build) leaves this copy unregistered while Settings still says
     /// "Launch at login", and macshot quietly stops starting at login.
-    /// Register it again. An item waiting for approval is shown in Settings.
+    /// Register it again, but never undo a removal the user made in System
+    /// Settings (`LoginItemPolicy`). An item waiting for approval is shown in
+    /// Settings.
     private func reconcileLoginItem() {
         guard #available(macOS 13.0, *) else { return }
         do {
-            try LoginItemPolicy.repairAtLaunch(wants: UserDefaults.standard.bool(forKey: "launchAtLogin"))
+            try LoginItemPolicy.reconcileAtLaunch()
         } catch {
             showFailureToast(LoginItemPolicy.failureMessage(error))
         }

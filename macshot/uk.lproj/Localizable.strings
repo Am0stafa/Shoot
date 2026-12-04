@@ -934,3 +934,4 @@
 "Allow macshot in Login Items so it opens at login." = "Дозвольте macshot у розділі «Елементи входу», щоб він відкривався під час входу.";
 "Open Login Items" = "Відкрити «Елементи входу»";
 "Launch at login failed: %@" = "Не вдалося налаштувати запуск під час входу: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot немає в розділі «Елементи входу», тому він не відкриватиметься під час входу.";

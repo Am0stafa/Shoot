@@ -930,3 +930,4 @@
 "Allow macshot in Login Items so it opens at login." = "Tillat macshot under Påloggingsobjekter slik at det åpnes ved innlogging.";
 "Open Login Items" = "Åpne Påloggingsobjekter";
 "Launch at login failed: %@" = "Start ved innlogging mislyktes: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot er ikke under Påloggingsobjekter, så det åpnes ikke ved innlogging.";

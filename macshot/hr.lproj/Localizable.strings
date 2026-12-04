@@ -934,3 +934,4 @@
 "Allow macshot in Login Items so it opens at login." = "Dopustite macshot u stavkama prijave kako bi se otvarao pri prijavi.";
 "Open Login Items" = "Otvori stavke prijave";
 "Launch at login failed: %@" = "Pokretanje pri prijavi nije uspjelo: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot nije u stavkama prijave pa se neće otvarati pri prijavi.";

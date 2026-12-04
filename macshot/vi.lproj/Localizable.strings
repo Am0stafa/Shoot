@@ -932,3 +932,4 @@
 "Allow macshot in Login Items so it opens at login." = "Cho phép macshot trong Mục đăng nhập để ứng dụng mở khi đăng nhập.";
 "Open Login Items" = "Mở Mục đăng nhập";
 "Launch at login failed: %@" = "Khởi chạy khi đăng nhập thất bại: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot không có trong Mục đăng nhập nên sẽ không mở khi đăng nhập.";

@@ -934,3 +934,4 @@
 "Allow macshot in Login Items so it opens at login." = "Sta macshot toe bij Inlogonderdelen zodat het opent bij inloggen.";
 "Open Login Items" = "Open Inlogonderdelen";
 "Launch at login failed: %@" = "Openen bij inloggen mislukt: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot staat niet bij Inlogonderdelen en opent dus niet bij inloggen.";

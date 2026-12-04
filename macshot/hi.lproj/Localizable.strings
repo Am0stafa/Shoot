@@ -936,3 +936,4 @@
 "Allow macshot in Login Items so it opens at login." = "लॉगिन पर खुलने के लिए लॉगिन आइटम में macshot को अनुमति दें।";
 "Open Login Items" = "लॉगिन आइटम खोलें";
 "Launch at login failed: %@" = "लॉगिन पर लॉन्च विफल: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot लॉगिन आइटम में नहीं है, इसलिए यह लॉगिन पर नहीं खुलेगा।";

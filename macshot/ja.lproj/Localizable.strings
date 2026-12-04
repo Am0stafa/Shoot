@@ -932,3 +932,4 @@
 "Allow macshot in Login Items so it opens at login." = "ログイン時に開くように、ログイン項目で macshot を許可してください。";
 "Open Login Items" = "ログイン項目を開く";
 "Launch at login failed: %@" = "ログイン時の起動に失敗しました: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot はログイン項目にないため、ログイン時に開きません。";

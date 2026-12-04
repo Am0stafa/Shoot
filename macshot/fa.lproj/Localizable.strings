@@ -936,3 +936,4 @@
 "Allow macshot in Login Items so it opens at login." = "به macshot در موارد ورود اجازه دهید تا هنگام ورود باز شود.";
 "Open Login Items" = "باز کردن موارد ورود";
 "Launch at login failed: %@" = "اجرا هنگام ورود ناموفق بود: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot در موارد ورود نیست، بنابراین هنگام ورود باز نمی‌شود.";

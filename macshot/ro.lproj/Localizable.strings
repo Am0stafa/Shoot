@@ -934,3 +934,4 @@
 "Allow macshot in Login Items so it opens at login." = "Permite macshot în Elemente de autentificare ca să pornească la autentificare.";
 "Open Login Items" = "Deschide Elemente de autentificare";
 "Launch at login failed: %@" = "Pornirea la autentificare a eșuat: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot nu este în Elemente de autentificare, deci nu va porni la autentificare.";

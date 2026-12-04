@@ -932,3 +932,4 @@
 "Allow macshot in Login Items so it opens at login." = "อนุญาต macshot ในรายการเข้าสู่ระบบเพื่อให้เปิดเมื่อเข้าสู่ระบบ";
 "Open Login Items" = "เปิดรายการเข้าสู่ระบบ";
 "Launch at login failed: %@" = "การเปิดเมื่อเข้าสู่ระบบล้มเหลว: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot ไม่อยู่ในรายการเข้าสู่ระบบ จึงจะไม่เปิดเมื่อเข้าสู่ระบบ";

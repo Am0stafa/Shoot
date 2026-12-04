@@ -936,3 +936,4 @@
 "Allow macshot in Login Items so it opens at login." = "Oturum açılışında açılması için macshot'u Giriş Öğeleri'nde etkinleştirin.";
 "Open Login Items" = "Giriş Öğeleri'ni aç";
 "Launch at login failed: %@" = "Oturum açılışında başlatma başarısız: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot Giriş Öğeleri'nde yok, bu yüzden oturum açılışında açılmayacak.";

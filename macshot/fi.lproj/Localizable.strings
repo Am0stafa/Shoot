@@ -930,3 +930,4 @@
 "Allow macshot in Login Items so it opens at login." = "Salli macshot kirjautumiskohteissa, jotta se käynnistyy kirjautuessa.";
 "Open Login Items" = "Avaa kirjautumiskohteet";
 "Launch at login failed: %@" = "Käynnistys kirjautumisen yhteydessä epäonnistui: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot ei ole kirjautumiskohteissa, joten se ei käynnisty kirjautuessa.";

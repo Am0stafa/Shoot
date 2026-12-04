@@ -936,3 +936,4 @@
 "Allow macshot in Login Items so it opens at login." = "Permeteu macshot als ítems d'inici de sessió perquè s'obri en iniciar sessió.";
 "Open Login Items" = "Obrir els ítems d'inici de sessió";
 "Launch at login failed: %@" = "No s'ha pogut canviar l'inici en iniciar sessió: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot no és als ítems d'inici de sessió, així que no s'obrirà en iniciar sessió.";

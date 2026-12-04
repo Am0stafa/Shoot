@@ -62,6 +62,9 @@ enum SettingsPortability {
         "knownToolRawValues", "knownActionTags",
         "suppressMoveToApplications", "useWindowTitleInFilename",
         RelaunchHandoff.pidKey, RelaunchHandoff.dateKey,
+        // The copy of macshot (path + signature) last registered as a login item
+        // (LoginItemPolicy.registeredCopyKey, macOS 13+ only).
+        "launchAtLoginRegisteredCopy",
         // Account PII / history that isn't credential-named but shouldn't leave the machine.
         "gdriveUserEmail",
         "imgbbUploads",   // uploaded image links + delete URLs

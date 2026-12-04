@@ -936,3 +936,4 @@
 "Allow macshot in Login Items so it opens at login." = "Επιτρέψτε το macshot στα Στοιχεία σύνδεσης, ώστε να ανοίγει κατά τη σύνδεση.";
 "Open Login Items" = "Άνοιγμα Στοιχείων σύνδεσης";
 "Launch at login failed: %@" = "Η εκκίνηση κατά τη σύνδεση απέτυχε: %@";
+"macshot isn't in Login Items, so it won't open at login." = "Το macshot δεν βρίσκεται στα Στοιχεία σύνδεσης, οπότε δεν θα ανοίγει κατά τη σύνδεση.";

@@ -932,3 +932,4 @@
 "Allow macshot in Login Items so it opens at login." = "Autorisez macshot dans les éléments d'ouverture pour qu'il s'ouvre au démarrage.";
 "Open Login Items" = "Ouvrir les éléments d'ouverture";
 "Launch at login failed: %@" = "Échec de l'ouverture au démarrage : %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot n'est pas dans les éléments d'ouverture, il ne s'ouvrira donc pas au démarrage.";

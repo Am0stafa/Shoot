@@ -934,3 +934,4 @@
 "Allow macshot in Login Items so it opens at login." = "Povolte macshot v položkách otevíraných po přihlášení, aby se spouštěl při přihlášení.";
 "Open Login Items" = "Otevřít položky otevírané po přihlášení";
 "Launch at login failed: %@" = "Spuštění při přihlášení selhalo: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot není v položkách otevíraných po přihlášení, takže se při přihlášení nespustí.";

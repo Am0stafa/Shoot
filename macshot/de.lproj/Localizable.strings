@@ -934,3 +934,4 @@
 "Allow macshot in Login Items so it opens at login." = "Erlauben Sie macshot unter „Anmeldeobjekte“, damit es bei der Anmeldung startet.";
 "Open Login Items" = "Anmeldeobjekte öffnen";
 "Launch at login failed: %@" = "Start bei Anmeldung fehlgeschlagen: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot ist nicht unter „Anmeldeobjekte“ eingetragen und startet deshalb nicht bei der Anmeldung.";

@@ -934,3 +934,4 @@
 "Allow macshot in Login Items so it opens at login." = "Permite macshot en Ítems de inicio de sesión para que se abra al iniciar sesión.";
 "Open Login Items" = "Abrir Ítems de inicio de sesión";
 "Launch at login failed: %@" = "No se pudo cambiar «Abrir al iniciar sesión»: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot no está en Ítems de inicio de sesión, así que no se abrirá al iniciar sesión.";

@@ -136,6 +136,15 @@ test_verify_bundle() {
   if output=$(verify_bundle "$app" "$id" offline 2>&1); then fail "an offline app with Google OAuth passes"; else pass; fi
   check_contains "Google OAuth in the offline app is reported" "Google OAuth URL type" "$output"
 
+  app="$scratch/oauth-after-nameless/macshot.app"
+  make_app "$app" "$id"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" -c "Add :CFBundleURLTypes:0 dict" \
+    -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$app/Contents/Info.plist"
+  add_url_type "$app" 1 "Google OAuth"
+  resign "$app"
+  if output=$(verify_bundle "$app" "$id" offline 2>&1); then fail "Google OAuth after a nameless URL type passes"; else pass; fi
+  check_contains "every URL type is checked" "Google OAuth URL type" "$output"
+
   app="$scratch/feed/macshot.app"
   make_app "$app" "$id"
   plist_set "$app/Contents/Info.plist" SUFeedURL string "https://example.com/appcast.xml"

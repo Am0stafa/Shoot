@@ -319,7 +319,8 @@ verify_bundle() { # <app> <bundle id> <variant> [architectures]
   done < <(find "$app/Contents" -name '*.xpc' -print0)
   if [[ $variant == offline ]]; then
     index=0
-    while url_name=$(/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:$index:CFBundleURLName" "$plist" 2>/dev/null); do
+    while /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:$index" "$plist" >/dev/null 2>&1; do
+      url_name=$(plist_value "$plist" "CFBundleURLTypes:$index:CFBundleURLName")
       if [[ $url_name == "Google OAuth" ]]; then
         problems+=("the offline app still declares the Google OAuth URL type")
       fi

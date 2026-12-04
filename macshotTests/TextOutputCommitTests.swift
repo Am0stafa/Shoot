@@ -50,7 +50,7 @@ final class TextOutputCommitTests: XCTestCase {
     /// Replace everything in the open box.
     private func retype(_ text: String, in view: OverlayView) throws {
         let textView = try XCTUnwrap(view.textEditView)
-        textView.insertText(text, replacementRange: NSRange(location: 0, length: textView.string.count))
+        textView.insertText(text, replacementRange: NSRange(location: 0, length: (textView.string as NSString).length))
     }
 
     /// A committed label, as if typed and then clicked away from.

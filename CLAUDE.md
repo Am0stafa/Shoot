@@ -112,7 +112,7 @@ macshot/
 │   │   ├── EditorDragHandleView.swift  # Top-bar handle: drag the edited image out as a file, click to copy
 │   │   ├── CenteringClipView.swift     # NSClipView subclass that centers document when smaller than clip
 │   │   ├── VideoEditorWindowController(+Export).swift  # Studio video editor window, actions, exports
-│   │   └── Video/                      # Editor document, playback, planner, exporter, inspector, stage, timeline
+│   │   └── Video/                      # Editor document, playback, planner, exporter (+ resolution menu, result reporting), inspector, stage, timeline
 │   │
 │   ├── Toolbar/
 │   │   ├── ToolbarDefinitions.swift    # ToolbarButtonAction enum, ToolbarButton struct, ToolbarLayout constants

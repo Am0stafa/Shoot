@@ -404,7 +404,7 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 - Logic that is worth testing but buried in a permission-gated class should be extracted rather than left untested — see `ScrollFrameAnalyzer` and `RecordingEngine.cropRect(for:displayBounds:)`.
 - `.github/workflows/tests.yml` (upstream's, Xcode 26) runs the suite plus a Release build of both variants on pushes to `main` and on every PR. The Release build is what catches strict-concurrency errors that Debug builds let through.
 - `.github/workflows/fork-ci.yml` runs only in this fork, on `production-ready` pushes and PRs, weekly and on demand: the suite for both variants on Xcode 27.2 / macOS 27, `scripts/test-build-local.sh`, `scripts/build-local.sh --build-only` for both variants, shellcheck/actionlint, and a pinned-team guard.
-- `scripts/test-build-local.sh` tests `build-local.sh` without a build: it sources the script (which then only defines functions) and stubs xcodebuild, lsappinfo, osascript and lsregister. It never touches LaunchServices, the keychain or a running app. Run it after changing `build-local.sh`.
+- `scripts/test-build-local.sh` tests `build-local.sh` without a build: it sources the script (which then only defines functions) and stubs xcodebuild, lsappinfo, osascript, lsregister and open. Its `test_main_*` tests run `main` itself in a subshell, with test bundle ids and scratch build and install folders, and check the order of building, quitting, installing, LaunchServices and reopening through an event log. It never touches LaunchServices, the keychain or a running app. Run it after changing `build-local.sh`.
 
 ## Build & Run
 

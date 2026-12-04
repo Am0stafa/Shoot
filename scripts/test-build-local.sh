@@ -1,10 +1,11 @@
 #!/bin/bash
 # Tests for scripts/build-local.sh that need no Xcode build. They source the
-# script, which then only defines its functions, and drive those functions
-# against small ad hoc signed bundles in a scratch folder. Everything that
-# would reach outside it is stood in for: xcodebuild, lsappinfo, osascript,
-# lsregister, security, xcode-select and df. The tests never touch
-# LaunchServices, the keychain, a running app or /Applications.
+# script, which then only defines its functions, and drive those functions,
+# and main itself, against small ad hoc signed bundles in a scratch folder.
+# Everything that would reach outside it is stood in for: xcodebuild,
+# lsappinfo, osascript, lsregister, open, security, xcode-select and df. The
+# tests never touch LaunchServices, the keychain, a running app or
+# /Applications.
 #
 #   scripts/test-build-local.sh
 set -euo pipefail
@@ -18,16 +19,25 @@ passed=0
 failed=0
 
 # A stand-in lsregister: -dump prints $scratch/lsdump.txt, anything else is
-# recorded in $scratch/lsregister.calls. The harness never runs the real one.
+# recorded in $scratch/lsregister.calls and in the event log, $scratch/events.
+# The harness never runs the real one.
 MACSHOT_LSREGISTER="$scratch/fake-lsregister"
 cat > "$MACSHOT_LSREGISTER" <<'FAKE'
 #!/bin/bash
 here=$(dirname "$0")
 if [[ $1 == -dump ]]; then cat "$here/lsdump.txt" 2>/dev/null; exit 0; fi
 printf '%s\n' "$*" >> "$here/lsregister.calls"
+printf 'lsregister %s\n' "$*" >> "$here/events"
 if [[ $* == *"/refuse/"* ]]; then exit 1; fi  # an unregistration lsregister refuses
 FAKE
 chmod +x "$MACSHOT_LSREGISTER"
+
+# The stand-ins append what they are asked to do to $scratch/events, so the
+# tests of main can check the order of quitting, installing, registering
+# and opening.
+record_event() { printf '%s\n' "$*" >> "$scratch/events"; }
+lock_state() { if [[ -L $1 ]]; then echo held; else echo free; fi; }
+installed_build() { cat "${installed:-/nonexistent}/Contents/Resources/built" 2>/dev/null || echo none; }
 
 pass() { passed=$((passed + 1)); }
 fail() { failed=$((failed + 1)); printf 'FAIL: %s\n' "$*" >&2; }
@@ -292,11 +302,13 @@ test_keep_dsyms() {
 # Stands in for xcodebuild. -version and -checkFirstLaunchStatus answer from
 # $fake_xcode_version and $fake_first_launch_status (for --setup); a build
 # records its arguments, one per line, and creates the product build_app
-# looks for.
+# looks for: an empty folder, or with $fake_build_makes_app (the tests of
+# main) an app shaped like macshot's that signs and verifies, with dSYMs.
 fake_xcode_version="27.2"
 fake_first_launch_status=0
+fake_build_makes_app=0
 xcodebuild() {
-  local argument previous="" derived_data=""
+  local argument previous="" derived_data="" products
   case ${1:-} in
     -version) printf 'Xcode %s\nBuild version 27B52\n' "$fake_xcode_version"; return 0 ;;
     -checkFirstLaunchStatus) return "$fake_first_launch_status" ;;
@@ -306,7 +318,15 @@ xcodebuild() {
     if [[ $previous == -derivedDataPath ]]; then derived_data=$argument; fi
     previous=$argument
   done
-  mkdir -p "$derived_data/Build/Products/Release/$app_name.app"
+  products="$derived_data/Build/Products/Release"
+  mkdir -p "$products/$app_name.app"
+  if (( fake_build_makes_app )); then
+    make_app "$products/$app_name.app" "$bundle_id"
+    mkdir -p "$products/$app_name.app/Contents/Resources" "$products/$app_name.app.dSYM/Contents" \
+      "$products/macshotOCR.xpc.dSYM/Contents"
+    echo "build $build_number" > "$products/$app_name.app/Contents/Resources/built"
+    record_event "build (build lock: $(lock_state "$derived_data/.build-local.lock"), install lock: $(lock_state "$(install_lock)"))"
+  fi
 }
 
 has_argument() { grep -qxF -- "$1" "$scratch/xcodebuild.args"; }
@@ -525,6 +545,7 @@ osascript() {
     echo "execution error: Not authorized to send Apple events to macshot. (-1743)" >&2
     return 1
   fi
+  record_event "quit requested (installed: $(installed_build))"
   touch "$scratch/quit-requested"
 }
 
@@ -895,6 +916,186 @@ test_setup_checklist() {
   output=$(setup_checklist 0)
   check_contains "says when it wasn't opened" "(not opened: --no-open)" "$output"
 }
+
+# ── main, end to end ──────────────────────────────────────────────────────────
+# Runs the whole script with the stand-ins above, in a subshell, with test
+# bundle ids, scratch build and install folders and an app built by the
+# xcodebuild stand-in. $main_tty says whether there is a terminal and
+# $main_answers is what is typed at it. The subshell turns set -e back on:
+# collecting its status would switch it off there, and main relies on it to
+# stop at the first failure.
+main_tty=0
+main_answers=""
+
+open() { record_event "open $* (installed: $(installed_build), install lock: $(lock_state "$(install_lock)"))"; }
+
+run_main() { # <arguments>: sets main_status; the output is in $scratch/main.out
+  set +e
+  (
+    set -e
+    configure_variant() {
+      if [[ $variant == offline ]]; then
+        bundle_id=com.example.main-test.offline app_name="macshot Offline" derived="$scratch/main/build-offline"
+      else
+        bundle_id=com.example.main-test app_name=macshot derived="$scratch/main/build"
+      fi
+    }
+    target_archs() { lipo -archs /usr/bin/true; }  # what the stand-in app's executable is built for
+    is_interactive() { (( main_tty )); }
+    fake_build_makes_app=1
+    export TMPDIR="$scratch/main/tmp"
+    MACSHOT_SIGN_IDENTITY=- MACSHOT_INSTALL_DIR="$scratch/main/Applications" main "$@"
+  ) > "$scratch/main.out" 2>&1 <<<"$main_answers"
+  main_status=$?
+  set -e
+}
+
+# An older build is installed, and LaunchServices knows it and a stale
+# DerivedData build.
+prepare_main() {
+  rm -rf "$scratch/main" "$scratch/xcodebuild.args"
+  mkdir -p "$scratch/main/tmp" "$scratch/main/Applications/macshot.app/Contents/Resources"
+  echo old > "$scratch/main/Applications/macshot.app/Contents/Resources/built"
+  : > "$scratch/events"
+  : > "$scratch/lsregister.calls"
+  main_tty=0
+  main_answers=""
+  {
+    dump_record "$(physical_path "$scratch/main/Applications")/macshot.app" com.example.main-test
+    dump_record "$HOME/Library/Developer/Xcode/DerivedData/macshot-main/Build/Products/Debug/macshot.app" com.example.main-test
+  } > "$scratch/lsdump.txt"
+}
+
+event_line() { awk -v p="$1" 'index($0, p) == 1 { print NR; exit }' "$scratch/events"; }
+event_at() { if [[ -n $1 ]]; then sed -n "${1}p" "$scratch/events"; fi; }
+main_output() { cat "$scratch/main.out"; }
+
+test_main_reinstalls_and_reopens() {
+  local installed_path built quit register opening marker
+  prepare_main
+  fake_app_state 0
+  run_main --quit
+  check_equal "main --quit succeeds: $(tail -3 "$scratch/main.out")" 0 "$main_status"
+  installed_path="$(physical_path "$scratch/main/Applications")/macshot.app"
+  built=$(event_line "build ")
+  quit=$(event_line "quit requested")
+  register=$(event_line "lsregister -f ")
+  opening=$(event_line "open ")
+  check_equal "it builds holding the build lock, before taking the install lock" \
+    "build (build lock: held, install lock: free)" "$(event_at "$built")"
+  check_equal "the running copy is asked to quit before anything is installed" \
+    "quit requested (installed: old)" "$(event_at "$quit")"
+  check "and only after the build" test "${quit:-0}" -gt "${built:-0}"
+  check "the build product is unregistered" \
+    grep -qxF -- "lsregister -u $(physical_path "$scratch/main/build/Build/Products/Release/macshot.app")" "$scratch/events"
+  check "a stale DerivedData build is unregistered" \
+    grep -qF -- "lsregister -u $HOME/Library/Developer/Xcode/DerivedData/macshot-main/" "$scratch/events"
+  check_equal "the installed app is registered again" "lsregister -f $installed_path" "$(event_at "$register")"
+  check "after the quit" test "${register:-0}" -gt "${quit:-0}"
+  check "it opens after LaunchServices registers it" test "${opening:-0}" -gt "${register:-0}"
+  check_equal "opening is the last step" "$(grep -c . "$scratch/events")" "${opening:-none}"
+  check_contains "it opens the new build" "open $scratch/main/Applications/macshot.app (installed: build " "$(event_at "$opening")"
+  check_contains "while holding the install lock" "install lock: held)" "$(event_at "$opening")"
+  check_contains "says what it installed" "Installed $scratch/main/Applications/macshot.app" "$(main_output)"
+  check_equal "no lock is left behind" "" "$(find "$scratch/main" -name '*.lock*')"
+  marker=$(cat "$scratch/main/build/dSYMs/.installed" 2>/dev/null || true)
+  check "the installed build's dSYMs are marked" test -n "$marker" -a -d "$scratch/main/build/dSYMs/$marker/macshot.app.dSYM"
+}
+
+test_main_no_open() {
+  prepare_main
+  fake_app_state 0
+  run_main --quit --no-open
+  check_equal "main --quit --no-open succeeds: $(tail -3 "$scratch/main.out")" 0 "$main_status"
+  check_equal "--no-open opens nothing" "" "$(event_line "open ")"
+  check_contains "and says the app was quit" "macshot was quit and not reopened (--no-open)." "$(main_output)"
+  check_contains "the new build is installed" "build " "$(cat "$scratch/main/Applications/macshot.app/Contents/Resources/built")"
+}
+
+test_main_stops_before_building_without_consent() {
+  prepare_main
+  fake_app_state never
+  run_main
+  check "without a terminal or --quit, main fails" test "$main_status" -ne 0
+  check_equal "before building" "" "$(event_line "build ")"
+  check "xcodebuild never runs" test ! -e "$scratch/xcodebuild.args"
+  check_contains "points at --quit" "--quit" "$(main_output)"
+  check_equal "quits nothing" 0 "$(calls_to_osascript)"
+  check_equal "the installed build stays" old "$(cat "$scratch/main/Applications/macshot.app/Contents/Resources/built")"
+  check_equal "and leaves no lock behind" "" "$(find "$scratch/main" -name '*.lock*')"
+}
+
+test_main_with_a_window_open() {
+  prepare_main
+  fake_app_state never
+  fake_open_window
+  run_main --quit
+  check "--quit without a terminal and a window open fails" test "$main_status" -ne 0
+  check_equal "before building" "" "$(event_line "build ")"
+  check_contains "says --quit doesn't cover the window" "--quit doesn't cover them" "$(main_output)"
+
+  prepare_main
+  fake_app_state 0
+  fake_open_window
+  main_tty=1
+  main_answers=$'y\ny'
+  run_main
+  check_equal "on a terminal, a yes before the build and again before quitting installs: $(tail -3 "$scratch/main.out")" \
+    0 "$main_status"
+  check_contains "before the build it says it will ask again" "you'll be asked again just before it quits" "$(main_output)"
+  check_contains "and does" "Quit it anyway? [y/N]" "$(main_output)"
+  check "the quit comes after the build" test "$(event_line "quit requested")" -gt "$(event_line "build ")"
+  check_contains "the new build opens" "(installed: build " "$(event_at "$(event_line "open ")")"
+}
+
+test_main_build_only() {
+  prepare_main
+  fake_app_state never  # running, never asked about: nothing is installed
+  run_main --build-only
+  check_equal "--build-only succeeds: $(tail -3 "$scratch/main.out")" 0 "$main_status"
+  check_equal "builds" "build (build lock: held, install lock: free)" "$(event_at "$(event_line "build ")")"
+  check_equal "never asks the running copy to quit" 0 "$(calls_to_osascript)"
+  check_equal "installs nothing" old "$(cat "$scratch/main/Applications/macshot.app/Contents/Resources/built")"
+  check_contains "says where the build is" "Built $scratch/main/build/Build/Products/Release/macshot.app" "$(main_output)"
+  check_equal "registers nothing" "" "$(cat "$scratch/lsregister.calls")"
+
+  prepare_main
+  fake_app_state stopped
+  run_main --offline --build-only
+  check_equal "an offline build verifies: $(tail -3 "$scratch/main.out")" 0 "$main_status"
+  check_contains "as macshot Offline" "Built $scratch/main/build-offline/Build/Products/Release/macshot Offline.app" "$(main_output)"
+}
+
+test_main_uninstall() {
+  local installed_path
+  prepare_main
+  fake_app_state stopped
+  installed_path="$(physical_path "$scratch/main/Applications")/macshot.app"
+  run_main --uninstall
+  check_equal "--uninstall succeeds: $(tail -3 "$scratch/main.out")" 0 "$main_status"
+  check "removes the installed app" test ! -e "$scratch/main/Applications/macshot.app"
+  check "unregisters it" grep -qxF -- "lsregister -u $installed_path" "$scratch/events"
+  check_equal "builds nothing" "" "$(event_line "build ")"
+  check_equal "registers nothing" "" "$(event_line "lsregister -f ")"
+  check_equal "opens nothing" "" "$(event_line "open ")"
+}
+
+test_main_setup() {
+  local output
+  prepare_main
+  reset_setup_fakes
+  fake_app_state stopped
+  run_main --setup
+  output=$(main_output)
+  check_equal "--setup succeeds: $(tail -3 "$scratch/main.out")" 0 "$main_status"
+  check_contains "checks Xcode first" "ready to build" "$output"
+  check_contains "keeps an explicit identity" "Signing with MACSHOT_SIGN_IDENTITY (-)" "$output"
+  check_equal "creates no identity" "" "$(cat "$scratch/identity.calls")"
+  check_contains "opens the app" "open $scratch/main/Applications/macshot.app" "$(cat "$scratch/events")"
+  check_contains "and ends with what to do next" "installed in $scratch/main/Applications and running" \
+    "$(tail -12 "$scratch/main.out")"
+}
+
 # ── Runner ────────────────────────────────────────────────────────────────────
 for test_function in $(declare -F | awk '$3 ~ /^test_/ { print $3 }'); do
   "$test_function"

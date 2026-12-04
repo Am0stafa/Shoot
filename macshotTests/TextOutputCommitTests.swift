@@ -63,6 +63,17 @@ final class TextOutputCommitTests: XCTestCase {
         view.annotations.filter { $0.tool == .text }.compactMap(\.text)
     }
 
+    /// An arrow added as one undo step, as if just drawn.
+    @discardableResult
+    private func addArrow(to view: OverlayView) -> Annotation {
+        let arrow = Annotation(tool: .arrow, startPoint: NSPoint(x: 40, y: 40), endPoint: NSPoint(x: 90, y: 90),
+                               color: .red, strokeWidth: 3)
+        view.annotations.append(arrow)
+        view.undoStack.append(.added(arrow))
+        view.redoStack.removeAll()
+        return arrow
+    }
+
     // MARK: - Every output includes the text being typed
 
     func testEveryToolbarOutputIncludesTextStillBeingTyped() throws {
@@ -238,6 +249,50 @@ final class TextOutputCommitTests: XCTestCase {
             XCTAssertNil(view.textEditView)
             XCTAssertTrue(view.annotations.first === original, "undo must not skip a label that was lifted out")
             XCTAssertEqual(texts(view), ["Before"], "undo while relabelling undoes the relabel")
+        }
+    }
+
+    // A new label's box is in neither the annotations nor the undo history,
+    // so toolbar Undo/Redo work on the steps before it and leave it open.
+
+    func testToolbarRedoWhileTypingANewLabelRedoesTheStepBeforeIt() throws {
+        try withDefaults(settings) {
+            let delegate = OutputProbeDelegate()
+            let view = makeOverlay(delegate)
+            let arrow = addArrow(to: view)
+            view.handleToolbarAction(.undo)
+            XCTAssertTrue(view.annotations.isEmpty)
+
+            try typeText("Note", at: NSPoint(x: 120, y: 160), in: view)
+            view.handleToolbarAction(.redo)
+
+            XCTAssertTrue(view.annotations.first === arrow, "redo brings back the arrow undone before typing")
+            XCTAssertEqual(view.textEditView?.string, "Note", "the box stays open with its text")
+            XCTAssertTrue(view.redoStack.isEmpty)
+            XCTAssertNotNil(view.commitTextFieldIfNeeded())
+            XCTAssertEqual(texts(view), ["Note"])
+            XCTAssertEqual(view.annotations.count, 2)
+        }
+    }
+
+    func testToolbarUndoWhileTypingANewLabelUndoesTheStepBeforeIt() throws {
+        try withDefaults(settings) {
+            let delegate = OutputProbeDelegate()
+            let view = makeOverlay(delegate)
+            let arrow = addArrow(to: view)
+
+            try typeText("Note", at: NSPoint(x: 120, y: 160), in: view)
+            view.handleToolbarAction(.undo)
+
+            XCTAssertTrue(view.annotations.isEmpty, "undo removes the arrow, not the text being typed")
+            XCTAssertEqual(view.textEditView?.string, "Note", "the box stays open with its text")
+            if case .added(let undone)? = view.redoStack.last {
+                XCTAssertTrue(undone === arrow)
+            } else {
+                XCTFail("the arrow is what can be redone")
+            }
+            XCTAssertNotNil(view.commitTextFieldIfNeeded())
+            XCTAssertEqual(texts(view), ["Note"], "the typed text is still committed")
         }
     }
 

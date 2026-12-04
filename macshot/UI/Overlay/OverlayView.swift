@@ -8859,8 +8859,10 @@ class OverlayView: NSView {
                 self.isToolbarMoveDragActive = false
             }
         case .undo:
+            commitReEditBeforeReplayingHistory()
             undo()
         case .redo:
+            commitReEditBeforeReplayingHistory()
             redo()
         case .copy:
             overlayDelegate?.overlayViewDidConfirm()
@@ -9491,18 +9493,26 @@ class OverlayView: NSView {
         rebuildToolbarLayout()
     }
 
-    /// Actions that render the canvas, hand it somewhere else, or replay the
-    /// annotation list (undo/redo would skip a label lifted out for
-    /// re-editing, then commit would put it back out of step).
+    /// Actions that render the canvas or hand it somewhere else.
     private static func actionNeedsCommittedText(_ action: ToolbarButtonAction) -> Bool {
         switch action {
         case .copy, .save, .upload, .share, .pin, .ocr, .autoRedact, .removeBackground,
-             .invertColors, .translate, .detach, .scrollCapture, .addCapture, .record, .startRecord,
-             .undo, .redo:
+             .invertColors, .translate, .detach, .scrollCapture, .addCapture, .record, .startRecord:
             return true
         default:
             return false
         }
+    }
+
+    /// Toolbar Undo/Redo replay the annotation list. A label lifted out for
+    /// re-editing is missing from it: undo would skip it, and the commit
+    /// would later put it back out of step with the stacks. So a re-edit is
+    /// finished first, and undo then reverts it. A new label's box is in
+    /// neither the list nor the stacks, so it stays open while the step
+    /// before it is undone or redone; committing it would clear the redo
+    /// history and make Undo remove the text just typed.
+    private func commitReEditBeforeReplayingHistory() {
+        if textEditor.isReEditing { commitTextFieldIfNeeded() }
     }
 
     /// Turn the open text box into a label. Returns the label it committed

@@ -61,6 +61,10 @@ class TextEditingController {
     /// Where `editingAnnotation` sat in the canvas's list, so it goes back at
     /// the same depth instead of jumping above everything drawn after it.
     private(set) var editingAnnotationIndex: Int?
+    /// The open box holds an existing label, which is off the canvas until
+    /// the box closes. A new label's box is in neither the annotations nor
+    /// the undo history yet.
+    var isReEditing: Bool { isEditing && editingAnnotation != nil }
 
     /// Lift an existing text annotation off the canvas for editing, with its
     /// formatting loaded. Every way into a re-edit (double-click, the

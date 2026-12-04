@@ -125,10 +125,19 @@ final class PixelExactOutputTests: XCTestCase {
         }
     }
 
-    /// Inverting a 300 dpi file in the editor used to replace it, for good,
-    /// with AppKit's smaller screen-matched copy.
-    func testInvertKeepsEveryPixelOfAHighDpiFile() throws {
-        let editor = makeEditor(showing: try highDpiFile(pixels: 404, height: 60))
+    /// A 404x60-pixel checkerboard at 300 dpi (96.96x14.4 pt), held the way
+    /// the editor holds its image after any change such as a flip: a CGImage
+    /// at a point size that is neither 1x nor 2x. AppKit's screen-matched
+    /// copy of this kind of image is about half its size. (A file just
+    /// opened is a bitmap rep, which AppKit hands back whole.)
+    private func highDpiEditedImage() -> NSImage {
+        NSImage(cgImage: Checkerboard.cgImage(width: 404, height: 60), size: NSSize(width: 96.96, height: 14.4))
+    }
+
+    /// Inverting such an image in the editor used to replace it, for good,
+    /// with AppKit's smaller copy.
+    func testInvertKeepsEveryPixelOfAHighDpiImage() throws {
+        let editor = makeEditor(showing: highDpiEditedImage())
         editor.handleToolbarAction(.invertColors)
         let grid = try PixelGrid(try XCTUnwrap(editor.screenshotImage))
         XCTAssertEqual(grid.width, 404)
@@ -332,11 +341,11 @@ final class PixelExactOutputTests: XCTestCase {
         }
     }
 
-    /// Cropping a 300 dpi file used to keep AppKit's smaller screen-matched
+    /// Cropping a 300 dpi image used to keep AppKit's smaller screen-matched
     /// copy of it, for good.
-    func testACropKeepsEveryPixelOfAHighDpiFile() throws {
+    func testACropKeepsEveryPixelOfAHighDpiImage() throws {
         try withDefaults(cropSettings) {
-            let editor = makeEditor(showing: try highDpiFile(pixels: 404, height: 60))  // 96.96 x 14.4 pt
+            let editor = makeEditor(showing: highDpiEditedImage())
             dragCrop(in: editor, from: NSPoint(x: 10, y: 2), to: NSPoint(x: 50, y: 12))
             let image = try XCTUnwrap(editor.screenshotImage)
             let grid = try PixelGrid(image)

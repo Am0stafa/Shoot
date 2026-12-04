@@ -3,9 +3,9 @@ import Foundation
 /// Plans cuts that remove dead air and hesitations ("um", "uh") from a
 /// recording, using the on-device transcript's word timings, and keeps every
 /// moment where something happens on screen: silence in a screen demo often
-/// means the presenter is moving the pointer, clicking or typing. Pure and
-/// deterministic: the editor applies the result as automatic cuts, which a
-/// second run replaces and Undo reverts.
+/// means the presenter is moving the pointer, clicking, typing or waiting for
+/// a result. Pure and deterministic: the editor applies the result as
+/// automatic cuts, which a second run replaces and Undo reverts.
 nonisolated enum PauseTrimmer {
     /// English hesitations, matched after lowercasing and trimming punctuation.
     static let englishFillers: Set<String> = [
@@ -15,7 +15,10 @@ nonisolated enum PauseTrimmer {
     /// Hesitations per transcription language (ISO 639 code). Each list holds
     /// only sounds that are not words in that language: English "er" is "he"
     /// in German and "is" in Danish, and "um" is "a" in Portuguese, so the
-    /// English list applies to English transcripts alone.
+    /// English list applies to English transcripts alone. Hums that are also
+    /// the everyday informal "yes" (Chinese 嗯, Korean 어, Vietnamese ừ/ờ,
+    /// Thai อืม, Tamil உம்) stay out as well: cutting them would drop the
+    /// speaker's agreement.
     static let fillersByLanguage: [String: Set<String>] = [
         "en": englishFillers,
         "ar": ["إمم", "اممم", "ممم"],
@@ -38,7 +41,7 @@ nonisolated enum PauseTrimmer {
         "id": ["eh", "ehm", "hmm"],
         "it": ["ehm", "eh", "mmm", "hmm"],
         "ja": ["えー", "えーと", "えっと", "えーっと", "あー", "うーん"],
-        "ko": ["음", "으음", "어"],
+        "ko": ["음", "으음"],
         "ms": ["err", "erm", "emm", "hmm"],
         "nb": ["eh", "øh", "ehm", "hmm"],
         "nl": ["eh", "ehm", "uh", "uhm", "hmm"],
@@ -49,12 +52,12 @@ nonisolated enum PauseTrimmer {
         "sk": ["ehm", "eee", "hmm", "mmm"],
         "sr": ["ммм", "хм", "ехм", "mmm", "hm", "ehm"],
         "sv": ["öh", "öhm", "eh", "hmm"],
-        "ta": ["உம்", "ம்ம்"],
-        "th": ["เอ่อ", "อืม", "อ่า"],
+        "ta": ["ம்ம்"],
+        "th": ["เอ่อ", "อ่า"],
         "tr": ["ııı", "ıı", "eee", "hımm", "hmm"],
         "uk": ["е", "е-е", "ее", "ем", "ммм", "хм"],
-        "vi": ["ờ", "ừm", "ờm"],
-        "zh": ["嗯", "呃"],
+        "vi": ["ờm"],
+        "zh": ["呃"],
     ]
 
     /// Hums that are no word in any language, for transcripts in a language

@@ -75,9 +75,27 @@ final class PauseTrimmerTests: XCTestCase {
         XCTAssertTrue(PauseTrimmer.isFiller("Äh,", fillers: PauseTrimmer.fillers(forLanguage: "de-DE")))
         XCTAssertTrue(PauseTrimmer.isFiller("euh…", fillers: PauseTrimmer.fillers(forLanguage: "fr-CA")))
         XCTAssertTrue(PauseTrimmer.isFiller("э-э", fillers: PauseTrimmer.fillers(forLanguage: "ru")))
-        XCTAssertTrue(PauseTrimmer.isFiller("嗯，", fillers: PauseTrimmer.fillers(forLanguage: "zh-Hans_CN")))
+        XCTAssertTrue(PauseTrimmer.isFiller("呃，", fillers: PauseTrimmer.fillers(forLanguage: "zh-Hans_CN")))
         XCTAssertTrue(PauseTrimmer.isFiller("eh", fillers: PauseTrimmer.fillers(forLanguage: "no")), "Norwegian alias")
         XCTAssertTrue(PauseTrimmer.isFiller("hmm", fillers: PauseTrimmer.fillers(forLanguage: "xx")), "neutral hums")
+    }
+
+    func testTheInformalYesIsNeverAHesitation() {
+        // 嗯 / 어 / ừ, ờ / อืม / உம் are how people say "yeah" in Chinese, Korean,
+        // Vietnamese, Thai and Tamil: "嗯，我们点这里" must keep its agreement.
+        let yes = [("zh-Hans", "嗯，"), ("zh-Hant", "嗯"), ("ko-KR", "어"), ("vi-VN", "ừm"), ("vi", "ờ,"),
+                   ("th-TH", "อืม"), ("ta-IN", "உம்")]
+        for (language, word) in yes {
+            XCTAssertFalse(PauseTrimmer.isFiller(word, fillers: PauseTrimmer.fillers(forLanguage: language)),
+                           "\(word) in \(language)")
+        }
+        // Their pure hesitations still go.
+        XCTAssertTrue(PauseTrimmer.isFiller("음", fillers: PauseTrimmer.fillers(forLanguage: "ko")))
+        XCTAssertTrue(PauseTrimmer.isFiller("ờm", fillers: PauseTrimmer.fillers(forLanguage: "vi")))
+        XCTAssertTrue(PauseTrimmer.isFiller("เอ่อ", fillers: PauseTrimmer.fillers(forLanguage: "th")))
+        let words = [w("嗯", 0, 0.2), w("我们", 0.5, 0.8), w("点", 0.85, 1.0), w("这里", 1.05, 1.4)]
+        XCTAssertTrue(PauseTrimmer.cutRanges(words: words, trimStart: 0, trimEnd: 1.4,
+                                             fillers: PauseTrimmer.fillers(forLanguage: "zh-Hans")).isEmpty)
     }
 
     func testThePortugueseArticleIsNeverCutAsAHesitation() {

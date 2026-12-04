@@ -218,21 +218,20 @@ class ScreenCaptureManager {
         onCapture: ((ScreenCapture) -> Void)? = nil
     ) async -> ScreenCaptureBatch? {
         let showsCursor = UserDefaults.standard.bool(forKey: "captureCursor")
-        // A display the rect path already captured proves the grant, so later
-        // failures in this attempt are not read as a missing permission.
-        var capturedAny = false
+        // The rect path gives up without a refusal only after capturing a
+        // display (perhaps under-painted) or after failures while the
+        // preflight said yes, so below only an explicit refusal counts then.
+        var grantSeen = false
         if #available(macOS 26.0, *) {
             if let batch = await captureAllScreensImmediatelySCKRect(
                 showsCursor: showsCursor,
                 priorityScreen: priorityScreen,
                 timing: timing,
-                onCapture: { capture in
-                    capturedAny = true
-                    onCapture?(capture)
-                }
+                onCapture: onCapture
             ) {
                 return batch
             }
+            grantSeen = true
         }
 
         timing?("SCK immediate: shareable content begin")
@@ -242,7 +241,7 @@ class ScreenCaptureManager {
                 false, onScreenWindowsOnly: true)
         } catch {
             timing?("SCK immediate: shareable content failed — fallback")
-            let preflight = capturedAny || CGPreflightScreenCaptureAccess()
+            let preflight = grantSeen || CGPreflightScreenCaptureAccess()
             if ScreenRecordingPermission.classify(error: error, preflight: preflight) == .permissionDenied {
                 ScreenRecordingPermission.shared.noteDenied()
                 timing?("SCK immediate: screen recording permission denied")
@@ -313,7 +312,7 @@ class ScreenCaptureManager {
         }
 
         if !result.failures.isEmpty {
-            let preflight = capturedAny || !result.captures.isEmpty || CGPreflightScreenCaptureAccess()
+            let preflight = grantSeen || !result.captures.isEmpty || CGPreflightScreenCaptureAccess()
             if result.failures.contains(where: {
                 ScreenRecordingPermission.classify(error: $0, preflight: preflight) == .permissionDenied
             }) {

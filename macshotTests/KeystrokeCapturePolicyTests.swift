@@ -182,3 +182,95 @@ final class KeystrokeCapturePolicyTests: XCTestCase {
         XCTAssertTrue(KeystrokeTimeline.labels(from: recording.keys, shortcutsOnly: false).isEmpty)
     }
 }
+
+/// The keystroke overlay's event tap, from a real key-down event to what the
+/// take records and what the live pill shows. Synthesized events need no
+/// Input Monitoring permission.
+final class KeystrokeTapEventTests: XCTestCase {
+    private typealias RecordedKey = KeystrokeCapturePolicy.RecordedKey
+
+    /// A key-down event as the tap receives it: the key, the modifiers held
+    /// and the text the keyboard layout typed.
+    private func keyDown(_ keyCode: Int, _ flags: CGEventFlags = [], typing text: String? = nil,
+                         autorepeat: Bool = false) throws -> CGEvent {
+        let event = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(keyCode), keyDown: true))
+        event.flags = flags
+        if let text {
+            let units = Array(text.utf16)
+            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+        }
+        if autorepeat { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
+        return event
+    }
+
+    private func press(_ event: CGEvent, _ mode: CursorTelemetry.KeystrokeMode,
+                       pillShowsAll: Bool) -> (recorded: RecordedKey?, pill: String?) {
+        KeystrokeOverlay.press(from: event, mode: mode, pillShowsAll: pillShowsAll)
+    }
+
+    func testShortcutsOnlyRecordsTypingAsTimingOnlyAndShowsNoPill() throws {
+        for (code, flags, text) in [(kVK_ANSI_H, CGEventFlags(), "h"), (kVK_ANSI_A, .maskShift, "A"),
+                                    (kVK_ANSI_2, CGEventFlags(), "2")] {
+            let result = press(try keyDown(code, flags, typing: text), .shortcutsOnly, pillShowsAll: false)
+            XCTAssertEqual(result.recorded, .timingOnly, "\(text) kept more than its timing")
+            XCTAssertNil(result.pill, "\(text) shown as a shortcut")
+        }
+    }
+
+    func testShortcutsAreRecordedAndShown() throws {
+        let save = press(try keyDown(kVK_ANSI_S, .maskCommand, typing: "s"), .shortcutsOnly, pillShowsAll: false)
+        XCTAssertEqual(save.recorded, RecordedKey(keyCode: UInt16(kVK_ANSI_S), modifiers: KeystrokeTimeline.commandMask,
+                                                  characters: "s"))
+        XCTAssertEqual(save.pill, "⌘ S")
+        let screenshot = press(try keyDown(kVK_ANSI_4, [.maskCommand, .maskShift], typing: "$"), .shortcutsOnly,
+                               pillShowsAll: false)
+        XCTAssertEqual(screenshot.recorded?.characters, "$")
+        XCTAssertEqual(screenshot.recorded?.modifiers, KeystrokeTimeline.commandMask | KeystrokeTimeline.shiftMask)
+        XCTAssertEqual(screenshot.pill, "⇧ ⌘ $")
+    }
+
+    func testSpecialKeysAreRecordedButShownOnlyWithAllKeystrokes() throws {
+        let enter = try keyDown(kVK_Return, typing: "\r")
+        let quiet = press(enter, .shortcutsOnly, pillShowsAll: false)
+        XCTAssertEqual(quiet.recorded, RecordedKey(keyCode: UInt16(kVK_Return), modifiers: 0, characters: "↩"))
+        XCTAssertNil(quiet.pill)
+        XCTAssertEqual(press(enter, .shortcutsOnly, pillShowsAll: true).pill, "↩")
+    }
+
+    func testAllKeystrokesRecordsTheTypedText() throws {
+        let result = press(try keyDown(kVK_ANSI_A, .maskShift, typing: "A"), .allKeystrokes, pillShowsAll: true)
+        XCTAssertEqual(result.recorded, RecordedKey(keyCode: UInt16(kVK_ANSI_A), modifiers: KeystrokeTimeline.shiftMask,
+                                                    characters: "A"))
+        XCTAssertEqual(result.pill, "⇧ A")
+        let space = press(try keyDown(kVK_Space, typing: " "), .allKeystrokes, pillShowsAll: true)
+        XCTAssertEqual(space.recorded?.characters, "Space")
+        XCTAssertEqual(space.pill, "Space")
+    }
+
+    func testTheTakesModeNotThePillSettingDecidesWhatIsRecorded() throws {
+        let typed = try keyDown(kVK_ANSI_H, typing: "h")
+        // All Keystrokes switched on after a Shortcuts Only take started.
+        let shown = press(typed, .shortcutsOnly, pillShowsAll: true)
+        XCTAssertEqual(shown.recorded, .timingOnly)
+        XCTAssertEqual(shown.pill, "H")
+        // And the other way around.
+        let hidden = press(typed, .allKeystrokes, pillShowsAll: false)
+        XCTAssertEqual(hidden.recorded, RecordedKey(keyCode: UInt16(kVK_ANSI_H), modifiers: 0, characters: "h"))
+        XCTAssertNil(hidden.pill)
+    }
+
+    func testAutorepeatLeavesNothing() throws {
+        let held = try keyDown(kVK_ANSI_S, .maskCommand, typing: "s", autorepeat: true)
+        for mode in [CursorTelemetry.KeystrokeMode.shortcutsOnly, .allKeystrokes] {
+            let result = press(held, mode, pillShowsAll: true)
+            XCTAssertNil(result.recorded)
+            XCTAssertNil(result.pill)
+        }
+    }
+
+    func testBareModifierKeysAreNeverRecorded() throws {
+        let result = press(try keyDown(kVK_Shift, .maskShift), .allKeystrokes, pillShowsAll: true)
+        XCTAssertNil(result.recorded)
+        XCTAssertEqual(result.pill, "⇧")
+    }
+}

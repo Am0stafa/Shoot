@@ -7,6 +7,12 @@ import Cocoa
 /// Escape reaches the countdown through `EscapeKeyListener`.
 final class CountdownPanel: NSPanel, CountdownDisplay {
 
+    /// A click this soon after the countdown appears was aimed at what was
+    /// under it a moment ago. A take's countdown is centered on the recorded
+    /// area, so on a small area Start Recording sits right under it, and the
+    /// second press of a double-click on Start would call the take off.
+    static var doubleClickGrace: TimeInterval { min(NSEvent.doubleClickInterval, 1) }
+
     private let content: CountdownContentView
 
     var onClick: (() -> Void)? {
@@ -52,8 +58,15 @@ final class CountdownPanel: NSPanel, CountdownDisplay {
     }
 
     func show(remaining: Int) {
-        update(remaining: remaining)
+        prepareToShow(remaining: remaining, at: ProcessInfo.processInfo.systemUptime)
         orderFrontRegardless()
+    }
+
+    /// Everything `show` does short of putting the panel on screen. `time`
+    /// is when it appears, on the clock of `NSEvent.timestamp`.
+    func prepareToShow(remaining: Int, at time: TimeInterval) {
+        update(remaining: remaining)
+        content.ignoresClicksUntil = time + Self.doubleClickGrace
     }
 
     func update(remaining: Int) {
@@ -65,12 +78,16 @@ final class CountdownPanel: NSPanel, CountdownDisplay {
 /// The disc on top, the hint centered below it.
 final class CountdownContentView: NSView {
 
-    /// `CountdownView` draws its disc inset 10 pt in a square this size.
+    /// `CountdownView` draws its disc inset `discInset` in a square this size.
     private static let discSide: CGFloat = 140
+    private static let discInset: CGFloat = 10
 
     let countdown: CountdownView
     let caption: CountdownCaptionView
     var onClick: (() -> Void)?
+    /// Presses before this time (`NSEvent.timestamp`) are ignored: see
+    /// `CountdownPanel.doubleClickGrace`.
+    var ignoresClicksUntil: TimeInterval = 0
 
     init(caption text: String) {
         caption = CountdownCaptionView(text: text)
@@ -90,9 +107,18 @@ final class CountdownContentView: NSView {
         nil
     }
 
-    // Clicks land here, not in the subviews.
+    /// Whether a click at `point` (in this view) lands on what is drawn: the
+    /// disc or the hint pill, not the clear space around them.
+    func isClickTarget(_ point: NSPoint) -> Bool {
+        let disc = countdown.frame.insetBy(dx: Self.discInset, dy: Self.discInset)
+        if NSBezierPath(ovalIn: disc).contains(point) { return true }
+        let pill = caption.frame
+        return NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).contains(point)
+    }
+
+    // Clicks land here, not in the subviews, and only on the disc or the hint.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        frame.contains(point) ? self : nil
+        isClickTarget(convert(point, from: superview)) ? self : nil
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { onClick != nil }
@@ -102,6 +128,9 @@ final class CountdownContentView: NSView {
             super.mouseDown(with: event)
             return
         }
+        // The rest of a double-click, or a press right after the countdown
+        // appeared, belongs to what was under it a moment ago.
+        guard event.clickCount <= 1, event.timestamp >= ignoresClicksUntil else { return }
         // Once the event is handled: calling the countdown off closes and
         // releases this panel, which must not happen inside its own event.
         DispatchQueue.main.async { onClick() }

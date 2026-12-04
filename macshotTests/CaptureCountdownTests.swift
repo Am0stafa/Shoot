@@ -255,14 +255,21 @@ final class CaptureCountdownTests: XCTestCase {
 @MainActor
 final class CountdownPanelTests: XCTestCase {
 
-    private func click(_ panel: CountdownPanel) {
+    private func click(_ panel: CountdownPanel, clickCount: Int = 1,
+                       at timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard let event = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 10, y: 10),
-                                             modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             modifierFlags: [], timestamp: timestamp,
                                              windowNumber: 0, context: nil, eventNumber: 0,
-                                             clickCount: 1, pressure: 1) else {
+                                             clickCount: clickCount, pressure: 1) else {
             return XCTFail("could not synthesize a click")
         }
         panel.contentView?.mouseDown(with: event)
+    }
+
+    private func drainMainQueue() {
+        let drained = expectation(description: "main queue drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 10)
     }
 
     /// Showing the countdown must leave the app being captured active.
@@ -292,13 +299,59 @@ final class CountdownPanelTests: XCTestCase {
                        "the first click must call the countdown off, not just focus the panel")
         click(panel)
         XCTAssertEqual(clicks, 0, "it acts after the click is handled: acting closes and releases the panel")
-        let handled = expectation(description: "the click's turn of the main queue")
-        DispatchQueue.main.async { handled.fulfill() }
-        wait(for: [handled], timeout: 10)
+        drainMainQueue()
         XCTAssertEqual(clicks, 1)
 
         panel.onClick = nil
         XCTAssertTrue(panel.ignoresMouseEvents)
+    }
+
+    /// A take's countdown is centered on the recorded area, so on a small
+    /// area it opens right over Start Recording. The second press of a
+    /// double-click on Start used to land on it and call the take off.
+    func testTheRestOfADoubleClickDoesNotCallATakeOff() {
+        let panel = CountdownPanel(centeredAt: NSPoint(x: 400, y: 300), on: nil)
+        defer { panel.close() }
+        var clicks = 0
+        panel.onClick = { clicks += 1 }
+        let shown: TimeInterval = 1_000
+        panel.prepareToShow(remaining: 3, at: shown)
+
+        click(panel, clickCount: 2, at: shown + 0.2)     // the double-click's second press
+        click(panel, clickCount: 1, at: shown + 0.05)    // a press the system didn't pair
+        click(panel, clickCount: 3, at: shown + 5)       // still part of a multi-click
+        drainMainQueue()
+        XCTAssertEqual(clicks, 0, "presses that belong to what was under the countdown must not cancel it")
+
+        click(panel, clickCount: 1, at: shown + CountdownPanel.doubleClickGrace + 0.01)
+        drainMainQueue()
+        XCTAssertEqual(clicks, 1, "a deliberate click still calls the take off")
+    }
+
+    func testTheGraceNeverOutlastsASecond() {
+        XCTAssertLessThanOrEqual(CountdownPanel.doubleClickGrace, 1,
+                                 "a slow double-click setting must not leave a short countdown unclickable")
+        XCTAssertGreaterThan(CountdownPanel.doubleClickGrace, 0)
+    }
+
+    /// Only what is drawn takes a click: the clear corners around the disc
+    /// and the space beside a short hint don't.
+    func testOnlyTheDiscAndTheHintAreClickable() throws {
+        let content = CountdownContentView(caption: "Esc")
+        let disc = content.countdown.frame
+        XCTAssertTrue(content.isClickTarget(NSPoint(x: disc.midX, y: disc.midY)), "the disc")
+        XCTAssertTrue(content.isClickTarget(NSPoint(x: content.caption.frame.midX, y: content.caption.frame.midY)),
+                      "the hint")
+        XCTAssertFalse(content.isClickTarget(NSPoint(x: disc.minX + 3, y: disc.maxY - 3)), "the disc's clear corner")
+        XCTAssertFalse(content.isClickTarget(NSPoint(x: 2, y: content.caption.frame.midY)), "beside a short hint")
+
+        let panel = CountdownPanel(centeredAt: NSPoint(x: 400, y: 300), on: nil)
+        defer { panel.close() }
+        panel.onClick = {}
+        let view = try XCTUnwrap(panel.contentView)
+        let center = NSPoint(x: view.frame.midX, y: view.frame.maxY - 70)
+        XCTAssertTrue(view.hitTest(center) === view)
+        XCTAssertNil(view.hitTest(NSPoint(x: view.frame.minX + 1, y: view.frame.maxY - 1)))
     }
 
     func testThePanelShowsTheCount() {

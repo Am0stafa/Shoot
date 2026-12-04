@@ -22,11 +22,12 @@ struct ScreenCaptureBatch {
 
 /// Process-wide Screen Recording permission state.
 ///
-/// Once ScreenCaptureKit reports `SCStreamErrorUserDeclined`, every later
-/// capture API keeps returning the privacy-blurred desktop and each attempt
-/// re-triggers the system consent prompt. Remember the denial so captures stop
-/// being attempted (and the onboarding explains what to do) until the app is
-/// relaunched, which is when macOS applies a new Screen Recording grant.
+/// Once ScreenCaptureKit refuses (see `classify`), every later capture API
+/// keeps returning the privacy-blurred desktop and each attempt re-triggers
+/// the system consent prompt. Remember the denial so captures stop being
+/// attempted (and the onboarding explains what to do) until the app is
+/// relaunched, which is when macOS applies a new Screen Recording grant, or
+/// until a ScreenCaptureKit capture succeeds again.
 final class ScreenRecordingPermission: @unchecked Sendable {
     static let shared = ScreenRecordingPermission()
 
@@ -45,8 +46,8 @@ final class ScreenRecordingPermission: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Lets the user retry after a refusal (for example after enabling the
-    /// permission and choosing to continue instead of relaunching).
+    /// A ScreenCaptureKit capture worked again (the grant applied without a
+    /// relaunch), or the user chose to retry.
     func clearDenial() {
         lock.lock()
         denied = false
@@ -54,12 +55,31 @@ final class ScreenRecordingPermission: @unchecked Sendable {
     }
 
     /// Whether an error is ScreenCaptureKit's "the user did not authorize
-    /// capture" refusal.
-    static func isUserDeclined(_ error: Error?) -> Bool {
+    /// capture" refusal (`SCStreamErrorUserDeclined`, -3801).
+    nonisolated static func isUserDeclined(_ error: Error?) -> Bool {
         guard let error else { return false }
         let nsError = error as NSError
         return nsError.domain == SCStreamErrorDomain
             && nsError.code == SCStreamError.userDeclined.rawValue
+    }
+
+    enum Failure: Equatable {
+        /// Screen Recording isn't granted to this process: end the capture
+        /// and show onboarding. Never fall back to CGWindowListCreateImage.
+        case permissionDenied
+        /// Anything else: the window-list fallback may still capture.
+        case other
+    }
+
+    /// What a failed ScreenCaptureKit capture means. `userDeclined` always
+    /// means Screen Recording isn't granted to this process. Any other failure
+    /// means the same while `preflight` (CGPreflightScreenCaptureAccess) says
+    /// no: without the grant the window-list fallback returns only the
+    /// wallpaper and menu bar, so there is nothing to fall back to. Callers
+    /// pass `preflight: true` once a display was captured in the same attempt,
+    /// which proves the grant. `error` is nil for a failure without an error.
+    nonisolated static func classify(error: Error?, preflight: Bool) -> Failure {
+        isUserDeclined(error) || !preflight ? .permissionDenied : .other
     }
 }
 
@@ -198,12 +218,18 @@ class ScreenCaptureManager {
         onCapture: ((ScreenCapture) -> Void)? = nil
     ) async -> ScreenCaptureBatch? {
         let showsCursor = UserDefaults.standard.bool(forKey: "captureCursor")
+        // A display the rect path already captured proves the grant, so later
+        // failures in this attempt are not read as a missing permission.
+        var capturedAny = false
         if #available(macOS 26.0, *) {
             if let batch = await captureAllScreensImmediatelySCKRect(
                 showsCursor: showsCursor,
                 priorityScreen: priorityScreen,
                 timing: timing,
-                onCapture: onCapture
+                onCapture: { capture in
+                    capturedAny = true
+                    onCapture?(capture)
+                }
             ) {
                 return batch
             }
@@ -216,7 +242,8 @@ class ScreenCaptureManager {
                 false, onScreenWindowsOnly: true)
         } catch {
             timing?("SCK immediate: shareable content failed — fallback")
-            if ScreenRecordingPermission.isUserDeclined(error) {
+            let preflight = capturedAny || CGPreflightScreenCaptureAccess()
+            if ScreenRecordingPermission.classify(error: error, preflight: preflight) == .permissionDenied {
                 ScreenRecordingPermission.shared.noteDenied()
                 timing?("SCK immediate: screen recording permission denied")
                 return ScreenCaptureBatch(captures: [], permissionDenied: true)
@@ -244,7 +271,7 @@ class ScreenCaptureManager {
 
         let result = await withTaskGroup(
             of: (ScreenCapture?, Error?).self,
-            returning: (captures: [ScreenCapture], denied: Bool).self
+            returning: (captures: [ScreenCapture], failures: [Error?]).self
         ) { group in
             for (index, pair) in pairs.enumerated() {
                 let (display, screen) = pair
@@ -272,18 +299,28 @@ class ScreenCaptureManager {
                 }
             }
             var captures: [ScreenCapture] = []
-            var denied = false
+            var failures: [Error?] = []
             for await (capture, error) in group {
-                if let capture { captures.append(capture) }
-                if ScreenRecordingPermission.isUserDeclined(error) { denied = true }
+                if let capture {
+                    captures.append(capture)
+                } else {
+                    failures.append(error)
+                    // No point asking for the other displays again.
+                    if ScreenRecordingPermission.isUserDeclined(error) { group.cancelAll() }
+                }
             }
-            return (captures, denied)
+            return (captures, failures)
         }
 
-        if result.denied {
-            ScreenRecordingPermission.shared.noteDenied()
-            timing?("SCK immediate: screen recording permission denied")
-            return ScreenCaptureBatch(captures: result.captures, permissionDenied: true)
+        if !result.failures.isEmpty {
+            let preflight = capturedAny || !result.captures.isEmpty || CGPreflightScreenCaptureAccess()
+            if result.failures.contains(where: {
+                ScreenRecordingPermission.classify(error: $0, preflight: preflight) == .permissionDenied
+            }) {
+                ScreenRecordingPermission.shared.noteDenied()
+                timing?("SCK immediate: screen recording permission denied")
+                return ScreenCaptureBatch(captures: result.captures, permissionDenied: true)
+            }
         }
 
         // If SCK couldn't produce an image for every display, fall back rather
@@ -358,8 +395,10 @@ class ScreenCaptureManager {
                 let reason = result.error?.localizedDescription ?? "no image returned"
                 timing?("SCK rect capture failed screen=\(index) error=\(reason)")
                 // A refusal is not a transient failure: the fallback would return
-                // a blurred desktop, so stop and let the caller ask for permission.
-                if ScreenRecordingPermission.isUserDeclined(result.error) {
+                // a blurred desktop, so stop at the first one (the other displays
+                // would only ask TCC again) and let the caller ask for permission.
+                let preflight = !captures.isEmpty || CGPreflightScreenCaptureAccess()
+                if ScreenRecordingPermission.classify(error: result.error, preflight: preflight) == .permissionDenied {
                     ScreenRecordingPermission.shared.noteDenied()
                     timing?("SCK rect immediate: screen recording permission denied")
                     return ScreenCaptureBatch(captures: captures, permissionDenied: true)

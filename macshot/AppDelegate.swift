@@ -391,13 +391,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
     }
 
-    private func showOnboarding() {
+    private func showOnboarding(returningUser: Bool? = nil) {
         // If already open, just bring it to front
         if let existing = onboardingController {
             existing.show()
             return
         }
-        let oc = PermissionOnboardingController(returningUser: hasUsedMacshotBefore || isReadyForScreenCapture)
+        let oc = PermissionOnboardingController(returningUser: returningUser ?? (hasUsedMacshotBefore || isReadyForScreenCapture))
         oc.onPermissionGranted = { [weak self] in
             guard let self = self else { return }
             self.onboardingController = nil
@@ -417,10 +417,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// A capture was refused because Screen Recording is not granted. Tear down
     /// the half-started session and show the permission guide instead of leaving
     /// macOS's blurred privacy image on screen.
+    ///
+    /// Captures wait for onboarding again: a grant that looked ready (revoked
+    /// since launch, or stale after a differently signed build) must not send
+    /// every later hotkey back to ScreenCaptureKit, which can raise the system
+    /// prompt each time. Someone whose grant used to work gets the returning
+    /// layout, with the `tccutil reset` fallback and a restart button.
     private func abortCaptureForMissingScreenRecordingPermission() {
         pendingRestoreLastArea = false
         dismissOverlays(refocusPreviousApp: true)
-        showOnboarding()
+        let returningUser = hasUsedMacshotBefore || isReadyForScreenCapture
+        isReadyForScreenCapture = false
+        PermissionOnboardingController.noteCaptureRefused()
+        showOnboarding(returningUser: returningUser)
     }
 
     private func prewarmCapturePath() {
@@ -1392,7 +1401,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// ScreenCaptureKit, which would raise the system prompt again (#493).
     /// The preflight can lag behind a grant the capture itself would accept,
     /// so once the user has been sent to Settings from onboarding, a capture
-    /// may try anyway; if it fails it lands on onboarding as before.
+    /// may try anyway. If ScreenCaptureKit refuses it, the capture ends on
+    /// onboarding (`abortCaptureForMissingScreenRecordingPermission`) and the
+    /// next one waits until the user goes back to Settings or relaunches.
     private func prepareToStartCapture() -> Bool {
         guard canStartCapture else { return false }
         if !isReadyForScreenCapture {
@@ -1651,6 +1662,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                     })
                 captures = batch?.captures
                 permissionDenied = batch?.permissionDenied ?? false
+                if !permissionDenied, progressive.shownAny || !(batch?.captures.isEmpty ?? true) {
+                    // ScreenCaptureKit captured, so a refusal remembered earlier
+                    // in this process no longer applies.
+                    ScreenRecordingPermission.shared.clearDenial()
+                }
             }
             // Without Screen Recording, the window-list fallback returns macOS's
             // privacy-blurred desktop. Never present that as a screenshot: ask for

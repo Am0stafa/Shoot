@@ -22,22 +22,25 @@ final class VideoTranscoderTests: XCTestCase {
             decodedSize: nil, outputTransform: .identity)
     }
 
-    func testNonzeroTrimStartsAtZeroAndDrainsBothAudioTracks() async throws {
+    func testNonzeroTrimStartsAtZeroAndMixesBothAudioTracksIntoOne() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory)
         let request = try request(source: source)
+        XCTAssertEqual(request.audioTracks.count, 2)
         try await VideoTranscoder.export(request)
         let boxes = try MP4Boxes.topLevel(request.outputURL)
         XCTAssertTrue(try MP4Boxes.isFastStart(request.outputURL), "exports put the index first (#452): \(boxes)")
         let asset = AVAsset(url: request.outputURL)
         XCTAssertEqual(asset.duration.seconds, 1, accuracy: 1.0 / 30)
-        XCTAssertEqual(asset.tracks(withMediaType: .audio).count, 2)
-        let channels = try asset.tracks(withMediaType: .audio).map { track in
-            let format = try XCTUnwrap((track.formatDescriptions as? [CMAudioFormatDescription])?.first)
-            return try XCTUnwrap(CMAudioFormatDescriptionGetStreamBasicDescription(format)).pointee.mChannelsPerFrame
-        }
-        XCTAssertEqual(channels, [1, 2], "Export must keep the microphone mono and system audio stereo")
+        // Web players decode one audio track: the microphone and system audio
+        // are mixed into one stereo track instead of shipping two.
+        XCTAssertEqual(asset.tracks(withMediaType: .audio).count, 1)
+        XCTAssertEqual(try asset.tracks(withMediaType: .audio).map { try AudioTones.channels(of: $0) }, [2])
+        let levels = try AudioTones.levels(in: asset, frequencies: [440, 880, 1320])
+        XCTAssertGreaterThan(min(levels[0][0], levels[1][0]), 0.15, "the microphone is in both channels")
+        XCTAssertGreaterThan(levels[0][1], 0.2, "system audio (left) is mixed in")
+        XCTAssertGreaterThan(levels[1][2], 0.2, "system audio (right) is mixed in")
         let tracks = asset.tracks
-        XCTAssertEqual(tracks.count, 3)
+        XCTAssertEqual(tracks.count, 2)
         for track in tracks {
             XCTAssertEqual(track.timeRange.start.seconds, 0, accuracy: 0.025)
             XCTAssertEqual(track.timeRange.duration.seconds, 1, accuracy: 0.025)

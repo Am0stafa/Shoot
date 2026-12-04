@@ -183,6 +183,13 @@ final class VideoEditorExporter {
         return settings.format == .gif || scale(for: settings) < 0.999 || settings.quality != .high
             || project.hasEdits || document.cursorIsEditable || document.cameraURL != nil
             || (document.overlaysAreEditable && document.hasKeystrokes)
+            || Self.mixesAudio(sourceTrackCount: document.audioTrackCount, muted: project.muted)
+    }
+
+    /// A source with several audio tracks (microphone and system audio kept
+    /// separate) is never copied as is: its export mixes them into one track.
+    static func mixesAudio(sourceTrackCount: Int, muted: Bool) -> Bool {
+        !muted && sourceTrackCount > 1
     }
 
     /// Canvas size the export will have: the size its menu choice shows.
@@ -247,32 +254,49 @@ final class VideoEditorExporter {
     func mp4Job(_ settings: VideoExportSettings, outputURL: URL) throws -> VideoExportJob {
         let includeAudio = !document.project.muted
         let prepared = try prepare(settings, includeAudio: includeAudio)
-        let lease = document.source.lease
-        if settings.quality == .high {
-            guard let session = AVAssetExportSession(asset: prepared.processed.composition,
+        var videoSettings: [String: Any]?
+        if settings.quality != .high {
+            guard let plan = encodingPlan(settings, canvas: prepared.composition.renderSize, project: prepared.project) else {
+                throw ExportError.invalidSetup
+            }
+            videoSettings = plan.outputSettings
+        }
+        return try Self.mp4Job(processed: prepared.processed, composition: prepared.composition,
+                               videoSettings: videoSettings, frameDuration: document.frameDuration,
+                               sourceLease: document.source.lease, outputURL: outputURL)
+    }
+
+    /// The MP4 job for a prepared timeline: AVFoundation's HighestQuality
+    /// preset when `videoSettings` is nil (High), the transcoder with those
+    /// settings otherwise. Every quality writes at most one audio track: the
+    /// timeline's tracks (none when it was built muted), mixed if several.
+    static func mp4Job(processed: VideoCompositionBuilder.Result, composition: AVMutableVideoComposition,
+                       videoSettings: [String: Any]?, frameDuration: CMTime,
+                       sourceLease: TemporaryMediaLease?, outputURL: URL) throws -> VideoExportJob {
+        let audioTracks = processed.audioTracks
+        guard let videoSettings else {
+            guard let session = AVAssetExportSession(asset: processed.composition,
                                                      presetName: AVAssetExportPresetHighestQuality) else {
                 throw ExportError.invalidSetup
             }
-            session.metadata = VideoFrameCadence.metadata(for: document.frameDuration)
+            session.metadata = VideoFrameCadence.metadata(for: frameDuration)
             session.outputURL = outputURL
             session.outputFileType = .mp4
             session.shouldOptimizeForNetworkUse = true   // fast start (#452)
-            session.videoComposition = prepared.composition
-            if !includeAudio { session.audioMix = nil }
-            return VideoExportJob(session: session, sourceLease: lease)
-        }
-        let canvas = prepared.composition.renderSize
-        guard let plan = encodingPlan(settings, canvas: canvas, project: prepared.project) else {
-            throw ExportError.invalidSetup
+            session.videoComposition = composition
+            // Without an explicit mix the preset keeps every audio track
+            // (measured on macOS 27), and web players play only the first.
+            session.audioMix = audioTracks.count > 1 ? VideoTranscoder.unityMix(audioTracks) : nil
+            return VideoExportJob(session: session, sourceLease: sourceLease)
         }
         var request = VideoTranscoder.Request(
-            asset: prepared.processed.composition, videoTrack: prepared.processed.videoTrack,
-            audioTracks: includeAudio ? prepared.processed.audioTracks : [], composition: prepared.composition,
-            timeRange: CMTimeRange(start: .zero, duration: prepared.processed.composition.duration),
-            outputURL: outputURL, videoSettings: plan.outputSettings, decodedSize: nil,
-            outputTransform: .identity, sourceFrameDuration: document.frameDuration)
-        request.additionalVideoTracks = prepared.processed.cameraTrack.map { [$0] } ?? []
-        return VideoExportJob(request: request, sourceLease: lease)
+            asset: processed.composition, videoTrack: processed.videoTrack,
+            audioTracks: audioTracks, composition: composition,
+            timeRange: CMTimeRange(start: .zero, duration: processed.composition.duration),
+            outputURL: outputURL, videoSettings: videoSettings, decodedSize: nil,
+            outputTransform: .identity, sourceFrameDuration: frameDuration)
+        request.additionalVideoTracks = processed.cameraTrack.map { [$0] } ?? []
+        return VideoExportJob(request: request, sourceLease: sourceLease)
     }
 
     func gifRequest(_ settings: VideoExportSettings, outputURL: URL) throws -> GIFExporter.Request {
@@ -307,8 +331,9 @@ final class VideoEditorExporter {
               let canvas = outputSize(settings),
               let plan = encodingPlan(settings, canvas: canvas, project: document.project) else { return nil }
         let duration = VideoRenderPlanner.outputDuration(project: document.project)
-        return plan.estimatedBytes(duration: duration, audioTrackCount: document.project.muted ? 0 : document.audioTrackCount,
-                                   audioBitrate: VideoTranscoder.audioBitrate)
+        let audioTracks = document.project.muted ? 0 : document.audioTrackCount
+        return plan.estimatedBytes(duration: duration,
+                                   audioBitrate: VideoTranscoder.outputAudioBitrate(trackCount: audioTracks))
     }
 
     /// SubRip captions on the edited clock.

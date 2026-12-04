@@ -139,9 +139,12 @@ final class VideoTimelineMediaTests: XCTestCase {
         }
         let frozen = ids.filter { $0.0 >= 0.9 && $0.0 < 1.37 }
         XCTAssertEqual(Set(frozen.map(\.1)), [37])
-        XCTAssertEqual(result.tracks(withMediaType: .audio).count, 2)
+        // The export mixes the microphone and system audio into one track.
+        XCTAssertEqual(result.tracks(withMediaType: .audio).count, 1)
         // Check the recording first, so a hole is attributed to the writer
         // (the microphone track is never silence-filled) or to the export.
+        // The recording's first track is the microphone; the export's only
+        // track is the mix, decoded to mono here.
         let recorded = try pcm(asset)
         let recordedProfile = Self.rmsProfile(recorded)
         XCTAssertEqual(recorded.count, 96_000, "Recorded microphone audio must cover the take")
@@ -214,7 +217,8 @@ final class VideoTimelineMediaTests: XCTestCase {
             XCTAssertEqual(frames.last?.1, 31, "The last source frame must survive")
             XCTAssertTrue(frames.allSatisfy { !(6..<12).contains($0.1) }, "Playback/export must skip the cut")
             XCTAssertEqual(output.duration.seconds, built.duration, accuracy: 1.0 / 30)
-            XCTAssertEqual(output.tracks(withMediaType: .audio).count, 2)
+            XCTAssertEqual(built.audioTracks.count, 2)
+            XCTAssertEqual(output.tracks(withMediaType: .audio).count, 1, "both sources mix into one track")
         }
     }
 

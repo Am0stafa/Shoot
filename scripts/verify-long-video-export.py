@@ -25,7 +25,10 @@ def main():
     source = verify.inspect(Path(prepared["source"]))
     output = verify.inspect(Path(complete["output"]))
     verify.require(source["video_frames"] == output["video_frames"], "Transcode lost or duplicated frames")
-    verify.require(source["audio_channels"] == output["audio_channels"], "Audio layout changed")
+    # Exports write one audio track: a single source keeps its layout, and
+    # several sources (microphone and system audio) are mixed into stereo.
+    expected_channels = source["audio_channels"] if len(source["audio_channels"]) <= 1 else [2]
+    verify.require(output["audio_channels"] == expected_channels, "Audio layout changed")
     for actual in [output["video_duration"]] + output["audio_durations"]:
         verify.require(abs(actual - prepared["duration"]) < 0.05, "Export track duration changed")
     seconds = int(prepared["duration"])

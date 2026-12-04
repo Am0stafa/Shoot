@@ -1089,6 +1089,13 @@ nonisolated enum PlayheadFollowPolicy {
         playheadX >= visible.minX && playheadX <= visible.maxX - edgeMargin
     }
 
+    /// Where the zoom keys and buttons zoom around: the playhead while it is
+    /// on screen, else the middle of what the user scrolled to, which an
+    /// off-screen anchor would drag somewhere neither of them is.
+    static func zoomAnchor(visible: CGRect, playheadX: CGFloat) -> CGFloat {
+        playheadX >= visible.minX && playheadX <= visible.maxX ? playheadX : visible.midX
+    }
+
     private static func lead(_ width: CGFloat) -> CGFloat { width * (1 - pageFraction) }
 }
 

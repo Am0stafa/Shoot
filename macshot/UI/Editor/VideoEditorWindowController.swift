@@ -362,10 +362,14 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         seekAndReveal(editBoundaries.first { $0 > now + 0.02 } ?? editorDocument.project.trimEnd)
     }
 
-    @objc func timelineZoomIn() { timeline.zoom(by: 1.6, around: playheadAnchor) }
-    @objc func timelineZoomOut() { timeline.zoom(by: 1 / 1.6, around: playheadAnchor) }
+    @objc func timelineZoomIn() { timeline.zoom(by: 1.6, around: zoomAnchor) }
+    @objc func timelineZoomOut() { timeline.zoom(by: 1 / 1.6, around: zoomAnchor) }
     @objc func timelineFit() { timeline.pointsPerSecond = 0; layoutTimeline(); timelineScroll.contentView.scroll(to: .zero) }
-    private var playheadAnchor: CGFloat { timeline.x(for: playback.currentSourceTime) }
+    /// The playhead while it is on screen, else the middle of the view.
+    private var zoomAnchor: CGFloat {
+        PlayheadFollowPolicy.zoomAnchor(visible: timelineScroll.contentView.bounds,
+                                        playheadX: timeline.x(for: playback.currentSourceTime))
+    }
 
     @objc func aspectChanged(_ sender: NSPopUpButton) {
         guard let raw = sender.selectedItem?.representedObject as? String, let aspect = VideoAspectRatio(rawValue: raw) else { return }

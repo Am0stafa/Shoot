@@ -87,4 +87,16 @@ final class PlayheadFollowPolicyTests: XCTestCase {
         XCTAssertFalse(PlayheadFollowPolicy.isInView(visible: visible, playheadX: 2961))
         XCTAssertFalse(PlayheadFollowPolicy.isInView(visible: visible, playheadX: 1999))
     }
+
+    func testZoomKeysAnchorAtAVisiblePlayhead() {
+        XCTAssertEqual(PlayheadFollowPolicy.zoomAnchor(visible: visible, playheadX: 2100), 2100)
+        XCTAssertEqual(PlayheadFollowPolicy.zoomAnchor(visible: visible, playheadX: 2990), 2990)
+    }
+
+    func testZoomKeysAnchorAtTheMiddleOfTheViewWhenThePlayheadIsOffScreen() {
+        // Scrolled to 2:30 with the playhead at 0:10: zooming around the
+        // playhead's off-screen offset moved the view to neither of them.
+        XCTAssertEqual(PlayheadFollowPolicy.zoomAnchor(visible: visible, playheadX: 300), visible.midX)
+        XCTAssertEqual(PlayheadFollowPolicy.zoomAnchor(visible: visible, playheadX: 5200), visible.midX)
+    }
 }

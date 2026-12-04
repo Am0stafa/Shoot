@@ -192,17 +192,20 @@ class KeystrokeOverlay: NSPanel {
         return parts.joined(separator: " ")
     }
 
-    /// Display text for a recorded key: symbols for special keys, the typed
-    /// character (with its case) otherwise.
+    /// Display text for a recorded key: the name of a named key (Return,
+    /// arrows, function keys, Space), the typed character (with its case)
+    /// otherwise.
     nonisolated private static func typedText(_ keyCode: UInt16, event: CGEvent) -> String {
         let name = keyNameFromCode(keyCode, event: event)
-        guard name.count == 1 else { return name }
+        // Named keys keep their name whatever they type (Forward Delete types
+        // U+007F, which isn't below U+0020).
+        guard !name.isEmpty, !KeystrokeTimeline.namedKeys.contains(name) else { return name }
         var length = 0
         var chars = [UniChar](repeating: 0, count: 4)
         event.keyboardGetUnicodeString(maxStringLength: 4, actualStringLength: &length, unicodeString: &chars)
         let typed = length > 0 ? String(utf16CodeUnits: chars, count: length) : name
         // Control characters (from ⌃-combinations) fall back to the key cap.
-        return typed.unicodeScalars.allSatisfy({ $0.value >= 0x20 }) ? typed : name
+        return typed.unicodeScalars.contains { $0.properties.generalCategory == .control } ? name : typed
     }
 
     /// Convert a key code to a display name. For printable keys, uses CGEvent's
@@ -246,10 +249,17 @@ class KeystrokeOverlay: NSPanel {
             var length = 0
             var chars = [UniChar](repeating: 0, count: 4)
             event.keyboardGetUnicodeString(maxStringLength: 4, actualStringLength: &length, unicodeString: &chars)
-            if length > 0 {
-                return String(utf16CodeUnits: chars, count: length).uppercased()
+            guard length > 0 else { return "" }
+            // ⌃ turns a key into a control character (⌃C types U+0003); the
+            // key cap is the character 64 above it.
+            if length == 1, chars[0] < 0x20, event.flags.contains(.maskControl),
+               let cap = Unicode.Scalar(chars[0] | 0x40) {
+                return String(Character(cap))
             }
-            return ""
+            let typed = String(utf16CodeUnits: chars, count: length)
+            // A key cap stays one character: "ß" doesn't become "SS".
+            let cap = typed.uppercased()
+            return cap.count == typed.count ? cap : typed
         }
     }
 }

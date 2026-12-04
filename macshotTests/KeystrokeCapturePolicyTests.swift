@@ -311,6 +311,47 @@ final class KeystrokeTapEventTests: XCTestCase {
         XCTAssertEqual(paste.pill, "⌥ ⌘ V")
     }
 
+    func testControlCombinationsShowTheirKey() throws {
+        // ⌃ turns the key into a control character: ⌃C types U+0003, ⌃R
+        // U+0012, ⌃[ U+001B.
+        for (code, typed, cap) in [(kVK_ANSI_C, "\u{3}", "C"), (kVK_ANSI_R, "\u{12}", "R"),
+                                   (kVK_ANSI_LeftBracket, "\u{1B}", "[")] {
+            let result = press(try keyDown(code, .maskControl, typing: typed), .shortcutsOnly, pillShowsAll: false)
+            XCTAssertEqual(result.recorded, RecordedKey(keyCode: UInt16(code), modifiers: KeystrokeTimeline.controlMask,
+                                                        characters: cap))
+            XCTAssertEqual(result.pill, "⌃ \(cap)")
+        }
+        let recording = CursorRecording.Key(time: 0, keyCode: UInt16(kVK_ANSI_C), modifiers: KeystrokeTimeline.controlMask,
+                                            characters: "C")
+        XCTAssertEqual(KeystrokeTimeline.labels(from: [recording], shortcutsOnly: true).map(\.text), ["⌃ C"])
+    }
+
+    func testNamedKeysAreRecordedByName() throws {
+        // Whatever text the layout gives them: Forward Delete types U+007F,
+        // which isn't below U+0020.
+        for (code, typed, name) in [(kVK_ForwardDelete, "\u{7F}", "⌦"), (kVK_LeftArrow, "\u{F702}", "←"),
+                                    (kVK_Home, "\u{1}", "↖"), (kVK_F5, "\u{10}", "F5")] {
+            for mode in [CursorTelemetry.KeystrokeMode.shortcutsOnly, .allKeystrokes] {
+                let result = press(try keyDown(code, typing: typed), mode, pillShowsAll: true)
+                XCTAssertEqual(result.recorded, RecordedKey(keyCode: UInt16(code), modifiers: 0, characters: name))
+                XCTAssertEqual(result.pill, name)
+            }
+        }
+    }
+
+    func testSharpSIsRecordedAndShownAsTyped() throws {
+        // German "ß" uppercases to "SS"; the press is one character.
+        let eszett = try keyDown(kVK_ANSI_Minus, typing: "ß")
+        let typed = press(eszett, .allKeystrokes, pillShowsAll: true)
+        XCTAssertEqual(typed.recorded?.characters, "ß")
+        XCTAssertEqual(typed.pill, "ß")
+        XCTAssertEqual(press(eszett, .shortcutsOnly, pillShowsAll: false).recorded, .timingOnly)
+        // US ⌥S types it too, which is typing as well.
+        let optionS = press(try keyDown(kVK_ANSI_S, .maskAlternate, typing: "ß"), .shortcutsOnly, pillShowsAll: false)
+        XCTAssertEqual(optionS.recorded, .timingOnly)
+        XCTAssertNil(optionS.pill)
+    }
+
     func testAutorepeatLeavesNothing() throws {
         let held = try keyDown(kVK_ANSI_S, .maskCommand, typing: "s", autorepeat: true)
         for mode in [CursorTelemetry.KeystrokeMode.shortcutsOnly, .allKeystrokes] {

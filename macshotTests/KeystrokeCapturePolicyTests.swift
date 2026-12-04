@@ -151,15 +151,22 @@ final class KeystrokeCapturePolicyTests: XCTestCase {
         XCTAssertEqual(recording.keys.count, presses.count, "Studio sees every press")
     }
 
-    func testStudioShowsAShortcutsOnlyTakeWithoutTyping() {
-        // Studio starts the take with shortcuts only; even with that turned
-        // off nothing typed can appear.
-        var look = VideoLook.recordingDefault
-        look.keystrokes.adopt(recordedMode: .shortcutsOnly)
-        XCTAssertTrue(look.keystrokes.shortcutsOnly)
-        let keys = keys(mode: .shortcutsOnly)
-        XCTAssertEqual(KeystrokeTimeline.labels(from: keys, shortcutsOnly: true).map(\.text), ["⌘ S"])
-        XCTAssertEqual(KeystrokeTimeline.labels(from: keys, shortcutsOnly: false).map(\.text), ["⌘ S", "↩"])
+    /// The look Studio gives a new project for `recording`, over `remembered`.
+    private func newProjectLook(for recording: CursorRecording, remembered: VideoLook?) -> VideoLook {
+        VideoEditorDocument.initialLook(sessionOwned: true, remembered: remembered,
+                                        keystrokeMode: recording.header.keystrokeMode, hasCameraPlacement: false)
+    }
+
+    func testStudioShowsAShortcutsOnlyTakeWithoutTyping() throws {
+        // Studio starts the take with shortcuts only, over a remembered look
+        // that shows typing; even with that turned off nothing typed appears.
+        let (_, recording) = try recordTake(mode: .shortcutsOnly)
+        var showsTyping = VideoLook.recordingDefault
+        showsTyping.keystrokes.shortcutsOnly = false
+        XCTAssertTrue(newProjectLook(for: recording, remembered: showsTyping).keystrokes.shortcutsOnly)
+        XCTAssertEqual(KeystrokeTimeline.labels(from: recording.keys, shortcutsOnly: true).map(\.text), ["⌘ S"])
+        XCTAssertEqual(KeystrokeTimeline.labels(from: keys(mode: .shortcutsOnly), shortcutsOnly: false).map(\.text),
+                       ["⌘ S", "↩"])
     }
 
     func testAllKeystrokesTakeStillRecordsAndShowsTyping() throws {
@@ -167,12 +174,16 @@ final class KeystrokeCapturePolicyTests: XCTestCase {
         XCTAssertTrue(recording.header.keystrokesIncludeTyping)
         XCTAssertEqual(stored.map(\.characters), presses.map(\.text))
         XCTAssertEqual(stored.map(\.keyCode), presses.map(\.code))
-        var look = VideoLook.recordingDefault
-        look.keystrokes.shortcutsOnly = true
-        look.keystrokes.adopt(recordedMode: recording.header.keystrokeMode)
-        XCTAssertFalse(look.keystrokes.shortcutsOnly, "Studio shows the typing the live overlay showed")
+        XCTAssertFalse(newProjectLook(for: recording, remembered: nil).keystrokes.shortcutsOnly,
+                       "a first take shows the typing recorded on purpose")
         let labels = KeystrokeTimeline.labels(from: keys(mode: .allKeystrokes), shortcutsOnly: false).map(\.text)
         XCTAssertTrue(labels.contains("hunter2 pass"), "typing is shown: \(labels)")
+        // Turning "Shortcuts only" on in Studio is remembered and keeps the
+        // typing of later All Keystrokes takes out of their exports.
+        var hidesTyping = VideoLook.recordingDefault
+        hidesTyping.keystrokes.shortcutsOnly = true
+        XCTAssertTrue(newProjectLook(for: recording, remembered: hidesTyping).keystrokes.shortcutsOnly)
+        XCTAssertEqual(KeystrokeTimeline.labels(from: keys(mode: .allKeystrokes), shortcutsOnly: true).map(\.text), ["⌘ S"])
     }
 
     func testTimingOnlyTypingStillDrivesTypingFeatures() {

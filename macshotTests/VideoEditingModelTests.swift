@@ -259,26 +259,61 @@ final class VideoZoomSegmentTests: XCTestCase {
     }
 }
 
-/// A new take's Studio project starts its keystrokes the way the take was
-/// recorded, whatever look was remembered from earlier takes.
+/// A new take's Studio project never starts its keystrokes more revealing
+/// than the take was recorded, and a remembered "Shortcuts only" sticks.
 final class NewTakeKeystrokeLookTests: XCTestCase {
-    func testANewTakeShowsKeystrokesTheWayTheyWereRecorded() {
-        for remembered in [false, true] {
-            var style = VideoKeystrokeStyle()
-            style.shortcutsOnly = remembered
+    private func remembered(shortcutsOnly: Bool) -> VideoLook {
+        var look = VideoLook.recordingDefault
+        look.keystrokes.shortcutsOnly = shortcutsOnly
+        return look
+    }
 
-            var shortcutsOnlyTake = style
-            shortcutsOnlyTake.adopt(recordedMode: .shortcutsOnly)
-            XCTAssertTrue(shortcutsOnlyTake.shortcutsOnly, "a remembered look must not show typing the take hid")
+    /// The look a new project for a take recorded in `mode` starts with.
+    private func newTake(_ mode: CursorTelemetry.KeystrokeMode?, remembered: VideoLook?) -> VideoLook {
+        VideoEditorDocument.initialLook(sessionOwned: true, remembered: remembered, keystrokeMode: mode,
+                                        hasCameraPlacement: false)
+    }
 
-            var allKeysTake = style
-            allKeysTake.adopt(recordedMode: .allKeystrokes)
-            XCTAssertFalse(allKeysTake.shortcutsOnly, "typing recorded on purpose is shown")
-
-            var olderTake = style
-            olderTake.adopt(recordedMode: nil)
-            XCTAssertEqual(olderTake.shortcutsOnly, remembered, "takes that don't state a mode keep the remembered choice")
+    func testAShortcutsOnlyTakeStartsWithShortcutsOnly() {
+        for look in [nil, remembered(shortcutsOnly: false), remembered(shortcutsOnly: true)] {
+            XCTAssertTrue(newTake(.shortcutsOnly, remembered: look).keystrokes.shortcutsOnly,
+                          "a remembered look must not show what the take hid")
         }
+    }
+
+    func testOtherTakesKeepTheRememberedChoice() {
+        // All Keystrokes takes, and takes from builds that didn't state a mode.
+        for mode in [CursorTelemetry.KeystrokeMode.allKeystrokes, nil] {
+            XCTAssertTrue(newTake(mode, remembered: remembered(shortcutsOnly: true)).keystrokes.shortcutsOnly,
+                          "a remembered Shortcuts only must keep typing out of exports")
+            XCTAssertFalse(newTake(mode, remembered: remembered(shortcutsOnly: false)).keystrokes.shortcutsOnly)
+            XCTAssertFalse(newTake(mode, remembered: nil).keystrokes.shortcutsOnly,
+                           "the first take shows the typing recorded on purpose")
+        }
+    }
+
+    func testANewTakeKeepsTheRestOfTheRememberedLook() {
+        var look = remembered(shortcutsOnly: false)
+        look.keystrokes.size = 2
+        look.keystrokes.position = .topLeft
+        look.zoom.motionBlur = 0.2
+        let started = VideoEditorDocument.initialLook(sessionOwned: true, remembered: look, keystrokeMode: .shortcutsOnly,
+                                                      hasCameraPlacement: true)
+        look.keystrokes.shortcutsOnly = true
+        look.camera.followsRecording = true
+        XCTAssertEqual(started, look)
+        XCTAssertFalse(VideoEditorDocument.initialLook(sessionOwned: true, remembered: started, keystrokeMode: nil,
+                                                       hasCameraPlacement: false).camera.followsRecording,
+                       "a take without a placement track can't follow it")
+    }
+
+    func testFirstTakesAndOtherFilesStartFromTheirDefaults() {
+        let first = newTake(nil, remembered: nil)
+        XCTAssertTrue(first.frame.enabled)
+        XCTAssertEqual(first.frame.background.gradientID, VideoGradientCatalog.defaultID)
+        let otherFile = VideoEditorDocument.initialLook(sessionOwned: false, remembered: nil, keystrokeMode: nil,
+                                                        hasCameraPlacement: false)
+        XCTAssertEqual(otherFile, VideoLook())
     }
 
     func testAdoptingTheModeChangesNothingElse() {

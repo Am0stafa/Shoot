@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Kembali ke timbunan apabila editor ditutup";
 "  Click on preview:" = "  Klik pada pratonton:";
 "  When opened in Editor:" = "  Apabila dibuka dalam Editor:";
+
+/* studio-export-and-motion */
+"On-screen size" = "Saiz pada skrin";

@@ -926,3 +926,6 @@
 "Return to stack when editor closes" = "エディタを閉じたらスタックに戻す";
 "  Click on preview:" = "  プレビューをクリック:";
 "  When opened in Editor:" = "  エディタで開いたとき:";
+
+/* studio-export-and-motion */
+"On-screen size" = "画面上のサイズ";

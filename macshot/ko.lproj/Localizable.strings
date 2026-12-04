@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "편집기를 닫으면 스택으로 복귀";
 "  Click on preview:" = "  미리보기 클릭 시:";
 "  When opened in Editor:" = "  편집기에서 열 때:";
+
+/* studio-export-and-motion */
+"On-screen size" = "화면상 크기";

@@ -72,27 +72,10 @@ nonisolated enum VideoSceneGeometry {
     ///   - scale: Export scale (1 = keep the recording at native resolution).
     static func layout(contentSize: CGSize, crop rawCrop: CGRect, frame: VideoFrameStyle,
                        scale: CGFloat = 1, maxDimension: CGFloat = maxDimension) -> VideoSceneLayout? {
-        guard contentSize.width.isFinite, contentSize.height.isFinite,
-              contentSize.width >= 2, contentSize.height >= 2, scale.isFinite, scale > 0 else { return nil }
-        let crop = VideoProjectLimits.normalizedRect(rawCrop)
-        let cw = contentSize.width * crop.width, ch = contentSize.height * crop.height
-        var canvas: CGSize
-        var video: CGRect
-        var radius: CGFloat = 0
-        if frame.drawsBackground {
-            let padding = CGFloat(frame.enabled ? frame.padding : 0)
-            let margin = padding * min(cw, ch)
-            var w = cw + 2 * margin, h = ch + 2 * margin
-            if let ratio = frame.aspect.ratio {
-                if w / h < ratio { w = h * ratio } else { h = w / ratio }
-            }
-            canvas = CGSize(width: w, height: h)
-            video = CGRect(x: (w - cw) / 2, y: (h - ch) / 2, width: cw, height: ch)
-            if frame.enabled { radius = CGFloat(frame.cornerRadius) * min(cw, ch) / 1080 }
-        } else {
-            canvas = CGSize(width: cw, height: ch)
-            video = CGRect(origin: .zero, size: canvas)
-        }
+        guard scale.isFinite, scale > 0,
+              let framed = framedCanvas(contentSize: contentSize, crop: rawCrop, frame: frame) else { return nil }
+        let crop = framed.crop, canvas = framed.canvas
+        var video = framed.video, radius = framed.radius
         let fit = min(1, maxDimension / max(canvas.width, canvas.height))
         let s = scale * fit
         let evenW = max(2, (Int((canvas.width * s).rounded()) / 2) * 2)
@@ -110,6 +93,38 @@ nonisolated enum VideoSceneGeometry {
         radius = min(radius, min(video.width, video.height) / 2)
         return VideoSceneLayout(contentSize: contentSize, crop: crop, canvasSize: output, videoRect: video,
                                 cornerRadius: radius, drawsBackground: frame.drawsBackground)
+    }
+
+    /// The canvas a scale of 1 renders, before rounding to even pixels: the
+    /// recording plus its frame, at most `maxDimension` on its long edge.
+    /// Export resolutions resolve their scale against this exact size, so a
+    /// 1920 choice comes out exactly 1920 pixels long.
+    static func nativeCanvasSize(contentSize: CGSize, crop: CGRect, frame: VideoFrameStyle,
+                                 maxDimension: CGFloat = maxDimension) -> CGSize? {
+        guard let canvas = framedCanvas(contentSize: contentSize, crop: crop, frame: frame)?.canvas else { return nil }
+        let fit = min(1, maxDimension / max(canvas.width, canvas.height))
+        return CGSize(width: canvas.width * fit, height: canvas.height * fit)
+    }
+
+    /// Unscaled canvas, the recording's place on it and its corner radius.
+    private static func framedCanvas(contentSize: CGSize, crop rawCrop: CGRect, frame: VideoFrameStyle)
+        -> (crop: CGRect, canvas: CGSize, video: CGRect, radius: CGFloat)? {
+        guard contentSize.width.isFinite, contentSize.height.isFinite,
+              contentSize.width >= 2, contentSize.height >= 2 else { return nil }
+        let crop = VideoProjectLimits.normalizedRect(rawCrop)
+        let cw = contentSize.width * crop.width, ch = contentSize.height * crop.height
+        guard frame.drawsBackground else {
+            let canvas = CGSize(width: cw, height: ch)
+            return (crop, canvas, CGRect(origin: .zero, size: canvas), 0)
+        }
+        let padding = CGFloat(frame.enabled ? frame.padding : 0)
+        let margin = padding * min(cw, ch)
+        var w = cw + 2 * margin, h = ch + 2 * margin
+        if let ratio = frame.aspect.ratio {
+            if w / h < ratio { w = h * ratio } else { h = w / ratio }
+        }
+        let radius = frame.enabled ? CGFloat(frame.cornerRadius) * min(cw, ch) / 1080 : 0
+        return (crop, CGSize(width: w, height: h), CGRect(x: (w - cw) / 2, y: (h - ch) / 2, width: cw, height: ch), radius)
     }
 }
 

@@ -84,6 +84,13 @@ final class VideoEditorDocument {
     var overlaysAreEditable: Bool { recording?.header.overlaysInTelemetry == true }
     var hasPointerData: Bool { recording?.isEmpty == false }
     var hasKeystrokes: Bool { !(recording?.keys.isEmpty ?? true) }
+    /// Video pixels per screen point while recording (2 on Retina); 1 when
+    /// the take didn't record it, such as a file from elsewhere.
+    var pixelsPerPoint: CGFloat {
+        guard let header = recording?.header, header.sourcePointSize.width > 0, header.pixelSize.width > 0 else { return 1 }
+        let ratio = header.pixelSize.width / header.sourcePointSize.width
+        return ratio.isFinite ? min(4, max(1, ratio)) : 1
+    }
 
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }

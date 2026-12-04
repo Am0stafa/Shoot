@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "Врати у гомилу након затварања уређивача";
 "  Click on preview:" = "  Клик на преглед:";
 "  When opened in Editor:" = "  При отварању у уређивачу:";
+
+/* studio-export-and-motion */
+"On-screen size" = "Величина на екрану";

@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Ibalik sa stack kapag isinara ang editor";
 "  Click on preview:" = "  Pag-click sa preview:";
 "  When opened in Editor:" = "  Kapag binuksan sa Editor:";
+
+/* studio-export-and-motion */
+"On-screen size" = "Laki sa screen";

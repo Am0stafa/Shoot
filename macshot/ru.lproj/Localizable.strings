@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Вернуть в стопку после закрытия редактора";
 "  Click on preview:" = "  Клик по превью:";
 "  When opened in Editor:" = "  При открытии в редакторе:";
+
+/* studio-export-and-motion */
+"On-screen size" = "Размер на экране";

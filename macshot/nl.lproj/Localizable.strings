@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Terug in stapel na sluiten editor";
 "  Click on preview:" = "  Klik op voorvertoning:";
 "  When opened in Editor:" = "  Bij openen in editor:";
+
+/* studio-export-and-motion */
+"On-screen size" = "Grootte op het scherm";

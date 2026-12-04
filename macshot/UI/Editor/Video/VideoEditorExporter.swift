@@ -1,23 +1,148 @@
 import AVFoundation
 
-/// Export preferences. Persisted across sessions (existing keys).
+/// The export size the user picked, kept as an intent so it means the same
+/// thing on the next canvas (another take, padding, aspect or crop): the
+/// whole canvas, the size it had on screen, or a long edge in pixels.
+enum VideoExportResolution: Equatable {
+    case original
+    /// The canvas at its on-screen (point) size, at most
+    /// `pointSizeLongEdgeLimit` pixels long. GIF's default, like Record GIF.
+    case pointSize
+    case longEdge(Int)
+
+    static let longEdges = [3840, 2560, 1920, 1280, 960, 640]
+    static let pointSizeLongEdgeLimit = 1280
+
+    /// "original", "points" or the long edge in pixels.
+    var storedValue: String {
+        switch self {
+        case .original: return "original"
+        case .pointSize: return "points"
+        case .longEdge(let pixels): return String(pixels)
+        }
+    }
+
+    init?(storedValue: String) {
+        switch storedValue {
+        case "original": self = .original
+        case "points": self = .pointSize
+        default:
+            guard let pixels = Int(storedValue), Self.longEdges.contains(pixels) else { return nil }
+            self = .longEdge(pixels)
+        }
+    }
+}
+
+/// The resolution menu for one canvas, and what each intent selects on it.
+/// Save, Copy, Upload and the menu all resolve through here, so an export is
+/// always exactly the size the menu shows.
+enum VideoExportResolutionMenu {
+    struct Choice: Equatable {
+        let resolution: VideoExportResolution
+        /// Scale relative to the exact native canvas.
+        let scale: CGFloat
+    }
+
+    /// A long edge this close to the canvas's is not offered: it would
+    /// resample for no real saving.
+    static let minimumReduction: CGFloat = 0.98
+
+    /// - Parameters:
+    ///   - canvas: Exact native canvas (`VideoSceneGeometry.nativeCanvasSize`).
+    ///   - pixelsPerPoint: Video pixels per screen point, 1 when unknown.
+    ///   - offersPointSize: Whether the on-screen size is a choice (GIF).
+    /// - Returns: Choices from largest to smallest, Original first.
+    static func choices(canvas: CGSize, pixelsPerPoint: CGFloat, offersPointSize: Bool) -> [Choice] {
+        let long = max(canvas.width, canvas.height)
+        guard long.isFinite, long > 0 else { return [Choice(resolution: .original, scale: 1)] }
+        var choices = [Choice(resolution: .original, scale: 1)]
+        for target in VideoExportResolution.longEdges where CGFloat(target) < long * minimumReduction {
+            choices.append(Choice(resolution: .longEdge(target), scale: CGFloat(target) / long))
+        }
+        if offersPointSize, resolvedPointSize(long: long, pixelsPerPoint: pixelsPerPoint) == .pointSize {
+            let point = Choice(resolution: .pointSize, scale: 1 / pixelsPerPoint)
+            let index = choices.firstIndex { $0.scale < point.scale } ?? choices.count
+            choices.insert(point, at: index)
+        }
+        return choices
+    }
+
+    /// The choice `resolution` selects on this canvas; always one of
+    /// `choices`. A size the canvas is too small for falls back to Original.
+    static func choice(for resolution: VideoExportResolution, canvas: CGSize, pixelsPerPoint: CGFloat,
+                       offersPointSize: Bool) -> Choice {
+        let available = choices(canvas: canvas, pixelsPerPoint: pixelsPerPoint, offersPointSize: offersPointSize)
+        var wanted = resolution
+        if resolution == .pointSize {
+            wanted = offersPointSize
+                ? resolvedPointSize(long: max(canvas.width, canvas.height), pixelsPerPoint: pixelsPerPoint)
+                : .original
+        }
+        return available.first { $0.resolution == wanted } ?? available[0]
+    }
+
+    /// What the on-screen size amounts to on a canvas: Original when the take
+    /// isn't Retina, the 1280 long edge when the point size is larger, the
+    /// long edge it coincides with, or its own size.
+    private static func resolvedPointSize(long: CGFloat, pixelsPerPoint: CGFloat) -> VideoExportResolution {
+        guard long.isFinite, long > 0, pixelsPerPoint.isFinite, pixelsPerPoint > 1 else { return .original }
+        let points = long / pixelsPerPoint
+        guard points < long * minimumReduction else { return .original }
+        let limit = VideoExportResolution.pointSizeLongEdgeLimit
+        if points > CGFloat(limit) { return .longEdge(limit) }
+        // Within 2 px, rounding to even pixels can make both the same size.
+        if let same = VideoExportResolution.longEdges.first(where: { abs(CGFloat($0) - points) < 2 }) {
+            return .longEdge(same)
+        }
+        return .pointSize
+    }
+
+    /// Menu title for a choice rendered at `size`.
+    static func title(for resolution: VideoExportResolution, size: CGSize) -> String {
+        let dimensions = "\(Int(size.width)) × \(Int(size.height))"
+        switch resolution {
+        case .original: return dimensions + "  (" + L("Original") + ")"
+        case .pointSize: return dimensions + "  (" + L("On-screen size") + ")"
+        case .longEdge: return dimensions
+        }
+    }
+}
+
+/// Export preferences, persisted across sessions. Each format remembers its
+/// own resolution intent.
 struct VideoExportSettings: Equatable {
     enum Format: String { case mp4, gif }
     var format: Format = .mp4
-    /// Output scale relative to the native canvas, 0 < scale ≤ 1.
-    var scale: CGFloat = 1
+    var mp4Resolution: VideoExportResolution = .original
+    var gifResolution: VideoExportResolution = .pointSize
     var quality: VideoQuality = .high
     var gifFPS: Int = 15
 
-    static let scaleKey = "lastExportScale"
+    /// The resolution of the current format.
+    var resolution: VideoExportResolution {
+        get { format == .gif ? gifResolution : mp4Resolution }
+        set { if format == .gif { gifResolution = newValue } else { mp4Resolution = newValue } }
+    }
+
+    static let resolutionKey = "videoExportResolution"
+    static let gifResolutionKey = "gifExportResolution"
+    /// Before the intent was stored: a ratio of whatever canvas was open.
+    static let legacyScaleKey = "lastExportScale"
     static let qualityKey = "lastExportQuality"
     static let gifFPSKey = "gifExportFPS"
     static let formatKey = "videoEditorExportFormat"
 
+    /// An old `lastExportScale` ratio is not carried over: it meant a
+    /// different size on every canvas, so exports start at Original rather
+    /// than shrinking anything silently.
     static func load(defaults: UserDefaults = .standard) -> VideoExportSettings {
         var settings = VideoExportSettings()
-        let scale = defaults.object(forKey: scaleKey) as? Double ?? 1
-        settings.scale = scale.isFinite && scale > 0 && scale <= 1 ? CGFloat(scale) : 1
+        if let raw = defaults.string(forKey: resolutionKey), let resolution = VideoExportResolution(storedValue: raw) {
+            settings.mp4Resolution = resolution
+        }
+        if let raw = defaults.string(forKey: gifResolutionKey), let resolution = VideoExportResolution(storedValue: raw) {
+            settings.gifResolution = resolution
+        }
         if let raw = defaults.string(forKey: qualityKey), let quality = VideoQuality(rawValue: raw) {
             settings.quality = quality
         }
@@ -28,7 +153,9 @@ struct VideoExportSettings: Equatable {
     }
 
     func save(defaults: UserDefaults = .standard) {
-        defaults.set(Double(scale), forKey: Self.scaleKey)
+        defaults.set(mp4Resolution.storedValue, forKey: Self.resolutionKey)
+        defaults.set(gifResolution.storedValue, forKey: Self.gifResolutionKey)
+        defaults.removeObject(forKey: Self.legacyScaleKey)
         defaults.set(quality.rawValue, forKey: Self.qualityKey)
         defaults.set(gifFPS, forKey: Self.gifFPSKey)
         defaults.set(format.rawValue, forKey: Self.formatKey)
@@ -53,19 +180,47 @@ final class VideoEditorExporter {
     /// Whether saving must render (otherwise the source file is copied as is).
     func needsRender(_ settings: VideoExportSettings) -> Bool {
         let project = document.project
-        return settings.format == .gif || settings.scale < 0.999 || settings.quality != .high
+        return settings.format == .gif || scale(for: settings) < 0.999 || settings.quality != .high
             || project.hasEdits || document.cursorIsEditable || document.cameraURL != nil
             || (document.overlaysAreEditable && document.hasKeystrokes)
     }
 
-    /// Canvas size the export will have.
+    /// Canvas size the export will have: the size its menu choice shows.
     func outputSize(_ settings: VideoExportSettings) -> CGSize? {
-        VideoRenderPlanner(document: document).layout(for: document.project, scale: settings.scale)?.canvasSize
+        outputSize(scale: scale(for: settings))
     }
 
     /// Native canvas size at scale 1.
-    var nativeCanvasSize: CGSize? {
-        VideoRenderPlanner(document: document).layout(for: document.project)?.canvasSize
+    var nativeCanvasSize: CGSize? { outputSize(scale: 1) }
+
+    /// The resolution menu for a format on the current canvas, with the size
+    /// each choice renders at.
+    func resolutionChoices(for format: VideoExportSettings.Format)
+        -> [(choice: VideoExportResolutionMenu.Choice, size: CGSize)] {
+        guard let canvas = exactCanvasSize else { return [] }
+        return VideoExportResolutionMenu.choices(canvas: canvas, pixelsPerPoint: document.pixelsPerPoint,
+                                                 offersPointSize: format == .gif)
+            .compactMap { choice in outputSize(scale: choice.scale).map { (choice, $0) } }
+    }
+
+    /// The menu choice the settings select on the current canvas.
+    func resolutionChoice(for settings: VideoExportSettings) -> VideoExportResolutionMenu.Choice {
+        guard let canvas = exactCanvasSize else { return VideoExportResolutionMenu.Choice(resolution: .original, scale: 1) }
+        return VideoExportResolutionMenu.choice(for: settings.resolution, canvas: canvas,
+                                                pixelsPerPoint: document.pixelsPerPoint,
+                                                offersPointSize: settings.format == .gif)
+    }
+
+    /// Render scale for the settings on the current canvas. Every export and
+    /// the menu go through this one resolution.
+    func scale(for settings: VideoExportSettings) -> CGFloat { resolutionChoice(for: settings).scale }
+
+    private var exactCanvasSize: CGSize? {
+        VideoRenderPlanner(document: document).nativeCanvasSize(for: document.project)
+    }
+
+    private func outputSize(scale: CGFloat) -> CGSize? {
+        VideoRenderPlanner(document: document).layout(for: document.project, scale: scale)?.canvasSize
     }
 
     private struct Prepared {
@@ -82,7 +237,7 @@ final class VideoEditorExporter {
         let processed = try planner.processed(project: project, from: project.trimStart, to: project.trimEnd,
                                               includeAudio: includeAudio)
         var options = VideoRenderPlanner.Options()
-        options.scale = settings.scale
+        options.scale = scale(for: settings)
         options.exactPointer = true
         let composition = try planner.videoComposition(project: project, processed: processed, options: options,
                                                        frameDuration: frameDuration)

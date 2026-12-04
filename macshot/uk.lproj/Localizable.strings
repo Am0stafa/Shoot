@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Повернути в стос після закриття редактора";
 "  Click on preview:" = "  Клік по превʼю:";
 "  When opened in Editor:" = "  Під час редагування:";
+
+/* studio-export-and-motion */
+"On-screen size" = "Розмір на екрані";

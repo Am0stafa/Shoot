@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Vrati u hrpu nakon zatvaranja uređivača";
 "  Click on preview:" = "  Klik na pregled:";
 "  When opened in Editor:" = "  Pri otvaranju u uređivaču:";
+
+/* studio-export-and-motion */
+"On-screen size" = "Veličina na zaslonu";

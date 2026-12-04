@@ -924,3 +924,6 @@
 "Return to stack when editor closes" = "Palauta pinoon, kun editori suljetaan";
 "  Click on preview:" = "  Esikatselun napsautus:";
 "  When opened in Editor:" = "  Kun avataan editorissa:";
+
+/* studio-export-and-motion */
+"On-screen size" = "Koko näytöllä";

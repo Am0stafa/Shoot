@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "إعادة إلى المكدس عند إغلاق المحرر";
 "  Click on preview:" = "  النقر على المعاينة:";
 "  When opened in Editor:" = "  عند الفتح في المحرر:";
+
+/* studio-export-and-motion */
+"On-screen size" = "الحجم على الشاشة";

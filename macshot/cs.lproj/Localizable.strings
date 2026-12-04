@@ -928,3 +928,6 @@
 "Return to stack when editor closes" = "Vrátit do zásobníku po zavření editoru";
 "  Click on preview:" = "  Kliknutí na náhled:";
 "  When opened in Editor:" = "  Při otevření v editoru:";
+
+/* studio-export-and-motion */
+"On-screen size" = "Velikost na obrazovce";

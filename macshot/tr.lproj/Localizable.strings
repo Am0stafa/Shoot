@@ -930,3 +930,6 @@
 "Return to stack when editor closes" = "Düzenleyici kapanınca yığına geri dön";
 "  Click on preview:" = "  Önizlemeye tıklama:";
 "  When opened in Editor:" = "  Düzenleyicide açıldığında:";
+
+/* studio-export-and-motion */
+"On-screen size" = "Ekrandaki boyut";

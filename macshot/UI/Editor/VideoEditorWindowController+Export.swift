@@ -342,7 +342,7 @@ final class VideoExportPanel: NSView {
     private var qualityRow: NSView?
     private var fpsRow: NSView?
     private let resolutionPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private var scales: [CGFloat] = []
+    private var resolutions: [VideoExportResolution] = []
 
     init(settings: VideoExportSettings, controller: VideoEditorWindowController) {
         self.settings = settings
@@ -369,6 +369,8 @@ final class VideoExportPanel: NSView {
         stack.addArrangedSubview(VideoEditorStyle.label(L("Export"), size: 14, weight: .semibold))
         let format = InspectorSegmentRow(title: L("Format"), labels: ["MP4", "GIF"], selected: settings.format == .gif ? 1 : 0) { [weak self] i in
             self?.settings.format = i == 1 ? .gif : .mp4
+            // Each format has its own sizes and remembered choice.
+            self?.fillResolutions()
             self?.changed()
         }
         stack.addArrangedSubview(format)
@@ -440,30 +442,28 @@ final class VideoExportPanel: NSView {
         updateVisibility()
     }
 
+    /// Lists the sizes this canvas offers for the current format, each titled
+    /// with the exact size an export writes, and selects the remembered
+    /// choice. Selecting never rewrites the remembered intent: a 2560 choice
+    /// shown as Original on a small take still means 2560 on a large one.
     private func fillResolutions() {
         resolutionPopup.removeAllItems()
-        scales = []
-        guard let native = controller?.exporter.nativeCanvasSize else { return }
-        let long = max(native.width, native.height)
-        var candidates: [CGFloat] = [1]
-        for target in [3840.0, 2560, 1920, 1280, 960, 640] where CGFloat(target) < long * 0.98 {
-            candidates.append(CGFloat(target) / long)
+        resolutions = []
+        guard let exporter = controller?.exporter else { return }
+        for (choice, size) in exporter.resolutionChoices(for: settings.format) {
+            // Added through the menu: addItem(withTitle:) drops equal titles.
+            resolutionPopup.menu?.addItem(NSMenuItem(title: VideoExportResolutionMenu.title(for: choice.resolution, size: size),
+                                                     action: nil, keyEquivalent: ""))
+            resolutions.append(choice.resolution)
         }
-        for scale in candidates {
-            let w = Int((native.width * scale / 2).rounded()) * 2, h = Int((native.height * scale / 2).rounded()) * 2
-            let title = scale >= 0.999 ? "\(w) × \(h)  (\(L("Original")))" : "\(w) × \(h)"
-            resolutionPopup.addItem(withTitle: title)
-            scales.append(scale)
-        }
-        let index = scales.enumerated().min { abs($0.element - settings.scale) < abs($1.element - settings.scale) }?.offset ?? 0
-        resolutionPopup.selectItem(at: index)
-        settings.scale = scales[index]
+        let selected = exporter.resolutionChoice(for: settings).resolution
+        resolutionPopup.selectItem(at: resolutions.firstIndex(of: selected) ?? 0)
     }
 
     @objc private func resolutionChanged() {
         let i = resolutionPopup.indexOfSelectedItem
-        guard scales.indices.contains(i) else { return }
-        settings.scale = scales[i]
+        guard resolutions.indices.contains(i) else { return }
+        settings.resolution = resolutions[i]
         changed()
     }
 

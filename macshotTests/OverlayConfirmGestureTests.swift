@@ -221,6 +221,51 @@ final class OverlayConfirmGestureTests: XCTestCase {
         }
     }
 
+    // MARK: - Recording setup by keyboard (#375)
+
+    /// Recording setup shows the live screen, so a ⌘C there is easily meant
+    /// for the app underneath. It used to confirm the overlay: the frame
+    /// frozen before setup was copied and shown as a preview, and no take
+    /// started.
+    func testCommandCDuringRecordingSetupNeverTurnsTheTakeIntoAScreenshot() {
+        withDefaults(settings.merging(recordingSetup) { $1 }) {
+            let (view, delegate) = makeSelectedOverlay()   // mouse-up at t = 0
+            view.isRecording = true
+            XCTAssertTrue(view.performKeyEquivalent(with: commandC(at: 10)), "taken, so it reaches nothing else")
+            XCTAssertEqual(delegate.confirms, 0)
+            XCTAssertTrue(view.isRecording, "still setting up the take")
+            XCTAssertEqual(view.state, .selected)
+        }
+    }
+
+    func testUndoAndDuplicateDuringRecordingSetupLeaveTheHiddenCaptureAlone() {
+        withDefaults(settings.merging(recordingSetup) { $1 }) {
+            let (view, _) = makeSelectedOverlay()
+            view.currentTool = .arrow
+            view.mouseDown(with: mouse(.leftMouseDown, at: NSPoint(x: 100, y: 100), timestamp: 1))
+            view.mouseDragged(with: mouse(.leftMouseDragged, at: NSPoint(x: 200, y: 200), timestamp: 1.1))
+            view.mouseUp(with: mouse(.leftMouseUp, at: NSPoint(x: 200, y: 200), timestamp: 1.2))
+            XCTAssertEqual(view.annotations.count, 1)
+            view.isRecording = true
+
+            let undo = TestKeyEvent.keyDown(characters: "z", keyCode: TestKeyEvent.Code.z, modifiers: .command)
+            XCTAssertTrue(view.performKeyEquivalent(with: undo))
+            XCTAssertEqual(view.annotations.count, 1, "nothing the user can see may be undone")
+            let duplicate = TestKeyEvent.keyDown(characters: "d", keyCode: 2, modifiers: .command)
+            XCTAssertTrue(view.performKeyEquivalent(with: duplicate))
+            XCTAssertEqual(view.annotations.count, 1)
+        }
+    }
+
+    func testOtherCommandKeysStillPassDuringRecordingSetup() {
+        withDefaults(settings.merging(recordingSetup) { $1 }) {
+            let (view, _) = makeSelectedOverlay()
+            view.isRecording = true
+            let quit = TestKeyEvent.keyDown(characters: "q", keyCode: 12, modifiers: .command)
+            XCTAssertFalse(view.performKeyEquivalent(with: quit), "⌘Q still reaches the app menu")
+        }
+    }
+
     // MARK: - Injected ⌘C (#477)
 
     func testCommandCRightAfterAnAnnotationDragDoesNotConfirm() {

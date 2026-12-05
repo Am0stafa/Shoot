@@ -9764,6 +9764,11 @@ class OverlayView: NSView {
             overlayDelegate?.overlayViewDidRequestCopyScrollCapture()
             return true
         }
+        // Recording setup frames a take on the live screen. ⌘C would turn it
+        // into a screenshot of the frame frozen before setup (#375, by
+        // keyboard), and paste, duplicate and undo would edit a capture nobody
+        // sees. Other key equivalents (⌘Q) still go through.
+        if isRecording, Self.isCaptureEditingCommand(event) { return true }
         // Text editing: forward standard commands to the active text view.
         if let tv = textEditView {
             if let action = EditorCommandShortcutManager.action(for: event) {
@@ -9842,6 +9847,12 @@ class OverlayView: NSView {
             }
         }
         return super.performKeyEquivalent(with: event)
+    }
+
+    /// The capture's own copy, paste, duplicate, undo and redo chords.
+    private static func isCaptureEditingCommand(_ event: NSEvent) -> Bool {
+        ["c", "v", "d"].contains { KeyboardShortcutMatcher.matches(event, character: $0, modifiers: .command) }
+            || EditorCommandShortcutManager.action(for: event) != nil
     }
 
     override func keyDown(with event: NSEvent) {

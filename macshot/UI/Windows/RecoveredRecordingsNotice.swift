@@ -6,9 +6,10 @@ import AppKit
 ///
 /// The notice is never in a capture: it hides while macshot captures or
 /// records (`setHidden`), and a scan that finishes meanwhile waits for the
-/// capture to end. It leaves after `visibleDuration` on screen. Only an answer
-/// (Open, Show in Finder, or a click on the notice) retires its takes, so an
-/// unanswered notice returns at the next launch.
+/// capture to end. It hides the same way while the failure toast is up, so it
+/// never covers a failure. It leaves after `visibleDuration` on screen. Only
+/// an answer (Open, Show in Finder, or a click on the notice) retires its
+/// takes, so an unanswered notice returns at the next launch.
 @MainActor
 enum RecoveredRecordingsNotice {
     /// Seconds on screen before an unanswered notice leaves. The GUI probe
@@ -41,14 +42,15 @@ enum RecoveredRecordingsNotice {
         }
     }
 
-    /// Shows the notice for `takes` now, or once macshot stops capturing.
+    /// Shows the notice for `takes` now, or once it may appear (see `setHidden`).
     static func present(_ takes: [RecordingRecovery.Take]) {
         guard !takes.isEmpty else { return }
         if isHidden { waitingTakes = takes } else { show(takes) }
     }
 
-    /// Hides the notice while macshot captures the screen or records, and
-    /// brings it back (or shows one that waited) once it is done.
+    /// Hides the notice while macshot captures the screen or records, or while
+    /// the failure toast is up, and brings it back (or shows one that waited)
+    /// once that is over.
     static func setHidden(_ hidden: Bool) {
         guard hidden != isHidden else { return }
         isHidden = hidden

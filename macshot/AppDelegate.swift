@@ -1250,9 +1250,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     /// The recovered-recordings notice stays out of every screenshot and
     /// recording: hidden from the start of a capture until macshot is neither
-    /// showing its overlay, counting down to a recording, nor recording.
+    /// showing its overlay, counting down to a recording, nor recording. It
+    /// also waits while the failure toast is up: both sit at the top of the
+    /// screen, and a notice never covers a failure (`FailureToastQueue`).
     private func updateRecoveredRecordingsNotice() {
-        RecoveredRecordingsNotice.setHidden(isCapturing || recordingScreen != nil || recordingEngine != nil)
+        RecoveredRecordingsNotice.setHidden(isCapturing || recordingScreen != nil || recordingEngine != nil
+                                            || errorToastController != nil)
     }
 
     /// True when floating thumbnails or pin windows are visible.
@@ -2584,12 +2587,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         let toast = UploadToastController()
         errorToastController = toast
+        // Off the screen before the toast goes up in the same spot.
+        updateRecoveredRecordingsNotice()
         toast.onDismiss = { [weak self, weak toast] in
             guard let self, let toast, self.errorToastController === toast else { return }
             self.errorToastController = nil
             if let next = self.failureToastQueue.toastDidGoAway() {
                 self.putUpFailureToast(next)
             }
+            // Back once the last toast in line is gone.
+            self.updateRecoveredRecordingsNotice()
         }
         toast.show(status: message)
         toast.showError(message: message, asUploadFailure: false)

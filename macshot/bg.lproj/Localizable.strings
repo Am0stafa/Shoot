@@ -947,3 +947,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS отказа клавишната комбинация за %@. Изберете друга в Настройки › Клавишни комбинации.";
 /* studio-export-and-motion */
 "On-screen size" = "Размер на екрана";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Записването завърши с проблем: %@";
+"Recovered an unfinished recording from %@." = "Възстановен е незавършен запис от %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Възстановени незавършени записи: %d. Най-новият е от %@.";

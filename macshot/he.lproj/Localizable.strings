@@ -949,3 +949,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS דחה את קיצור הדרך של %@. בחר קיצור אחר בהגדרות › קיצורי דרך.";
 /* studio-export-and-motion */
 "On-screen size" = "הגודל על המסך";
+/* recording-durability */
+"Recording finished with a problem: %@" = "ההקלטה הסתיימה עם בעיה: %@";
+"Recovered an unfinished recording from %@." = "שוחזרה הקלטה שלא הושלמה מ-%@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "שוחזרו הקלטות שלא הושלמו: %d. החדשה ביותר היא מ-%@.";

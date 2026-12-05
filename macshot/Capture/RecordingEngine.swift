@@ -44,6 +44,9 @@ final class RecordingEngine: NSObject {
     private var writerSession: MP4WriterSession?
     private var outputURL: URL?
     private var storedSession: RecordingSessionStore?
+    /// Set when macshot quits during the take: its completion is not
+    /// delivered, so the take is left for the next launch to offer.
+    private var deliveryDeferred = false
 
     // MARK: - Mic capture
 
@@ -195,6 +198,15 @@ final class RecordingEngine: NSObject {
     }
 
     func stopRecording() {
+        stopRecording(error: nil)
+    }
+
+    /// Ends the take because macshot is quitting: it is finalized into the
+    /// recording library but never delivered, so it stays on offer for the
+    /// next launch. Also covers a take the user already stopped and that is
+    /// still finalizing.
+    func stopRecordingForQuit() {
+        deliveryDeferred = true
         stopRecording(error: nil)
     }
 
@@ -447,13 +459,15 @@ final class RecordingEngine: NSObject {
             return
         }
         do {
-            try await writer.finish()
+            let finished = try await writer.finish()
             writerSession = nil
-            complete(sessionID: sessionID, url: outputURL, error: captureError)
+            // The movie completed: deliver it, with the problem (if any) that
+            // cut the take short or that the writer reported along the way.
+            complete(sessionID: sessionID, url: outputURL, error: captureError ?? finished.warning)
         } catch {
             writerSession = nil
-            // Preserve partial media for the session-recovery path. Never
-            // delete the user's only recording merely because finish failed.
+            // The partial movie stays in the session folder. Never delete
+            // the user's only recording merely because finish failed.
             complete(sessionID: sessionID, url: nil, error: captureError ?? error)
         }
     }
@@ -498,21 +512,30 @@ final class RecordingEngine: NSObject {
         captureError = nil
         let stored = storedSession
         storedSession = nil
+        let mediaExists = stored.map { FileManager.default.fileExists(atPath: $0.mediaURL.path) } ?? false
         if let stored = stored {
-            recordingQueue.async {
-                try? stored.update(status: error == nil ? "complete" : "interrupted", error: error)
-                stored.removeIfEmpty()
-            }
+            // A movie that never reaches the user (Quit, or a finalization
+            // failure) stays on offer for the next launch.
+            let status = RecordingSessionStore.Status.ending(delivered: url != nil && !deliveryDeferred,
+                                                             movieExists: mediaExists, failed: error != nil)
+            recordingQueue.async { stored.close(status: status, error: error) }
         }
         if let error = error, let stored = stored {
-            onCompletion?(url, NSError(domain: "macshot.recording", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: error.localizedDescription + " Original recording data is kept in Show Recordings in Finder.",
-                NSUnderlyingErrorKey: error,
-                NSURLErrorKey: stored.mediaURL,
-            ]))
+            onCompletion?(url, Self.completionError(error, mediaURL: stored.mediaURL, mediaExists: mediaExists))
         } else {
             onCompletion?(url, error)
         }
+    }
+
+    /// The error a take reports. It points at the recording library only
+    /// when the take's movie is actually there to find.
+    static func completionError(_ error: Error, mediaURL: URL, mediaExists: Bool) -> Error {
+        guard mediaExists else { return error }
+        return NSError(domain: "macshot.recording", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: error.localizedDescription + " Original recording data is kept in Show Recordings in Finder.",
+            NSUnderlyingErrorKey: error,
+            NSURLErrorKey: mediaURL,
+        ])
     }
 
     enum RecordingError: LocalizedError {

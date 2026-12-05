@@ -947,3 +947,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS menolak pintasan untuk %@. Pilih pintasan lain dalam Tetapan › Pintasan.";
 /* studio-export-and-motion */
 "On-screen size" = "Saiz pada skrin";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Rakaman selesai dengan masalah: %@";
+"Recovered an unfinished recording from %@." = "Rakaman yang tidak selesai dari %@ telah dipulihkan.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Rakaman tidak selesai yang dipulihkan: %d. Yang terbaharu dari %@.";

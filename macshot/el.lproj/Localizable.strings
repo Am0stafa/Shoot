@@ -949,3 +949,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "Το macOS απέρριψε τη συντόμευση για %@. Επιλέξτε μια άλλη στις Ρυθμίσεις › Συντομεύσεις.";
 /* studio-export-and-motion */
 "On-screen size" = "Μέγεθος στην οθόνη";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Η εγγραφή ολοκληρώθηκε με πρόβλημα: %@";
+"Recovered an unfinished recording from %@." = "Ανακτήθηκε μια ημιτελής εγγραφή από %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Ανακτήθηκαν ημιτελείς εγγραφές: %d. Η πιο πρόσφατη είναι από %@.";

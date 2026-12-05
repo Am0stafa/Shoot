@@ -949,3 +949,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS %@-এর শর্টকাট প্রত্যাখ্যান করেছে। সেটিংস › শর্টকাট থেকে অন্য একটি শর্টকাট নির্বাচন করুন।";
 /* studio-export-and-motion */
 "On-screen size" = "স্ক্রিনে দেখানো আকার";
+/* recording-durability */
+"Recording finished with a problem: %@" = "রেকর্ডিং একটি সমস্যা নিয়ে শেষ হয়েছে: %@";
+"Recovered an unfinished recording from %@." = "%@ তারিখের একটি অসম্পূর্ণ রেকর্ডিং পুনরুদ্ধার করা হয়েছে।";
+"Recovered %d unfinished recordings. The newest is from %@." = "পুনরুদ্ধার করা অসম্পূর্ণ রেকর্ডিং: %d। সর্বশেষটি %@ তারিখের।";

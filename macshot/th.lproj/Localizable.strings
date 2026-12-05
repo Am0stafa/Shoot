@@ -945,3 +945,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS ปฏิเสธปุ่มลัดของ %@ เลือกปุ่มลัดอื่นใน การตั้งค่า › ปุ่มลัด";
 /* studio-export-and-motion */
 "On-screen size" = "ขนาดบนหน้าจอ";
+/* recording-durability */
+"Recording finished with a problem: %@" = "การอัดเสร็จสิ้นแต่มีปัญหา: %@";
+"Recovered an unfinished recording from %@." = "กู้คืนการอัดที่ยังไม่เสร็จจาก %@ แล้ว";
+"Recovered %d unfinished recordings. The newest is from %@." = "กู้คืนการอัดที่ยังไม่เสร็จแล้ว: %d รายการ ล่าสุดจาก %@";

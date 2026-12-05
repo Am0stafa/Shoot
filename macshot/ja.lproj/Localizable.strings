@@ -945,3 +945,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS が %@ のショートカットを拒否しました。設定 › ショートカット で別のショートカットを選択してください。";
 /* studio-export-and-motion */
 "On-screen size" = "画面上のサイズ";
+/* recording-durability */
+"Recording finished with a problem: %@" = "録画は完了しましたが、問題がありました: %@";
+"Recovered an unfinished recording from %@." = "%@ の未完了の録画を復元しました。";
+"Recovered %d unfinished recordings. The newest is from %@." = "未完了の録画を復元しました: %d 件。最新は %@ のものです。";

@@ -945,3 +945,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS đã từ chối phím tắt cho %@. Hãy chọn phím tắt khác trong Cài đặt › Phím tắt.";
 /* studio-export-and-motion */
 "On-screen size" = "Kích thước trên màn hình";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Quay màn hình đã hoàn tất nhưng có sự cố: %@";
+"Recovered an unfinished recording from %@." = "Đã khôi phục một bản ghi chưa hoàn tất từ %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Đã khôi phục bản ghi chưa hoàn tất: %d. Bản mới nhất từ %@.";

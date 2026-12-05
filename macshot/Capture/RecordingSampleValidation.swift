@@ -48,6 +48,24 @@ enum RecordingSampleValidation {
             start: CMTimeAdd(pts, CMTimeMultiply(frame, multiplier: Int32(skipped))))
     }
 
+    /// Drops `frames` leading PCM frames and starts the remaining samples
+    /// exactly at `presentationTime`. Joins a continuous stream's buffer onto
+    /// the audio already written; see `AudioBoundaryPolicy`.
+    nonisolated static func audio(_ sample: CMSampleBuffer, droppingLeadingFrames frames: Int,
+                                  presentationTime: CMTime) -> CMSampleBuffer? {
+        guard isValidAudio(sample), presentationTime.isNumeric, frames >= 0 else { return nil }
+        guard frames > 0 else { return SampleBufferTiming.retimed(sample, to: presentationTime) }
+        let count = CMSampleBufferGetNumSamples(sample)
+        guard frames < count else { return nil }
+        var result: CMSampleBuffer?
+        if CMSampleBufferCopySampleBufferForRange(allocator: kCFAllocatorDefault, sampleBuffer: sample,
+            sampleRange: CFRange(location: frames, length: count - frames),
+            sampleBufferOut: &result) == noErr, let result {
+            return SampleBufferTiming.retimed(result, to: presentationTime)
+        }
+        return trimmedPlanarPCM(sample, skipping: frames, count: count, start: presentationTime)
+    }
+
     /// Copies PCM into memory the recorder owns, keeping format and timing.
     /// Capture sources hand out buffers from small fixed pools: ScreenCaptureKit
     /// stops delivering system audio for the rest of the take once the app
@@ -149,6 +167,51 @@ enum RecordingSampleValidation {
                 bufferList: UnsafePointer(listPointer)) == noErr else { return nil }
         withExtendedLifetime(block) {}
         return trimmed
+    }
+}
+
+/// How the next buffer of a capture stream joins the audio already written.
+///
+/// A capture clock drifts against its own sample count, and converting each
+/// microphone buffer to host time jitters its timestamp by a fraction of a
+/// sample, so most buffers start slightly before the previous one ended.
+/// Trimming each such overlap up to a whole frame cut a sample out of nearly
+/// every buffer: about 50 waveform steps a second, heard as buzzing in
+/// narration (#18). A continuous stream instead loses only the whole frames
+/// it overlaps, and the remainder (under one frame) moves onto the boundary.
+/// Jitter then costs no samples, and drift costs one frame at its true rate.
+/// Larger overlaps are real discontinuities (session start, a resume,
+/// delayed delivery) and keep the start-boundary trim.
+nonisolated enum AudioBoundaryPolicy {
+    enum Decision: Equatable, Sendable {
+        /// Starts at or after the boundary: append unchanged.
+        case append
+        /// Ends at or before the boundary: nothing new to write.
+        case drop
+        /// Drop this many leading frames and start the rest at the boundary.
+        case join(trimFrames: Int)
+        /// A discontinuity: trim everything before the boundary, rounding up
+        /// to whole frames (`RecordingSampleValidation.audio(_:startingAt:)`).
+        case trimToBoundary
+    }
+
+    /// Overlaps shorter than this, in a continuous stream, are clock jitter
+    /// and drift rather than a pause, a stop or pre-roll.
+    static let continuityTolerance = CMTime(value: 20, timescale: 1000)
+
+    /// - Parameters:
+    ///   - continuous: The boundary is the end of this stream's previous
+    ///     buffer, not the session start or the first buffer after a resume.
+    static func decision(presentationTime pts: CMTime, duration: CMTime, frameDuration frame: CMTime,
+                         boundary: CMTime, continuous: Bool) -> Decision {
+        guard pts.isNumeric, boundary.isNumeric, CMTimeCompare(pts, boundary) < 0 else { return .append }
+        guard duration.isNumeric, CMTimeCompare(CMTimeAdd(pts, duration), boundary) > 0 else { return .drop }
+        let overlap = CMTimeSubtract(boundary, pts)
+        guard continuous, CMTimeCompare(overlap, continuityTolerance) < 0,
+              frame.isNumeric, frame.value > 0, frame.timescale > 0 else { return .trimToBoundary }
+        // Whole frames only: the floor, never rounded up.
+        let scaled = CMTimeConvertScale(overlap, timescale: frame.timescale, method: .roundTowardZero)
+        return .join(trimFrames: Int(scaled.value / frame.value))
     }
 }
 

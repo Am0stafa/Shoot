@@ -943,3 +943,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS avviste snarveien for %@. Velg en annen under Innstillinger › Snarveier.";
 /* studio-export-and-motion */
 "On-screen size" = "Størrelse på skjermen";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Opptaket ble fullført med et problem: %@";
+"Recovered an unfinished recording from %@." = "Et uferdig opptak fra %@ ble gjenopprettet.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Uferdige opptak gjenopprettet: %d. Det nyeste er fra %@.";

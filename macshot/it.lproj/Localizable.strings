@@ -928,3 +928,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS ha rifiutato la scorciatoia per %@. Scegline un'altra in Impostazioni › Scorciatoie.";
 /* studio-export-and-motion */
 "On-screen size" = "Dimensione sullo schermo";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Registrazione terminata con un problema: %@";
+"Recovered an unfinished recording from %@." = "Recuperata una registrazione incompleta del %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Registrazioni incomplete recuperate: %d. La più recente è del %@.";

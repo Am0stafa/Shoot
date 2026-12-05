@@ -257,6 +257,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// `.userInitiated` creates a `PreventUserIdleSystemSleep` assertion and
     /// keeps Macs awake indefinitely.
     private var appNapAssertion: NSObjectProtocol?
+    /// Takes started before this are left by an earlier run of the app.
+    private let launchDate = Date()
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         // Prevent multiple instances — if already running, activate the existing one and quit
@@ -384,6 +386,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 self.showOnboarding()
             }
         }
+
+        // Offer any take that never reached the user: cut short by a crash,
+        // force quit or power loss, ended by Quit, or never finalized.
+        RecoveredRecordingsNotice.offer(createdBefore: launchDate, afterExitOf: otherPIDs)
 
         // Replay requests on the next run-loop turn so AppKit has completely
         // finished its launch lifecycle before an action presents UI or starts
@@ -692,17 +698,24 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites,
+        terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MP4WriterSession.parkedWritersHoldUpQuit
+                                           || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites,
             drain: { [weak self] in
                 if let self, let engine = self.recordingEngine {
                     self.terminatingAfterRecording = true
                     await withCheckedContinuation { continuation in
                         self.recordingTerminationWaiter = continuation
-                        engine.stopRecording()
+                        // Not delivered: the next launch offers the take.
+                        engine.stopRecordingForQuit()
                     }
                 }
                 await MediaExportCoordinator.shared.waitUntilIdle()
                 await ScreenshotHistory.shared.waitUntilIdle()
+                // A take whose finalization outlived its watchdog gets one more
+                // window (15 s from then) to complete before the process exits.
+                // After it the writer no longer counts as active work, so the
+                // retried Quit exits even if AVFoundation never completes it.
+                _ = await MP4WriterSession.waitForParkedWritersBeforeQuit()
             }, terminate: { sender.terminate(nil) })
     }
 
@@ -1235,6 +1248,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var backgroundWindowRestoreObserver: NSObjectProtocol?
     private var stashedWindowCloseObserver: NSObjectProtocol?
 
+    /// The recovered-recordings notice stays out of every screenshot and
+    /// recording: hidden from the start of a capture until macshot is neither
+    /// showing its overlay, counting down to a recording, nor recording.
+    private func updateRecoveredRecordingsNotice() {
+        RecoveredRecordingsNotice.setHidden(isCapturing || recordingScreen != nil || recordingEngine != nil)
+    }
+
     /// True when floating thumbnails or pin windows are visible.
     var hasVisibleFloatingPanels: Bool {
         !thumbnailControllers.isEmpty || !pinControllers.isEmpty
@@ -1539,6 +1559,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         measureCaptureTiming("hide thumbnails before capture") {
             for tc in thumbnailControllers { tc.hideWindow() }
         }
+        updateRecoveredRecordingsNotice()
 
         let delay = UserDefaults.standard.integer(forKey: "captureDelaySeconds")
         trace?.mark("capture delay read delay=\(delay)")
@@ -1629,6 +1650,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         pendingQuickCaptureMode = false
         pendingScrollCaptureMode = false
         pendingRestoreLastArea = false
+        updateRecoveredRecordingsNotice()
     }
 
     private func performCapture(fromMenu: Bool) {
@@ -2018,6 +2040,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         measureCaptureTiming("restore thumbnails") {
             for tc in thumbnailControllers { tc.showWindow() }
         }
+        // Stays hidden when the capture continues as a recording.
+        updateRecoveredRecordingsNotice()
         if refocusPreviousApp {
             // Restore AFTER another app takes focus so the stashed windows
             // come back behind it instead of on top. See
@@ -3266,6 +3290,17 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         selectionBorderOverlay?.close()
         selectionBorderOverlay = nil
         removeDelayEscMonitors()
+        // No recording follows.
+        recordingScreenRect = .zero
+        recordingScreen = nil
+        updateRecoveredRecordingsNotice()
+    }
+
+    /// The failure toast for a take. A delivered movie had a problem; a take
+    /// with no movie to deliver failed.
+    static func recordingProblemMessage(_ error: Error, delivered: Bool) -> String {
+        String(format: delivered ? L("Recording finished with a problem: %@") : L("Recording failed: %@"),
+               error.localizedDescription)
     }
 
     /// Recordings that open in the video editor keep the pointer, clicks and
@@ -3311,7 +3346,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             if let error = error {
                 // Interrupted capture can still have a playable partial file.
                 // Explain the interruption while delivering that file below.
-                self.showFailureToast(String(format: L("Recording failed: %@"), error.localizedDescription))
+                self.showFailureToast(Self.recordingProblemMessage(error, delivered: url != nil))
             }
 
             if let url = url {
@@ -3344,6 +3379,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             }
         }
         recordingEngine = engine
+        updateRecoveredRecordingsNotice()
 
         // Always show selection border so user knows what area is being recorded
         // (may already exist from countdown — recreate to be safe)
@@ -3734,6 +3770,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         recordingScreenRect = .zero
         recordingScreen = nil
         exitRecordingMenuBarMode()
+        updateRecoveredRecordingsNotice()
     }
 
     func overlayDidRequestScrollCapture(_ controller: OverlayWindowController, rect: NSRect, screen: NSScreen) {

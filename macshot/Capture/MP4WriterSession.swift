@@ -24,10 +24,23 @@ final class MP4WriterSession: @unchecked Sendable {
     private let frameDuration: CMTime
     private let onFailure: (Error) -> Void
     private var firstError: Error?
-    private var finalResult: Result<Void, Error>?
-    private var finishWaiters: [CheckedContinuation<Void, Error>] = []
+    private var finalResult: Result<Finished, Error>?
+    private var finishWaiters: [CheckedContinuation<Finished, Error>] = []
     private var finishingStarted = false
     private var finishWritingStarted = false
+    /// How long the final drain and `finishWriting` may take before the take
+    /// is reported as not finished. The file is never deleted when it expires.
+    /// A writer parked then holds up Quit for this long again.
+    private let finalizationTimeout: TimeInterval
+    #if DEBUG
+    /// Test seam: the audio inputs and the final drain accept nothing more,
+    /// as when the encoder stalls.
+    var encoderStalledForTesting = false
+    /// Test seam: once `finishWriting` counts as started, the call is handed
+    /// here instead of made, so a test can make it later or never, as when
+    /// finishing hangs.
+    var finishWritingGateForTesting: ((@escaping () -> Void) -> Void)?
+    #endif
     private var maintenanceTimer: DispatchSourceTimer?
     private var startupDeadline: TimeInterval?
     /// Called once, on the writer queue, with the first frame's time.
@@ -49,6 +62,10 @@ final class MP4WriterSession: @unchecked Sendable {
     private var microphoneFormat: CMAudioFormatDescription?
     private var silenceFormat: CMAudioFormatDescription?
     private var systemAudioFinished = false
+    /// Set on resume: each source's next buffer starts a new stretch of
+    /// audio, so its overlap is a discontinuity rather than clock jitter.
+    private var systemAudioResumed = false
+    private var micAudioResumed = false
     private(set) var frameCount: Int64 = 0
     private(set) var droppedVideoFrames: Int64 = 0
     private var pendingAudioSamples = RecordingAudioQueue()
@@ -62,14 +79,24 @@ final class MP4WriterSession: @unchecked Sendable {
             case .appendFailed: return "The recording could not write its media data. Check available disk space."
             case .audioOverload: return "Audio encoding could not keep up with this recording. The recording was stopped to avoid losing audio."
             case .audioFormatChanged: return "The microphone or system audio format changed during recording. The recording was stopped to preserve its timing."
-            case .finalizationTimedOut: return "The recording encoder did not finish writing in time. The original recording data has been retained."
+            case .finalizationTimedOut: return "The recording encoder did not finish writing in time."
             }
         }
     }
 
+    /// A take whose movie file completed and plays. `warning` is a problem the
+    /// writer reported during the take (audio dropped under overload, a
+    /// changed audio format) that the user should still hear about.
+    struct Finished: Sendable {
+        let warning: Error?
+    }
+
+    nonisolated static let defaultFinalizationTimeout: TimeInterval = 15
+
     /// Build on `queue` so the writer/inputs are created where they're used.
     static func make(queue: DispatchQueue, url: URL, width: Int, height: Int, fps: Int,
                      recordSystemAudio: Bool, recordMicAudio: Bool,
+                     finalizationTimeout: TimeInterval = MP4WriterSession.defaultFinalizationTimeout,
                      onFailure: @escaping (Error) -> Void = { _ in },
                      onSessionStart: ((CMTime) -> Void)? = nil) throws -> MP4WriterSession {
         var result: Result<MP4WriterSession, Error>!
@@ -77,19 +104,21 @@ final class MP4WriterSession: @unchecked Sendable {
             result = Result {
                 try MP4WriterSession(queue: queue, url: url, width: width, height: height,
                                      fps: fps, recordSystemAudio: recordSystemAudio,
-                                     recordMicAudio: recordMicAudio, onFailure: onFailure,
-                                     onSessionStart: onSessionStart)
+                                     recordMicAudio: recordMicAudio, finalizationTimeout: finalizationTimeout,
+                                     onFailure: onFailure, onSessionStart: onSessionStart)
             }
         }
         return try result.get()
     }
 
     private init(queue: DispatchQueue, url: URL, width: Int, height: Int, fps: Int,
-                 recordSystemAudio: Bool, recordMicAudio: Bool, onFailure: @escaping (Error) -> Void,
-                 onSessionStart: ((CMTime) -> Void)?) throws {
+                 recordSystemAudio: Bool, recordMicAudio: Bool, finalizationTimeout: TimeInterval,
+                 onFailure: @escaping (Error) -> Void, onSessionStart: ((CMTime) -> Void)?) throws {
         self.queue = queue
         self.onFailure = onFailure
         self.onSessionStart = onSessionStart
+        self.finalizationTimeout = finalizationTimeout.isFinite && finalizationTimeout > 0
+            ? finalizationTimeout : Self.defaultFinalizationTimeout
         self.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps))
         dispatchPrecondition(condition: .onQueue(queue))
 
@@ -208,6 +237,8 @@ final class MP4WriterSession: @unchecked Sendable {
                 CMTime(seconds: duration, preferredTimescale: 1_000_000_000))
             if let deadline = self.startupDeadline { self.startupDeadline = deadline + duration }
             self.pausedAt = nil
+            self.systemAudioResumed = true
+            self.micAudioResumed = true
             self.mode = .recording
         }
     }
@@ -220,8 +251,13 @@ final class MP4WriterSession: @unchecked Sendable {
         }
     }
 
-    func finish() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+    /// Finalizes the movie. Returns once the file is complete, with any
+    /// warning the writer reported during the take; throws when it is not
+    /// complete. A take with frames is never deleted: after a failure or a
+    /// timeout its completed fragments stay on disk for recovery.
+    @discardableResult
+    func finish() async throws -> Finished {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Finished, Error>) in
             queue.async {
                 if let result = self.finalResult { continuation.resume(with: result); return }
                 self.finishWaiters.append(continuation)
@@ -257,22 +293,34 @@ final class MP4WriterSession: @unchecked Sendable {
             guard remaining == 0, !self.finishWritingStarted else { return }
             self.finishWritingStarted = true
             writer.endSession(atSourceTime: end)
-            writer.finishWriting { [weak self] in
-                guard let self = self else { return }
-                self.queue.async {
-                    if writer.status == .completed, self.firstError == nil {
-                        self.complete(.success(()))
-                    } else {
-                        self.complete(.failure(self.firstError ?? writer.error ?? WriterError.appendFailed))
+            let startFinishWriting = { [weak self] in
+                writer.finishWriting {
+                    Self.parkedWriters.remove(writer)
+                    guard let self = self else { return }
+                    self.queue.async {
+                        // A warning (audio dropped under overload, a format
+                        // change) still leaves a complete, playable movie.
+                        if writer.status == .completed {
+                            self.complete(.success(Finished(warning: self.firstError)))
+                        } else {
+                            self.complete(.failure(self.firstError ?? writer.error ?? WriterError.appendFailed))
+                        }
                     }
                 }
             }
+            #if DEBUG
+            if let gate = self.finishWritingGateForTesting {
+                gate(startFinishWriting)
+                return
+            }
+            #endif
+            startFinishWriting()
         }
         if let input = videoInput {
             var done = false
             input.requestMediaDataWhenReady(on: queue) { [weak self] in
                 guard let self = self, !done, self.finalResult == nil else { return }
-                guard input.isReadyForMoreMediaData else { return }
+                guard self.accepts(input) else { return }
                 // Extend the final captured/heartbeat image to the exact stop
                 // time, without rounding the tail up to the next heartbeat.
                 let finalFrameTime = CMTimeSubtract(end, self.frameDuration)
@@ -292,6 +340,9 @@ final class MP4WriterSession: @unchecked Sendable {
             var done = false
             input.requestMediaDataWhenReady(on: queue) { [weak self] in
                 guard let self = self, !done, self.finalResult == nil else { return }
+                #if DEBUG
+                if self.encoderStalledForTesting { return }
+                #endif
                 self.drainAudio(isMic: isMic)
                 let empty = isMic ? self.pendingMicSamples.isEmpty : self.pendingAudioSamples.isEmpty
                 guard empty || self.firstError != nil else { return }
@@ -301,12 +352,65 @@ final class MP4WriterSession: @unchecked Sendable {
                 finishedInput()
             }
         }
-        queue.asyncAfter(deadline: .now() + 15) { [weak self, weak writer] in
+        queue.asyncAfter(deadline: .now() + finalizationTimeout) { [weak self, weak writer] in
             guard let self = self, let writer = writer, self.finalResult == nil else { return }
-            let error = self.firstError ?? writer.error ?? WriterError.finalizationTimedOut
-            writer.cancelWriting()
-            self.complete(.failure(error))
+            self.finalizationDidTimeOut(writer)
         }
+    }
+
+    /// The drain or `finishWriting` outlived its deadline. Never calls
+    /// `cancelWriting()`: AVFoundation deletes the output file, and with it
+    /// every completed fragment of a take that has frames. The movie stays on
+    /// disk, playable up to its last fragment, and the writer is kept alive in
+    /// case AVFoundation still completes it.
+    private func finalizationDidTimeOut(_ writer: AVAssetWriter) {
+        if writer.status == .writing {
+            Self.parkedWriters.insert(writer, holdingUpQuitFor: finalizationTimeout)
+            if !finishWritingStarted {
+                // Marks every input that is still draining as finished.
+                finishWritingStarted = true
+                writer.finishWriting { Self.parkedWriters.remove(writer) }
+                complete(.failure(firstError ?? WriterError.finalizationTimedOut))
+                return
+            }
+            // The running finishWriting may have ended since the first read,
+            // its handler releasing the writer before it was parked.
+            guard writer.status != .writing else {
+                complete(.failure(firstError ?? WriterError.finalizationTimedOut))
+                return
+            }
+            Self.parkedWriters.remove(writer)
+        }
+        // finishWriting completed just now: its result is already queued.
+        guard writer.status != .completed else { return }
+        complete(.failure(firstError ?? writer.error ?? WriterError.finalizationTimedOut))
+    }
+
+    /// Writers whose finalization outlived the watchdog. Each stays alive
+    /// until AVFoundation's own completion handler runs.
+    nonisolated private static let parkedWriters = ParkedAssetWriters()
+
+    /// Writers still finishing after their take was reported.
+    nonisolated static var parkedWriterCount: Int { parkedWriters.count }
+
+    /// Whether Quit should still wait for a parked writer. Each one holds Quit
+    /// up for one more `finalizationTimeout` after it was parked, in case
+    /// AVFoundation still completes its movie, and never after that:
+    /// AVFoundation may never complete it, and Quit is retried after its drain
+    /// until nothing holds it up.
+    nonisolated static var parkedWritersHoldUpQuit: Bool {
+        parkedWriters.holdUpQuit(at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// Quit's wait for parked writers. Returns once none holds Quit up, each
+    /// having completed or run out of time, and reports whether all completed.
+    /// A movie left unfinished keeps every completed fragment, and its take is
+    /// undelivered, so the next launch offers it.
+    nonisolated static func waitForParkedWritersBeforeQuit() async -> Bool {
+        while parkedWritersHoldUpQuit {
+            do { try await Task.sleep(nanoseconds: 50_000_000) } catch { break }
+        }
+        return parkedWriters.count == 0
     }
 
     private func fail(_ error: Error) {
@@ -315,10 +419,10 @@ final class MP4WriterSession: @unchecked Sendable {
         onFailure(error)
     }
 
-    private func complete(_ result: Result<Void, Error>) {
+    private func complete(_ result: Result<Finished, Error>) {
         guard finalResult == nil else { return }
         finalResult = result
-        Self.log.notice("Recording audio: trimmed=\(self.audioStats.trimmed, privacy: .public) retimed=\(self.audioStats.retimed, privacy: .public) dropped=\(self.audioStats.droppedBeforeBoundary, privacy: .public) invalid=\(self.audioStats.invalid, privacy: .public) ignored=\(self.audioStats.ignored, privacy: .public) received=\(self.audioStats.received, privacy: .public) overflowSeconds=\(self.audioStats.overflowSeconds, privacy: .public) systemEnd=\(self.lastAudioEnd.seconds - self.startTime.seconds, privacy: .public) micEnd=\(self.lastMicEnd.seconds - self.startTime.seconds, privacy: .public)")
+        Self.log.notice("Recording audio: trimmed=\(self.audioStats.trimmed, privacy: .public) joined=\(self.audioStats.joined, privacy: .public) driftFrames=\(self.audioStats.driftFrames, privacy: .public) retimed=\(self.audioStats.retimed, privacy: .public) dropped=\(self.audioStats.droppedBeforeBoundary, privacy: .public) invalid=\(self.audioStats.invalid, privacy: .public) ignored=\(self.audioStats.ignored, privacy: .public) received=\(self.audioStats.received, privacy: .public) overflowSeconds=\(self.audioStats.overflowSeconds, privacy: .public) systemEnd=\(self.lastAudioEnd.seconds - self.startTime.seconds, privacy: .public) micEnd=\(self.lastMicEnd.seconds - self.startTime.seconds, privacy: .public)")
         mode = .finished
         maintenanceTimer?.cancel()
         maintenanceTimer = nil
@@ -504,13 +608,21 @@ final class MP4WriterSession: @unchecked Sendable {
         drainAudio(isMic: true)
     }
 
+    /// Whether `input` takes more media now.
+    private func accepts(_ input: AVAssetWriterInput) -> Bool {
+        #if DEBUG
+        if encoderStalledForTesting { return false }
+        #endif
+        return input.isReadyForMoreMediaData
+    }
+
     private func drainAudio(isMic: Bool) {
         if isMic { drainAudio(isMic: false) }
         guard sessionStarted, firstError == nil,
               isMic || !systemAudioFinished,
               let input = isMic ? micAudioInput : audioInput else { return }
         var silenceBuffers = 0
-        while input.isReadyForMoreMediaData {
+        while accepts(input) {
             if !isMic, let target = systemSilenceTarget() {
                 // Yield after ten small buffers. The maintenance timer or
                 // next captured sample continues on the next turn.
@@ -528,12 +640,22 @@ final class MP4WriterSession: @unchecked Sendable {
             guard let sample = sample else { break }
             let lastEnd = isMic ? lastMicEnd : lastAudioEnd
             let boundary = lastEnd.isNumeric ? CMTimeMaximum(startTime, lastEnd) : startTime
-            guard let clipped = alignedAudio(sample, startingAt: boundary, isMic: isMic) else { continue }
+            // The session start and the first buffer after a resume begin a
+            // new stretch of audio; every other boundary continues one.
+            let continuous = lastEnd.isNumeric && !(isMic ? micAudioResumed : systemAudioResumed)
+            guard let clipped = alignedAudio(sample, startingAt: boundary, continuous: continuous,
+                                             isMic: isMic) else { continue }
             guard input.append(clipped) else {
                 fail(assetWriter?.error ?? WriterError.appendFailed); return
             }
             let end = CMTimeAdd(CMSampleBufferGetPresentationTimeStamp(clipped), CMSampleBufferGetDuration(clipped))
-            if isMic { lastMicEnd = end } else { lastAudioEnd = end }
+            if isMic {
+                lastMicEnd = end
+                micAudioResumed = false
+            } else {
+                lastAudioEnd = end
+                systemAudioResumed = false
+            }
         }
     }
 
@@ -554,22 +676,35 @@ final class MP4WriterSession: @unchecked Sendable {
             hasQueuedAudio: !pendingAudioSamples.isEmpty, siblingStalled: stalled)
     }
 
-    /// Aligns a queued buffer to the end of the audio already written.
-    /// Capture clocks drift against the sample count, so after a second or so
-    /// every buffer overlaps its predecessor by a sample or two; trimming keeps
-    /// sync. If a buffer can't be trimmed it is moved to the boundary instead:
-    /// silently dropping it would lose all audio from that point on.
-    private func alignedAudio(_ sample: CMSampleBuffer, startingAt boundary: CMTime, isMic: Bool) -> CMSampleBuffer? {
+    /// Aligns a queued buffer to the end of the audio already written, as
+    /// `AudioBoundaryPolicy` decides. Capture clocks drift against the sample
+    /// count and timestamps jitter, so most buffers overlap their predecessor
+    /// by a fraction of a sample: a continuous stream loses only whole frames
+    /// of overlap. If a buffer can't be trimmed it is moved to the boundary
+    /// instead: silently dropping it would lose all audio from that point on.
+    private func alignedAudio(_ sample: CMSampleBuffer, startingAt boundary: CMTime,
+                              continuous: Bool, isMic: Bool) -> CMSampleBuffer? {
         let pts = CMSampleBufferGetPresentationTimeStamp(sample)
-        guard CMTimeCompare(pts, boundary) < 0 else { return sample }
-        let end = CMTimeAdd(pts, CMSampleBufferGetDuration(sample))
-        guard CMTimeCompare(end, boundary) > 0 else {
+        switch AudioBoundaryPolicy.decision(presentationTime: pts, duration: CMSampleBufferGetDuration(sample),
+            frameDuration: RecordingSampleValidation.frameDuration(of: sample) ?? .invalid,
+            boundary: boundary, continuous: continuous) {
+        case .append:
+            return sample
+        case .drop:
             audioStats.droppedBeforeBoundary += 1
             return nil
-        }
-        if let trimmed = RecordingSampleValidation.audio(sample, startingAt: boundary) {
-            audioStats.trimmed += 1
-            return trimmed
+        case .join(let frames):
+            if let joined = RecordingSampleValidation.audio(sample, droppingLeadingFrames: frames,
+                                                            presentationTime: boundary) {
+                audioStats.joined += 1
+                audioStats.driftFrames += frames
+                return joined
+            }
+        case .trimToBoundary:
+            if let trimmed = RecordingSampleValidation.audio(sample, startingAt: boundary) {
+                audioStats.trimmed += 1
+                return trimmed
+            }
         }
         audioStats.retimed += 1
         if !audioStats.loggedTrimFailure {
@@ -581,6 +716,9 @@ final class MP4WriterSession: @unchecked Sendable {
 
     private struct AudioStats {
         var trimmed = 0, retimed = 0, droppedBeforeBoundary = 0, invalid = 0, ignored = 0, received = 0
+        /// Continuous-stream buffers moved onto the boundary, and the whole
+        /// frames of drift they gave up doing so.
+        var joined = 0, driftFrames = 0
         var loggedTrimFailure = false, loggedInvalid = false, loggedOverflow = false
         var overflowSeconds = 0.0
     }
@@ -588,4 +726,35 @@ final class MP4WriterSession: @unchecked Sendable {
     private static let log = Logger(subsystem: "com.sw33tlie.macshot", category: "RecordingWriter")
 
     private func adjustedTime(_ time: CMTime) -> CMTime { CMTimeSubtract(time, pauseOffset) }
+}
+
+/// Strong references to asset writers that must outlive their session. Used
+/// from writer queues, AVFoundation's completion threads and Quit.
+nonisolated private final class ParkedAssetWriters: @unchecked Sendable {
+    private let lock = NSLock()
+    /// Each writer, with the system uptime until which it holds up Quit.
+    private var writers: [ObjectIdentifier: (writer: AVAssetWriter, quitDeadline: TimeInterval)] = [:]
+
+    func insert(_ writer: AVAssetWriter, holdingUpQuitFor duration: TimeInterval) {
+        lock.lock(); defer { lock.unlock() }
+        writers[ObjectIdentifier(writer)] = (writer, ProcessInfo.processInfo.systemUptime + duration)
+    }
+
+    func remove(_ writer: AVAssetWriter) {
+        lock.lock(); defer { lock.unlock() }
+        writers.removeValue(forKey: ObjectIdentifier(writer))
+    }
+
+    var count: Int {
+        lock.lock(); defer { lock.unlock() }
+        return writers.count
+    }
+
+    /// Whether a writer still holds up Quit at system uptime `now`. Once false
+    /// it stays false until another writer is parked, so no Quit retry can
+    /// find the same writer holding it up again.
+    func holdUpQuit(at now: TimeInterval) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return writers.values.contains { now < $0.quitDeadline }
+    }
 }

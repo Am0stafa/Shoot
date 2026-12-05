@@ -949,3 +949,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS میانبر %@ را نپذیرفت. در تنظیمات › میانبرها میانبر دیگری انتخاب کنید.";
 /* studio-export-and-motion */
 "On-screen size" = "اندازه روی صفحه";
+/* recording-durability */
+"Recording finished with a problem: %@" = "ضبط ویدیو با یک مشکل به پایان رسید: %@";
+"Recovered an unfinished recording from %@." = "یک ضبط ناتمام از %@ بازیابی شد.";
+"Recovered %d unfinished recordings. The newest is from %@." = "ضبط‌های ناتمام بازیابی‌شده: %d. جدیدترین مربوط به %@ است.";

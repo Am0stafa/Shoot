@@ -35,6 +35,137 @@ final class RecordingSessionStoreTests: XCTestCase {
         XCTAssertNotNil(metadata["error"])
     }
 
+    /// A finalization failure can leave a session without its movie. The
+    /// camera recording, its placement track and the pointer data are still
+    /// the take's: only a folder holding nothing but its manifest goes.
+    func testCameraPlacementOrPointerDataKeepsAFolderWithoutAMovie() throws {
+        for sidecar in [VideoCameraRecorder.filename, CameraPlacementTrack.filename, CursorTelemetry.filename, "Take.mp4"] {
+            let session = try RecordingSessionStore(filename: "Take", root: root)
+            let file = session.directoryURL.appendingPathComponent(sidecar)
+            try Data("recorded".utf8).write(to: file)
+            try session.update(status: RecordingSessionStore.Status.interrupted, error: CocoaError(.fileWriteUnknown))
+            session.removeIfEmpty()
+            XCTAssertEqual(try Data(contentsOf: file), Data("recorded".utf8), sidecar)
+            let manifest = try Data(contentsOf: session.directoryURL.appendingPathComponent(RecordingSessionStore.manifestFilename))
+            let metadata = try XCTUnwrap(PropertyListSerialization.propertyList(from: manifest, format: nil) as? [String: Any])
+            XCTAssertEqual(metadata["status"] as? String, "interrupted", sidecar)
+        }
+    }
+
+    /// Pointer data is written from setup on. A start that never wrote a
+    /// frame (no permission, an instant stop) left it beside the manifest,
+    /// and the folder stayed in the library forever.
+    func testAStartThatNeverWroteAFrameLeavesNoFolder() throws {
+        let header = CursorTelemetry.Header(sourcePointSize: CGSize(width: 800, height: 600),
+            pixelSize: CGSize(width: 1600, height: 1200), frameRate: 30,
+            cursorHiddenInVideo: true, overlaysInTelemetry: true)
+        var sampled = try CursorTelemetry.encodeHeader(header)
+        for step in 0..<50 { // the pointer moved while the stream never delivered a frame
+            CursorTelemetry.encode(.move(time: 100 + Double(step) / 125, x: 0.5, y: Float(step) / 50), into: &sampled)
+        }
+        for pointerData in [try CursorTelemetry.encodeHeader(header), sampled] {
+            let session = try RecordingSessionStore(filename: "Take", root: root)
+            try pointerData.write(to: session.directoryURL.appendingPathComponent(CursorTelemetry.filename))
+            session.close(status: RecordingSessionStore.Status.interrupted, error: MP4WriterSession.WriterError.noFrames)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: session.directoryURL.path))
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
+    }
+
+    /// Anything besides pointer data keeps the folder whole, pointer data included.
+    func testClosingATakeKeepsEverythingItRecorded() throws {
+        for kept in ["Take.mp4", VideoCameraRecorder.filename] {
+            let session = try RecordingSessionStore(filename: "Take", root: root)
+            let pointerData = session.directoryURL.appendingPathComponent(CursorTelemetry.filename)
+            try Data("pointer".utf8).write(to: pointerData)
+            try Data("recorded".utf8).write(to: session.directoryURL.appendingPathComponent(kept))
+            session.close(status: RecordingSessionStore.Status.undelivered, error: nil)
+            XCTAssertEqual(try Data(contentsOf: pointerData), Data("pointer".utf8), kept)
+            XCTAssertEqual(RecordingSessionStore.manifest(in: session.directoryURL)?.status, "undelivered", kept)
+        }
+    }
+
+    /// A movie that exists but never reaches the user stays on offer for the
+    /// next launch, whether macshot quit or the movie wasn't finalized.
+    func testATakeEndsUndeliveredOnlyWhenItsMovieExistsButWasNotDelivered() {
+        typealias Status = RecordingSessionStore.Status
+        XCTAssertEqual(Status.ending(delivered: true, movieExists: true, failed: false), Status.complete)
+        XCTAssertEqual(Status.ending(delivered: true, movieExists: true, failed: true), Status.interrupted,
+                       "delivered with a warning")
+        XCTAssertEqual(Status.ending(delivered: false, movieExists: true, failed: false), Status.undelivered, "Quit")
+        XCTAssertEqual(Status.ending(delivered: false, movieExists: true, failed: true), Status.undelivered,
+                       "finalization failed or timed out")
+        XCTAssertEqual(Status.ending(delivered: false, movieExists: false, failed: true), Status.interrupted,
+                       "nothing was recorded")
+    }
+
+    /// The toast names a delivered take's problem as a problem, not a failure.
+    func testADeliveredTakeWithAProblemIsNotReportedAsFailed() {
+        let warning = MP4WriterSession.WriterError.audioOverload
+        XCTAssertEqual(AppDelegate.recordingProblemMessage(warning, delivered: true),
+                       String(format: L("Recording finished with a problem: %@"), warning.localizedDescription))
+        XCTAssertEqual(AppDelegate.recordingProblemMessage(warning, delivered: false),
+                       String(format: L("Recording failed: %@"), warning.localizedDescription))
+    }
+
+    func testManifestsReadLenientlyAndAStatusChangeKeepsEveryOtherField() throws {
+        let session = try RecordingSessionStore(filename: "Take", root: root)
+        let url = session.directoryURL.appendingPathComponent(RecordingSessionStore.manifestFilename)
+        var plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any])
+        plist["addedByANewerVersion"] = ["kept": true]
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: url)
+
+        let manifest = try XCTUnwrap(RecordingSessionStore.manifest(in: session.directoryURL))
+        XCTAssertEqual(manifest.status, "recording")
+        XCTAssertEqual(manifest.filename, "Take.mp4")
+        XCTAssertNotNil(manifest.createdAt)
+        XCTAssertEqual(manifest.mediaURL(in: session.directoryURL), session.mediaURL)
+
+        try RecordingSessionStore.setStatus("interrupted", note: "cut off", in: session.directoryURL)
+        let updated = try XCTUnwrap(PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any])
+        XCTAssertEqual(updated["status"] as? String, "interrupted")
+        XCTAssertEqual(updated["error"] as? String, "cut off")
+        XCTAssertEqual(updated["filename"] as? String, "Take.mp4")
+        XCTAssertEqual(updated["version"] as? Int, 1)
+        XCTAssertEqual(updated["createdAt"] as? Date, manifest.createdAt)
+        XCTAssertEqual((updated["addedByANewerVersion"] as? [String: Bool])?["kept"], true)
+
+        // Wrong or missing fields leave the rest readable.
+        try PropertyListSerialization.data(fromPropertyList: ["status": "recording", "createdAt": "yesterday", "filename": 7],
+                                           format: .xml, options: 0).write(to: url)
+        XCTAssertEqual(RecordingSessionStore.manifest(in: session.directoryURL),
+                       RecordingSessionStore.Manifest(status: "recording", filename: nil, createdAt: nil))
+        try Data("not a property list".utf8).write(to: url)
+        XCTAssertNil(RecordingSessionStore.manifest(in: session.directoryURL))
+        XCTAssertThrowsError(try RecordingSessionStore.setStatus("interrupted", note: nil, in: session.directoryURL))
+    }
+
+    func testAManifestNeverNamesAMovieOutsideItsFolder() {
+        let folder = root.appendingPathComponent("session", isDirectory: true)
+        for name in ["", ".", "..", "../take.mp4", "nested/take.mp4", "/tmp/take.mp4", "take\0.mp4"] {
+            XCTAssertNil(RecordingSessionStore.Manifest(status: "recording", filename: name, createdAt: nil).mediaURL(in: folder), name)
+        }
+        XCTAssertNil(RecordingSessionStore.Manifest(status: "recording", filename: nil, createdAt: nil).mediaURL(in: folder))
+        XCTAssertEqual(RecordingSessionStore.Manifest(status: "recording", filename: "Take 1.mp4", createdAt: nil).mediaURL(in: folder),
+                       folder.appendingPathComponent("Take 1.mp4"))
+    }
+
+    /// The failure toast points at the recording library only when the
+    /// take's movie is actually there.
+    func testTheLibraryIsMentionedOnlyWhenTheMovieExists() throws {
+        let movie = root.appendingPathComponent("take.mp4")
+        let cause = MP4WriterSession.WriterError.finalizationTimedOut
+        let kept = RecordingEngine.completionError(cause, mediaURL: movie, mediaExists: true) as NSError
+        XCTAssertTrue(kept.localizedDescription.hasPrefix(cause.localizedDescription))
+        XCTAssertTrue(kept.localizedDescription.hasSuffix(" Original recording data is kept in Show Recordings in Finder."))
+        XCTAssertEqual(kept.userInfo[NSURLErrorKey] as? URL, movie)
+        XCTAssertEqual(kept.userInfo[NSUnderlyingErrorKey] as? MP4WriterSession.WriterError, cause)
+        let missing = RecordingEngine.completionError(cause, mediaURL: movie, mediaExists: false)
+        XCTAssertEqual(missing as? MP4WriterSession.WriterError, cause)
+        XCTAssertFalse(missing.localizedDescription.contains("Show Recordings in Finder"))
+        XCTAssertFalse(cause.localizedDescription.contains("retained"), "the timeout must not claim data was kept")
+    }
+
     func testNamesAreDisplayNamesAndFitTheFilesystem() throws {
         for name in ["Vacation / Demo", String(repeating: "🎬", count: 500), "", "  "] {
             let session = try RecordingSessionStore(filename: name, root: root)

@@ -945,3 +945,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS a refusé le raccourci de %@. Choisissez-en un autre dans Réglages › Raccourcis.";
 /* studio-export-and-motion */
 "On-screen size" = "Taille à l'écran";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Enregistrement vidéo terminé avec un problème : %@";
+"Recovered an unfinished recording from %@." = "Un enregistrement inachevé du %@ a été récupéré.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Enregistrements inachevés récupérés : %d. Le plus récent date du %@.";

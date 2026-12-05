@@ -949,3 +949,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS, %@ kısayolunu reddetti. Ayarlar › Kısayollar bölümünden başka bir kısayol seçin.";
 /* studio-export-and-motion */
 "On-screen size" = "Ekrandaki boyut";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Kayıt bir sorunla tamamlandı: %@";
+"Recovered an unfinished recording from %@." = "%@ tarihli tamamlanmamış bir kayıt kurtarıldı.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Kurtarılan tamamlanmamış kayıtlar: %d. En yenisi %@ tarihli.";

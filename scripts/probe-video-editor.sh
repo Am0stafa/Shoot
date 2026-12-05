@@ -86,6 +86,7 @@ sources=(
   macshot/Services/PresetColorPalette.swift
   macshot/Services/VideoSourceSnapshot.swift
   macshot/Services/ScreenFallback.swift
+  macshot/Services/UIFonts.swift
   macshot/UI/Editor/Video/VideoEditorChrome.swift
   macshot/UI/Editor/Video/VideoEditorDocument.swift
   macshot/UI/Editor/Video/VideoEditorExporter.swift

@@ -164,6 +164,21 @@ final class HotkeyDefaultsTests: XCTestCase {
         }
     }
 
+    /// The status menu is built at launch before registration resolves
+    /// colliding chords, and was rebuilt only when a slot was refused: it
+    /// went on showing Record Area on the chord Record Screen now owns.
+    func testResolvingAChordChangesWhatTheMenuWouldShow() {
+        withCleanHotkeys {
+            HotkeyManager.saveHotkey(for: .recordScreen, keyCode: UInt32(kVK_ANSI_R), modifiers: Self.controlShiftCommand)
+            let builtWith = HotkeyManager.chordSnapshot
+            HotkeyManager.resolveDuplicateHotkeys()
+            XCTAssertNotEqual(HotkeyManager.chordSnapshot, builtWith, "the menu must be rebuilt")
+            let resolved = HotkeyManager.chordSnapshot
+            HotkeyManager.resolveDuplicateHotkeys()
+            XCTAssertEqual(HotkeyManager.chordSnapshot, resolved, "nothing to rebuild when nothing changed")
+        }
+    }
+
     func testADefaultWhoseOldChordIsTakenTooShowsNone() {
         withCleanHotkeys {
             HotkeyManager.saveHotkey(for: .recordScreen, keyCode: UInt32(kVK_ANSI_R), modifiers: Self.controlShiftCommand)

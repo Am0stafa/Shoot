@@ -949,6 +949,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS ha rebutjat la drecera de %@. Trieu-ne una altra a Configuració › Dreceres.";
 /* studio-export-and-motion */
 "On-screen size" = "Mida en pantalla";
+"Not copied: the clipboard changed during the export." = "No s'ha copiat: el porta-retalls ha canviat durant l'exportació.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "La gravació ha acabat amb un problema: %@";
 "Recovered an unfinished recording from %@." = "S'ha recuperat una gravació inacabada del %@.";

@@ -43,6 +43,9 @@ final class VideoEditorDocument {
     let frameDuration: CMTime
     let encodingSource: VideoExportEncodingPlan.Source?
     let audioTrackCount: Int
+    /// Source time range of each audio track the editor plays, loaded with
+    /// the source: the size estimate counts the ones the timeline keeps.
+    let audioTimeRanges: [CMTimeRange]
     let fileSize: Int64
     /// Recorded pointer data, if the take has it.
     let recording: CursorRecording?
@@ -108,6 +111,7 @@ final class VideoEditorDocument {
         frameDuration = VideoFrameCadence.isUsable(cadence) ? cadence : CMTime(value: 1, timescale: 30)
         encodingSource = prepared.encodingSource
         audioTrackCount = prepared.audioTrackCount
+        audioTimeRanges = prepared.audioTimeRanges
         fileSize = prepared.fileSize
 
         let original = prepared.snapshot.originalURL
@@ -286,10 +290,29 @@ final class VideoEditorDocument {
         self.selection = nil
     }
 
+    /// Whether the user set "Shortcuts only" in this document (the inspector
+    /// toggle). A Shortcuts Only take turns it on by itself (`initialLook`).
+    var choseShortcutsOnly = false
+
     /// The look is remembered for the next recording whenever it changes.
     func rememberLook() {
         guard RecordingSessionStore.owns(source.originalURL) else { return }
-        project.look.remember()
+        Self.lookToRemember(project.look,
+                            keepsRememberedShortcutsOnly: recording?.header.keystrokeMode == .shortcutsOnly
+                                && !choseShortcutsOnly,
+                            remembered: VideoLook.remembered()).remember()
+    }
+
+    /// The look to remember from a project. "Shortcuts only" turned on by a
+    /// Shortcuts Only take (`keepsRememberedShortcutsOnly`) is not the user's
+    /// choice: remembering it would hide the typing of every later All
+    /// Keystrokes take, so the remembered choice (default: off) stays.
+    static func lookToRemember(_ look: VideoLook, keepsRememberedShortcutsOnly: Bool,
+                               remembered: VideoLook?) -> VideoLook {
+        guard keepsRememberedShortcutsOnly else { return look }
+        var look = look
+        look.keystrokes.shortcutsOnly = (remembered ?? VideoLook()).keystrokes.shortcutsOnly
+        return look
     }
 
     // MARK: Pointer motion

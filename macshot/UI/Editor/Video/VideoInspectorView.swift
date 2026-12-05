@@ -546,7 +546,11 @@ final class VideoInspectorView: NSView {
         }
         add(toggle(L("Show keystrokes"), get: { [unowned self] in self.look.keystrokes.show }) { p, on in p.look.keystrokes.show = on })
         add(toggle(L("Shortcuts only"), subtitle: L("Hide ordinary typing, show key combinations"),
-                   get: { [unowned self] in self.look.keystrokes.shortcutsOnly }) { p, on in p.look.keystrokes.shortcutsOnly = on })
+                   get: { [unowned self] in self.look.keystrokes.shortcutsOnly }) { [unowned self] p, on in
+            p.look.keystrokes.shortcutsOnly = on
+            // Remembered for later takes now that the user chose it.
+            self.document.choseShortcutsOnly = true
+        })
         if document.keystrokesExcludeTyping {
             // Turning Shortcuts only off can't bring typing back: it was
             // never saved.

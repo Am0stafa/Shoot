@@ -69,4 +69,24 @@ final class FailureToastQueueTests: XCTestCase {
         XCTAssertNil(queue.showing)
         XCTAssertEqual(queue.postNotice { "links are off" }, "links are off")
     }
+
+    /// Every toast sits at the top centre of the screen: they take turns, and
+    /// none is ever in macshot's own screenshot or recording.
+    func testToastsStayOutOfCapturesAndNeverCoverAFailure() {
+        let idle = ToastVisibility(capturing: false, failureToastUp: false, otherToastUp: false)
+        XCTAssertFalse(idle.failureToastHidden || idle.otherToastsHidden || idle.recoveredNoticeHidden)
+
+        let capturing = ToastVisibility(capturing: true, failureToastUp: false, otherToastUp: false)
+        XCTAssertTrue(capturing.failureToastHidden && capturing.otherToastsHidden && capturing.recoveredNoticeHidden,
+                      "a Studio result or a notice was recorded into the take")
+
+        let failure = ToastVisibility(capturing: false, failureToastUp: true, otherToastUp: true)
+        XCTAssertFalse(failure.failureToastHidden)
+        XCTAssertTrue(failure.otherToastsHidden, "a 'Saved to…' toast covered a failure nobody had read")
+        XCTAssertTrue(failure.recoveredNoticeHidden)
+
+        let upload = ToastVisibility(capturing: false, failureToastUp: false, otherToastUp: true)
+        XCTAssertFalse(upload.otherToastsHidden)
+        XCTAssertTrue(upload.recoveredNoticeHidden, "the taller notice covered an upload's error")
+    }
 }

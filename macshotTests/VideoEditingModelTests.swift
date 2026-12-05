@@ -327,4 +327,34 @@ final class NewTakeKeystrokeLookTests: XCTestCase {
         adopted.shortcutsOnly = style.shortcutsOnly
         XCTAssertEqual(adopted, style)
     }
+
+    /// Every default take is Shortcuts Only, and any style edit in Studio
+    /// remembers the look. The "Shortcuts only" such a take turned on by
+    /// itself must not become the remembered choice, or the next All
+    /// Keystrokes take opens with its typing hidden.
+    func testAShortcutsOnlyTakeDoesNotRememberWhatItForced() {
+        for before in [nil, remembered(shortcutsOnly: false)] {
+            var edited = newTake(.shortcutsOnly, remembered: before)
+            edited.zoom.motionBlur = 0.3
+            let saved = VideoEditorDocument.lookToRemember(edited, keepsRememberedShortcutsOnly: true,
+                                                           remembered: before)
+            XCTAssertFalse(saved.keystrokes.shortcutsOnly)
+            XCTAssertEqual(saved.zoom.motionBlur, 0.3, "the rest of the edit is remembered")
+            XCTAssertFalse(newTake(.allKeystrokes, remembered: saved).keystrokes.shortcutsOnly,
+                           "the next All Keystrokes take shows its typing")
+        }
+        let chosenBefore = remembered(shortcutsOnly: true)
+        let saved = VideoEditorDocument.lookToRemember(newTake(.shortcutsOnly, remembered: chosenBefore),
+                                                       keepsRememberedShortcutsOnly: true, remembered: chosenBefore)
+        XCTAssertTrue(saved.keystrokes.shortcutsOnly, "a choice remembered before stays")
+    }
+
+    func testAShortcutsOnlyChoiceMadeInStudioIsRemembered() {
+        var look = newTake(.shortcutsOnly, remembered: nil)
+        XCTAssertTrue(VideoEditorDocument.lookToRemember(look, keepsRememberedShortcutsOnly: false,
+                                                         remembered: nil).keystrokes.shortcutsOnly)
+        look.keystrokes.shortcutsOnly = false
+        XCTAssertFalse(VideoEditorDocument.lookToRemember(look, keepsRememberedShortcutsOnly: false,
+                                                          remembered: remembered(shortcutsOnly: true)).keystrokes.shortcutsOnly)
+    }
 }

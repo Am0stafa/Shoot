@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 
 /// The export menu and every output resolve the same intent against the
@@ -186,14 +187,27 @@ final class VideoExportSettingsTests: XCTestCase {
     func testTheSourceIsCopiedOnlyWhenItIsWhatTheMenuShows() throws {
         let plain = VideoProject(sourceDuration: 2, look: VideoLook())
         func needsRender(_ source: CGSize, format: VideoExportSettings.Format = .mp4, quality: VideoQuality = .high,
-                         scale: CGFloat = 1, project: VideoProject? = nil, drawsOverSource: Bool = false) throws -> Bool {
+                         scale: CGFloat = 1, project: VideoProject? = nil, drawsOverSource: Bool = false,
+                         fileExtension: String = "mp4", codec: CMVideoCodecType? = kCMVideoCodecType_H264) throws -> Bool {
             let original = try size(source, frame(padding: nil), scale: 1)
             return VideoEditorExporter.needsRender(format: format, quality: quality, scale: scale, sourceSize: source,
-                                                   originalSize: original, project: project ?? plain,
+                                                   originalSize: original, sourceFileExtension: fileExtension,
+                                                   sourceCodec: codec, project: project ?? plain,
                                                    drawsOverSource: drawsOverSource, audioTrackCount: 1)
         }
         let take = CGSize(width: 3024, height: 1964)
         XCTAssertFalse(try needsRender(take), "an untouched take at Original High is copied as is")
+        XCTAssertFalse(try needsRender(take, fileExtension: "MP4"), "an H.264 MP4 from elsewhere is copied too")
+        // The copy lands in `name.mp4` and is pasted and uploaded as MP4, so
+        // only a file that already is one is copied: a QuickTime movie, HEVC
+        // or ProRes renders, even untouched at the defaults.
+        XCTAssertTrue(try needsRender(take, fileExtension: "mov"), "a QuickTime movie was copied into an .mp4")
+        XCTAssertTrue(try needsRender(take, codec: kCMVideoCodecType_HEVC), "HEVC was copied as is")
+        XCTAssertTrue(try needsRender(take, fileExtension: "mov", codec: kCMVideoCodecType_AppleProRes422))
+        XCTAssertTrue(try needsRender(take, codec: nil), "an unknown codec was copied as is")
+        XCTAssertTrue(try needsRender(take, fileExtension: ""), "a file without an extension was copied as is")
+        XCTAssertTrue(VideoEditorExporter.isH264MP4(fileExtension: "mp4", codec: kCMVideoCodecType_H264))
+        XCTAssertFalse(VideoEditorExporter.isH264MP4(fileExtension: "mov", codec: kCMVideoCodecType_H264))
         // A 5K take: the menu's Original is 4096 × 2304, never the 5120 copy.
         XCTAssertEqual(try size(CGSize(width: 5120, height: 2880), frame(padding: nil), scale: 1),
                        CGSize(width: 4096, height: 2304))
@@ -211,8 +225,10 @@ final class VideoExportSettingsTests: XCTestCase {
         trimmed.trimStart = 0.5
         XCTAssertTrue(try needsRender(take, project: trimmed))
         XCTAssertTrue(VideoEditorExporter.needsRender(format: .mp4, quality: .high, scale: 1, sourceSize: take,
-                                                      originalSize: nil, project: plain, drawsOverSource: false,
-                                                      audioTrackCount: 1), "no layout, no promise")
+                                                      originalSize: nil, sourceFileExtension: "mp4",
+                                                      sourceCodec: kCMVideoCodecType_H264, project: plain,
+                                                      drawsOverSource: false, audioTrackCount: 1),
+                      "no layout, no promise")
     }
 
     func testIntentsRoundTripAndAnOldRatioMigratesToOriginal() throws {

@@ -20,10 +20,12 @@ nonisolated enum KeystrokeTimeline {
     static let typingJoin: Double = 1.3
     static let maxTypedCharacters = 24
 
-    /// Special keys recorded with their symbol; these read as commands even
-    /// without a modifier (Return, Escape, arrows…).
-    static let commandSymbols: Set<String> = ["↩", "⇥", "⌫", "⌦", "⎋", "↑", "↓", "←", "→", "↖", "↘", "⇞", "⇟",
-                                              "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"]
+    /// Special keys recorded with their symbol or name, as `KeystrokeOverlay`
+    /// names them; these read as commands even without a modifier (Return,
+    /// keypad Enter, Escape, arrows, function keys…).
+    static let commandSymbols: Set<String> = ["↩", "⌤", "⇥", "⌫", "⌦", "⎋", "⌧", "↑", "↓", "←", "→", "↖", "↘", "⇞", "⇟",
+                                              "Help", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10",
+                                              "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20"]
 
     /// Keys recorded and shown by name rather than by the character they
     /// type: the special keys and Space.

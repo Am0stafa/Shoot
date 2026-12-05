@@ -947,6 +947,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS відхилила скорочення для %@. Оберіть інше у розділі «Налаштування › Скорочення».";
 /* studio-export-and-motion */
 "On-screen size" = "Розмір на екрані";
+"Not copied: the clipboard changed during the export." = "Не скопійовано: буфер обміну змінився під час експорту.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "Запис завершено з проблемою: %@";
 "Recovered an unfinished recording from %@." = "Відновлено незавершений запис від %@.";

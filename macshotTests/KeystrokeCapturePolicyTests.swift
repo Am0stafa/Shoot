@@ -339,15 +339,98 @@ final class KeystrokeTapEventTests: XCTestCase {
 
     func testNamedKeysAreRecordedByName() throws {
         // Whatever text the layout gives them: Forward Delete types U+007F,
-        // which isn't below U+0020.
-        for (code, typed, name) in [(kVK_ForwardDelete, "\u{7F}", "⌦"), (kVK_LeftArrow, "\u{F702}", "←"),
-                                    (kVK_Home, "\u{1}", "↖"), (kVK_F5, "\u{10}", "F5")] {
+        // which isn't below U+0020, and keypad Enter, the function keys, Help
+        // and keypad Clear type control characters (U+0003, U+0010, U+0005,
+        // U+001B) that must never be recorded or shown.
+        let keys: [(Int, String, String)] = [
+            (kVK_ForwardDelete, "\u{7F}", "⌦"), (kVK_LeftArrow, "\u{F702}", "←"), (kVK_Home, "\u{1}", "↖"),
+            (kVK_F5, "\u{10}", "F5"), (kVK_ANSI_KeypadEnter, "\u{3}", "⌤"), (kVK_F13, "\u{10}", "F13"),
+            (kVK_F20, "\u{10}", "F20"), (kVK_Help, "\u{5}", "Help"), (kVK_ANSI_KeypadClear, "\u{1B}", "⌧"),
+        ]
+        for (code, typed, name) in keys {
             for mode in [CursorTelemetry.KeystrokeMode.shortcutsOnly, .allKeystrokes] {
                 let result = press(try keyDown(code, typing: typed), mode, pillShowsAll: true)
-                XCTAssertEqual(result.recorded, RecordedKey(keyCode: UInt16(code), modifiers: 0, characters: name))
+                XCTAssertEqual(result.recorded, RecordedKey(keyCode: UInt16(code), modifiers: 0, characters: name),
+                               "\(name) in \(mode)")
                 XCTAssertEqual(result.pill, name)
             }
         }
+    }
+
+    func testControlKeepsTheNameOfKeysThatTypeControlCharacters() throws {
+        // Keypad Enter types U+0003 like ⌃C, F13 U+0010 like ⌃P, Help U+0005
+        // like ⌃E and keypad Clear U+001B like ⌃[; with ⌃ held they are still
+        // those keys, not C, P, E or [.
+        let keys: [(Int, String, String)] = [(kVK_ANSI_KeypadEnter, "\u{3}", "⌤"), (kVK_F13, "\u{10}", "F13"),
+                                              (kVK_Help, "\u{5}", "Help"), (kVK_ANSI_KeypadClear, "\u{1B}", "⌧")]
+        for (code, typed, name) in keys {
+            let result = press(try keyDown(code, .maskControl, typing: typed), .shortcutsOnly, pillShowsAll: false)
+            XCTAssertEqual(result.recorded, RecordedKey(keyCode: UInt16(code), modifiers: KeystrokeTimeline.controlMask,
+                                                        characters: name))
+            XCTAssertEqual(result.pill, "⌃ \(name)")
+        }
+        // Studio shows keypad Enter like Return.
+        let enter = CursorRecording.Key(time: 0, keyCode: UInt16(kVK_ANSI_KeypadEnter), modifiers: 0, characters: "⌤")
+        XCTAssertEqual(KeystrokeTimeline.labels(from: [enter], shortcutsOnly: false).map(\.text), ["⌤"])
+    }
+
+    func testControlCharactersWithoutAKeyCapAreNeitherRecordedNorShown() throws {
+        // ⌃- types U+001F, ⌃6 U+001E and ⌃2 U+0000. 64 above them are "_",
+        // "^" and "@", which aren't the keys pressed, and the key's own
+        // character needs the keyboard layout (the tap passes it in; see the
+        // next test): without it the pill shows ⌃ alone and the take records
+        // nothing.
+        let keys: [(Int, String)] = [(kVK_ANSI_Minus, "\u{1F}"), (kVK_ANSI_6, "\u{1E}"), (kVK_ANSI_2, "\u{0}")]
+        for (code, typed) in keys {
+            let event = try keyDown(code, .maskControl, typing: typed)
+            for mode in [CursorTelemetry.KeystrokeMode.shortcutsOnly, .allKeystrokes] {
+                let result = press(event, mode, pillShowsAll: true)
+                XCTAssertNil(result.recorded, "key \(code) in \(mode)")
+                XCTAssertEqual(result.pill, "⌃", "key \(code) in \(mode)")
+            }
+        }
+        // Without ⌃, an unnamed key whose text holds a control character
+        // shows and records nothing.
+        for typed in ["\u{3}", "\u{10}", "\u{7F}", "Hi\nthere"] {
+            let result = press(try keyDown(kVK_ANSI_A, typing: typed), .allKeystrokes, pillShowsAll: true)
+            XCTAssertNil(result.recorded)
+            XCTAssertNil(result.pill)
+        }
+    }
+
+    /// The tap runs on the main run loop and passes the keyboard layout in:
+    /// ⌃- (VS Code's Go Back) then shows and records the key pressed, "-",
+    /// rather than nothing.
+    func testAControlKeyWithoutACapIsNamedFromTheKeyboardLayout() throws {
+        let layout: (UInt16) -> String? = { $0 == UInt16(kVK_ANSI_Minus) ? "-" : nil }
+        let goBack = try keyDown(kVK_ANSI_Minus, .maskControl, typing: "\u{1F}")
+        for mode in [CursorTelemetry.KeystrokeMode.shortcutsOnly, .allKeystrokes] {
+            let result = KeystrokeOverlay.press(from: goBack, mode: mode, pillShowsAll: true, layoutCharacter: layout)
+            XCTAssertEqual(result.pill, "⌃ -", "\(mode)")
+            XCTAssertEqual(result.recorded?.characters, "-", "\(mode)")
+        }
+        // Only ⌃ turns a key into a control character: without it, a control
+        // character still names nothing.
+        let bare = try keyDown(kVK_ANSI_Minus, typing: "\u{1F}")
+        XCTAssertNil(KeystrokeOverlay.press(from: bare, mode: .allKeystrokes, pillShowsAll: true,
+                                            layoutCharacter: layout).recorded)
+    }
+
+    func testTextFromATextExpanderIsRecordedWhole() throws {
+        // Espanso and TextExpander post up to 20 UTF-16 units with one
+        // key-down, usually with key code 0 (kVK_ANSI_A).
+        let expanded = "See you at 10:30 now"
+        XCTAssertEqual(expanded.utf16.count, 20)
+        let event = try keyDown(kVK_ANSI_A, typing: expanded)
+        let typed = press(event, .allKeystrokes, pillShowsAll: true)
+        XCTAssertEqual(typed.recorded, RecordedKey(keyCode: UInt16(kVK_ANSI_A), modifiers: 0, characters: expanded))
+        XCTAssertEqual(typed.pill, expanded.uppercased(), "the pill shows key caps")
+        XCTAssertNil(press(event, .allKeystrokes, pillShowsAll: false).pill)
+        XCTAssertEqual(press(event, .shortcutsOnly, pillShowsAll: true).recorded, .timingOnly)
+        // A character of two units stays whole.
+        let thumbsUp = press(try keyDown(kVK_ANSI_A, typing: "👍"), .allKeystrokes, pillShowsAll: true)
+        XCTAssertEqual(thumbsUp.recorded?.characters, "👍")
+        XCTAssertEqual(thumbsUp.pill, "👍")
     }
 
     func testSharpSIsRecordedAndShownAsTyped() throws {

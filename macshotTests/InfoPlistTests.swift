@@ -99,12 +99,16 @@ final class InfoPlistTests: XCTestCase {
             for identifier in contentTypes(of: documentType) {
                 // The project type is declared by this plist, which the test
                 // runner hasn't registered, so its extension comes from the code.
-                let fileExtension = identifier == MacshotProjectFile.typeIdentifier
-                    ? MacshotProjectFile.fileExtension
-                    : UTType(identifier)?.preferredFilenameExtension
-                let unwrapped = try XCTUnwrap(fileExtension, "\(identifier) has no file extension")
-                XCTAssertEqual(OpenedFileKind(fileURL: URL(fileURLWithPath: "/tmp/file.\(unwrapped)")), editor,
-                               "a .\(unwrapped) file (\(identifier)) must open in the \(name) editor")
+                // Every other type is checked for each of its extensions, not
+                // just the preferred one: Finder offers macshot for all of them.
+                let fileExtensions = identifier == MacshotProjectFile.typeIdentifier
+                    ? [MacshotProjectFile.fileExtension]
+                    : UTType(identifier)?.tags[.filenameExtension] ?? []
+                XCTAssertFalse(fileExtensions.isEmpty, "\(identifier) has no file extension")
+                for fileExtension in fileExtensions {
+                    XCTAssertEqual(OpenedFileKind(fileURL: URL(fileURLWithPath: "/tmp/file.\(fileExtension)")), editor,
+                                   "a .\(fileExtension) file (\(identifier)) must open in the \(name) editor")
+                }
             }
         }
     }

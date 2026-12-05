@@ -141,8 +141,15 @@ extension VideoEditorWindowController {
             reporter.succeeded(L("Copied to clipboard!"))
             return
         }
-        renderTemporary(settings, reporter: reporter) { url, _ in
-            VideoExportClipboard.copy(url, isGIF: settings.format == .gif)
+        // The render can take minutes and outlive the editor: whatever the
+        // user copies meanwhile is newer than this request and stays.
+        let clipboard = NSPasteboard.general.changeCount
+        renderTemporary(settings, reporter: reporter) { url, folder in
+            guard VideoExportClipboard.copy(url, isGIF: settings.format == .gif, ifUnchangedSince: clipboard) else {
+                try? FileManager.default.removeItem(at: folder)
+                reporter.failed(L("Not copied: the clipboard changed during the export."))
+                return
+            }
             reporter.succeeded(L("Copied to clipboard!"))
         }
     }

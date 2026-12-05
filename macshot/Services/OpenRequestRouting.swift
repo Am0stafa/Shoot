@@ -17,8 +17,12 @@ enum URLSchemeAccess {
 enum OpenedFileKind: Equatable {
     case project, image, video
 
-    static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "tiff", "tif", "bmp", "gif", "heic", "heif", "webp", "icns"]
-    static let videoExtensions: Set<String> = ["mp4", "mov", "m4v"]
+    /// Every extension of the types Info.plist claims (InfoPlistTests checks):
+    /// Finder offers macshot for a .jpe or .qt file as readily as for a .jpg
+    /// or .mov, and an extension missing here made such a file do nothing.
+    static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "jpe", "tiff", "tif", "bmp", "dib", "gif",
+                                                "heic", "heif", "hif", "webp", "icns"]
+    static let videoExtensions: Set<String> = ["mp4", "mpg4", "mov", "qt", "m4v"]
 
     /// A file from Finder's Open With, the Dock icon or `open -a`; nil for one
     /// macshot doesn't open. A GIF opens in the image editor, as it always

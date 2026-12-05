@@ -947,6 +947,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS odmietol skratku pre %@. Vyberte inú (Nastavenia › Skratky).";
 /* studio-export-and-motion */
 "On-screen size" = "Veľkosť na obrazovke";
+"Not copied: the clipboard changed during the export." = "Neskopírované: schránka sa počas exportu zmenila.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "Nahrávanie sa skončilo s problémom: %@";
 "Recovered an unfinished recording from %@." = "Obnovila sa nedokončená nahrávka z %@.";

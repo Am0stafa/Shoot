@@ -949,6 +949,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "رفض macOS اختصار %@. اختر اختصارًا آخر من الإعدادات › الاختصارات.";
 /* studio-export-and-motion */
 "On-screen size" = "الحجم على الشاشة";
+"Not copied: the clipboard changed during the export." = "لم يتم النسخ: تغيّرت الحافظة أثناء التصدير.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "انتهى التسجيل مع وجود مشكلة: %@";
 "Recovered an unfinished recording from %@." = "تم استرداد تسجيل غير مكتمل من %@.";

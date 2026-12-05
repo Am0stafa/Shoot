@@ -949,6 +949,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS %@ க்கான குறுக்குவழியை நிராகரித்தது. அமைப்புகள் › குறுக்குவழிகள் என்பதில் வேறொன்றைத் தேர்ந்தெடுக்கவும்.";
 /* studio-export-and-motion */
 "On-screen size" = "திரையில் உள்ள அளவு";
+"Not copied: the clipboard changed during the export." = "நகலெடுக்கப்படவில்லை: ஏற்றுமதியின்போது ஒட்டுப்பலகை மாறியது.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "பதிவு ஒரு சிக்கலுடன் முடிந்தது: %@";
 "Recovered an unfinished recording from %@." = "%@ அன்று தொடங்கிய முடிக்கப்படாத பதிவு மீட்டெடுக்கப்பட்டது.";

@@ -235,6 +235,26 @@ extension LoginItemPolicy {
         store(State(wants: true, registeredCopy: copy.identity), in: defaults)
     }
 
+    /// When macshot quits: follow a removal the user made in System Settings
+    /// while this copy ran, so it is recorded before this copy goes. The next
+    /// copy may be signed differently (every build from source without a
+    /// Team ID is), and would otherwise take the missing item for a
+    /// reinstall's and add it back. Never registers or unregisters.
+    static func reconcileBeforeQuit(defaults: UserDefaults = .standard, copy: Copy? = nil,
+                                    status: SMAppService.Status? = nil, now: Date = Date()) {
+        guard defaults.bool(forKey: wantsKey) else { return }
+        let copy = copy ?? currentCopy
+        guard copy.isInstalled else { return }
+        // Right after the user's own click a status read may not have caught
+        // up yet, and must not undo it (see `currentPresentation`).
+        if let lastUserChange, now.timeIntervalSince(lastUserChange) < 10 { return }
+        let status = status ?? SMAppService.mainApp.status
+        store(reconcile(storedState(defaults), status: status, copy: copy), in: defaults)
+    }
+
+    /// When the user last registered or unregistered the item (`apply`).
+    private(set) static var lastUserChange: Date?
+
     /// What the Settings checkbox shows now. `reconciling` first brings the
     /// preference in line with System Settings. Skip it right after the
     /// user's own successful click, which already decided: a status read
@@ -259,9 +279,11 @@ extension LoginItemPolicy {
         switch change(wants: wants, status: service.status) {
         case .register:
             try service.register()
+            lastUserChange = Date()
             defaults.set(copy.identity, forKey: registeredCopyKey)
         case .unregister:
             try service.unregister()
+            lastUserChange = Date()
             defaults.removeObject(forKey: registeredCopyKey)
         case .openLoginItems:
             if opensLoginItems { SMAppService.openSystemSettingsLoginItems() }

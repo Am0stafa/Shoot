@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import XCTest
 
 /// Exports outlive their editor, and so must their results: a save, copy or
@@ -39,10 +40,10 @@ final class VideoExportReportingTests: XCTestCase {
         var isShowing = true
         var progress: [Double] = []
         var link: String?
-        var failure: String?
+        var closed = false
         func showProgress(_ fraction: Double) { progress.append(fraction) }
         func showLink(_ link: String) { self.link = link }
-        func showFailure(_ message: String) { failure = message }
+        func close() { closed = true; isShowing = false }
     }
     #endif
 
@@ -199,13 +200,31 @@ final class VideoExportReportingTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: directory.path))
     }
 
-    #if !OFFLINE
     private func scratchPasteboard() -> NSPasteboard {
         let name = NSPasteboard.Name("macshot.tests.\(UUID().uuidString)")
         addTeardownBlock { NSPasteboard(name: name).releaseGlobally() }
         return NSPasteboard(name: name)
     }
 
+    /// A copy that renders for minutes, maybe after its editor closed, never
+    /// replaces what the user copied meanwhile.
+    func testACopyThatFinishesAfterTheClipboardChangedWritesNothing() throws {
+        let file = directory.appendingPathComponent("take.mp4")
+        try Data("movie".utf8).write(to: file)
+        let pasteboard = scratchPasteboard()
+        let requested = pasteboard.changeCount
+        pasteboard.clearContents()
+        pasteboard.setString("copied meanwhile", forType: .string)
+        XCTAssertFalse(VideoExportClipboard.copy(file, isGIF: false, to: pasteboard, ifUnchangedSince: requested))
+        XCTAssertEqual(pasteboard.string(forType: .string), "copied meanwhile")
+
+        let unchanged = pasteboard.changeCount
+        XCTAssertTrue(VideoExportClipboard.copy(file, isGIF: false, to: pasteboard, ifUnchangedSince: unchanged))
+        XCTAssertEqual(pasteboard.data(forType: NSPasteboard.PasteboardType(UTType.mpeg4Movie.identifier)),
+                       Data("movie".utf8))
+    }
+
+    #if !OFFLINE
     private func uploading(_ fraction: Double, to destination: String) -> String {
         String(format: L("Uploading to %@... %d%%"), destination, Int(fraction * 100))
     }
@@ -253,7 +272,7 @@ final class VideoExportReportingTests: XCTestCase {
         XCTAssertEqual(pasteboard.string(forType: .string), "https://example.com/take.mp4")
     }
 
-    func testAMinimizedEditorsUploadEndsInItsToastAndItsStatusLine() throws {
+    func testAMinimizedEditorsUploadEndsInItsStatusLine() throws {
         let toasts = Toasts(), editor = Editor()
         let upload = VideoUploadReporter(reporter: VideoExportReporter(owner: editor, notifier: toasts),
                                          destination: "S3")
@@ -270,11 +289,25 @@ final class VideoExportReportingTests: XCTestCase {
         XCTAssertEqual(toast.progress, [0.3, 0.9], "a shown toast keeps following the upload")
         XCTAssertEqual(toasts.progressToasts.count, 1)
         upload.finish(.failure(URLError(.timedOut)), pasteboard: scratchPasteboard())
-        XCTAssertEqual(toast.failure, URLError(.timedOut).localizedDescription,
-                       "a toast left showing progress must end with the result")
+        XCTAssertTrue(toast.closed, "a toast left showing progress doesn't keep reading 90%")
         XCTAssertEqual(editor.statuses.last?.isError, true)
         XCTAssertEqual(editor.statuses.last?.persist, false, "the line no longer reads 90%")
-        XCTAssertTrue(toasts.failures.isEmpty, "the progress toast already shows the error")
+        XCTAssertTrue(toasts.failures.isEmpty, "the editor on screen shows the error")
+    }
+
+    /// An upload's error used to stay in its progress toast, which the next
+    /// export's result toast replaced before anyone read it. It goes to the
+    /// failure toast, which nothing but another failure replaces.
+    func testAnUploadFailureGoesToTheFailureToastNotItsProgressToast() throws {
+        let toasts = Toasts()
+        let upload = VideoUploadReporter(reporter: VideoExportReporter(owner: nil, notifier: toasts),
+                                         destination: "Drive")
+        upload.progress(0.4)
+        let toast = try XCTUnwrap(toasts.progressToasts.first)
+        upload.finish(.failure(URLError(.networkConnectionLost)), pasteboard: scratchPasteboard())
+        XCTAssertTrue(toast.closed)
+        XCTAssertEqual(toasts.failures,
+                       [String(format: L("Upload failed: %@"), URLError(.networkConnectionLost).localizedDescription)])
     }
 
     func testAProgressToastClickedAwayStaysAwayButTheResultIsStillShown() throws {

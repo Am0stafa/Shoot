@@ -179,6 +179,27 @@ final class LoginItemPolicyTests: XCTestCase {
         }
     }
 
+    /// A removal made in System Settings while this copy runs is recorded
+    /// when it quits. A rebuild from source is signed differently, so it took
+    /// the missing item for a reinstall's and added it back.
+    func testARemovalMadeWhileRunningIsRecordedAtQuit() {
+        withDefaults([LoginItemPolicy.wantsKey: true, LoginItemPolicy.registeredCopyKey: installed.identity]) {
+            let defaults = UserDefaults.standard
+            LoginItemPolicy.reconcileBeforeQuit(defaults: defaults, copy: installed, status: .notRegistered,
+                                                now: .distantFuture)
+            XCTAssertEqual(LoginItemPolicy.storedState(defaults), state(false))
+            XCTAssertEqual(launch(LoginItemPolicy.storedState(defaults), .notRegistered, reinstalled).action, .none,
+                           "the rebuild leaves it removed")
+        }
+        withDefaults([LoginItemPolicy.wantsKey: true, LoginItemPolicy.registeredCopyKey: installed.identity]) {
+            let defaults = UserDefaults.standard
+            LoginItemPolicy.reconcileBeforeQuit(defaults: defaults, copy: installed, status: .enabled,
+                                                now: .distantFuture)
+            XCTAssertEqual(LoginItemPolicy.storedState(defaults), state(true, registered: installed),
+                           "an item still in Login Items stays wanted")
+        }
+    }
+
     func testTheRecordedCopyNeverLeavesThisMac() {
         XCTAssertFalse(SettingsPortability.isPortable(LoginItemPolicy.registeredCopyKey),
                        "a path and signature from another Mac would read as a removal")

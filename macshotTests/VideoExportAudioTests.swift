@@ -17,7 +17,8 @@ final class VideoExportAudioTests: XCTestCase {
     private func prepared(_ source: URL, includeAudio: Bool = true)
         throws -> (VideoCompositionBuilder.Result, AVMutableVideoComposition) {
         let asset = AVURLAsset(url: source)
-        let duration = asset.duration.seconds
+        // The editor's source duration is the video track's.
+        let duration = try XCTUnwrap(asset.tracks(withMediaType: .video).first).timeRange.duration.seconds
         let processed = try VideoCompositionBuilder.build(asset: asset,
             pieces: [.init(kind: .normal, srcStart: 0, srcEnd: duration, compositionDuration: duration)],
             includeAudio: includeAudio)
@@ -103,8 +104,9 @@ final class VideoExportAudioTests: XCTestCase {
             let original = VideoSceneGeometry.layout(contentSize: metadata.size, crop: project.crop,
                                                      frame: project.look.frame)?.canvasSize
             return VideoEditorExporter.needsRender(format: .mp4, quality: .high, scale: 1, sourceSize: metadata.size,
-                                                   originalSize: original, project: project, drawsOverSource: false,
-                                                   audioTrackCount: audioTracks)
+                                                   originalSize: original, sourceFileExtension: source.pathExtension,
+                                                   sourceCodec: metadata.encodingSource.codec, project: project,
+                                                   drawsOverSource: false, audioTrackCount: audioTracks)
         }
         XCTAssertTrue(needsRender(audioTracks: metadata.audioTrackCount), "an untouched two-track take was copied")
         XCTAssertFalse(needsRender(audioTracks: 1), "the same take with one track is copied as is")
@@ -124,6 +126,109 @@ final class VideoExportAudioTests: XCTestCase {
         XCTAssertEqual(VideoTranscoder.outputAudioBitrate(trackCount: 2), VideoTranscoder.mixedAudioBitrate)
         XCTAssertEqual(VideoTranscoder.outputAudioBitrate(trackCount: 5), VideoTranscoder.mixedAudioBitrate)
         XCTAssertTrue((160_000...192_000).contains(VideoTranscoder.mixedAudioBitrate))
+    }
+
+    /// A player plays the enabled audio tracks: one language of a movie, or
+    /// the full mix of an OBS recording, whose other tracks repeat its
+    /// sources. Only when none is enabled does it fall back to the first.
+    func testOnlyTheAudioTracksAPlayerPlaysAreTaken() {
+        func played(_ enabled: [Bool]) -> [Int] {
+            PreparedVideoSource.playedAudioTracks(Array(enabled.indices), isEnabled: { enabled[$0] })
+        }
+        XCTAssertEqual(played([true, true]), [0, 1], "a take's microphone and system audio both play")
+        XCTAssertEqual(played([true, false]), [0])
+        XCTAssertEqual(played([false, true, false]), [1], "the enabled language")
+        XCTAssertEqual(played([true, false, false]), [0], "an OBS file's full mix, not its sources again")
+        XCTAssertEqual(played([false, false]), [0], "none enabled: the first")
+        XCTAssertEqual(played([]), [])
+    }
+
+    /// A disabled alternate track is never summed into the export (or the
+    /// preview, which plays the same composition), and the editor counts
+    /// only the track a player plays, so an untouched file isn't forced to
+    /// render a mix.
+    func testADisabledAlternateTrackIsNeverMixedIn() async throws {
+        // The first track is 440 Hz, the second 880 Hz.
+        let cases: [(enabled: [Bool], played: Double)] = [([true, false], 440), ([false, true], 880),
+                                                          ([false, false], 440)]
+        for (enabled, played) in cases {
+            let source = try await AudioTones.tonesMovie(in: directory, tracks: [
+                (frequency: 440, seconds: 2, enabled: enabled[0]), (frequency: 880, seconds: 2, enabled: enabled[1]),
+            ])
+            let asset = AVURLAsset(url: source)
+            var flags: [Bool] = []
+            let tracks = try await asset.loadTracks(withMediaType: .audio)
+            for track in tracks { flags.append(try await track.load(.isEnabled)) }
+            XCTAssertEqual(flags, enabled, "the fixture lost its enabled flags")
+            let metadata = try await PreparedVideoSource.loadMetadata(for: asset)
+            XCTAssertEqual(metadata.audioTrackCount, 1, "\(enabled)")
+            XCTAssertEqual(try prepared(source).0.audioTracks.count, 1, "\(enabled)")
+            let output = try await export(source, quality: .medium)
+            XCTAssertEqual(output.tracks(withMediaType: .audio).count, 1, "\(enabled)")
+            let levels = try AudioTones.levels(in: output, frequencies: [440, 880])[0]
+            let (kept, alternate) = played == 440 ? (levels[0], levels[1]) : (levels[1], levels[0])
+            XCTAssertGreaterThan(kept, 0.15, "\(enabled): the played track is missing")
+            XCTAssertLessThan(alternate, 0.03, "\(enabled): the alternate track was mixed in")
+        }
+    }
+
+    /// The size estimate prices the audio an export writes: the played
+    /// tracks with sound somewhere in the kept timeline, mixed into one.
+    func testSizeEstimatesCountOnlyTheTracksTheTimelineKeeps() {
+        let whole = CMTimeRange(start: .zero, duration: CMTime(value: 10, timescale: 1))
+        let short = CMTimeRange(start: .zero, duration: CMTime(value: 2, timescale: 1))
+        func normal(_ start: Double, _ end: Double) -> VideoSpeeds.Piece {
+            VideoSpeeds.Piece(kind: .normal, srcStart: start, srcEnd: end, compositionDuration: end - start)
+        }
+        func kept(_ ranges: [CMTimeRange], _ pieces: [VideoSpeeds.Piece], muted: Bool = false) -> Int {
+            VideoEditorExporter.keptAudioTrackCount(audioTimeRanges: ranges, pieces: pieces, muted: muted)
+        }
+        let speed = VideoSpeeds.Piece(kind: .speed, srcStart: 1, srcEnd: 3, compositionDuration: 1)
+        let freeze = VideoSpeeds.Piece(kind: .freeze, srcStart: 1, srcEnd: 1, compositionDuration: 2)
+        XCTAssertEqual(kept([whole, short], [normal(0, 10)]), 2)
+        XCTAssertEqual(kept([whole, short], [normal(3, 10)]), 1, "trimmed past the short track: nothing to mix")
+        XCTAssertEqual(kept([short], [normal(3, 10)]), 0, "trimmed past all audio")
+        XCTAssertEqual(kept([whole, short], [normal(2, 10)]), 1, "a track ending where the trim starts")
+        XCTAssertEqual(kept([whole, short], [normal(0, 1), normal(5, 10)]), 2, "a cut keeps its start")
+        XCTAssertEqual(kept([whole, short], [speed]), 2)
+        XCTAssertEqual(kept([whole, short], [freeze, normal(3, 10)]), 1, "a freeze holds a frame in silence")
+        XCTAssertEqual(kept([whole, short], [normal(0, 10)], muted: true), 0)
+        XCTAssertEqual(kept([.invalid, whole], [normal(0, 10)]), 1, "a track without a time range has no sound")
+        XCTAssertEqual(kept([], [normal(0, 10)]), 0)
+        XCTAssertEqual(VideoTranscoder.outputAudioBitrate(trackCount: kept([whole, short], [normal(3, 10)])),
+                       VideoTranscoder.audioBitrate, "one source left is priced as one track, not a mix")
+    }
+
+    /// The estimate's count is the builder's, on a file whose second track
+    /// stops a quarter of the way in, with the ranges the editor loads.
+    func testTheEstimatedTrackCountIsWhatTheBuilderKeeps() async throws {
+        let source = try await AudioTones.tonesMovie(in: directory, tracks: [
+            (frequency: 440, seconds: 2, enabled: true), (frequency: 880, seconds: 0.5, enabled: true),
+        ])
+        let asset = AVURLAsset(url: source)
+        let metadata = try await PreparedVideoSource.loadMetadata(for: asset)
+        XCTAssertEqual(metadata.audioTimeRanges.count, 2)
+        XCTAssertEqual(try XCTUnwrap(metadata.audioTimeRanges.last).end.seconds, 0.5, accuracy: 0.1)
+        let videoEnd = metadata.duration
+        func normal(_ start: Double, _ end: Double) -> VideoSpeeds.Piece {
+            VideoSpeeds.Piece(kind: .normal, srcStart: start, srcEnd: end, compositionDuration: end - start)
+        }
+        let speed = VideoSpeeds.Piece(kind: .speed, srcStart: 0, srcEnd: 0.4, compositionDuration: 0.2)
+        let freeze = VideoSpeeds.Piece(kind: .freeze, srcStart: 0.25, srcEnd: 0.25, compositionDuration: 0.5)
+        let timelines: [(pieces: [VideoSpeeds.Piece], tracks: Int)] = [
+            ([normal(0, videoEnd)], 2),
+            ([normal(1, videoEnd)], 1),
+            ([normal(0, 0.2), normal(1, videoEnd)], 2),
+            ([speed, normal(1, videoEnd)], 2),
+            ([freeze, normal(1, videoEnd)], 1),
+        ]
+        for (index, timeline) in timelines.enumerated() {
+            let built = try VideoCompositionBuilder.build(asset: asset, pieces: timeline.pieces, includeAudio: true)
+            XCTAssertEqual(built.audioTracks.count, timeline.tracks, "timeline \(index)")
+            XCTAssertEqual(VideoEditorExporter.keptAudioTrackCount(audioTimeRanges: metadata.audioTimeRanges,
+                                                                   pieces: timeline.pieces, muted: false),
+                           built.audioTracks.count, "timeline \(index)")
+        }
     }
 }
 
@@ -201,5 +306,70 @@ enum AudioTones {
         writer.requestStop(atSourceTime: CMTime(value: 3060, timescale: 30))
         try await writer.finish()
         return url
+    }
+
+    /// A 2 s QuickTime movie (64×64 H.264 at 30 fps) with one mono AAC track
+    /// per tone at 0.3, each `seconds` long and marked enabled or not, the
+    /// way a dual-language movie or an OBS recording marks its alternates.
+    static func tonesMovie(in directory: URL, tracks: [(frequency: Double, seconds: Double, enabled: Bool)])
+        async throws -> URL {
+        let url = directory.appendingPathComponent(UUID().uuidString + ".mov")
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let video = AVAssetWriterInput(mediaType: .video, outputSettings:
+            VideoEncodingSettings.outputSettings(width: 64, height: 64, fps: 30, codec: .h264, quality: .high))
+        video.expectsMediaDataInRealTime = true
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: nil)
+        writer.add(video)
+        let layout = AudioChannelLayout(mChannelLayoutTag: kAudioChannelLayoutTag_Mono, mChannelBitmap: [],
+                                        mNumberChannelDescriptions: 0, mChannelDescriptions: AudioChannelDescription())
+        let audioSettings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 1,
+            AVEncoderBitRateKey: 128_000,
+            AVChannelLayoutKey: Data(bytes: [layout], count: MemoryLayout<AudioChannelLayout>.size),
+        ]
+        let inputs = tracks.map { track -> AVAssetWriterInput in
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
+            input.expectsMediaDataInRealTime = true
+            input.marksOutputTrackAsEnabled = track.enabled
+            writer.add(input)
+            return input
+        }
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        let pixels = try RecordingMediaFixture.pixels()
+        var finished = [Bool](repeating: false, count: tracks.count)
+        for tick in 0..<60 { // one 30 fps frame and 1600 samples of 48 kHz audio per tick
+            let time = CMTime(value: Int64(tick * 1600), timescale: 48_000)
+            try await waitUntilReady(video, of: writer)
+            XCTAssertTrue(adaptor.append(pixels, withPresentationTime: time))
+            for (index, track) in tracks.enumerated() where !finished[index] {
+                guard Double(tick) / 30 < track.seconds else {
+                    // An input left open with nothing more to give holds up the others.
+                    inputs[index].markAsFinished()
+                    finished[index] = true
+                    continue
+                }
+                let sample = try RecordingMediaFixture.audio(samples: 1600, pts: time, frequency: track.frequency,
+                                                             phaseSample: tick * 1600, amplitude: 0.3)
+                try await waitUntilReady(inputs[index], of: writer)
+                XCTAssertTrue(inputs[index].append(sample))
+            }
+        }
+        video.markAsFinished()
+        for (index, input) in inputs.enumerated() where !finished[index] { input.markAsFinished() }
+        writer.endSession(atSourceTime: CMTime(value: 2, timescale: 1))
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed, String(describing: writer.error))
+        return url
+    }
+
+    private static func waitUntilReady(_ input: AVAssetWriterInput, of writer: AVAssetWriter) async throws {
+        let deadline = ProcessInfo.processInfo.systemUptime + 5
+        while !input.isReadyForMoreMediaData {
+            guard writer.status == .writing, ProcessInfo.processInfo.systemUptime < deadline else {
+                throw writer.error ?? CocoaError(.fileWriteUnknown)
+            }
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
     }
 }

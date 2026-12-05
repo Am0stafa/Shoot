@@ -60,3 +60,22 @@ struct FailureToastQueue {
         return text
     }
 }
+
+/// Which toasts are off screen for now. Every toast sits at the top centre
+/// of the screen, so they take turns:
+/// - nothing macshot shows is ever in its own screenshot or recording;
+/// - a toast that loses nothing (a Studio result or upload, an image upload)
+///   never covers the failure toast: it waits while that one is up;
+/// - the recovered-recordings notice, the tallest, also waits for every
+///   other toast, so it never hides an upload's error.
+struct ToastVisibility: Equatable {
+    var failureToastHidden: Bool
+    var otherToastsHidden: Bool
+    var recoveredNoticeHidden: Bool
+
+    init(capturing: Bool, failureToastUp: Bool, otherToastUp: Bool) {
+        failureToastHidden = capturing
+        otherToastsHidden = capturing || failureToastUp
+        recoveredNoticeHidden = capturing || failureToastUp || otherToastUp
+    }
+}

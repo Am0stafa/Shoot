@@ -947,6 +947,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS에서 %@ 단축키를 거부했습니다. 설정 › 단축키에서 다른 단축키를 선택하세요.";
 /* studio-export-and-motion */
 "On-screen size" = "화면상 크기";
+"Not copied: the clipboard changed during the export." = "복사하지 않음: 내보내는 동안 클립보드가 변경되었습니다.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "녹화가 완료되었지만 문제가 있습니다: %@";
 "Recovered an unfinished recording from %@." = "%@의 완료되지 않은 녹화를 복구했습니다.";

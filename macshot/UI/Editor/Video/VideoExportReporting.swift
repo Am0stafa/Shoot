@@ -26,14 +26,16 @@ protocol VideoExportNotifying {
 }
 
 #if !OFFLINE
-/// A toast following one upload: its progress, then its link or its error.
+/// A toast following one upload: its progress, then its link. An error goes
+/// to the app's failure toast instead (see `VideoUploadReporter.finish`).
 @MainActor
 protocol VideoUploadToast: AnyObject {
     /// False once it is gone: clicked away, or replaced by a newer toast.
     var isShowing: Bool { get }
     func showProgress(_ fraction: Double)
     func showLink(_ link: String)
-    func showFailure(_ message: String)
+    /// Takes the toast away.
+    func close()
 }
 #endif
 
@@ -99,8 +101,8 @@ struct VideoExportReporter {
 #if !OFFLINE
 /// One upload's progress and result. Progress goes to the editor's status
 /// line, and to a toast whenever the editor is closed or off screen; that
-/// toast then shows the link or the error, so a long upload never runs
-/// without anything on screen.
+/// toast then shows the link, so a long upload never runs without anything
+/// on screen. An error closes it and goes where every failure goes.
 @MainActor
 final class VideoUploadReporter {
     private let reporter: VideoExportReporter
@@ -135,7 +137,10 @@ final class VideoUploadReporter {
     }
 
     /// The link goes on the clipboard either way. The result replaces the
-    /// progress wherever it was shown.
+    /// progress wherever it was shown. An error is never left in the progress
+    /// toast, which the next export's toast replaces: the toast closes, and
+    /// the error goes to the status line, and to the failure toast when the
+    /// editor isn't on screen.
     func finish(_ result: Result<String, Error>, pasteboard: NSPasteboard = .general) {
         let progressToast = toast.flatMap { $0.isShowing ? $0 : nil }
         toast = nil
@@ -148,11 +153,8 @@ final class VideoUploadReporter {
             }
             progressToast?.showLink(link)
         case .failure(let error):
-            let message = String(format: L("Upload failed: %@"), error.localizedDescription)
-            reporter.report(message, isError: true) {
-                if progressToast == nil { reporter.notifier.exportFailed(message) }
-            }
-            progressToast?.showFailure(error.localizedDescription)
+            progressToast?.close()
+            reporter.failed(String(format: L("Upload failed: %@"), error.localizedDescription))
         }
     }
 }
@@ -163,6 +165,23 @@ final class VideoUploadReporter {
 struct VideoExportToasts: VideoExportNotifying {
     /// Shown toasts stay alive until they dismiss themselves.
     private static var visible: [UploadToastController] = []
+    /// Whether the toasts are off screen for now (see `setHidden`).
+    private(set) static var isHidden = false
+    /// Called whenever a toast comes or goes, so the app can keep the
+    /// recovered-recordings notice from covering it (`ToastVisibility`).
+    static var visibilityDidChange: (() -> Void)?
+
+    /// Whether a toast is up, on screen or hidden for now.
+    static var isShowing: Bool { !visible.isEmpty }
+
+    /// Takes the toasts off screen while macshot captures the screen or the
+    /// failure toast is up, and brings them back (`ToastVisibility`). A toast
+    /// that comes meanwhile starts off screen.
+    static func setHidden(_ hidden: Bool) {
+        guard hidden != isHidden else { return }
+        isHidden = hidden
+        for toast in visible { toast.setTemporarilyHidden(hidden) }
+    }
 
     /// Usable as a default argument, which is evaluated off the main actor.
     nonisolated init() {}
@@ -196,12 +215,23 @@ struct VideoExportToasts: VideoExportNotifying {
     private static func present(status: String = "",
                                 _ configure: (UploadToastController) -> Void = { _ in }) -> UploadToastController? {
         guard NSScreen.preferred != nil else { return nil }
-        for shown in Self.visible { shown.dismiss() }
+        // Replaced, not gone: the app hears once, below, that a toast is up.
+        let replaced = Self.visible
+        Self.visible.removeAll()
+        for shown in replaced {
+            shown.onDismiss = nil
+            shown.dismiss()
+        }
         let toast = UploadToastController()
         Self.visible.append(toast)
-        toast.onDismiss = { [weak toast] in Self.visible.removeAll { $0 === toast } }
+        toast.onDismiss = { [weak toast] in
+            Self.visible.removeAll { $0 === toast }
+            Self.visibilityDidChange?()
+        }
+        toast.setTemporarilyHidden(isHidden)
         toast.show(status: status)
         configure(toast)
+        Self.visibilityDidChange?()
         return toast
     }
 }
@@ -216,7 +246,7 @@ private final class UploadProgressToast: VideoUploadToast {
     var isShowing: Bool { toast != nil }
     func showProgress(_ fraction: Double) { toast?.updateProgress(fraction) }
     func showLink(_ link: String) { toast?.showSuccess(link: link, deleteURL: "") }
-    func showFailure(_ message: String) { toast?.showError(message: message) }
+    func close() { toast?.dismiss() }
 }
 #endif
 
@@ -226,7 +256,13 @@ private final class UploadProgressToast: VideoUploadToast {
 enum VideoExportClipboard {
     static let inlineByteLimit: UInt64 = 150_000_000
 
-    static func copy(_ url: URL, isGIF: Bool, to pasteboard: NSPasteboard = .general) {
+    /// Returns false, writing nothing, when the clipboard changed since
+    /// `generation` (its `changeCount` when the copy was asked for): a copy
+    /// that finishes minutes later never replaces what was copied meanwhile.
+    @discardableResult
+    static func copy(_ url: URL, isGIF: Bool, to pasteboard: NSPasteboard = .general,
+                     ifUnchangedSince generation: Int? = nil) -> Bool {
+        if let generation, pasteboard.changeCount != generation { return false }
         pasteboard.clearContents()
         let type = isGIF ? NSPasteboard.PasteboardType("com.compuserve.gif")
                          : NSPasteboard.PasteboardType(UTType.mpeg4Movie.identifier)
@@ -239,5 +275,6 @@ enum VideoExportClipboard {
         } else {
             pasteboard.writeObjects([url as NSURL])
         }
+        return true
     }
 }

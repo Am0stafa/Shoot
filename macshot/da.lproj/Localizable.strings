@@ -943,6 +943,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS afviste genvejen til %@. Vælg en anden under Indstillinger › Genveje.";
 /* studio-export-and-motion */
 "On-screen size" = "Størrelse på skærmen";
+"Not copied: the clipboard changed during the export." = "Ikke kopieret: udklipsholderen blev ændret under eksporten.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "Optagelsen blev afsluttet med et problem: %@";
 "Recovered an unfinished recording from %@." = "En ufærdig optagelse fra %@ blev gendannet.";

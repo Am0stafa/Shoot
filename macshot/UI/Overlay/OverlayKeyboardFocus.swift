@@ -41,3 +41,25 @@ enum OverlayKeyboardFocus {
         window.makeFirstResponder(overlayView)
     }
 }
+
+/// Where Capture Last Area puts the saved selection. Displays are captured
+/// one at a time, the one under the pointer first, so the saved display may
+/// not show its capture yet: an overlay brought up on it then would be in
+/// its capture, macshot's own dimmed overlay instead of the screen. The
+/// selection waits for that display's capture.
+enum LastSelectionRestore: Equatable {
+    /// Into the overlay at this index, which shows its capture.
+    case restore(Int)
+    /// The saved display's capture hasn't landed yet.
+    case wait
+    /// No overlay is on the saved display (or nothing was saved).
+    case drop
+
+    init(savedScreenFrame: NSRect, screenFrames: [NSRect], presented: [Bool]) {
+        guard let index = screenFrames.firstIndex(of: savedScreenFrame) else {
+            self = .drop
+            return
+        }
+        self = presented.indices.contains(index) && presented[index] ? .restore(index) : .wait
+    }
+}

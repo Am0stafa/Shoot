@@ -12,13 +12,31 @@ struct PreparedVideoSource {
     let duration: Double
     let fileSize: Int64
     let encodingSource: VideoExportEncodingPlan.Source?
-    let audioTrackCount: Int
+    /// Source time range of each audio track a player plays
+    /// (`playedAudioTracks`), in track order.
+    let audioTimeRanges: [CMTimeRange]
+    /// The audio tracks the preview plays and every export takes.
+    var audioTrackCount: Int { audioTimeRanges.count }
 
     struct Metadata {
         let size: CGSize
         let duration: Double
         let encodingSource: VideoExportEncodingPlan.Source
-        let audioTrackCount: Int
+        /// Source time range of each audio track a player plays, in track order.
+        let audioTimeRanges: [CMTimeRange]
+        var audioTrackCount: Int { audioTimeRanges.count }
+    }
+
+    /// The audio tracks a player plays, and so the ones the preview, every
+    /// export (`VideoCompositionBuilder`) and the editor's track count take:
+    /// the enabled tracks, or the first when none is enabled. The others are
+    /// alternates, such as another language of a movie, or the separate
+    /// sources an OBS recording keeps beside its full mix; summing them would
+    /// play every language at once or every source twice. A macshot take
+    /// enables both its tracks.
+    nonisolated static func playedAudioTracks<Track>(_ tracks: [Track], isEnabled: (Track) -> Bool) -> [Track] {
+        let enabled = tracks.filter(isEnabled)
+        return enabled.isEmpty ? Array(tracks.prefix(1)) : enabled
     }
 
     static func load(_ snapshot: VideoSourceSnapshot) async throws -> PreparedVideoSource {
@@ -30,7 +48,7 @@ struct PreparedVideoSource {
         try Task.checkCancellation()
         if snapshot.mediaURL.pathExtension.lowercased() == "gif" {
             return PreparedVideoSource(snapshot: snapshot, asset: nil, pixelSize: nil, duration: 0,
-                                       fileSize: fileSize, encodingSource: nil, audioTrackCount: 0)
+                                       fileSize: fileSize, encodingSource: nil, audioTimeRanges: [])
         }
         let asset = AVURLAsset(url: snapshot.mediaURL)
         // AVPlayer/AVAssetImageGenerator can finish reads after the editor has
@@ -40,7 +58,7 @@ struct PreparedVideoSource {
         return PreparedVideoSource(snapshot: snapshot, asset: asset,
                                    pixelSize: metadata.size, duration: metadata.duration,
                                    fileSize: fileSize, encodingSource: metadata.encodingSource,
-                                   audioTrackCount: metadata.audioTrackCount)
+                                   audioTimeRanges: metadata.audioTimeRanges)
     }
 
     /// Cancel AVFoundation's property loading as well as the Swift task. The
@@ -69,6 +87,18 @@ struct PreparedVideoSource {
                     let inspection = VideoFrameCadence.Inspection(track: video)
                     cadence = try await MediaExportIO.perform { inspection.duration() }
                 }
+                // Only the audio a player plays counts, as every export takes
+                // only that; each track's range lets the size estimate leave
+                // out a track the trimmed timeline has no sound from.
+                var audio: [(track: AVAssetTrack, enabled: Bool)] = []
+                for track in tracks where track.mediaType == .audio {
+                    let enabled = (try? await track.load(.isEnabled)) ?? true
+                    audio.append((track: track, enabled: enabled))
+                }
+                var audioTimeRanges: [CMTimeRange] = []
+                for played in PreparedVideoSource.playedAudioTracks(audio, isEnabled: { $0.enabled }) {
+                    audioTimeRanges.append((try? await played.track.load(.timeRange)) ?? .invalid)
+                }
                 try Task.checkCancellation()
                 guard let geometry = VideoRenderGeometry.layout(sourceSize: size, preferredTransform: transform),
                       range.duration.isNumeric, range.duration.seconds > 0 else {
@@ -79,7 +109,7 @@ struct PreparedVideoSource {
                         codec: formats.first.map { CMFormatDescriptionGetMediaSubType($0) },
                         nominalFPS: Double(fps), minimumFrameDuration: frameDuration.seconds,
                         frameDuration: cadence),
-                    audioTrackCount: tracks.filter { $0.mediaType == .audio }.count)
+                    audioTimeRanges: audioTimeRanges)
             } catch {
                 try Task.checkCancellation()
                 throw error

@@ -947,6 +947,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS heeft de sneltoets voor %@ geweigerd. Kies een andere in Instellingen › Sneltoetsen.";
 /* studio-export-and-motion */
 "On-screen size" = "Grootte op het scherm";
+"Not copied: the clipboard changed during the export." = "Niet gekopieerd: het klembord is tijdens de export gewijzigd.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "Opname voltooid met een probleem: %@";
 "Recovered an unfinished recording from %@." = "Een onvoltooide opname van %@ is hersteld.";

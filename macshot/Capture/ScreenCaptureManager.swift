@@ -207,10 +207,16 @@ class ScreenCaptureManager {
     /// falls back to the older content-filter path, which fetches fresh
     /// shareable content so transient UI present at hotkey time — open menus,
     /// Spotlight/Raycast panels — is in the window list and gets captured.
+    /// Both paths capture one display at a time, `priorityScreen` first, and
+    /// hand each capture to `onCapture` as it lands; the content-filter path
+    /// leaves alone the displays the rect path already handed over. A batch
+    /// that isn't refused holds every display, those already handed to
+    /// `onCapture` included.
     /// Returns nil on any failure so the caller can fall back to the synchronous
-    /// CGWindowListCreateImage path. A batch with `permissionDenied` set must not
-    /// fall back: the fallback would silently capture macOS's privacy-blurred
-    /// desktop instead of the user's screen.
+    /// CGWindowListCreateImage path for the displays not handed over yet. A
+    /// batch with `permissionDenied` set must not fall back: the fallback would
+    /// silently capture macOS's privacy-blurred desktop instead of the user's
+    /// screen.
     @available(macOS 14.0, *)
     static func captureAllScreensImmediatelySCK(
         priorityScreen: NSScreen? = nil,
@@ -218,6 +224,12 @@ class ScreenCaptureManager {
         onCapture: ((ScreenCapture) -> Void)? = nil
     ) async -> ScreenCaptureBatch? {
         let showsCursor = UserDefaults.standard.bool(forKey: "captureCursor")
+        // Every display handed to onCapture in this attempt, by either path.
+        var delivered: [ScreenCapture] = []
+        let deliver: (ScreenCapture) -> Void = { capture in
+            delivered.append(capture)
+            onCapture?(capture)
+        }
         // The rect path gives up without a refusal only after capturing a
         // display (perhaps under-painted) or after failures while the
         // preflight said yes, so below only an explicit refusal counts then.
@@ -227,7 +239,7 @@ class ScreenCaptureManager {
                 showsCursor: showsCursor,
                 priorityScreen: priorityScreen,
                 timing: timing,
-                onCapture: onCapture
+                onCapture: deliver
             ) {
                 return batch
             }
@@ -251,15 +263,14 @@ class ScreenCaptureManager {
         }
         timing?("SCK immediate: shareable content end displays=\(content.displays.count) windows=\(content.windows.count)")
 
+        // Paired in NSScreen.screens order, the order the rect path uses.
         let screens = NSScreen.screens
         var pairs: [(SCDisplay, NSScreen)] = []
-        for display in content.displays {
-            if let screen = screens.first(where: { nsScreen in
-                let screenNumber =
-                    nsScreen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
-                    as? CGDirectDisplayID
-                return screenNumber == display.displayID
-            }) {
+        for screen in screens {
+            let screenNumber =
+                screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
+                as? CGDirectDisplayID
+            if let display = content.displays.first(where: { $0.displayID == screenNumber }) {
                 pairs.append((display, screen))
             }
         }
@@ -268,67 +279,133 @@ class ScreenCaptureManager {
             return nil
         }
 
-        let result = await withTaskGroup(
-            of: (ScreenCapture?, Error?).self,
-            returning: (captures: [ScreenCapture], failures: [Error?]).self
-        ) { group in
-            for (index, pair) in pairs.enumerated() {
-                let (display, screen) = pair
-                group.addTask {
-                    // Capture the whole display, excluding nothing: transient UI
-                    // must be preserved. The cursor is controlled by showsCursor,
-                    // not by the window list.
-                    let filter = SCContentFilter(display: display, excludingWindows: [])
-                    let config = SCStreamConfiguration()
-                    let scale = Int(screen.backingScaleFactor)
-                    config.width = display.width * scale
-                    config.height = display.height * scale
-                    config.showsCursor = showsCursor
-                    config.captureResolution = .best
-                    timing?("SCK immediate capture begin display=\(index)")
-                    do {
-                        let image = try await SCScreenshotManager.captureImage(
-                            contentFilter: filter, configuration: config)
-                        timing?("SCK immediate capture end display=\(index) pixels=\(image.width)x\(image.height)")
-                        return (ScreenCapture(screen: screen, image: image), nil)
-                    } catch {
-                        timing?("SCK immediate capture failed display=\(index) error=\(error.localizedDescription)")
-                        return (nil, error)
-                    }
-                }
+        var captured = 0
+        var requested = 0
+        var failures: [Error?] = []
+        if #available(macOS 26.0, *) {
+            // One display at a time, the pointer's first, as in the rect path:
+            // replayd serialises concurrent requests and charges far more for
+            // each queued one. Displays the rect path already handed to
+            // onCapture are left alone: the caller shows them already.
+            let order = captureOrder(of: pairs.map { $0.1 }, pointerDisplay: priorityScreen,
+                                     delivered: delivered.map { $0.screen })
+            guard !order.isEmpty else {
+                timing?("SCK immediate: no display left to capture — fallback")
+                return nil
             }
-            var captures: [ScreenCapture] = []
-            var failures: [Error?] = []
-            for await (capture, error) in group {
-                if let capture {
-                    captures.append(capture)
-                } else {
+            requested = order.count
+            for index in order {
+                let (display, screen) = pairs[index]
+                timing?("SCK immediate capture begin display=\(index)")
+                do {
+                    let image = try await SCScreenshotManager.captureImage(
+                        contentFilter: Self.wholeDisplayFilter(display),
+                        configuration: Self.wholeDisplayConfiguration(display, screen: screen, showsCursor: showsCursor))
+                    timing?("SCK immediate capture end display=\(index) pixels=\(image.width)x\(image.height)")
+                    captured += 1
+                    deliver(ScreenCapture(screen: screen, image: image))
+                } catch {
+                    timing?("SCK immediate capture failed display=\(index) error=\(error.localizedDescription)")
                     failures.append(error)
                     // No point asking for the other displays again.
-                    if ScreenRecordingPermission.isUserDeclined(error) { group.cancelAll() }
+                    if ScreenRecordingPermission.isUserDeclined(error) { break }
                 }
             }
-            return (captures, failures)
+        } else {
+            // Before macOS 26 this is the only ScreenCaptureKit path: every
+            // display is captured at once, and the batch installs them together.
+            requested = pairs.count
+            let result = await withTaskGroup(
+                of: (ScreenCapture?, Error?).self,
+                returning: (captures: [ScreenCapture], failures: [Error?]).self
+            ) { group in
+                for (index, pair) in pairs.enumerated() {
+                    let (display, screen) = pair
+                    group.addTask {
+                        timing?("SCK immediate capture begin display=\(index)")
+                        do {
+                            let image = try await SCScreenshotManager.captureImage(
+                                contentFilter: Self.wholeDisplayFilter(display),
+                                configuration: Self.wholeDisplayConfiguration(display, screen: screen,
+                                                                               showsCursor: showsCursor))
+                            timing?("SCK immediate capture end display=\(index) pixels=\(image.width)x\(image.height)")
+                            return (ScreenCapture(screen: screen, image: image), nil)
+                        } catch {
+                            timing?("SCK immediate capture failed display=\(index) error=\(error.localizedDescription)")
+                            return (nil, error)
+                        }
+                    }
+                }
+                var captures: [ScreenCapture] = []
+                var failures: [Error?] = []
+                for await (capture, error) in group {
+                    if let capture {
+                        captures.append(capture)
+                    } else {
+                        failures.append(error)
+                        // No point asking for the other displays again.
+                        if ScreenRecordingPermission.isUserDeclined(error) { group.cancelAll() }
+                    }
+                }
+                return (captures, failures)
+            }
+            delivered = result.captures
+            captured = result.captures.count
+            failures = result.failures
         }
 
-        if !result.failures.isEmpty {
-            let preflight = grantSeen || !result.captures.isEmpty || CGPreflightScreenCaptureAccess()
-            if result.failures.contains(where: {
+        if !failures.isEmpty {
+            let preflight = grantSeen || captured > 0 || CGPreflightScreenCaptureAccess()
+            if failures.contains(where: {
                 ScreenRecordingPermission.classify(error: $0, preflight: preflight) == .permissionDenied
             }) {
                 ScreenRecordingPermission.shared.noteDenied()
                 timing?("SCK immediate: screen recording permission denied")
-                return ScreenCaptureBatch(captures: result.captures, permissionDenied: true)
+                return ScreenCaptureBatch(captures: delivered, permissionDenied: true)
             }
         }
 
-        // If SCK couldn't produce an image for every display, fall back rather
-        // than show a partial capture.
-        guard result.captures.count == pairs.count else {
-            timing?("SCK immediate: partial captures \(result.captures.count)/\(pairs.count) — fallback")
+        // If SCK couldn't produce an image for every display it was asked
+        // for, fall back for the rest rather than show a partial capture.
+        guard captured == requested else {
+            timing?("SCK immediate: partial captures \(captured)/\(requested) — fallback")
             return nil
         }
-        return ScreenCaptureBatch(captures: result.captures)
+        return ScreenCaptureBatch(captures: delivered)
+    }
+
+    /// The whole display, excluding nothing: transient UI must be preserved.
+    /// The cursor is controlled by `showsCursor`, not by the window list.
+    @available(macOS 14.0, *)
+    nonisolated private static func wholeDisplayFilter(_ display: SCDisplay) -> SCContentFilter {
+        SCContentFilter(display: display, excludingWindows: [])
+    }
+
+    @available(macOS 14.0, *)
+    nonisolated private static func wholeDisplayConfiguration(_ display: SCDisplay, screen: NSScreen,
+                                                              showsCursor: Bool) -> SCStreamConfiguration {
+        let config = SCStreamConfiguration()
+        let scale = Int(screen.backingScaleFactor)
+        config.width = display.width * scale
+        config.height = display.height * scale
+        config.showsCursor = showsCursor
+        config.captureResolution = .best
+        return config
+    }
+
+    /// The order displays are captured in, one at a time: the display under
+    /// the pointer first, then the others in their given order, leaving out
+    /// the ones already delivered. Returns indices into `displays`.
+    nonisolated static func captureOrder<Display: Equatable>(
+        of displays: [Display], pointerDisplay: Display?, delivered: [Display] = []
+    ) -> [Int] {
+        var order = displays.indices.filter { !delivered.contains(displays[$0]) }
+        if let pointerDisplay,
+           let hit = order.firstIndex(where: { displays[$0] == pointerDisplay }), hit != 0 {
+            let first = order.remove(at: hit)
+            order.insert(first, at: 0)
+        }
+        return order
     }
 
     @available(macOS 26.0, *)
@@ -360,15 +437,13 @@ class ScreenCaptureManager {
         // Capture the cursor's display first and hand each capture back through
         // onCapture the moment it lands, so the overlay on the display the user
         // is looking at goes interactive after ONE capture, not after all of them.
-        var order = Array(screens.enumerated())
-        if let priority = priorityScreen,
-           let hit = order.firstIndex(where: { $0.element === priority }), hit != 0 {
-            let entry = order.remove(at: hit)
-            order.insert(entry, at: 0)
-            timing?("SCK rect: prioritised cursor display index=\(entry.offset)")
+        let order = captureOrder(of: screens, pointerDisplay: priorityScreen)
+        if let first = order.first, first != 0 {
+            timing?("SCK rect: prioritised cursor display index=\(first)")
         }
         var captures: [ScreenCapture] = []
-        for (index, screen) in order {
+        for index in order {
+            let screen = screens[index]
             let appKitFrame = screen.frame
             let rect = CGRect(
                 x: appKitFrame.origin.x,

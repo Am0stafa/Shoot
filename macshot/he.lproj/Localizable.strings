@@ -949,6 +949,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS דחה את קיצור הדרך של %@. בחר קיצור אחר בהגדרות › קיצורי דרך.";
 /* studio-export-and-motion */
 "On-screen size" = "הגודל על המסך";
+"Not copied: the clipboard changed during the export." = "לא הועתק: הלוח השתנה במהלך הייצוא.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "ההקלטה הסתיימה עם בעיה: %@";
 "Recovered an unfinished recording from %@." = "שוחזרה הקלטה שלא הושלמה מ-%@.";

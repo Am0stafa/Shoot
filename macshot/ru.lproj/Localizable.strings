@@ -947,6 +947,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS отклонила сочетание клавиш для %@. Выберите другое в разделе «Настройки › Быстрые клавиши».";
 /* studio-export-and-motion */
 "On-screen size" = "Размер на экране";
+"Not copied: the clipboard changed during the export." = "Не скопировано: буфер обмена изменился во время экспорта.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "Запись завершена с проблемой: %@";
 "Recovered an unfinished recording from %@." = "Восстановлена незавершённая запись от %@.";

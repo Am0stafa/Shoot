@@ -15,6 +15,10 @@ test_args=(
   -resultBundlePath "$test_result"
   # Tests temporarily change preferences in the same xctest domain.
   -parallel-testing-enabled NO
+  # A fresh checkout (a sync worktree) resolves its packages first; Xcode's
+  # own Git client can stall on a keychain prompt doing that.
+  -scmProvider system
+  -packageAuthorizationProvider netrc
   CODE_SIGNING_ALLOWED=NO
 )
 for test_filter in "$@"; do

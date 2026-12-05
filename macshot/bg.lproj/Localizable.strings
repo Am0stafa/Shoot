@@ -947,6 +947,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS отказа клавишната комбинация за %@. Изберете друга в Настройки › Клавишни комбинации.";
 /* studio-export-and-motion */
 "On-screen size" = "Размер на екрана";
+"Not copied: the clipboard changed during the export." = "Не е копирано: клипбордът се промени по време на експортирането.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "Записването завърши с проблем: %@";
 "Recovered an unfinished recording from %@." = "Възстановен е незавършен запис от %@.";

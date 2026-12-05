@@ -292,6 +292,16 @@ class HotkeyManager {
 
     // MARK: - UserDefaults Helpers
 
+    /// Every slot's chord as `readHotkey` gives it, comparable: what a menu
+    /// built now would show. It changes when `resolveDuplicateHotkeys`
+    /// rewrites a stored chord, which nothing else announces.
+    static var chordSnapshot: [[UInt32]] {
+        HotkeySlot.allCases.map { slot in
+            let hotkey = readHotkey(for: slot)
+            return [hotkey.keyCode, hotkey.modifiers]
+        }
+    }
+
     /// Read the stored (or default) keyCode and modifiers for a slot.
     static func readHotkey(for slot: HotkeySlot) -> (keyCode: UInt32, modifiers: UInt32) {
         // If explicitly disabled, return (0, 0)

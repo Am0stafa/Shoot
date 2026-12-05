@@ -1,4 +1,5 @@
 import AVFoundation
+import UniformTypeIdentifiers
 
 /// The export size the user picked, kept as an intent so it means the same
 /// thing on the next canvas (another take, padding, aspect or crop): the
@@ -199,6 +200,8 @@ final class VideoEditorExporter {
     func needsRender(_ settings: VideoExportSettings) -> Bool {
         Self.needsRender(format: settings.format, quality: settings.quality, scale: scale(for: settings),
                          sourceSize: document.contentSize, originalSize: outputSize(scale: 1),
+                         sourceFileExtension: document.source.mediaURL.pathExtension,
+                         sourceCodec: document.encodingSource?.codec,
                          project: document.project,
                          drawsOverSource: document.cursorIsEditable || document.cameraURL != nil
                             || (document.overlaysAreEditable && document.hasKeystrokes),
@@ -206,23 +209,39 @@ final class VideoEditorExporter {
     }
 
     /// Copying the source is right only when the copy is exactly what a
-    /// render would write: an MP4 at High and at the Original size the menu
-    /// shows, with nothing edited or drawn over it, and one audio track at
-    /// most.
+    /// render would write: an H.264 MPEG-4 file, as an MP4 at High and at
+    /// the Original size the menu shows, with nothing edited or drawn over
+    /// it, and one audio track at most.
     /// - Parameters:
     ///   - sourceSize: Upright source size in pixels.
     ///   - originalSize: The canvas Original renders, fitted to the encoder's
     ///     limit and rounded to even pixels: a 5K or odd-sized source renders
     ///     instead of shipping a size the menu never showed.
+    ///   - sourceFileExtension: The source file's extension. Only an MPEG-4
+    ///     file is copied: a QuickTime movie copied into `name.mp4` is not an
+    ///     MP4, and many players and sites reject it.
+    ///   - sourceCodec: The source's video codec, nil when unknown. Only
+    ///     H.264, what a render writes, is copied (never HEVC or ProRes).
     ///   - drawsOverSource: An editable pointer, keystrokes or a camera.
+    ///   - audioTrackCount: The audio tracks a player plays.
     static func needsRender(format: VideoExportSettings.Format, quality: VideoQuality, scale: CGFloat,
-                            sourceSize: CGSize, originalSize: CGSize?, project: VideoProject,
+                            sourceSize: CGSize, originalSize: CGSize?, sourceFileExtension: String,
+                            sourceCodec: CMVideoCodecType?, project: VideoProject,
                             drawsOverSource: Bool, audioTrackCount: Int) -> Bool {
         guard format == .mp4, quality == .high, scale >= 0.999, let originalSize,
               sourceSize.width.rounded() == originalSize.width,
-              sourceSize.height.rounded() == originalSize.height else { return true }
+              sourceSize.height.rounded() == originalSize.height,
+              isH264MP4(fileExtension: sourceFileExtension, codec: sourceCodec) else { return true }
         return project.hasEdits || drawsOverSource
             || mixesAudio(sourceTrackCount: audioTrackCount, muted: project.muted)
+    }
+
+    /// Whether a source file is already the kind of file an MP4 export
+    /// writes: MPEG-4 (`.mp4`, `.m4v`) with H.264 video, as every take is.
+    static func isH264MP4(fileExtension: String, codec: CMVideoCodecType?) -> Bool {
+        guard codec == kCMVideoCodecType_H264, !fileExtension.isEmpty,
+              let contentType = UTType(filenameExtension: fileExtension.lowercased()) else { return false }
+        return contentType.conforms(to: .mpeg4Movie)
     }
 
     /// A source with several audio tracks (microphone and system audio kept
@@ -375,13 +394,36 @@ final class VideoEditorExporter {
 
     /// Estimated MP4 size, when a meaningful estimate exists.
     func estimatedBytes(_ settings: VideoExportSettings) -> Int64? {
+        let project = document.project
         guard settings.format == .mp4, settings.quality != .high,
               let canvas = outputSize(settings),
-              let plan = encodingPlan(settings, canvas: canvas, project: document.project) else { return nil }
-        let duration = VideoRenderPlanner.outputDuration(project: document.project)
-        let audioTracks = document.project.muted ? 0 : document.audioTrackCount
-        return plan.estimatedBytes(duration: duration,
+              let plan = encodingPlan(settings, canvas: canvas, project: project) else { return nil }
+        // The pieces the export builds its composition from.
+        let pieces = VideoRenderPlanner.pieces(project: project, from: project.trimStart, to: project.trimEnd)
+        let audioTracks = Self.keptAudioTrackCount(audioTimeRanges: document.audioTimeRanges, pieces: pieces,
+                                                   muted: project.muted)
+        return plan.estimatedBytes(duration: VideoSpeeds.totalCompositionDuration(pieces),
                                    audioBitrate: VideoTranscoder.outputAudioBitrate(trackCount: audioTracks))
+    }
+
+    /// How many of the played audio tracks an export keeps, to mix into its
+    /// one track. `VideoCompositionBuilder.build` drops a track with no sound
+    /// in any kept piece (an all-empty track fails the export), so a trim
+    /// past a short track's end writes the other source unmixed, and a trim
+    /// past all audio writes none.
+    /// - Parameters:
+    ///   - audioTimeRanges: Source time range of each played audio track.
+    ///   - pieces: The timeline the export builds (`VideoRenderPlanner.pieces`).
+    ///     A freeze holds a frame in silence, so it keeps no audio.
+    static func keptAudioTrackCount(audioTimeRanges: [CMTimeRange], pieces: [VideoSpeeds.Piece], muted: Bool) -> Int {
+        guard !muted else { return 0 }
+        return audioTimeRanges.filter { range in
+            let start = range.start.seconds, end = range.end.seconds
+            guard start.isFinite, end.isFinite else { return false }
+            return pieces.contains { piece in
+                piece.kind != .freeze && min(piece.srcEnd, end) > max(piece.srcStart, start)
+            }
+        }.count
     }
 
     /// SubRip captions on the edited clock.

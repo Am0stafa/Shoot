@@ -40,6 +40,10 @@ final class MP4WriterSession: @unchecked Sendable {
     /// here instead of made, so a test can make it later or never, as when
     /// finishing hangs.
     var finishWritingGateForTesting: ((@escaping () -> Void) -> Void)?
+    /// Test seam: a take without frames skips `cancelWriting()`, as if the
+    /// writer had failed: AVFoundation ignores the call then and leaves the
+    /// file where it is.
+    var cancelWritingIgnoredForTesting = false
     #endif
     private var maintenanceTimer: DispatchSourceTimer?
     private var startupDeadline: TimeInterval?
@@ -254,7 +258,8 @@ final class MP4WriterSession: @unchecked Sendable {
     /// Finalizes the movie. Returns once the file is complete, with any
     /// warning the writer reported during the take; throws when it is not
     /// complete. A take with frames is never deleted: after a failure or a
-    /// timeout its completed fragments stay on disk for recovery.
+    /// timeout its completed fragments stay on disk for recovery. A take
+    /// without frames leaves no file.
     @discardableResult
     func finish() async throws -> Finished {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Finished, Error>) in
@@ -270,7 +275,7 @@ final class MP4WriterSession: @unchecked Sendable {
                     self.complete(.failure(self.firstError ?? WriterError.appendFailed)); return
                 }
                 guard self.sessionStarted, self.frameCount > 0 else {
-                    writer.cancelWriting()
+                    self.discardTakeWithoutFrames(writer)
                     self.complete(.failure(self.firstError ?? WriterError.noFrames)); return
                 }
                 guard writer.status == .writing else {
@@ -280,6 +285,31 @@ final class MP4WriterSession: @unchecked Sendable {
                 let end = CMTimeMaximum(requestedEnd, CMTimeAdd(self.lastVideoTime, self.frameDuration))
                 self.drainForFinish(writer: writer, end: end)
             }
+        }
+    }
+
+    /// A take that ends without a single frame holds no media, so its file
+    /// goes. `cancelWriting()` deletes it only while the writer is still
+    /// writing: once the writer failed (a first frame it refused, or a
+    /// failure before any frame) the call does nothing, and the header-only
+    /// file left behind read as a kept take: the engine marked it
+    /// undelivered and pointed the user at it, and the next launch could not
+    /// play it. A take with a frame never comes here: it keeps every fragment.
+    private func discardTakeWithoutFrames(_ writer: AVAssetWriter) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard frameCount == 0 else { return }
+        #if DEBUG
+        let cancels = !cancelWritingIgnoredForTesting
+        #else
+        let cancels = true
+        #endif
+        if cancels { writer.cancelWriting() }
+        let url = writer.outputURL
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch {
+            Self.log.error("A take without frames left its file: \(error.localizedDescription, privacy: .public)")
         }
     }
 

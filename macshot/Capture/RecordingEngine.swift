@@ -47,6 +47,14 @@ final class RecordingEngine: NSObject {
     /// Set when macshot quits during the take: its completion is not
     /// delivered, so the take is left for the next launch to offer.
     private var deliveryDeferred = false
+    /// Set before the take ends when the caller delivers it only after asking
+    /// the user something (the audio-track prompt for a take with microphone
+    /// and system audio). Until `confirmDelivery()` the manifest says
+    /// `undelivered`, so a quit, crash or power loss while the prompt waits
+    /// leaves the take on offer at the next launch.
+    var deliveryAwaitsConfirmation = false
+    /// The take waiting for `confirmDelivery()`, and the problem it ended with.
+    private var takeAwaitingConfirmation: (store: RecordingSessionStore, error: Error?)?
 
     // MARK: - Mic capture
 
@@ -216,6 +224,8 @@ final class RecordingEngine: NSObject {
         guard let sessionID = lifecycle.requestStop() else { return }
         // Stop accepting samples ASAP (more may arrive during SCStream teardown).
         writerSession?.requestStop()
+        // Finishing the file needs the Mac awake, not the display.
+        power.setPaused(true)
         progressTimer?.invalidate()
         progressTimer = nil
         let startingTask = setupTask
@@ -432,10 +442,16 @@ final class RecordingEngine: NSObject {
     }
 
     private func finalizeCapture(sessionID: UUID) async {
+        // Neither ScreenCaptureKit nor the camera's writer may hold up the
+        // screen take for good: its own writer has a watchdog
+        // (`MP4WriterSession`), which only starts once these steps are done.
+        let stepTimeout = MP4WriterSession.defaultFinalizationTimeout
         if let stream = stream {
             if streamStartAttempted {
-                do { try await stream.stopCapture() }
-                catch { captureError = captureError ?? error }
+                _ = await Self.waitAtMost(stepTimeout) { [weak self] in
+                    do { try await stream.stopCapture() }
+                    catch { self?.captureError = self?.captureError ?? error }
+                }
             }
             self.stream = nil
         }
@@ -445,7 +461,9 @@ final class RecordingEngine: NSObject {
         cursorTelemetry = nil
         if let camera = cameraRecorder {
             onCameraFinished?()
-            await camera.finish()
+            // A camera file still unfinished then stays unusable; the take is
+            // delivered without it rather than never.
+            _ = await Self.waitAtMost(stepTimeout) { await camera.finish() }
             cameraRecorder = nil
         }
         await microphoneCapture?.stop()
@@ -515,15 +533,56 @@ final class RecordingEngine: NSObject {
         let mediaExists = stored.map { FileManager.default.fileExists(atPath: $0.mediaURL.path) } ?? false
         if let stored = stored {
             // A movie that never reaches the user (Quit, or a finalization
-            // failure) stays on offer for the next launch.
-            let status = RecordingSessionStore.Status.ending(delivered: url != nil && !deliveryDeferred,
-                                                             movieExists: mediaExists, failed: error != nil)
+            // failure) stays on offer for the next launch, and so does one
+            // whose delivery waits on the caller's prompt until it confirms.
+            let awaitsConfirmation = url != nil && !deliveryDeferred && deliveryAwaitsConfirmation
+            let status = RecordingSessionStore.Status.ending(
+                delivered: url != nil && !deliveryDeferred && !awaitsConfirmation,
+                movieExists: mediaExists, failed: error != nil)
             recordingQueue.async { stored.close(status: status, error: error) }
+            if awaitsConfirmation { takeAwaitingConfirmation = (stored, error) }
         }
         if let error = error, let stored = stored {
             onCompletion?(url, Self.completionError(error, mediaURL: stored.mediaURL, mediaExists: mediaExists))
         } else {
             onCompletion?(url, error)
+        }
+    }
+
+    /// The take held back for the caller's prompt (`deliveryAwaitsConfirmation`)
+    /// reached the user: its manifest stops offering it. Written on the
+    /// recording queue, after the engine's own close of the take.
+    func confirmDelivery() {
+        guard let pending = takeAwaitingConfirmation else { return }
+        takeAwaitingConfirmation = nil
+        let status = RecordingSessionStore.Status.ending(delivered: true, movieExists: true,
+                                                         failed: pending.error != nil)
+        recordingQueue.async { try? pending.store.update(status: status, error: pending.error) }
+    }
+
+    /// Waits for `work` at most `seconds` and says whether it finished in
+    /// time. Work that outlives the wait keeps running on its own.
+    static func waitAtMost(_ seconds: TimeInterval, for work: @escaping @MainActor () async -> Void) async -> Bool {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            let first = FirstResult(continuation)
+            Task { @MainActor in
+                await work()
+                first.resume(true)
+            }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+                first.resume(false)
+            }
+        }
+    }
+
+    /// Resumes a continuation once, from whichever side answers first.
+    private final class FirstResult {
+        private var continuation: CheckedContinuation<Bool, Never>?
+        init(_ continuation: CheckedContinuation<Bool, Never>) { self.continuation = continuation }
+        func resume(_ finished: Bool) {
+            continuation?.resume(returning: finished)
+            continuation = nil
         }
     }
 

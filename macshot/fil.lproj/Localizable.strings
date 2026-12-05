@@ -947,6 +947,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "Tinanggihan ng macOS ang shortcut para sa %@. Pumili ng ibang shortcut sa Settings › Mga Shortcut.";
 /* studio-export-and-motion */
 "On-screen size" = "Laki sa screen";
+"Not copied: the clipboard changed during the export." = "Hindi nakopya: nagbago ang clipboard habang nag-e-export.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "Natapos ang pag-record nang may problema: %@";
 "Recovered an unfinished recording from %@." = "Na-recover ang isang hindi natapos na recording mula %@.";

@@ -26,11 +26,13 @@ never go in `CHANGELOG.md`, which follows upstream.
   re-enabled when macOS turns it off.
 - Recording durability: microphone audio no longer drops a sample at buffer
   joins (buzzing); a take that ends with a problem but plays is kept and
-  opened; a slow finalization no longer deletes the take; unfinished takes
-  left by a crash are offered once at the next launch.
+  opened; a slow finalization no longer deletes the take; takes cut off by a
+  crash, or never delivered (Quit, a failed finalization), are offered at
+  each launch until the notice is answered.
 - Studio exports: Save, Copy and Upload write the size the Resolution menu
   shows; microphone and system audio are mixed into one track; GIFs default
-  to the on-screen size (at most 1280 px) and encode in parallel; export
+  to the on-screen size (at most 1280 px, or their own size when only
+  slightly larger) and encode in parallel; export
   results are reported after the editor closes; the editable pointer lands
   exactly on every click.
 - Images: Retina output is tagged 144 DPI so it pastes at its on-screen size;
@@ -54,6 +56,31 @@ never go in `CHANGELOG.md`, which follows upstream.
 - `scripts/build-local.sh` asks again before quitting a copy built before
   that change when it is out of the Dock, since it may be hiding a
   minimized editor, and it verifies that new builds declare the change.
+- Review fixes: a take with microphone and system audio stays on offer
+  until its audio-track prompt is answered; stopping a take never waits
+  forever on ScreenCaptureKit or the webcam file; Studio result and upload
+  toasts never cover a failure toast or appear in captures and recordings,
+  and an upload's error goes to the failure toast; Studio Copy no longer
+  replaces something copied while it rendered; a forced "Shortcuts only" is
+  no longer remembered for later takes; a Login Items removal survives the
+  next build from source; `build-local.sh` copies the build before quitting
+  the running app and `--setup` reports an Xcode that doesn't run; the
+  long-export verifier accepts one mixed audio track.
+- More review fixes: Studio exports only the audio tracks a player plays
+  (never alternate languages or a multi-track file's sources summed),
+  copies a source as is only when it is an H.264 MP4, and estimates only the
+  audio the trimmed timeline keeps; keystrokes from text expanders are read
+  whole, and keypad Enter, F13–F20, Help and Clear are named (⌃- shows "-");
+  Esc during a delayed capture, or a delay with no display, brings back the
+  hidden editor windows; the status menu shows chords resolved at launch; a
+  take without frames leaves no file; Open With handles every extension of
+  the claimed types; `build-local.sh` skips expired signing identities,
+  notices a running copy `lsappinfo` can't see, marks untracked files dirty
+  whatever `status.showUntrackedFiles` says, and leaves a stale takeover
+  guard to the user; `run-tests.sh` resolves packages with the system git.
+- Capture Last Area on several displays no longer shows its overlay on the
+  saved display before that display is captured (the screenshot held
+  macshot's own overlay); the selection waits for its display.
 
 ## 2026-12-04
 

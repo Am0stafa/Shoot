@@ -82,3 +82,32 @@ final class OverlayKeyboardFocusTests: XCTestCase {
                       "the window itself, after a field ended editing")
     }
 }
+
+/// Capture Last Area brought its overlay up on the saved display before that
+/// display was captured (displays are captured one at a time, the one under
+/// the pointer first), so the capture held macshot's own overlay.
+final class LastSelectionRestoreTests: XCTestCase {
+    private let left = NSRect(x: 0, y: 0, width: 1512, height: 982)
+    private let right = NSRect(x: 1512, y: 0, width: 2560, height: 1440)
+
+    func testTheSelectionWaitsForItsDisplaysCapture() {
+        // The pointer's display (left) is shown first; the saved one isn't yet.
+        XCTAssertEqual(LastSelectionRestore(savedScreenFrame: right, screenFrames: [left, right],
+                                            presented: [true, false]), .wait)
+        // Its capture landed: the selection goes there.
+        XCTAssertEqual(LastSelectionRestore(savedScreenFrame: right, screenFrames: [left, right],
+                                            presented: [true, true]), .restore(1))
+    }
+
+    func testTheSelectionOnTheFirstDisplayShownGoesUpAtOnce() {
+        XCTAssertEqual(LastSelectionRestore(savedScreenFrame: left, screenFrames: [left, right],
+                                            presented: [true, false]), .restore(0))
+    }
+
+    func testASelectionWhoseDisplayIsGoneIsDropped() {
+        let unplugged = NSRect(x: -1920, y: 0, width: 1920, height: 1080)
+        XCTAssertEqual(LastSelectionRestore(savedScreenFrame: unplugged, screenFrames: [left, right],
+                                            presented: [true, true]), .drop)
+        XCTAssertEqual(LastSelectionRestore(savedScreenFrame: left, screenFrames: [], presented: []), .drop)
+    }
+}

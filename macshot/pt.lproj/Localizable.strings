@@ -947,6 +947,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "O macOS recusou o atalho de %@. Escolha outro em Definições › Atalhos.";
 /* studio-export-and-motion */
 "On-screen size" = "Tamanho no ecrã";
+"Not copied: the clipboard changed during the export." = "Não copiado: a área de transferência mudou durante a exportação.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "A gravação terminou com um problema: %@";
 "Recovered an unfinished recording from %@." = "Foi recuperada uma gravação inacabada de %@.";

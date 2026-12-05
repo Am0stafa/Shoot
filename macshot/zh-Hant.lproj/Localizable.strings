@@ -947,6 +947,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS 拒絕了「%@」的快捷鍵。請在「設定 › 快捷鍵」中選擇其他快捷鍵。";
 /* studio-export-and-motion */
 "On-screen size" = "螢幕顯示尺寸";
+"Not copied: the clipboard changed during the export." = "未拷貝：輸出期間剪貼簿已變更。";
 /* recording-durability */
 "Recording finished with a problem: %@" = "錄製已完成，但發生問題：%@";
 "Recovered an unfinished recording from %@." = "已復原一段未完成的錄製（%@）。";

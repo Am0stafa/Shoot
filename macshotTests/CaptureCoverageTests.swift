@@ -67,3 +67,62 @@ final class CaptureCoverageTests: XCTestCase {
             try capture(width: 1, height: 1, paintedWidth: 0, paintedHeight: 0)))
     }
 }
+
+/// Displays are captured one at a time, the one under the pointer first
+/// (replayd serializes concurrent requests and charges far more for each
+/// queued one). When the rect path gives up part way, the content-filter path
+/// captures only the displays not handed over yet, in the same order.
+final class CaptureOrderTests: XCTestCase {
+    private let displays = ["left", "main", "right", "above"]
+
+    func testThePointerDisplayComesFirstAndTheOthersKeepTheirOrder() {
+        XCTAssertEqual(ScreenCaptureManager.captureOrder(of: displays, pointerDisplay: "right"), [2, 0, 1, 3])
+        XCTAssertEqual(ScreenCaptureManager.captureOrder(of: displays, pointerDisplay: "above"), [3, 0, 1, 2])
+        XCTAssertEqual(ScreenCaptureManager.captureOrder(of: displays, pointerDisplay: "left"), [0, 1, 2, 3])
+    }
+
+    func testWithoutAKnownPointerDisplayTheGivenOrderIsKept() {
+        XCTAssertEqual(ScreenCaptureManager.captureOrder(of: displays, pointerDisplay: nil), [0, 1, 2, 3])
+        XCTAssertEqual(ScreenCaptureManager.captureOrder(of: displays, pointerDisplay: "unplugged"), [0, 1, 2, 3])
+        XCTAssertEqual(ScreenCaptureManager.captureOrder(of: [String](), pointerDisplay: "main"), [])
+    }
+
+    func testDisplaysAlreadyHandedOverAreSkipped() {
+        // The rect path showed the pointer's display, then gave up on the next.
+        XCTAssertEqual(ScreenCaptureManager.captureOrder(of: displays, pointerDisplay: "right",
+                                                         delivered: ["right"]), [0, 1, 3])
+        XCTAssertEqual(ScreenCaptureManager.captureOrder(of: displays, pointerDisplay: "right",
+                                                         delivered: ["right", "left"]), [1, 3])
+        // It failed on the pointer's display but showed another one: the
+        // pointer's display still comes first.
+        XCTAssertEqual(ScreenCaptureManager.captureOrder(of: displays, pointerDisplay: "right",
+                                                         delivered: ["main"]), [2, 0, 3])
+        XCTAssertEqual(ScreenCaptureManager.captureOrder(of: displays, pointerDisplay: "main",
+                                                         delivered: displays), [])
+        // A display handed over and since unplugged changes nothing.
+        XCTAssertEqual(ScreenCaptureManager.captureOrder(of: displays, pointerDisplay: nil,
+                                                         delivered: ["unplugged"]), [0, 1, 2, 3])
+    }
+
+    /// Whatever was handed over and wherever the pointer is, every other
+    /// display is captured exactly once: the pointer's first, the rest in
+    /// their given order.
+    func testEveryDisplayNotHandedOverIsCapturedOnceInOrder() {
+        let pointers: [String?] = [nil, "left", "main", "right", "above", "unplugged"]
+        for pointer in pointers {
+            for mask in 0..<(1 << displays.count) {
+                let delivered = displays.indices.filter { (mask & (1 << $0)) != 0 }.map { displays[$0] }
+                let order = ScreenCaptureManager.captureOrder(of: displays, pointerDisplay: pointer,
+                                                              delivered: delivered)
+                let remaining = displays.indices.filter { !delivered.contains(displays[$0]) }
+                let label = "pointer \(pointer ?? "none"), handed over \(delivered)"
+                XCTAssertEqual(order.sorted(), remaining, label)
+                if let pointer, let first = displays.firstIndex(of: pointer), !delivered.contains(pointer) {
+                    XCTAssertEqual(order, [first] + remaining.filter { $0 != first }, label)
+                } else {
+                    XCTAssertEqual(order, remaining, label)
+                }
+            }
+        }
+    }
+}

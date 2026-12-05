@@ -101,18 +101,26 @@ resolve_identity() {
     printf '%s\n' "$MACSHOT_SIGN_IDENTITY"
     return
   fi
-  # Without -v: an untrusted self-signed identity is not listed as "valid".
-  # Sign by SHA-1 so two certificates with the same name can't be ambiguous.
-  local listing sha name
-  listing=$(security find-identity -p codesigning 2>/dev/null || true)
-  for name in "macshot Local Signing" "Developer ID Application:" "Apple Development:"; do
-    sha=$(awk -v n="\"$name" 'index($0, n) { print $2; exit }' <<<"$listing")
-    if [[ -n $sha ]]; then
-      printf '%s\n' "$sha"
-      return
-    fi
-  done
-  printf '%s\n' "-"
+  # The self-signed identity is untrusted, so only the full list (no -v) has
+  # it. Apple identities come from the valid ones only (-v): the full list
+  # also holds expired and revoked certificates, which codesign refuses
+  # after a full build. Sign by SHA-1 so two certificates with the same name
+  # can't be ambiguous.
+  local sha valid
+  sha=$(security find-identity -p codesigning 2>/dev/null | first_identity "macshot Local Signing" || true)
+  if [[ -z $sha ]]; then
+    valid=$(security find-identity -v -p codesigning 2>/dev/null || true)
+    sha=$(first_identity "Developer ID Application:" <<<"$valid")
+    if [[ -z $sha ]]; then sha=$(first_identity "Apple Development:" <<<"$valid"); fi
+  fi
+  printf '%s\n' "${sha:--}"
+}
+
+# The SHA-1 of the first identity in a `security find-identity` listing on
+# stdin whose name starts with <name>, passing over one macOS marks expired
+# or revoked.
+first_identity() { # <name>
+  awk -v n="\"$1" 'index($0, n) && !/CSSMERR_TP_CERT_(EXPIRED|REVOKED)/ { print $2; exit }'
 }
 
 # ── Build ─────────────────────────────────────────────────────────────────────
@@ -122,7 +130,8 @@ source_revision() {
   local branch commit
   branch=$(git symbolic-ref --short -q HEAD || echo detached)
   commit=$(git rev-parse --short=10 HEAD 2>/dev/null || echo unknown)
-  if [[ -n $(git status --porcelain 2>/dev/null) ]]; then
+  # --untracked-files: status.showUntrackedFiles=no would hide them.
+  if [[ -n $(git status --porcelain --untracked-files=normal 2>/dev/null) ]]; then
     commit="$commit-dirty"
   fi
   printf '%s@%s\n' "$branch" "$commit"
@@ -445,11 +454,14 @@ acquire_lock() { # <lock> <what it guards, for the messages>
 take_over_lock() { # <lock> <the holder it named, no longer running>
   local lock=$1 guard="$1.takeover" taken=0
   if ! ln -sn "$$" "$guard" 2>/dev/null; then
-    # Another run is taking it over, which takes milliseconds, unless the
-    # guard is over a minute old: left by a run that died meanwhile.
-    if [[ -z $(find "$guard" -prune -mmin +1 2>/dev/null) ]]; then return 1; fi
-    rm -f "$guard"
-    ln -sn "$$" "$guard" 2>/dev/null || return 1
+    # Another run is taking it over, which takes milliseconds. A guard over
+    # a minute old was left by a run that died meanwhile. Removing it here
+    # would let two runs that both found it old each take the lock (rm and
+    # ln can't replace it only if unchanged), so it is left to the user.
+    if [[ -n $(find "$guard" -prune -mmin +1 2>/dev/null) ]]; then
+      echo "$guard was left by a stopped run; remove it if no scripts/build-local.sh is running." >&2
+    fi
+    return 1
   fi
   if [[ $(readlink "$lock" 2>/dev/null || true) == "$2" ]]; then rm -f "$lock"; fi
   if ln -sn "$$" "$lock" 2>/dev/null; then taken=1; fi
@@ -471,7 +483,22 @@ release_locks() {
 # quits itself at launch.
 running_asns() { lsappinfo find "bundleid=$bundle_id" 2>/dev/null || true; }
 
-app_is_running() { [[ -n $(running_asns) ]]; }
+# lsappinfo answers for the login session, and finds nothing (status 0) when
+# it can't reach it (a shell outside the session). A copy of this bundle id in
+# the process table still counts as running, so a bundle is never replaced
+# under a live app without asking: quitting it then fails, and nothing is
+# installed. Probe builds share the app's name but not its bundle id.
+app_is_running() { [[ -n $(running_asns) || -n $(running_pids) ]]; }
+
+running_pids() {
+  local pid arguments bundle
+  while read -r pid arguments; do
+    bundle=${arguments%%/Contents/MacOS/*}
+    if [[ $bundle == *.app && $(plist_value "$bundle/Contents/Info.plist" CFBundleIdentifier) == "$bundle_id" ]]; then
+      printf '%s\n' "$pid"
+    fi
+  done < <(pgrep -lf -U "$(id -u)" "/${app_name}\\.app/Contents/MacOS/" 2>/dev/null || true)
+}
 
 # Foreground while the copy shows in the Dock, UIElement otherwise.
 # lsappinfo prints type="…" (older systems: "ApplicationType"="…").
@@ -805,30 +832,53 @@ launchservices_cleanup() { # [--uninstall]
 
 # ── Install ───────────────────────────────────────────────────────────────────
 # Replaces $installed with the verified build, quitting a running copy first.
+# The build is copied next to it before anything is quit, so a folder that
+# can't be written (or a full disk) stops the install with the app still
+# running; a copy quit for an install that then fails is opened again.
 # Sets was_running.
 install_app() {
   local staged="$install_dir/.$app_name.app.installing"
   local previous="$install_dir/.$app_name.app.previous"
   was_running=0
-  if app_is_running; then
-    report_and_confirm_quit "install the new build" "nothing was installed" || return 1
-    confirm_quit_with_open_window "nothing was installed" || return 1
-    was_running=1
-    quit_running_copies || return 1
+  if ! { mkdir -p "$install_dir" && rm -rf "${staged:?}" && ditto "$app" "$staged"; }; then
+    rm -rf "${staged:?}" 2>/dev/null || true
+    echo "Could not copy the build into $install_dir; nothing was quit or installed." >&2
+    return 1
   fi
-  mkdir -p "$install_dir"
-  rm -rf "${staged:?}" "${previous:?}"
-  ditto "$app" "$staged"
-  if [[ -d $installed ]]; then
-    mv "$installed" "$previous"
+  if app_is_running; then
+    report_and_confirm_quit "install the new build" "nothing was installed" || { rm -rf "${staged:?}"; return 1; }
+    confirm_quit_with_open_window "nothing was installed" || { rm -rf "${staged:?}"; return 1; }
+    was_running=1
+    quit_running_copies || { rm -rf "${staged:?}"; return 1; }
+  fi
+  # A copy an earlier run couldn't remove (macOS App Management, files
+  # another user owns) never blocks this one.
+  if [[ -e $previous ]] && ! rm -rf "${previous:?}" 2>/dev/null; then
+    previous="$previous.$$"
+  fi
+  if [[ -d $installed ]] && ! mv "$installed" "$previous"; then
+    rm -rf "${staged:?}"
+    echo "Could not move the installed $app_name aside in $install_dir; nothing was installed." >&2
+    reopen_after_failed_install
+    return 1
   fi
   if ! mv "$staged" "$installed"; then
     if [[ -d $previous ]]; then mv "$previous" "$installed"; fi
     echo "Could not install into $install_dir." >&2
+    reopen_after_failed_install
     return 1
   fi
-  rm -rf "${previous:?}"
+  if ! rm -rf "${previous:?}"; then
+    echo "Could not remove the previous copy at $previous; delete it yourself." >&2
+  fi
   echo "Installed $installed"
+}
+
+# The copy install_app quit runs again when the install failed after it.
+reopen_after_failed_install() {
+  if (( was_running )) && [[ -d $installed ]]; then
+    open "$installed" || true
+  fi
 }
 
 uninstall_app() {
@@ -855,13 +905,18 @@ uninstall_app() {
 # ── First run on a Mac (--setup) ──────────────────────────────────────────────
 # Checks what the build needs before spending minutes on it.
 setup_preflight() {
-  local developer version="" major free_gb problems=()
+  local developer version="" major free_gb xcode_info problems=()
   if ! developer=$(xcode-select -p 2>/dev/null); then
     problems+=("No Xcode is selected. Install Xcode, then run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer")
   elif [[ $developer == */CommandLineTools* ]]; then
     problems+=("xcode-select points at the Command Line Tools ($developer), which can't build apps. Run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer")
+  elif ! xcode_info=$(xcodebuild -version 2>&1); then
+    # Reported like every other problem: under errexit a failing
+    # assignment would end --setup without a word.
+    xcode_info=${xcode_info%%$'\n'*}
+    problems+=("xcodebuild doesn't run${xcode_info:+ ($xcode_info)}. If Xcode was just installed or updated, run: sudo xcodebuild -license accept. Otherwise select a working Xcode: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer")
   else
-    version=$(xcodebuild -version 2>/dev/null | awk 'NR == 1 { print $2 }')
+    version=$(awk 'NR == 1 { print $2 }' <<<"$xcode_info")
     major=${version%%.*}
     if [[ ! $major =~ ^[0-9]+$ ]] || (( major < 26 )); then
       problems+=("Xcode ${version:-(unknown version)} is too old: macshot needs Xcode 26 or later (the macOS 26 SDK).")
@@ -871,7 +926,7 @@ setup_preflight() {
       echo "Note: Xcode reports unfinished first-launch tasks. If the build fails, run: sudo xcodebuild -runFirstLaunch"
     fi
   fi
-  free_gb=$(df -Pk . | awk 'NR == 2 { print int($4 / 1048576) }')
+  free_gb=$(df -Pk . | awk 'NR == 2 { print int($4 / 1048576) }' || true)
   if [[ -n $free_gb ]] && (( free_gb < 8 )); then
     problems+=("Only $free_gb GB is free on this disk; a first build needs about 8 GB.")
   fi
@@ -889,7 +944,7 @@ create_signing_identity() { scripts/create-local-signing-identity.sh; }
 # created only here, under the explicit --setup flag, after saying what
 # changes (the identity script itself is never run implicitly).
 setup_signing_identity() {
-  local answer
+  local answer fallback
   if [[ -n ${MACSHOT_SIGN_IDENTITY:-} ]]; then
     echo "Signing with MACSHOT_SIGN_IDENTITY ($MACSHOT_SIGN_IDENTITY)."
     return 0
@@ -910,7 +965,12 @@ EOF
     read -r answer || answer=""
     case $answer in
       [nN]|[nN][oO])
-        echo "Skipped: the app is signed ad hoc, so macOS asks for permissions again after every rebuild."
+        fallback=$(resolve_identity)
+        if [[ $fallback == - ]]; then
+          echo "Skipped: the app is signed ad hoc, so macOS asks for permissions again after every rebuild."
+        else
+          echo "Skipped: the app is signed with the Apple identity $fallback from your keychain instead."
+        fi
         return 0
         ;;
     esac

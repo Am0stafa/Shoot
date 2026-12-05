@@ -133,7 +133,12 @@ class KeystrokeOverlay: NSPanel {
         }
 
         guard type == .keyDown else { return }
-        let press = Self.press(from: event, mode: mode, pillShowsAll: showAll)
+        // The tap's source is on the main run loop, where the keyboard layout
+        // can be read: ⌃- names its key ("-") from it.
+        let press = Self.press(from: event, mode: mode, pillShowsAll: showAll) { keyCode in
+            guard Thread.isMainThread else { return nil }
+            return MainActor.assumeIsolated { KeyboardShortcutMatcher.currentLayoutCharacter(for: UInt32(keyCode)) }
+        }
         if let key = press.recorded {
             DispatchQueue.main.async { [weak self] in self?.onKey?(key.keyCode, key.modifiers, key.characters) }
         }
@@ -150,24 +155,31 @@ class KeystrokeOverlay: NSPanel {
     /// key when `pillShowsAll` is on, otherwise only key combinations
     /// (`KeystrokeTimeline.isShortcut`), so a character typed with ⌥ never
     /// shows. Takes that don't open with an editable pointer keep the pill in
-    /// their pixels. An autorepeat leaves nothing, and a bare modifier press
-    /// is never recorded. Reads only the event's own fields, so it is safe
-    /// off the main thread.
-    nonisolated static func press(from event: CGEvent, mode: CursorTelemetry.KeystrokeMode,
-                                  pillShowsAll: Bool) -> (recorded: KeystrokeCapturePolicy.RecordedKey?, pill: String?) {
+    /// their pixels. An autorepeat leaves nothing, and a press without a key
+    /// cap (a bare modifier, or a control character that names no key) is
+    /// never recorded. Reads only the event's own fields, so it is safe off
+    /// the main thread. `layoutCharacter` gives a key code's character on
+    /// the current keyboard layout, where the caller can read it (the main
+    /// thread): ⌃-, ⌃⇧2 and ⌃⇧6 type control characters that name no key.
+    nonisolated static func press(from event: CGEvent, mode: CursorTelemetry.KeystrokeMode, pillShowsAll: Bool,
+                                  layoutCharacter: (UInt16) -> String? = { _ in nil })
+        -> (recorded: KeystrokeCapturePolicy.RecordedKey?, pill: String?) {
         guard event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return (nil, nil) }
         let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         let flags = NSEvent.ModifierFlags(rawValue: UInt(event.flags.rawValue))
+        // The event's text, read once for the record and the pill.
+        let typed = typedUnits(of: event)
+        let keyCap = keyNameFromCode(keyCode, typed: typed, control: flags.contains(.control),
+                                     layoutCharacter: layoutCharacter)
 
         // Recorded keystrokes keep the typed case; the live pill shows key
         // caps. In Shortcuts Only mode typing is recorded for its timing
         // alone, never its text.
         let mods = UInt32(truncatingIfNeeded: flags.intersection([.command, .control, .option, .shift]).rawValue)
         let recorded = KeystrokeCapturePolicy.recordable(keyCode: keyCode, modifiers: mods,
-                                                         text: typedText(keyCode, event: event),
+                                                         text: typedText(keyCap: keyCap, typed: typed),
                                                          allKeys: mode.includesTyping)
 
-        let keyCap = keyNameFromCode(keyCode, event: event)
         guard pillShowsAll || KeystrokeTimeline.isShortcut(modifiers: mods, key: keyCap) else { return (recorded, nil) }
         // Built from CGEvent fields: NSEvent(cgEvent:) can crash off the main thread.
         var parts: [String] = []
@@ -192,32 +204,57 @@ class KeystrokeOverlay: NSPanel {
         return parts.joined(separator: " ")
     }
 
-    /// Display text for a recorded key: the name of a named key (Return,
-    /// arrows, function keys, Space), the typed character (with its case)
-    /// otherwise.
-    nonisolated private static func typedText(_ keyCode: UInt16, event: CGEvent) -> String {
-        let name = keyNameFromCode(keyCode, event: event)
-        // Named keys keep their name whatever they type (Forward Delete types
-        // U+007F, which isn't below U+0020).
-        guard !name.isEmpty, !KeystrokeTimeline.namedKeys.contains(name) else { return name }
+    /// The text a key-down event carries, as UTF-16 units. Works safely from
+    /// any thread (unlike NSEvent.characters). The event reports its whole
+    /// length whatever buffer it is given, and a text expander (Espanso,
+    /// TextExpander) posts up to 20 units with one key-down, so the length is
+    /// asked for first, at most 32 units are read, and only the units
+    /// actually copied are kept.
+    nonisolated private static func typedUnits(of event: CGEvent) -> [UniChar] {
         var length = 0
-        var chars = [UniChar](repeating: 0, count: 4)
-        event.keyboardGetUnicodeString(maxStringLength: 4, actualStringLength: &length, unicodeString: &chars)
-        let typed = length > 0 ? String(utf16CodeUnits: chars, count: length) : name
-        // Control characters (from ⌃-combinations) fall back to the key cap.
-        return typed.unicodeScalars.contains { $0.properties.generalCategory == .control } ? name : typed
+        event.keyboardGetUnicodeString(maxStringLength: 0, actualStringLength: &length, unicodeString: nil)
+        guard length > 0 else { return [] }
+        let capacity = min(length, 32)
+        var units = [UniChar](repeating: 0, count: capacity)
+        var copied = 0
+        event.keyboardGetUnicodeString(maxStringLength: capacity, actualStringLength: &copied, unicodeString: &units)
+        return Array(units.prefix(min(max(copied, 0), capacity)))
     }
 
-    /// Convert a key code to a display name. For printable keys, uses CGEvent's
-    /// Unicode string which works safely from any thread (unlike NSEvent.characters).
-    nonisolated private static func keyNameFromCode(_ keyCode: UInt16, event: CGEvent) -> String {
+    /// Whether `text` holds a control character (U+0000–U+001F,
+    /// U+007F–U+009F). Those are never recorded or shown.
+    nonisolated private static func containsControlCharacter(_ text: String) -> Bool {
+        text.unicodeScalars.contains { $0.properties.generalCategory == .control }
+    }
+
+    /// Display text for a recorded key: the name of a named key (Return,
+    /// arrows, function keys, Space), the typed text (with its case)
+    /// otherwise. `keyCap` is the press's `keyNameFromCode`.
+    nonisolated private static func typedText(keyCap: String, typed: [UniChar]) -> String {
+        // Named keys keep their name whatever they type (Forward Delete types
+        // U+007F, which isn't below U+0020).
+        guard !keyCap.isEmpty, !KeystrokeTimeline.namedKeys.contains(keyCap) else { return keyCap }
+        let text = String(decoding: typed, as: UTF16.self)
+        // Control characters (from ⌃-combinations) fall back to the key cap.
+        return (text.isEmpty || containsControlCharacter(text)) ? keyCap : text
+    }
+
+    /// The key cap of a press: a named key's name, the character the key
+    /// typed otherwise. Empty for modifier keys, and for keys whose text is a
+    /// control character no key cap can be read from. Named keys must match
+    /// `KeystrokeTimeline.commandSymbols` (or be Space).
+    nonisolated private static func keyNameFromCode(_ keyCode: UInt16, typed: [UniChar], control: Bool,
+                                                    layoutCharacter: (UInt16) -> String?) -> String {
         switch Int(keyCode) {
         case kVK_Return: return "↩"
+        case kVK_ANSI_KeypadEnter: return "⌤"
         case kVK_Tab: return "⇥"
         case kVK_Space: return "Space"
         case kVK_Delete: return "⌫"
         case kVK_ForwardDelete: return "⌦"
         case kVK_Escape: return "⎋"
+        case kVK_ANSI_KeypadClear: return "⌧"
+        case kVK_Help: return "Help"
         case kVK_UpArrow: return "↑"
         case kVK_DownArrow: return "↓"
         case kVK_LeftArrow: return "←"
@@ -238,6 +275,14 @@ class KeystrokeOverlay: NSPanel {
         case kVK_F10: return "F10"
         case kVK_F11: return "F11"
         case kVK_F12: return "F12"
+        case kVK_F13: return "F13"
+        case kVK_F14: return "F14"
+        case kVK_F15: return "F15"
+        case kVK_F16: return "F16"
+        case kVK_F17: return "F17"
+        case kVK_F18: return "F18"
+        case kVK_F19: return "F19"
+        case kVK_F20: return "F20"
         case kVK_Shift, kVK_RightShift,
              kVK_Command, kVK_RightCommand,
              kVK_Option, kVK_RightOption,
@@ -245,21 +290,28 @@ class KeystrokeOverlay: NSPanel {
              kVK_CapsLock, kVK_Function:
             return ""
         default:
-            // Get the character from CGEvent (thread-safe, unlike NSEvent.characters)
-            var length = 0
-            var chars = [UniChar](repeating: 0, count: 4)
-            event.keyboardGetUnicodeString(maxStringLength: 4, actualStringLength: &length, unicodeString: &chars)
-            guard length > 0 else { return "" }
-            // ⌃ turns a key into a control character (⌃C types U+0003); the
-            // key cap is the character 64 above it.
-            if length == 1, chars[0] < 0x20, event.flags.contains(.maskControl),
-               let cap = Unicode.Scalar(chars[0] | 0x40) {
+            guard let first = typed.first else { return "" }
+            // ⌃ turns a key into a control character: ⌃A–⌃Z, ⌃[, ⌃\ and ⌃]
+            // type U+0001–U+001D (⌃C types U+0003), and the key cap is the
+            // character 64 above it.
+            if control, typed.count == 1, (0x01...0x1D).contains(first),
+               let cap = Unicode.Scalar(first | 0x40) {
                 return String(Character(cap))
             }
-            let typed = String(utf16CodeUnits: chars, count: length)
+            var text = String(decoding: typed, as: UTF16.self)
+            if containsControlCharacter(text) {
+                // Any other control character names no key cap: 64 above
+                // ⌃-'s U+001F is "_" and above ⌃⇧2's U+0000 "@". With ⌃ the
+                // key's own character comes from the keyboard layout;
+                // without one, the pill shows the modifiers alone and the
+                // take doesn't record the press.
+                guard control, let character = layoutCharacter(keyCode), !character.isEmpty,
+                      !containsControlCharacter(character) else { return "" }
+                text = character
+            }
             // A key cap stays one character: "ß" doesn't become "SS".
-            let cap = typed.uppercased()
-            return cap.count == typed.count ? cap : typed
+            let cap = text.uppercased()
+            return cap.count == text.count ? cap : text
         }
     }
 }

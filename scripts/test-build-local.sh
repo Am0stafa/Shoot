@@ -15,6 +15,19 @@ source scripts/build-local.sh
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/macshot-build-local-tests.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
+
+# $scratch is in $TMPDIR, which build_product_roots counts as a build folder,
+# so every scratch install folder would read as a stale build and be
+# unregistered anyway: the tests of the installed, staging and previous
+# copies would pass without the clauses they check. Here, as /Applications
+# is in production, they are not build folders.
+eval "real_$(declare -f is_stale_build_product)"
+is_stale_build_product() { # <path> <roots>
+  local scratch_root
+  scratch_root=$(physical_path "$scratch")
+  case $1 in "$scratch_root"/Applications/*|"$scratch_root"/main/Applications/*) return 1 ;; esac
+  real_is_stale_build_product "$@"
+}
 passed=0
 failed=0
 
@@ -253,6 +266,9 @@ test_source_revision() {
   git -C "$repo" checkout -q tracked.txt
   printf 'new\n' > "$repo/New.swift"
   check_equal "an untracked file (still compiled)" "work@$commit-dirty" "$(cd "$repo" && source_revision)"
+  git -C "$repo" config status.showUntrackedFiles no
+  check_equal "even where git status hides untracked files" "work@$commit-dirty" "$(cd "$repo" && source_revision)"
+  git -C "$repo" config --unset status.showUntrackedFiles
   rm "$repo/New.swift"
   git -C "$repo" checkout -q --detach
   check_equal "a detached HEAD" "detached@$commit" "$(cd "$repo" && source_revision)"
@@ -317,12 +333,18 @@ test_keep_dsyms() {
 # looks for: an empty folder, or with $fake_build_makes_app (the tests of
 # main) an app shaped like macshot's that signs and verifies, with dSYMs.
 fake_xcode_version="27.2"
+fake_xcode_version_status=0
 fake_first_launch_status=0
 fake_build_makes_app=0
 xcodebuild() {
   local argument previous="" derived_data="" products
   case ${1:-} in
-    -version) printf 'Xcode %s\nBuild version 27B52\n' "$fake_xcode_version"; return 0 ;;
+    -version)
+      if (( fake_xcode_version_status )); then
+        echo "You have not agreed to the Xcode license agreements." >&2
+        return "$fake_xcode_version_status"
+      fi
+      printf 'Xcode %s\nBuild version 27B52\n' "$fake_xcode_version"; return 0 ;;
     -checkFirstLaunchStatus) return "$fake_first_launch_status" ;;
   esac
   printf '%s\n' "$@" > "$scratch/xcodebuild.args"
@@ -456,10 +478,15 @@ test_locks() {
   if output=$(acquire_lock "$lock" "build/local" 2>&1); then fail "a lock is taken over during another takeover"; else pass; fi
   check_contains "says another run took it" "took it first" "$output"
   check_equal "the stale lock is left to that takeover" "$dead" "$(readlink "$lock")"
-  # A guard left behind by a run that died during its takeover expires.
+  # A guard left behind by a run that died during its takeover is left to
+  # the user: two runs that both found it old could each remove it and take
+  # the lock.
   touch -h -t 202601010000 "$lock.takeover"
-  check "a takeover guard over a minute old doesn't block" acquire_lock "$lock" "build/local"
-  check "and is removed" test ! -L "$lock.takeover"
+  if output=$(acquire_lock "$lock" "build/local" 2>&1); then fail "a run removes an old takeover guard"; else pass; fi
+  check_contains "says how to clear it" "was left by a stopped run; remove it if no scripts/build-local.sh is running" "$output"
+  check "and keeps it" test -L "$lock.takeover"
+  rm -f "$lock.takeover"
+  check "once it is removed, the stale lock is taken over" acquire_lock "$lock" "build/local"
   release_locks
 
   # A run that took the lock while this one was deciding keeps it.
@@ -574,6 +601,24 @@ osascript() {
 }
 
 sleep() { :; }  # the quit loop's one-second polls
+
+# The process table: empty unless a test lists "pid command line" there.
+pgrep() { cat "$scratch/processes" 2>/dev/null || true; }
+
+# lsappinfo finds nothing (status 0) when it can't reach the login session,
+# from a shell outside it. A copy of this bundle id in the process table
+# still counts as running; a probe build sharing the app's name doesn't.
+test_a_copy_lsappinfo_misses_still_counts_as_running() {
+  setup_install
+  fake_app_state stopped
+  plist_set "$running_copy/Contents/Info.plist" CFBundleIdentifier string "$bundle_id"
+  printf '4242 %s/Contents/MacOS/%s\n' "$running_copy" "$app_name" > "$scratch/processes"
+  check "a copy in the process table is running" app_is_running
+  plist_set "$running_copy/Contents/Info.plist" CFBundleIdentifier string com.example.probe
+  if app_is_running; then fail "a probe build with the same name counts as running"; else pass; fi
+  rm -f "$scratch/processes"
+  if app_is_running; then fail "an empty process table reads as running"; else pass; fi
+}
 
 setup_install() {
   variant=normal
@@ -880,6 +925,7 @@ fake_launchservices() { # <installed path>
     dump_record "$HOME/Downloads/$app_name copy.app" "$id"
     dump_record "$HOME/Library/Developer/Xcode/DerivedData/refuse/$app_name.app" "$id"
     dump_record "$(dirname "$1")/.$app_name.app.installing" "$id" missing
+    dump_record "$(dirname "$1")/.$app_name.app.previous" "$id" missing
     dump_record "$HOME/Library/Developer/Xcode/DerivedData/macshot-abc/Build/Products/Release/other.app" "$id.ocr"
     dump_record "$HOME/Library/Developer/Xcode/DerivedData/macshot-abc/Build/Products/Release/x.app" "com.example.other"
     echo "--------------------------------------------------------------------------------"
@@ -893,7 +939,7 @@ test_registered_copies_reads_a_dump() {
   setup_install
   fake_launchservices "/Applications/$app_name.app"
   copies=$(registered_copies "$scratch/lsdump.txt")
-  check_equal "every record with the bundle id, paths intact" 8 "$(grep -c . <<<"$copies")"
+  check_equal "every record with the bundle id, paths intact" 9 "$(grep -c . <<<"$copies")"
   check "keeps spaces in paths and drops the record number" grep -qxF -- "$HOME/Downloads/$app_name copy.app" <<<"$copies"
   check "ignores other bundle ids, the OCR service's included" test -z "$(grep -e 'other.app' -e 'x.app' <<<"$copies" || true)"
   check "ignores claim records" test -z "$(grep -e '/ignored/' <<<"$copies" || true)"
@@ -917,12 +963,14 @@ test_launchservices_cleanup_after_install() {
     grep -qxF -- "-u /private/tmp/scratch/dd-localbuild/Build/Products/Debug/$app_name.app" <<<"$calls"
   check "a leftover staging copy is unregistered" \
     grep -qxF -- "-u $(dirname "$installed_path")/.$app_name.app.installing" <<<"$calls"
+  check "a leftover previous copy is unregistered" \
+    grep -qxF -- "-u $(dirname "$installed_path")/.$app_name.app.previous" <<<"$calls"
   check "another /Applications copy is never touched" \
     test -z "$(grep -F -e "/Applications/Utilities" <<<"$calls" || true)"
   check "a copy outside the build folders is left alone" test -z "$(grep -F -e "Downloads" <<<"$calls" || true)"
   check "the installed app isn't unregistered" test -z "$(grep -xF -e "-u $installed_path" <<<"$calls" || true)"
   check_equal "the installed app is registered last" "-f $installed_path" "$(tail -1 <<<"$calls")"
-  check_contains "reports what it unregistered" "unregistered 4 stale build(s)" "$output"
+  check_contains "reports what it unregistered" "unregistered 5 stale build(s)" "$output"
   check_contains "lists what it left alone" "/Applications/Utilities/$app_name.app" "$output"
   check_contains "with the copy outside the build folders" "Downloads/$app_name copy.app" "$output"
   check_contains "reports what lsregister refused" "lsregister -u failed for 1 more" "$output"
@@ -941,19 +989,56 @@ test_launchservices_cleanup_without_lsregister() {
 fake_developer_dir="/Applications/Xcode.app/Contents/Developer"
 fake_free_kb=$((100 * 1048576))
 fake_identities='  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Apple Development: someone@example.com (ABCDE12345)"'
+fake_valid_identities=$fake_identities
 
 xcode-select() { [[ -n $fake_developer_dir ]] && printf '%s\n' "$fake_developer_dir"; }
 df() { printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3s5 994662584 1 %s 1%% /System/Volumes/Data\n' "$fake_free_kb"; }
-security() { [[ $1 == find-identity ]] && printf '%s\n     1 valid identities found\n' "$fake_identities"; }
+# Without -v every identity, invalid ones marked (CSSMERR_…); with -v the
+# valid ones only.
+security() {
+  [[ $1 == find-identity ]] || return 0
+  if [[ ${2:-} == -v ]]; then
+    printf '%s\n     valid identities found\n' "$fake_valid_identities"
+  else
+    printf '%s\n     identities found\n' "$fake_identities"
+  fi
+}
 create_signing_identity() { echo created >> "$scratch/identity.calls"; }
 
 reset_setup_fakes() {
   fake_developer_dir="/Applications/Xcode.app/Contents/Developer"
   fake_xcode_version="27.2"
+  fake_xcode_version_status=0
   fake_first_launch_status=0
   fake_free_kb=$((100 * 1048576))
   fake_identities='  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Apple Development: someone@example.com (ABCDE12345)"'
+  fake_valid_identities=$fake_identities
   : > "$scratch/identity.calls"
+}
+
+# The full list also holds expired and revoked certificates, listed first
+# when they are older, and codesign refuses them after a full build.
+test_resolve_identity() {
+  local expired valid local_identity
+  expired='  1) 1111111111111111111111111111111111111111 "Apple Development: someone@example.com (ABCDE12345)" (CSSMERR_TP_CERT_EXPIRED)'
+  valid='  2) 2222222222222222222222222222222222222222 "Apple Development: someone@example.com (ABCDE12345)"'
+  local_identity='  3) 3333333333333333333333333333333333333333 "macshot Local Signing" (CSSMERR_TP_NOT_TRUSTED)'
+  fake_identities="$expired"$'\n'"$valid"
+  fake_valid_identities=$valid
+  check_equal "an expired Apple identity listed first never wins" \
+    2222222222222222222222222222222222222222 "$(unset MACSHOT_SIGN_IDENTITY; resolve_identity)"
+  fake_identities=$expired
+  fake_valid_identities=""
+  check_equal "without a valid Apple identity the app is signed ad hoc" - "$(unset MACSHOT_SIGN_IDENTITY; resolve_identity)"
+  fake_identities="$expired"$'\n'"$local_identity"
+  check_equal "the local identity, untrusted by design, is used" \
+    3333333333333333333333333333333333333333 "$(unset MACSHOT_SIGN_IDENTITY; resolve_identity)"
+  fake_identities='  1) 4444444444444444444444444444444444444444 "Developer ID Application: Someone (ABCDE12345)" (CSSMERR_TP_CERT_REVOKED)'$'\n'"$valid"
+  fake_valid_identities=$valid
+  check_equal "a revoked Developer ID gives way to a valid Apple Development identity" \
+    2222222222222222222222222222222222222222 "$(unset MACSHOT_SIGN_IDENTITY; resolve_identity)"
+  check_equal "MACSHOT_SIGN_IDENTITY still wins" - "$(MACSHOT_SIGN_IDENTITY=- resolve_identity)"
+  reset_setup_fakes
 }
 
 expect_preflight_failure() { # <description> <expected message>
@@ -976,6 +1061,10 @@ test_setup_preflight() {
   fake_xcode_version="16.4"
   expect_preflight_failure "an old Xcode is rejected" "Xcode 16.4 is too old"
   reset_setup_fakes
+  fake_xcode_version_status=69  # the license isn't accepted yet
+  expect_preflight_failure "an Xcode that doesn't run is reported" "sudo xcodebuild -license accept"
+  expect_preflight_failure "with what xcodebuild said" "You have not agreed to the Xcode license agreements."
+  reset_setup_fakes
   fake_free_kb=$((3 * 1048576))
   expect_preflight_failure "a full disk is rejected" "Only 3 GB is free"
   reset_setup_fakes
@@ -997,7 +1086,13 @@ test_setup_signing_identity() {
   is_interactive() { return 0; }
   output=$(setup_signing_identity <<<"n")
   check_equal "a no on a terminal creates nothing" "" "$(cat "$scratch/identity.calls")"
-  check_contains "a no explains the ad hoc fallback" "signed ad hoc" "$output"
+  check_contains "a no names the Apple identity signing instead" \
+    "signed with the Apple identity 0123456789ABCDEF0123456789ABCDEF01234567" "$output"
+  fake_identities=""
+  fake_valid_identities=""
+  output=$(setup_signing_identity <<<"n")
+  check_contains "without one, a no explains the ad hoc fallback" "signed ad hoc" "$output"
+  reset_setup_fakes
   setup_signing_identity <<<"" >/dev/null
   check_equal "Return on a terminal means yes" created "$(cat "$scratch/identity.calls")"
 
@@ -1226,6 +1321,62 @@ test_main_setup() {
   check_contains "opens the app" "open $scratch/main/Applications/macshot.app" "$(cat "$scratch/events")"
   check_contains "and ends with what to do next" "installed in $scratch/main/Applications and running" \
     "$(tail -12 "$scratch/main.out")"
+}
+
+# main runs the preflight under errexit, where a failing xcodebuild used to
+# end --setup silently instead of reporting it.
+test_main_setup_reports_an_xcode_that_does_not_run() {
+  prepare_main
+  reset_setup_fakes
+  fake_xcode_version_status=69
+  fake_app_state stopped
+  run_main --setup
+  reset_setup_fakes
+  check "--setup fails" test "$main_status" -ne 0
+  check_contains "and says why" "Not ready to build" "$(main_output)"
+  check_contains "with the fix" "sudo xcodebuild -license accept" "$(main_output)"
+  check "before building" test ! -e "$scratch/xcodebuild.args"
+}
+
+# The build is copied into place before anything is quit: an install folder
+# that can't be written used to leave the user with macshot quit (and its
+# recording stopped) and nothing installed.
+test_main_quits_nothing_when_the_build_cannot_be_copied() {
+  local apps="$scratch/main/Applications"
+  prepare_main
+  fake_app_state 0
+  chmod a-w "$apps"
+  run_main --quit
+  chmod u+w "$apps"
+  check "the install fails" test "$main_status" -ne 0
+  check_equal "before the running copy is asked to quit" "" "$(event_line "quit requested")"
+  check_contains "and says so" "nothing was quit or installed" "$(main_output)"
+  check_equal "the installed build stays" old "$(cat "$apps/macshot.app/Contents/Resources/built")"
+  check_equal "and no lock is left behind" "" "$(find "$scratch/main" -name '*.lock*')"
+}
+
+# A previous copy an earlier run couldn't remove no longer blocks the install.
+test_install_steps_around_a_previous_copy_it_cannot_remove() {
+  local leftover status
+  setup_install
+  fake_app_state stopped
+  mkdir -p "$installed/Contents"
+  echo old > "$installed/Contents/marker"
+  leftover="$install_dir/.$app_name.app.previous"
+  mkdir -p "$leftover/Contents"
+  echo stuck > "$leftover/Contents/file"
+  chmod a-w "$leftover/Contents"
+  # Under errexit, as main runs it (a condition would switch errexit off).
+  set +e
+  (set -e; install_app) > "$scratch/install.out" 2>&1
+  status=$?
+  set -e
+  chmod u+w "$leftover/Contents"
+  check_equal "a stuck previous copy doesn't stop the install: $(cat "$scratch/install.out")" 0 "$status"
+  check_equal "the new build is installed" new "$(cat "$installed/Contents/marker")"
+  check_equal "the stuck copy is left alone" stuck "$(cat "$leftover/Contents/file")"
+  check "and nothing else is left behind" test ! -e "$install_dir/.$app_name.app.previous.$$"
+  rm -rf "$leftover"
 }
 
 # ── Runner ────────────────────────────────────────────────────────────────────

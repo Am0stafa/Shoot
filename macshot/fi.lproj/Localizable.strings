@@ -943,6 +943,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS hylkäsi kohteen %@ pikanäppäimen. Valitse toinen (Asetukset › Pikanäppäimet).";
 /* studio-export-and-motion */
 "On-screen size" = "Koko näytöllä";
+"Not copied: the clipboard changed during the export." = "Ei kopioitu: leikepöytä muuttui viennin aikana.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "Nauhoitus valmistui, mutta siinä ilmeni ongelma: %@";
 "Recovered an unfinished recording from %@." = "Keskeneräinen nauhoitus ajalta %@ palautettiin.";

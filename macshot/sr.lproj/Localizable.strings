@@ -949,6 +949,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS је одбио пречицу за %@. Изаберите другу (Подешавања › Пречице).";
 /* studio-export-and-motion */
 "On-screen size" = "Величина на екрану";
+"Not copied: the clipboard changed during the export." = "Није копирано: остава се променила током извоза.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "Снимање је завршено са проблемом: %@";
 "Recovered an unfinished recording from %@." = "Враћен је недовршени снимак од %@.";

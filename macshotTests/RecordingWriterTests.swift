@@ -330,7 +330,7 @@ final class RecordingWriterTests: XCTestCase {
     }
 
     func testFinishingBeforeFirstFrameFailsConsistentlyAndDoesNotHang() async throws {
-        let (writer, _) = try makeWriter(audio: true)
+        let (writer, url) = try makeWriter(audio: true)
         let sample = try RecordingMediaFixture.audio(pts: .zero)
         queue.sync { for _ in 0..<10_000 { writer.handleMicSample(sample) } }
         writer.requestStop(atSourceTime: CMTime(value: 10, timescale: 1))
@@ -338,6 +338,26 @@ final class RecordingWriterTests: XCTestCase {
             do { try await writer.finish(); XCTFail("Empty recording must not succeed") }
             catch { XCTAssertTrue(error is MP4WriterSession.WriterError) }
         }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path),
+                       "a take without frames must not leave a file that reads as a kept movie")
+    }
+
+    /// A writer that failed before its first frame ignores `cancelWriting()`
+    /// (AVAssetWriter.h). Its header-only file used to stay: the engine kept
+    /// the take as undelivered, pointed the user at it, and the next launch
+    /// could not play it. The seam skips the call as such a writer does.
+    func testATakeWithoutFramesLeavesNoFileEvenWhenCancellingDoesNothing() async throws {
+        let (writer, url) = try makeWriter(audio: true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "the writer creates its file when it starts")
+        queue.sync { writer.cancelWritingIgnoredForTesting = true }
+        writer.requestStop(atSourceTime: CMTime(value: 10, timescale: 1))
+        do {
+            try await writer.finish()
+            XCTFail("A take without frames must not succeed")
+        } catch {
+            XCTAssertEqual(error as? MP4WriterSession.WriterError, .noFrames)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "the empty take's file was left behind")
     }
 
     func testConcurrentFinishCompletesOnceAndRetainsTheResult() async throws {
@@ -1000,5 +1020,34 @@ nonisolated private final class HeldCall: @unchecked Sendable {
         let call = self.call
         self.call = nil
         call?()
+    }
+}
+
+/// Stopping a take never waits for good on ScreenCaptureKit or the camera's
+/// writer: the screen take's own watchdog starts only after those steps.
+@MainActor
+final class RecordingFinalizationStepTests: XCTestCase {
+    private final class Gate {
+        private var waiter: CheckedContinuation<Void, Never>?
+        private var open = false
+        func wait() async {
+            if open { return }
+            await withCheckedContinuation { waiter = $0 }
+        }
+        func release() { open = true; waiter?.resume(); waiter = nil }
+    }
+
+    func testAStepThatNeverAnswersIsLeftBehind() async {
+        let gate = Gate()
+        let finished = await RecordingEngine.waitAtMost(0.05) { await gate.wait() }
+        XCTAssertFalse(finished, "finalization moves on without it")
+        gate.release()  // the abandoned step still ends when it can
+    }
+
+    func testAStepThatAnswersInTimeIsWaitedFor() async {
+        let gate = Gate()
+        gate.release()
+        let finished = await RecordingEngine.waitAtMost(5) { await gate.wait() }
+        XCTAssertTrue(finished)
     }
 }

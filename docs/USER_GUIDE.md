@@ -66,8 +66,10 @@ switch macshot on in **System Settings › Privacy & Security › Screen &
 System Audio Recording**, then quit and reopen macshot. If it is already on
 but captures still fail (this happens after a build signed differently),
 remove macshot from that list with the minus button and add it again.
-Pressing the capture shortcut while the window is open brings the window
-forward instead of asking macOS again.
+Until you open System Settings from that window, pressing the capture
+shortcut brings the window forward instead of asking macOS again. After
+that, the next capture tries once more, and the window comes back if macOS
+still refuses.
 
 ## Global shortcuts
 
@@ -223,7 +225,8 @@ Export notes:
 - **Resolution** is exactly what Save, Save As, Copy and Upload write. It is
   remembered as a choice (Original or a fixed long edge such as 1920), not as
   pixels, so it means the same thing for the next take.
-- GIFs default to the on-screen size, at most 1280 px on the long edge, and
+- GIFs default to the on-screen size, at most 1280 px on the long edge (a
+  video only slightly larger, up to 1306 px, keeps its own size), and
   remember their own size.
 - MP4 exports put microphone and system audio in one track, so Slack,
   Chrome, Discord and GitHub play both.

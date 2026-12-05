@@ -947,6 +947,7 @@
 "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS hat den Kurzbefehl für %@ abgelehnt. Wähle unter Einstellungen › Kurzbefehle einen anderen.";
 /* studio-export-and-motion */
 "On-screen size" = "Größe auf dem Bildschirm";
+"Not copied: the clipboard changed during the export." = "Nicht kopiert: Die Zwischenablage hat sich während des Exports geändert.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "Aufzeichnung mit einem Problem beendet: %@";
 "Recovered an unfinished recording from %@." = "Eine unvollständige Aufnahme vom %@ wurde wiederhergestellt.";

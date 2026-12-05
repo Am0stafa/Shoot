@@ -23,15 +23,42 @@ enum VideoCaptionTranscriber {
     /// chunk boundary only risks splitting one word.
     static let chunkDuration: Double = 50
 
+    /// What the recognizer heard.
+    nonisolated struct Transcript: Sendable {
+        /// Words with source-asset times.
+        var words: [CaptionTimeline.Word]
+        /// Locale identifier ("en-US") of the language the words are in.
+        var language: String?
+        /// Source ranges of chunks the recognizer gave up on: they hold no
+        /// words even if someone spoke, so they are not silence.
+        var unrecognized: [(Double, Double)] = []
+    }
+
+    /// How a chunk ended without a final result.
+    nonisolated enum ChunkFailure: Equatable {
+        /// Confirmed silence: an empty chunk.
+        case noSpeech
+        /// Neither words nor confirmed silence.
+        case unrecognized
+    }
+
+    /// 1110 is "no speech detected". 203 ("Retry") comes back for silence too,
+    /// but just as well for audio the recognizer failed on, so a chunk that
+    /// ends with it is not known to be silent. Anything else is an error.
+    nonisolated static func chunkFailure(forErrorCode code: Int) -> ChunkFailure? {
+        switch code {
+        case 1110: return .noSpeech
+        case 203: return .unrecognized
+        default: return nil
+        }
+    }
+
     /// The user's language when the recognizer supports it, else the system's.
     private static func makeRecognizer() -> SFSpeechRecognizer? {
         SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer()
     }
 
-    /// Locale identifier ("en-US") of the language transcripts come out in.
-    static var recognitionLanguage: String? { makeRecognizer()?.locale.identifier }
-
-    static func transcribe(asset: AVAsset, lease: TemporaryMediaLease) async throws -> [CaptionTimeline.Word] {
+    static func transcribe(asset: AVAsset, lease: TemporaryMediaLease) async throws -> Transcript {
         defer { withExtendedLifetime(lease) {} }
         guard try await authorize() else { throw TranscriptionError.notAuthorized }
         let recognizer = makeRecognizer()
@@ -46,7 +73,7 @@ enum VideoCaptionTranscriber {
                                                                                    isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        var words: [CaptionTimeline.Word] = []
+        var transcript = Transcript(words: [], language: recognizer.locale.identifier)
         var start = 0.0
         var index = 0
         while start < duration - 0.05 {
@@ -56,12 +83,17 @@ enum VideoCaptionTranscriber {
             try await exportAudio(asset: asset, range: CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
                                                                    duration: CMTime(seconds: length, preferredTimescale: 600)),
                                   to: url)
-            let chunk = try await recognize(url: url, recognizer: recognizer)
-            words += chunk.map { CaptionTimeline.Word(text: $0.text, start: $0.start + start, end: $0.end + start) }
+            if let chunk = try await recognize(url: url, recognizer: recognizer) {
+                transcript.words += chunk.map {
+                    CaptionTimeline.Word(text: $0.text, start: $0.start + start, end: $0.end + start)
+                }
+            } else {
+                transcript.unrecognized.append((start, start + length))
+            }
             start += length
             index += 1
         }
-        return words
+        return transcript
     }
 
     private static func authorize() async throws -> Bool {
@@ -87,7 +119,8 @@ enum VideoCaptionTranscriber {
         guard session.status == .completed else { throw session.error ?? TranscriptionError.exportFailed }
     }
 
-    private static func recognize(url: URL, recognizer: SFSpeechRecognizer) async throws -> [CaptionTimeline.Word] {
+    /// The chunk's words, or nil when the recognizer gave up on it.
+    private static func recognize(url: URL, recognizer: SFSpeechRecognizer) async throws -> [CaptionTimeline.Word]? {
         let request = SFSpeechURLRecognitionRequest(url: url)
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = false
@@ -95,7 +128,7 @@ enum VideoCaptionTranscriber {
         if #available(macOS 13.0, *) { request.addsPunctuation = true }
         let holder = RecognitionTaskHolder()
         return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[CaptionTimeline.Word], Error>) in
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[CaptionTimeline.Word]?, Error>) in
                 var finished = false
                 holder.task = recognizer.recognitionTask(with: request) { result, error in
                     guard !finished else { return }
@@ -107,10 +140,11 @@ enum VideoCaptionTranscriber {
                         continuation.resume(returning: words)
                     } else if let error {
                         finished = true
-                        // Silence produces "no speech detected": an empty chunk.
-                        let code = (error as NSError).code
-                        if code == 1110 || code == 203 { continuation.resume(returning: []) }
-                        else { continuation.resume(throwing: error) }
+                        switch chunkFailure(forErrorCode: (error as NSError).code) {
+                        case .noSpeech: continuation.resume(returning: [])
+                        case .unrecognized: continuation.resume(returning: nil)
+                        case nil: continuation.resume(throwing: error)
+                        }
                     }
                 }
             }

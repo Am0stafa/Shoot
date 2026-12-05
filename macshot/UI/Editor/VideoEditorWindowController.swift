@@ -35,9 +35,9 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// The Remove Pauses run in progress; one at a time.
     private var pauseTask: Task<Void, Never>?
     private var pauseRun: UUID?
-    /// The take's transcript and its language, kept for this window so
-    /// removing pauses again (after an undo or a new trim) is instant.
-    private var transcript: (words: [CaptionTimeline.Word], language: String?)?
+    /// The take's transcript, kept for this window so removing pauses again
+    /// (after an undo or a new trim) doesn't transcribe again.
+    private var transcript: VideoCaptionTranscriber.Transcript?
 
     /// Opens a video in the editor.
     /// - Parameter deleteOnClose: Temporary input is removed after the editor
@@ -717,12 +717,11 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         captionTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let language = VideoCaptionTranscriber.recognitionLanguage
-                let words = try await VideoCaptionTranscriber.transcribe(asset: self.editorDocument.asset,
-                                                                        lease: self.editorDocument.source.lease)
+                let transcript = try await VideoCaptionTranscriber.transcribe(asset: self.editorDocument.asset,
+                                                                             lease: self.editorDocument.source.lease)
                 guard !Task.isCancelled else { return }
-                self.transcript = (words, language)
-                let captions = CaptionTimeline.segments(from: words, maxWords: maxWords)
+                self.transcript = transcript
+                let captions = CaptionTimeline.segments(from: transcript.words, maxWords: maxWords)
                 guard !captions.isEmpty else {
                     self.showStatus(L("No speech was recognized"), isError: true)
                     return
@@ -761,14 +760,12 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             defer { self.finishPauseRun(run) }
             do {
-                let transcript: (words: [CaptionTimeline.Word], language: String?)
+                let transcript: VideoCaptionTranscriber.Transcript
                 if let cached = self.transcript {
                     transcript = cached
                 } else {
-                    let language = VideoCaptionTranscriber.recognitionLanguage
-                    let words = try await VideoCaptionTranscriber.transcribe(asset: self.editorDocument.asset,
-                                                                            lease: self.editorDocument.source.lease)
-                    transcript = (words, language)
+                    transcript = try await VideoCaptionTranscriber.transcribe(asset: self.editorDocument.asset,
+                                                                             lease: self.editorDocument.source.lease)
                 }
                 guard !Task.isCancelled else { return }
                 self.transcript = transcript
@@ -784,7 +781,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                     recording.map { PauseTrimmer.activityRanges(in: $0) } ?? []
                 }.value
                 guard !Task.isCancelled else { return }
-                var protected = activity + Self.editRanges(in: self.editorDocument.project)
+                // A chunk the recognizer gave up on may hold speech.
+                var protected = activity + transcript.unrecognized + Self.editRanges(in: self.editorDocument.project)
                 // Frames are read only where a cut is still planned.
                 let candidates = PauseTrimmer.excluding(protected, from: planned).cuts
                 let changes = try await self.screenChanges(in: candidates)

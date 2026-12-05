@@ -188,6 +188,18 @@ final class PauseTrimmerTests: XCTestCase {
         XCTAssertEqual(rounded(PauseTrimmer.excluding(click + shortLog, from: planned).cuts), [[13.6, 15.85]])
     }
 
+    func testAChunkTheRecognizerGaveUpOnIsNotSilence() {
+        XCTAssertEqual(VideoCaptionTranscriber.chunkFailure(forErrorCode: 1110), .noSpeech)
+        XCTAssertEqual(VideoCaptionTranscriber.chunkFailure(forErrorCode: 203), .unrecognized)
+        XCTAssertNil(VideoCaptionTranscriber.chunkFailure(forErrorCode: 1101))
+        // Words end at 49 s, the 50–100 s chunk failed with "Retry", words
+        // resume at 101 s: its narration must not go as one 50-second pause.
+        let words = [w("before", 48.5, 49.0), w("after", 101.0, 101.5)]
+        let planned = PauseTrimmer.cutRanges(words: words, trimStart: 48.5, trimEnd: 101.5)
+        let result = PauseTrimmer.excluding([(50, 100)], from: planned)
+        XCTAssertEqual(rounded(result.cuts), [[49.15, 50], [100, 100.85]])
+    }
+
     func testScreenChangesAreWidenedLikeActivityAndMerged() {
         let lead = PauseTrimmer.activityLead, tail = PauseTrimmer.activityTail
         XCTAssertEqual(rounded(PauseTrimmer.ranges(around: [5.0, 2.0, 2.4, .nan])),

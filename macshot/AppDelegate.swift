@@ -632,7 +632,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites,
+        // Quit may wait for background work in the normal event loop, where a
+        // pending countdown would still run out and start a capture or a take
+        // after the user quit.
+        countdowns.cancelForQuit()
+        return terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites,
             drain: { [weak self] in
                 if let self, let engine = self.recordingEngine {
                     self.terminatingAfterRecording = true
@@ -650,7 +654,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         os_log(.fault, log: timingLog, "macshot terminating — thermalState=%d", ProcessInfo.processInfo.thermalState.rawValue)
         // Normal quit drains the recording writer and coordinated exports.
         // A force quit leaves the durable take in place.
-        // A pending countdown gives its Escape binding back before the hotkeys go.
+        // A pending countdown gives its Escape binding back before the hotkeys
+        // go (a backstop: Quit already called it off in applicationShouldTerminate).
         countdowns.cancelForQuit()
         for (_, controller) in overlayControllerPool {
             controller.tearDown()

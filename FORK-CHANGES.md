@@ -19,6 +19,32 @@ never go in `CHANGELOG.md`, which follows upstream.
 
 ## 2026-12-05
 
+- Recording: with Show Keystrokes set to Shortcuts Only, typed text is no
+  longer stored with the take or shown in Studio; area recordings are pixel
+  exact (upstream PR #536); trackpad taps count as clicks; the display stays
+  awake while a take records (not while paused); the keyboard event tap is
+  re-enabled when macOS turns it off.
+- Recording durability: microphone audio no longer drops a sample at buffer
+  joins (buzzing); a take that ends with a problem but plays is kept and
+  opened; a slow finalization no longer deletes the take; unfinished takes
+  left by a crash are offered once at the next launch.
+- Studio exports: Save, Copy and Upload write the size the Resolution menu
+  shows; microphone and system audio are mixed into one track; GIFs default
+  to the on-screen size (at most 1280 px) and encode in parallel; export
+  results are reported after the editor closes; the editable pointer lands
+  exactly on every click.
+- Images: Retina output is tagged 144 DPI so it pastes at its on-screen size;
+  WebP converts Display P3 to sRGB; clipboard formats encode in parallel.
+- Capture lifecycle: a stale or revoked Screen Recording grant shows the
+  permission window instead of a gray capture; Launch at login shows its real
+  state and survives reinstalls; Esc works after Command-Tab mid-capture.
+- Daily use: macshot no longer becomes the default app for videos or images;
+  global shortcuts other than Capture Area moved to Control-Shift-Command;
+  refused shortcuts are reported; macshot:// links are off until enabled;
+  `macshot://open?file=` opens videos in the video editor; macOS 27 menu
+  icons and a monospaced-font crash are fixed.
+- [docs/USER_GUIDE.md](docs/USER_GUIDE.md) describes daily use, including a
+  product-demo recording workflow.
 - macshot stays in the Dock while any image or video editor is open,
   minimized ones included, and every editor that opens puts it back
   there. A Dock

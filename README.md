@@ -1,7 +1,7 @@
 # macshot
 
 > [!NOTE]
-> **This is an unofficial fork** of [sw33tLie/macshot](https://github.com/sw33tLie/macshot), built from source as a daily driver. It doesn't update itself and isn't affiliated with upstream. To build, install and update it, see [docs/fork.md](docs/fork.md). What it changes is listed in [FORK-CHANGES.md](FORK-CHANGES.md).
+> **This is an unofficial fork** of [sw33tLie/macshot](https://github.com/sw33tLie/macshot), built from source as a daily driver. It doesn't update itself and isn't affiliated with upstream. To build, install and update it, see [docs/fork.md](docs/fork.md). How to use it day to day, from screenshots to product-demo recordings, is in the [user guide](docs/USER_GUIDE.md). What it changes is listed in [FORK-CHANGES.md](FORK-CHANGES.md).
 
 > [!IMPORTANT]
 > **Updating to 4.4.0 from 4.3.x or earlier?** macshot's developer signature changed in 4.4.0, so macOS may require you to grant permissions again. If Screen Recording looks enabled but capture fails, remove macshot with the minus button (−) in System Settings, then add it back from Applications with the plus button (+). Re-enable Accessibility or Input Monitoring if prompted. Your settings, history and recordings are preserved. If you already restored permissions on a 4.4.0 beta (beta.3 or later), you don't need to do this again.
@@ -210,7 +210,8 @@ If macOS refuses to register a shortcut (macOS 15.0 and 15.1 refuse ones that us
 | `H` | Highlight (spotlight) |
 | `I` | Color Sampler |
 | `G` | Stamp / Emoji |
-| `S` | Select & Edit |
+| `V` | Select & Move |
+| `S` | Auto-Adjust Selection |
 | `E` | Open in Editor |
 
 </details>

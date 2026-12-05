@@ -255,6 +255,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "हॉटकी अभी भी काम करेंगी। आइकन फिर से दिखाने के लिए macshot पुनः लॉन्च करें।";
 "Check for updates automatically" = "स्वचालित रूप से अपडेट जाँचें";
 "Check for beta updates" = "बीटा अपडेट जाँचें";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "यह कॉपी सोर्स कोड से बिल्ड की गई है, इसलिए यह अपने-आप अपडेट नहीं होती। अपडेट करने के लिए नवीनतम कोड प्राप्त करें और फिर से बिल्ड करें।";
 "Thumbnail" = "थंबनेल";
 "  Dismiss after:" = "  इसके बाद खारिज करें:";
 "seconds before auto-dismiss (0 = never)" = "सेकंड में स्वतः खारिज (0 = कभी नहीं)";
@@ -929,3 +930,27 @@
 "Return to stack when editor closes" = "एडिटर बंद होने पर स्टैक में लौटाएँ";
 "  Click on preview:" = "  पूर्वावलोकन पर क्लिक:";
 "  When opened in Editor:" = "  एडिटर में खोलने पर:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "\"केवल शॉर्टकट\" के साथ रिकॉर्ड किया गया: टाइप किया गया टेक्स्ट सहेजा नहीं गया। टाइपिंग दिखाने के लिए रिकॉर्डिंग से पहले \"सभी कीस्ट्रोक\" चुनें।";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "स्क्रीन रिकॉर्डिंग सक्षम करें, फिर macshot बंद करके दोबारा खोलें";
+"Allow macshot in Login Items so it opens at login." = "लॉगिन पर खुलने के लिए लॉगिन आइटम में macshot को अनुमति दें।";
+"Open Login Items" = "लॉगिन आइटम खोलें";
+"Launch at login failed: %@" = "लॉगिन पर लॉन्च विफल: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot लॉगिन आइटम में नहीं है, इसलिए यह लॉगिन पर नहीं खुलेगा।";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS ने यह शॉर्टकट अस्वीकार कर दिया। ⌘ या ⌃ वाला कोई शॉर्टकट चुनें।";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS ने %@ का शॉर्टकट अस्वीकार कर दिया। सेटिंग्स › शॉर्टकट में ⌘ या ⌃ वाला कोई शॉर्टकट चुनें।";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "अन्य ऐप्स और आपके द्वारा अनुमति दिए गए वेब पेजों को इन लिंक से कैप्चर और रिकॉर्डिंग शुरू करने देता है। अगर आप इनका उपयोग नहीं करते, तो इसे बंद रखें।";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot:// लिंक बंद हैं, इसलिए इस लिंक को अनदेखा कर दिया गया। इनका उपयोग करने के लिए सेटिंग्स › सामान्य में इन्हें चालू करें।";
+"Open a video file in the video editor" = "वीडियो संपादक में एक वीडियो फ़ाइल खोलें";
+"macOS refused this shortcut. Choose a different one." = "macOS ने यह शॉर्टकट अस्वीकार कर दिया। कोई दूसरा शॉर्टकट चुनें।";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS ने %@ का शॉर्टकट अस्वीकार कर दिया। सेटिंग्स › शॉर्टकट में कोई दूसरा शॉर्टकट चुनें।";
+/* studio-export-and-motion */
+"On-screen size" = "स्क्रीन पर आकार";
+"Not copied: the clipboard changed during the export." = "कॉपी नहीं हुआ: निर्यात के दौरान क्लिपबोर्ड बदल गया।";
+/* recording-durability */
+"Recording finished with a problem: %@" = "रिकॉर्डिंग एक समस्या के साथ समाप्त हुई: %@";
+"Recovered an unfinished recording from %@." = "%@ की एक अधूरी रिकॉर्डिंग पुनर्प्राप्त की गई।";
+"Recovered %d unfinished recordings. The newest is from %@." = "पुनर्प्राप्त अधूरी रिकॉर्डिंग: %d। सबसे नई %@ की है।";

@@ -252,6 +252,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Os atalhos continuam a funcionar. Para mostrar o ícone novamente, reinicie o macshot.";
 "Check for updates automatically" = "Procurar atualizações automaticamente";
 "Check for beta updates" = "Procurar atualizações beta";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Esta cópia foi compilada a partir do código-fonte, pelo que não se atualiza sozinha. Para atualizar, obtenha o código mais recente e compile novamente.";
 "Thumbnail" = "Miniatura";
 "  Dismiss after:" = "  Fechar após:";
 "seconds before auto-dismiss (0 = never)" = "segundos antes de fechar automaticamente (0 = nunca)";
@@ -927,3 +928,27 @@
 "Return to stack when editor closes" = "Voltar à pilha ao fechar o editor";
 "  Click on preview:" = "  Clique na pré-visualização:";
 "  When opened in Editor:" = "  Ao abrir no editor:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Gravado com «Apenas atalhos»: o texto escrito não foi guardado. Para mostrar a escrita, escolha «Todas as teclas» antes de gravar.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Ative a Gravação de Ecrã e reabra o macshot";
+"Allow macshot in Login Items so it opens at login." = "Permita o macshot em Elementos de início de sessão para que abra ao arrancar.";
+"Open Login Items" = "Abrir Elementos de início de sessão";
+"Launch at login failed: %@" = "Falha ao iniciar ao arrancar: %@";
+"macshot isn't in Login Items, so it won't open at login." = "O macshot não está em Elementos de início de sessão, por isso não abrirá ao arrancar.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "O macOS recusou este atalho. Escolha um com ⌘ ou ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "O macOS recusou o atalho de %@. Escolha um com ⌘ ou ⌃ em Definições › Atalhos.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Permite que outras apps, e as páginas web que autorizar, iniciem capturas e gravações com estas ligações. Deixe desativado se não as utilizar.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "As ligações macshot:// estão desativadas, por isso esta foi ignorada. Ative-as em Definições › Geral para as utilizar.";
+"Open a video file in the video editor" = "Abrir um ficheiro de vídeo no editor de vídeo";
+"macOS refused this shortcut. Choose a different one." = "O macOS recusou este atalho. Escolha outro.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "O macOS recusou o atalho de %@. Escolha outro em Definições › Atalhos.";
+/* studio-export-and-motion */
+"On-screen size" = "Tamanho no ecrã";
+"Not copied: the clipboard changed during the export." = "Não copiado: a área de transferência mudou durante a exportação.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "A gravação terminou com um problema: %@";
+"Recovered an unfinished recording from %@." = "Foi recuperada uma gravação inacabada de %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Gravações inacabadas recuperadas: %d. A mais recente é de %@.";

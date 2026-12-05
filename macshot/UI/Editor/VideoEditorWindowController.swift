@@ -43,9 +43,14 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         let controller = VideoEditorWindowController(window: nil)
         if let exportFormat { controller.exportSettings.format = exportFormat }
         activeControllers.append(controller)
-        if activeControllers.count == 1 { NSApp.setActivationPolicy(.regular) }
+        // Every time, not only for the first editor (DockPresence).
+        NSApp.setActivationPolicy(.regular)
         controller.prepare(url: url, deleteOnClose: deleteOnClose)
     }
+
+    /// Video editors open or still preparing their video, minimized or not.
+    /// Each keeps macshot in the Dock (DockPresence).
+    static var openEditorCount: Int { activeControllers.count }
 
     private func prepare(url: URL, deleteOnClose: Bool) {
         var prepared: PreparedVideoSource?
@@ -62,7 +67,14 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                 self.preparationJob = nil
                 switch result {
                 case .success:
-                    if let prepared, self.show(prepared: prepared) { return }
+                    if let prepared, self.show(prepared: prepared) {
+                        // A GIF opened in its own viewer, which hands focus
+                        // back when it closes. Kept here, this controller
+                        // would stop every later video editor's close from
+                        // doing the same and from leaving the Dock.
+                        if self.editorDocument == nil { Self.activeControllers.removeAll { $0 === self } }
+                        return
+                    }
                     (NSApp.delegate as? AppDelegate)?.showFailureToast(CocoaError(.fileReadUnknown).localizedDescription)
                 case .failure(let error):
                     if !(error is CancellationError) {
@@ -891,6 +903,30 @@ extension VideoEditorWindowController {
             let url = URL(fileURLWithPath: dir).appendingPathComponent("export-panel.png")
             try? rep.representation(using: .png, properties: [:])?.write(to: url)
             return "export-panel \(url.path) \(panel.fittingSize)"
+        case "result-toast":
+            // result-toast [button title…|none]: the toast a save or copy
+            // shows when its editor is closed or hidden, rendered to a PNG.
+            let title = args.isEmpty ? L("Show in Finder") : args.joined(separator: " ")
+            let toast = UploadToastController()
+            toast.show(status: "")
+            if title == "none" {
+                toast.showMessage(L("Copied to clipboard!"))
+            } else {
+                toast.showMessage(String(format: L("Saved to %@"), doc.source.originalURL.lastPathComponent),
+                                  actionTitle: title) {}
+            }
+            defer { toast.dismiss() }
+            guard let panel = NSApp.windows.last(where: { $0 is NSPanel && $0.styleMask.contains(.borderless) && $0.isVisible }),
+                  let content = panel.contentView,
+                  let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return "no toast" }
+            content.cacheDisplay(in: content.bounds, to: rep)
+            let name = "result-toast-" + String(title.filter { $0.isLetter || $0.isNumber }.prefix(24))
+            let dir = ProcessInfo.processInfo.environment["PROBE_OUT"] ?? NSTemporaryDirectory()
+            let url = URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")
+            try? rep.representation(using: .png, properties: [:])?.write(to: url)
+            let buttons = content.subviews.compactMap { $0 as? NSButton }.map { "\($0.title) \($0.frame)" }
+            let labels = content.subviews.compactMap { $0 as? NSTextField }.map { "\($0.frame)" }
+            return "result-toast \(url.path) size=\(content.bounds.size) buttons=\(buttons) labels=\(labels)"
         case "quit": window?.close(); NSApp.terminate(nil)
         default: return "unknown \(command)"
         }

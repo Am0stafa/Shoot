@@ -267,6 +267,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Klávesové skratky stále fungujú. Pre opätovné zobrazenie ikony znovu spusťte macshot.";
 "Check for updates automatically" = "Automaticky kontrolovať aktualizácie";
 "Check for beta updates" = "Kontrolovať beta aktualizácie";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Táto kópia bola zostavená zo zdrojového kódu, preto sa sama neaktualizuje. Na aktualizáciu stiahnite najnovší kód a zostavte ju znova.";
 "Thumbnail" = "Náhľad";
 "  Dismiss after:" = "  Skryť po:";
 "seconds before auto-dismiss (0 = never)" = "sekund pred automatickým skrytím (0 = nikdy)";
@@ -927,3 +928,27 @@
 "Return to stack when editor closes" = "Vrátiť do zásobníka po zatvorení editora";
 "  Click on preview:" = "  Kliknutie na náhľad:";
 "  When opened in Editor:" = "  Pri otvorení v editore:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Nahrané v režime „Len skratky“: napísaný text sa neuložil. Ak chcete zobraziť písanie, pred nahrávaním vyberte „Všetky stlačenia kláves“.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Zapnite nahrávanie obrazovky, potom macshot ukončite a znova otvorte";
+"Allow macshot in Login Items so it opens at login." = "Zapnite macshot v položkách pri prihlásení, aby sa otváral pri prihlásení.";
+"Open Login Items" = "Otvoriť položky pri prihlásení";
+"Launch at login failed: %@" = "Spustenie pri prihlásení zlyhalo: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot nie je v položkách pri prihlásení, takže sa pri prihlásení neotvorí.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS túto skratku odmietol. Vyberte skratku s ⌘ alebo ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS odmietol skratku pre %@. Vyberte skratku s ⌘ alebo ⌃ (Nastavenia › Skratky).";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Umožní iným aplikáciám a webovým stránkam, ktorým to povolíte, spúšťať zachytávanie a nahrávanie pomocou týchto odkazov. Ak ich nepoužívate, nechajte to vypnuté.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Odkazy macshot:// sú vypnuté, preto bol tento ignorovaný. Ak ich chcete používať, zapnite ich v časti Nastavenia › Všeobecné.";
+"Open a video file in the video editor" = "Otvoriť video súbor vo video editore";
+"macOS refused this shortcut. Choose a different one." = "macOS túto skratku odmietol. Vyberte inú.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS odmietol skratku pre %@. Vyberte inú (Nastavenia › Skratky).";
+/* studio-export-and-motion */
+"On-screen size" = "Veľkosť na obrazovke";
+"Not copied: the clipboard changed during the export." = "Neskopírované: schránka sa počas exportu zmenila.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Nahrávanie sa skončilo s problémom: %@";
+"Recovered an unfinished recording from %@." = "Obnovila sa nedokončená nahrávka z %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Obnovené nedokončené nahrávky: %d. Najnovšia je z %@.";

@@ -125,20 +125,47 @@ enum ImageEncoder {
             return encode(pixels: pixels)
         }
 
+        /// Pixel density of `pixels` (the output of `pixelsForEncoding`) at the
+        /// capture's point size: 144 for a Retina capture, 72 once downscaled.
+        nonisolated func dpi(for pixels: CGImage) -> Double {
+            ImageEncoder.dpi(pixelWidth: pixels.width, pixelHeight: pixels.height, pointSize: image.pointSize)
+        }
+
         nonisolated func encode(pixels: CGImage) -> Data? {
+            let dpi = dpi(for: pixels)
             // JPEG is the only output format without alpha. Matte every
             // translucent pixel (a shadow on a clear beautify canvas, a
             // window's rounded corners) onto white instead of leaving the
             // result to the OS encoder, which has written black.
             let pixels = format == .jpeg ? ImageEncoder.compositeOverWhite(pixels) : pixels
             switch format {
-            case .png: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.png", lossyQuality: nil)
-            case .jpeg: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.jpeg", lossyQuality: quality)
-            case .heic: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.heic", lossyQuality: quality)
-            case .avif: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.avif", lossyQuality: quality)
+            case .png: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.png", lossyQuality: nil, dpi: dpi)
+            case .jpeg: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.jpeg", lossyQuality: quality, dpi: dpi)
+            case .heic: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.heic", lossyQuality: quality, dpi: dpi)
+            case .avif: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.avif", lossyQuality: quality, dpi: dpi)
+            // libwebp writes no resolution field; WebP readers assume 72.
             case .webp: return ImageEncoder.encodeWebP(cgImage: pixels, quality: quality)
             }
         }
+    }
+
+    /// The resolution to tag an image with so DPI-aware apps (Keynote, Pages,
+    /// Word, Mail, Preview at actual size) place it at its on-screen size:
+    /// 72 per point, so 144 for a Retina capture, as macOS `screencapture`
+    /// writes. Untagged, ImageIO writes 72 and a Retina capture pastes at
+    /// twice its size. One value for both axes, from the longer side, where a
+    /// pixel of rounding moves the ratio least. Clamped to 72–576 (1x–8x); a
+    /// malformed point size gives 72.
+    nonisolated static func dpi(pixelWidth: Int, pixelHeight: Int, pointSize: CGSize) -> Double {
+        let width = Double(pointSize.width), height = Double(pointSize.height)
+        guard width.isFinite, height.isFinite, width > 0, height > 0 else { return 72 }
+        let ratio = width >= height ? Double(pixelWidth) / width : Double(pixelHeight) / height
+        guard ratio.isFinite, ratio > 0 else { return 72 }
+        return min(max(ratio * 72, 72), 576)
+    }
+
+    nonisolated static func dpi(for image: HistoryImageSnapshot.Image) -> Double {
+        dpi(pixelWidth: image.pixels.width, pixelHeight: image.pixels.height, pointSize: image.pointSize)
     }
 
     static func encode(_ image: NSImage) -> Data? {
@@ -158,13 +185,15 @@ enum ImageEncoder {
         // Fallible allocation: a huge capture must fail the save, not the app.
         guard !overflow, let memory = calloc(byteCount, 1) else { return nil }
         defer { free(memory) }
+        // libwebp stores no ICC profile, so every reader takes the values as
+        // sRGB. Drawing into sRGB converts a Display P3 capture instead of
+        // writing its P3 values, which read back washed out (#105, #384).
         // CGContext only draws premultiplied RGBA, but libwebp expects straight
         // alpha: without undoing it, semi-transparent edges encode darker.
-        let cs = srcImage.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        guard let ctx = CGContext(
+        guard let sRGB = CGColorSpace(name: CGColorSpace.sRGB), let ctx = CGContext(
             data: memory, width: w, height: h,
             bitsPerComponent: 8, bytesPerRow: stride,
-            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return nil }
         ctx.draw(srcImage, in: CGRect(x: 0, y: 0, width: w, height: h))
         let pixels = memory.bindMemory(to: UInt8.self, capacity: byteCount)
@@ -219,7 +248,9 @@ enum ImageEncoder {
     /// Generic CGImageDestination encoder — embeds the source color profile.
     /// The CGImage already carries its display's ICC profile (e.g. Display P3).
     /// CGImageDestination embeds it automatically — no pixel conversion needed.
-    nonisolated static func encodeWithCGImageDestination(cgImage: CGImage, type: String, lossyQuality: CGFloat?) -> Data? {
+    /// `dpi` tags the resolution (see `dpi(pixelWidth:pixelHeight:pointSize:)`).
+    nonisolated static func encodeWithCGImageDestination(cgImage: CGImage, type: String, lossyQuality: CGFloat?,
+                                                         pngFilter: Int? = nil, dpi: Double? = nil) -> Data? {
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(data as CFMutableData, type as CFString, 1, nil) else { return nil }
 
@@ -227,15 +258,23 @@ enum ImageEncoder {
         if let q = lossyQuality {
             properties[kCGImageDestinationLossyCompressionQuality as String] = q
         }
+        if let dpi {
+            properties[kCGImagePropertyDPIWidth as String] = dpi
+            properties[kCGImagePropertyDPIHeight as String] = dpi
+        }
 
+        if let pngFilter, type == "public.png" {
+            properties[kCGImagePropertyPNGDictionary as String] = [
+                kCGImagePropertyPNGCompressionFilter as String: pngFilter,
+            ]
+        }
         CGImageDestinationAddImage(dest, cgImage, properties as CFDictionary)
         return CGImageDestinationFinalize(dest) ? data as Data : nil
     }
 
     // MARK: - Clipboard
 
-    private static let clipboardGenerationLock = NSLock()
-    private static var clipboardGeneration = 0
+    private nonisolated static let clipboardGeneration = ClipboardCopyGeneration()
 
     /// No file URL: it points into our sandbox, which Teams/RDP/web apps prefer but can't read (#309, #393).
     /// Opt-in: also offer the configured format (e.g. AVIF) to apps that read it (#373).
@@ -243,20 +282,29 @@ enum ImageEncoder {
         UserDefaults.standard.bool(forKey: "clipboardIncludesImageFormat")
     }
 
-    static func copyToClipboard(_ image: NSImage) {
-        let pasteboard = NSPasteboard.general
-        let generation = beginClipboardCopy()
+    @MainActor static func copyToClipboard(_ image: NSImage,
+                                          pasteboard: NSPasteboard = .general,
+                                          completion: ((Bool) -> Void)? = nil) {
+        let generation = clipboardGeneration.beginCopy()
         let changeCount = pasteboard.changeCount
+        // NSPasteboard isn't Sendable; the worker carries only its name.
+        let pasteboardName = pasteboard.name
         let includeFormat = clipboardIncludesImageFormat
-        guard let prepared = try? PreparedImage(image) else { return }
+        guard let prepared = try? PreparedImage(image) else { completion?(false); return }
 
         DispatchQueue.global(qos: .userInitiated).async {
+            // Repeated copies supersede queued jobs before they allocate encoders.
+            guard clipboardGeneration.isCurrent(generation) else {
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
             let representations = clipboardRepresentations(for: prepared, includeConfiguredFormat: includeFormat)
-            guard !representations.isEmpty else { return }
-
             DispatchQueue.main.async {
-                guard isCurrentClipboardCopy(generation), pasteboard.changeCount == changeCount else { return }
+                let pasteboard = NSPasteboard(name: pasteboardName)
+                guard !representations.isEmpty, clipboardGeneration.isCurrent(generation),
+                      pasteboard.changeCount == changeCount else { completion?(false); return }
                 writeImagePasteboard(pasteboard, representations: representations)
+                completion?(true)
             }
         }
     }
@@ -267,33 +315,74 @@ enum ImageEncoder {
     /// smaller file. Returns nothing only if PNG encoding fails.
     nonisolated static func clipboardRepresentations(for prepared: PreparedImage,
                                                      includeConfiguredFormat: Bool) -> [(type: NSPasteboard.PasteboardType, data: Data)] {
-        guard let pixels = try? prepared.pixelsForEncoding(),
-              let pngData = encodeWithCGImageDestination(cgImage: pixels, type: "public.png", lossyQuality: nil) else {
-            return []
+        guard let pixels = try? prepared.pixelsForEncoding() else { return [] }
+        let includesExtra = includeConfiguredFormat && prepared.format != .png
+        let dpi = prepared.dpi(for: pixels)
+        let results = ClipboardEncodingResults()
+        // The formats are independent and consume the same frozen pixels.
+        // Publish once all encoders finish, retaining the established flavor order.
+        DispatchQueue.concurrentPerform(iterations: includesExtra ? 3 : 2) { index in
+            let data: Data?
+            switch index {
+            case 0: data = encodeClipboardPNG(pixels, dpi: dpi)
+            case 1: data = encodeWithCGImageDestination(cgImage: pixels, type: "public.tiff", lossyQuality: nil, dpi: dpi)
+            default: data = prepared.encode(pixels: pixels)
+            }
+            results.store(data, at: index)
         }
+        guard let pngData = results.data(at: 0) else { return [] }
         var representations: [(type: NSPasteboard.PasteboardType, data: Data)] = []
-        if includeConfiguredFormat, prepared.format != .png,
-           let data = prepared.encode(pixels: pixels) {
+        if includesExtra, let data = results.data(at: 2) {
             representations.append((NSPasteboard.PasteboardType(prepared.format.utType.identifier), data))
         }
         representations.append((.png, pngData))
-        if let tiffData = encodeWithCGImageDestination(cgImage: pixels, type: "public.tiff", lossyQuality: nil) {
-            representations.append((.tiff, tiffData))
-        }
+        if let tiffData = results.data(at: 1) { representations.append((.tiff, tiffData)) }
         return representations
     }
 
-    private static func beginClipboardCopy() -> Int {
-        clipboardGenerationLock.lock()
-        defer { clipboardGenerationLock.unlock() }
-        clipboardGeneration += 1
-        return clipboardGeneration
+    /// Limit filter search to vertical and horizontal prediction. UP alone
+    /// compresses projected paper poorly; UP plus SUB keeps that case fast
+    /// while preserving every pixel and the color profile.
+    /// File saves retain their existing compression policy.
+    nonisolated static func encodeClipboardPNG(_ pixels: CGImage, dpi: Double? = nil) -> Data? {
+        encodeWithCGImageDestination(cgImage: pixels, type: "public.png", lossyQuality: nil,
+                                     pngFilter: Int(IMAGEIO_PNG_FILTER_UP | IMAGEIO_PNG_FILTER_SUB), dpi: dpi)
     }
 
-    private static func isCurrentClipboardCopy(_ generation: Int) -> Bool {
-        clipboardGenerationLock.lock()
-        defer { clipboardGenerationLock.unlock() }
-        return generation == clipboardGeneration
+    private nonisolated final class ClipboardEncodingResults: @unchecked Sendable {
+        private let lock = NSLock()
+        private var values: [Int: Data] = [:]
+
+        func store(_ data: Data?, at index: Int) {
+            lock.lock()
+            defer { lock.unlock() }
+            values[index] = data
+        }
+
+        func data(at index: Int) -> Data? {
+            lock.lock()
+            defer { lock.unlock() }
+            return values[index]
+        }
+    }
+
+    /// Queue and main-actor checks share only this locked counter.
+    private nonisolated final class ClipboardCopyGeneration: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+
+        func beginCopy() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            value += 1
+            return value
+        }
+
+        func isCurrent(_ generation: Int) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return generation == value
+        }
     }
 
     static func writeImagePasteboard(

@@ -75,6 +75,9 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var historyOrderByLastEditCheckbox: NSButton!
     private var thumbnailScaleLabel: NSTextField!
     private var launchAtLoginCheckbox: NSButton!
+    /// Says why macOS won't open macshot at login although it is turned on.
+    private var launchAtLoginNoteRow: NSView!
+    private var launchAtLoginNote: NSTextField!
     private var hideMenuBarIconCheckbox: NSButton!
     private var menuBarIconModePopup: NSPopUpButton!
     private var menuBarIconPresetPopup: NSPopUpButton!
@@ -447,6 +450,22 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(indented(launchAtLoginCheckbox))
         stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
 
+        // Text set by refreshLaunchAtLoginStatus.
+        launchAtLoginNote = NSTextField(wrappingLabelWithString: "")
+        launchAtLoginNote.font = NSFont.systemFont(ofSize: 10)
+        launchAtLoginNote.textColor = .systemOrange
+        let openLoginItems = NSButton(title: L("Open Login Items"), target: self, action: #selector(openLoginItemsSettings))
+        openLoginItems.bezelStyle = .rounded
+        openLoginItems.controlSize = .small
+        let note = NSStackView(views: [launchAtLoginNote, openLoginItems])
+        note.orientation = .vertical
+        note.alignment = .leading
+        note.spacing = 4
+        launchAtLoginNoteRow = indented(note)
+        launchAtLoginNoteRow.isHidden = true
+        stack.addArrangedSubview(launchAtLoginNoteRow)
+        stack.setCustomSpacing(8, after: launchAtLoginNoteRow)
+
         hideMenuBarIconCheckbox = NSButton(checkboxWithTitle: L("Hide menu bar icon"), target: self, action: #selector(hideMenuBarIconChanged(_:)))
         stack.addArrangedSubview(indented(hideMenuBarIconCheckbox))
         stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
@@ -497,7 +516,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
 
         let urlSchemeCheckbox = NSButton(checkboxWithTitle: L("Enable macshot:// URL scheme"), target: self, action: #selector(urlSchemeChanged(_:)))
-        urlSchemeCheckbox.state = (UserDefaults.standard.object(forKey: "urlSchemeEnabled") as? Bool ?? true) ? .on : .off
+        urlSchemeCheckbox.state = URLSchemeAccess.isEnabled ? .on : .off
 
         let urlSchemeInfoIcon = HoverPopoverIconView(
             image: NSImage(systemSymbolName: "info.circle", accessibilityDescription: L("URL scheme info")),
@@ -516,14 +535,28 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         urlSchemeRow.spacing = 4
         urlSchemeRow.alignment = .centerY
         stack.addArrangedSubview(indented(urlSchemeRow))
+        stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
+
+        let urlSchemeNote = NSTextField(wrappingLabelWithString: L("Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them."))
+        urlSchemeNote.font = NSFont.systemFont(ofSize: 10)
+        urlSchemeNote.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(indented(urlSchemeNote))
         stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
 
         autoUpdateCheckbox = NSButton(checkboxWithTitle: L("Check for updates automatically"), target: self, action: #selector(autoUpdateChanged(_:)))
-        stack.addArrangedSubview(indented(autoUpdateCheckbox))
-        stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
-
         betaUpdateCheckbox = NSButton(checkboxWithTitle: L("Check for beta updates"), target: self, action: #selector(betaUpdateChanged(_:)))
-        stack.addArrangedSubview(indented(betaUpdateCheckbox))
+        if BuildOrigin.isDistributedRelease {
+            stack.addArrangedSubview(indented(autoUpdateCheckbox))
+            stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
+            stack.addArrangedSubview(indented(betaUpdateCheckbox))
+        } else {
+            // Sparkle is not started for a build made from source (see
+            // BuildOrigin); the checkboxes stay created for loadSettings.
+            let sourceBuildNote = NSTextField(wrappingLabelWithString: L("This copy was built from source, so it does not update itself. Pull the latest code and build again to update."))
+            sourceBuildNote.font = NSFont.systemFont(ofSize: 10)
+            sourceBuildNote.textColor = .secondaryLabelColor
+            stack.addArrangedSubview(indented(sourceBuildNote))
+        }
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
         // ── Appearance ───────────────────────────────────────
@@ -726,6 +759,13 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         tabContentViews["uploads"] = makeUploadsTabView()
         #endif
         tabContentViews["about"] = makeAboutTabView()
+        // The new controls start out blank, like at init: fill them from the
+        // imported values (checkboxes, popups, refused shortcuts in red), or
+        // they show defaults until Settings is closed and opened again.
+        // The import has just applied Launch at login, which decided like a
+        // click on the checkbox: a status read that hasn't caught up must not
+        // undo it. Settings reconciles the next time it becomes key.
+        loadSettings(reconcilingLoginItem: false)
         showTab(id: previouslySelected)
     }
 
@@ -832,7 +872,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         disableSelectionShadowCheckbox = NSButton(checkboxWithTitle: L("Disable shadow outside selection"), target: self, action: #selector(disableSelectionShadowChanged(_:)))
         filenameTemplateField = NSTextField()
         filenameTemplateField.placeholderString = FilenameFormatter.defaultTemplate
-        filenameTemplateField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        filenameTemplateField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         filenameTemplateField.stringValue = UserDefaults.standard.string(forKey: FilenameFormatter.userDefaultsKey) ?? FilenameFormatter.defaultTemplate
         filenameTemplateField.target = self
         filenameTemplateField.action = #selector(filenameTemplateCommitted(_:))
@@ -924,7 +964,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         sizeSlider.controlSize = .small
         sizeSlider.widthAnchor.constraint(equalToConstant: 120).isActive = true
         thumbnailScaleLabel = NSTextField(labelWithString: scalePercentString(sizeSlider.doubleValue))
-        thumbnailScaleLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        thumbnailScaleLabel.font = UIFonts.monospacedDigit(ofSize: 11, weight: .regular)
         thumbnailScaleLabel.textColor = .secondaryLabelColor
         stack.addArrangedSubview(indented(labeledRow(L("  Preview size:"), controls: [sizeSlider, thumbnailScaleLabel])))
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
@@ -1049,7 +1089,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         qualitySlider.widthAnchor.constraint(equalToConstant: 160).isActive = true
 
         qualityLabel = NSTextField(labelWithString: String(format: L("%d%%"), 85))
-        qualityLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        qualityLabel.font = UIFonts.monospacedDigit(ofSize: 12, weight: .regular)
         qualityLabel.widthAnchor.constraint(equalToConstant: 44).isActive = true
 
         qualityRowLabel = NSTextField(labelWithString: L("Quality:"))
@@ -1309,13 +1349,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
 
         for slot in HotkeyManager.HotkeySlot.allCases {
-            let field = NSTextField()
-            field.isEditable = false
-            field.isSelectable = false
-            field.alignment = .center
-            field.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-            field.widthAnchor.constraint(equalToConstant: 80).isActive = true
-            field.stringValue = HotkeyManager.displayString(for: slot)
+            let field = Self.makeHotkeyField(for: slot)
 
             let btn = NSButton(title: L("Set"), target: self, action: #selector(recordShortcut(_:)))
             btn.bezelStyle = .rounded
@@ -1546,7 +1580,40 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         }
         recordingSlot = nil
         if let m = localMonitor { NSEvent.removeMonitor(m); localMonitor = nil }
-        if wasRecording { HotkeyManager.shared.resume() }
+        if wasRecording {
+            HotkeyManager.shared.resume()
+            refreshHotkeyFields()
+        }
+    }
+
+    /// Shows every global hotkey's chord; a chord macOS refused is red, with
+    /// what to do as its tooltip. Registering one slot can fix or break
+    /// another, so all of them are refreshed.
+    func refreshHotkeyFields() {
+        let refused = HotkeyManager.shared.failedSlots
+        for (slot, field) in hotkeyFields where slot != recordingSlot {
+            Self.showHotkey(for: slot, in: field, refused: refused.contains(slot))
+        }
+    }
+
+    /// A global hotkey's chord field, marked if macOS refused the chord. The
+    /// Shortcuts tab is rebuilt after a settings import, after the hotkeys
+    /// registered again, so a new field must show the current state itself.
+    static func makeHotkeyField(for slot: HotkeyManager.HotkeySlot) -> NSTextField {
+        let field = NSTextField()
+        field.isEditable = false
+        field.isSelectable = false
+        field.alignment = .center
+        field.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        field.widthAnchor.constraint(equalToConstant: 80).isActive = true
+        showHotkey(for: slot, in: field, refused: HotkeyManager.shared.failedSlots.contains(slot))
+        return field
+    }
+
+    static func showHotkey(for slot: HotkeyManager.HotkeySlot, in field: NSTextField, refused: Bool) {
+        field.stringValue = HotkeyManager.displayString(for: slot)
+        field.textColor = refused ? .systemRed : .controlTextColor
+        field.toolTip = refused ? HotkeyManager.refusedShortcutHelp(for: slot) : nil
     }
 
     // MARK: - Editor Command Shortcuts
@@ -1621,7 +1688,10 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         }
         recordingCommandAction = nil
         if let monitor = localMonitor { NSEvent.removeMonitor(monitor); localMonitor = nil }
-        if wasRecording { HotkeyManager.shared.resume() }
+        if wasRecording {
+            HotkeyManager.shared.resume()
+            refreshHotkeyFields()
+        }
     }
 
     // MARK: - Overlay Tool Shortcuts
@@ -1880,7 +1950,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         // Recording filename template
         recordingFilenameTemplateField = NSTextField()
         recordingFilenameTemplateField.placeholderString = FilenameFormatter.defaultRecordingTemplate
-        recordingFilenameTemplateField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        recordingFilenameTemplateField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         recordingFilenameTemplateField.stringValue = UserDefaults.standard.string(forKey: FilenameFormatter.recordingUserDefaultsKey) ?? FilenameFormatter.defaultRecordingTemplate
         recordingFilenameTemplateField.target = self
         recordingFilenameTemplateField.action = #selector(recordingFilenameTemplateCommitted(_:))
@@ -1962,7 +2032,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         webcamSizeSlider.translatesAutoresizingMaskIntoConstraints = false
         webcamSizeSlider.widthAnchor.constraint(equalToConstant: 220).isActive = true
         webcamSizeLabel = NSTextField(labelWithString: "")
-        webcamSizeLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        webcamSizeLabel.font = UIFonts.monospacedDigit(ofSize: 11, weight: .regular)
         webcamSizeLabel.alignment = .right
         webcamSizeLabel.translatesAutoresizingMaskIntoConstraints = false
         webcamSizeLabel.widthAnchor.constraint(equalToConstant: 52).isActive = true
@@ -2002,7 +2072,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         scrollMaxHeightField = NSTextField()
         scrollMaxHeightField.isEditable = false
         scrollMaxHeightField.isSelectable = false
-        scrollMaxHeightField.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        scrollMaxHeightField.font = UIFonts.monospacedDigit(ofSize: 13, weight: .regular)
         scrollMaxHeightField.translatesAutoresizingMaskIntoConstraints = false
         scrollMaxHeightField.widthAnchor.constraint(equalToConstant: 60).isActive = true
 
@@ -2098,7 +2168,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         gdriveFolderField = NSTextField()
         gdriveFolderField.placeholderString = "macshot"
-        gdriveFolderField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        gdriveFolderField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         gdriveFolderField.stringValue = UserDefaults.standard.string(forKey: "gdriveFolderName") ?? ""
         gdriveFolderField.target = self
         gdriveFolderField.action = #selector(gdriveFolderChanged(_:))
@@ -2117,7 +2187,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         s3EndpointField = NSTextField()
         s3EndpointField.placeholderString = "https://abc123.r2.cloudflarestorage.com"
-        s3EndpointField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        s3EndpointField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         s3EndpointField.stringValue = UserDefaults.standard.string(forKey: "s3Endpoint") ?? ""
         s3EndpointField.target = self
         s3EndpointField.action = #selector(s3FieldChanged(_:))
@@ -2125,7 +2195,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         s3RegionField = NSTextField()
         s3RegionField.placeholderString = "auto"
-        s3RegionField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        s3RegionField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         s3RegionField.stringValue = UserDefaults.standard.string(forKey: "s3Region") ?? "auto"
         s3RegionField.target = self
         s3RegionField.action = #selector(s3FieldChanged(_:))
@@ -2133,7 +2203,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         s3BucketField = NSTextField()
         s3BucketField.placeholderString = "my-bucket"
-        s3BucketField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        s3BucketField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         s3BucketField.stringValue = UserDefaults.standard.string(forKey: "s3Bucket") ?? ""
         s3BucketField.target = self
         s3BucketField.action = #selector(s3FieldChanged(_:))
@@ -2141,7 +2211,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         s3AccessKeyField = NSTextField()
         s3AccessKeyField.placeholderString = "AKIAIOSFODNN7EXAMPLE"
-        s3AccessKeyField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        s3AccessKeyField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         s3AccessKeyField.stringValue = UserDefaults.standard.string(forKey: "s3AccessKeyID") ?? ""
         s3AccessKeyField.target = self
         s3AccessKeyField.action = #selector(s3FieldChanged(_:))
@@ -2149,7 +2219,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         s3SecretKeyField = NSSecureTextField()
         s3SecretKeyField.placeholderString = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
-        s3SecretKeyField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        s3SecretKeyField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         s3SecretKeyField.stringValue = UserDefaults.standard.string(forKey: "s3SecretAccessKey") ?? ""
         s3SecretKeyField.target = self
         s3SecretKeyField.action = #selector(s3FieldChanged(_:))
@@ -2157,7 +2227,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         s3PublicURLField = NSTextField()
         s3PublicURLField.placeholderString = "https://cdn.example.com"
-        s3PublicURLField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        s3PublicURLField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         s3PublicURLField.stringValue = UserDefaults.standard.string(forKey: "s3PublicURLBase") ?? ""
         s3PublicURLField.target = self
         s3PublicURLField.action = #selector(s3FieldChanged(_:))
@@ -2171,7 +2241,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         s3PathPrefixField = NSTextField()
         s3PathPrefixField.placeholderString = "screenshots/{year}/{month}/{day}/"
-        s3PathPrefixField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        s3PathPrefixField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         s3PathPrefixField.stringValue = UserDefaults.standard.string(forKey: "s3PathPrefix") ?? ""
         s3PathPrefixField.target = self
         s3PathPrefixField.action = #selector(s3FieldChanged(_:))
@@ -2180,7 +2250,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         let pathPrefixNote = NSTextField(labelWithString:
             "{year}/{month}/{day} → " + S3Uploader.Config.expandDatePlaceholders(in: "{year}/{month}/{day}"))
-        pathPrefixNote.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+        pathPrefixNote.font = UIFonts.monospaced(ofSize: 10, weight: .regular)
         pathPrefixNote.textColor = .secondaryLabelColor
         stack.addArrangedSubview(indented(pathPrefixNote))
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
@@ -2222,7 +2292,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         imgbbKeyField = NSTextField()
         imgbbKeyField.placeholderString = L("Leave empty to use default")
-        imgbbKeyField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        imgbbKeyField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         imgbbKeyField.target = self
         imgbbKeyField.action = #selector(imgbbKeyChanged(_:))
         if let key = UserDefaults.standard.string(forKey: "imgbbAPIKey") {
@@ -2300,12 +2370,13 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         name.textColor = .labelColor
         stack.addArrangedSubview(name)
 
-        // Version
+        // Version; a build made from source adds the revision it was built from.
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        let build = BuildOrigin.buildDescription(of: .main)
         let versionLabel = NSTextField(labelWithString: String(format: L("Version %@ (%@)"), version, build))
         versionLabel.font = NSFont.systemFont(ofSize: 12)
         versionLabel.textColor = .secondaryLabelColor
+        versionLabel.isSelectable = true
         stack.addArrangedSubview(versionLabel)
         stack.setCustomSpacing(20, after: versionLabel)
 
@@ -2353,8 +2424,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             Task { @MainActor in
                 var lines: [String] = []
                 let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-                let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-                lines.append("macshot \(version) (\(build))")
+                lines.append("macshot \(version) (\(BuildOrigin.buildDescription(of: .main)))")
                 lines.append("macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
                 lines.append("")
                 lines.append("=== NSScreen Info ===")
@@ -2575,7 +2645,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         tagLbl.translatesAutoresizingMaskIntoConstraints = false
 
         let field = NSTextField(labelWithString: value)
-        field.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        field.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         field.textColor = tag == "URL" ? .labelColor : .secondaryLabelColor
         field.lineBreakMode = .byTruncatingMiddle
         field.isSelectable = true
@@ -2739,15 +2809,14 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     // MARK: - Load settings
 
     func refreshShortcutDisplaysForKeyboardLayout() {
-        for slot in HotkeyManager.HotkeySlot.allCases {
-            hotkeyFields[slot]?.stringValue = HotkeyManager.displayString(for: slot)
-        }
+        refreshHotkeyFields()
         for action in EditorCommandShortcutManager.Action.allCases {
             commandShortcutFields[action]?.stringValue = EditorCommandShortcutManager.displayString(for: action)
         }
     }
 
-    private func loadSettings() {
+    /// `reconcilingLoginItem`: see `LoginItemPolicy.currentPresentation(reconciling:)`.
+    private func loadSettings(reconcilingLoginItem: Bool = true) {
         // Load shortcut fields
         refreshShortcutDisplaysForKeyboardLayout()
 
@@ -2802,8 +2871,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         default: thumbnailCornerPopup.selectItem(at: 0)
         }
 
-        let launchAtLogin = UserDefaults.standard.bool(forKey: "launchAtLogin")
-        launchAtLoginCheckbox.state = launchAtLogin ? .on : .off
+        refreshLaunchAtLoginStatus(reconciling: reconcilingLoginItem)
 
         hideMenuBarIconCheckbox.state = UserDefaults.standard.bool(forKey: "hideMenuBarIcon") ? .on : .off
 
@@ -3548,19 +3616,43 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         let enabled = sender.state == .on
         UserDefaults.standard.set(enabled, forKey: "launchAtLogin")
         if #available(macOS 13.0, *) {
+            var failed = false
             do {
-                if enabled { try SMAppService.mainApp.register() }
-                else { try SMAppService.mainApp.unregister() }
+                try LoginItemPolicy.apply(wants: enabled, opensLoginItems: true)
             } catch {
-                #if DEBUG
-                print("Failed to update login item: \(error)")
-                #endif
+                failed = true
+                (NSApp.delegate as? AppDelegate)?.showFailureToast(LoginItemPolicy.failureMessage(error))
             }
+            // The click decided. After a failure, show the login item as it is.
+            refreshLaunchAtLoginStatus(reconciling: failed)
+        }
+    }
+
+    /// The checkbox shows what the user wants, so a click always turns Launch
+    /// at login on or off. A note says when macOS won't open macshot at login
+    /// anyway: waiting for approval, or not in Login Items. Re-read whenever
+    /// Settings comes forward, since that is where the user returns from
+    /// System Settings, where they may have added or removed macshot.
+    private func refreshLaunchAtLoginStatus(reconciling: Bool = true) {
+        guard launchAtLoginCheckbox != nil else { return }
+        guard #available(macOS 13.0, *) else {
+            launchAtLoginCheckbox.state = UserDefaults.standard.bool(forKey: "launchAtLogin") ? .on : .off
+            return
+        }
+        let presentation = LoginItemPolicy.currentPresentation(reconciling: reconciling)
+        launchAtLoginCheckbox.state = presentation.isOn ? .on : .off
+        if let note = presentation.note { launchAtLoginNote.stringValue = note.message }
+        launchAtLoginNoteRow.isHidden = presentation.note == nil
+    }
+
+    @objc private func openLoginItemsSettings() {
+        if #available(macOS 13.0, *) {
+            SMAppService.openSystemSettingsLoginItems()
         }
     }
 
     @objc private func urlSchemeChanged(_ sender: NSButton) {
-        UserDefaults.standard.set(sender.state == .on, forKey: "urlSchemeEnabled")
+        UserDefaults.standard.set(sender.state == .on, forKey: URLSchemeAccess.enabledKey)
     }
 
     fileprivate var urlSchemeInfoPopover: NSPopover?
@@ -3583,6 +3675,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             ("macshot://history",             L("Open the recent captures overlay")),
             ("macshot://settings",            L("Open this settings window")),
             ("macshot://open?file=/path.png", L("Open an image file in the editor")),
+            ("macshot://open?file=/path.mp4", L("Open a video file in the video editor")),
             ("macshot://edit?id=<id>",        L("Open a history entry in the editor (keeps annotations editable)")),
         ]
 
@@ -3607,7 +3700,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         for (i, entry) in commands.enumerated() {
             let cmdLabel = NSTextField(labelWithString: entry.0)
-            cmdLabel.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+            cmdLabel.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
             cmdLabel.textColor = .labelColor
             cmdLabel.isSelectable = true
 
@@ -3740,6 +3833,12 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         if recordingSlot != nil { stopShortcutRecording() }
         if recordingCommandAction != nil { stopCommandShortcutRecording() }
     }
+
+    /// Coming back from System Settings > Login Items after allowing (or
+    /// removing) macshot: show the login item as it is now.
+    func windowDidBecomeKey(_ notification: Notification) {
+        refreshLaunchAtLoginStatus()
+    }
 }
 
 // MARK: - NSTextFieldDelegate (live filename preview)
@@ -3817,7 +3916,7 @@ extension SettingsWindowController {
 
         for (i, entry) in tokens.enumerated() {
             let tok = NSTextField(labelWithString: entry.0)
-            tok.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+            tok.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
             tok.textColor = .labelColor
             tok.isSelectable = true
 

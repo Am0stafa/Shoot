@@ -32,7 +32,11 @@ enum VideoCompositionBuilder {
         let composition = AVMutableComposition()
         guard let video = composition.addMutableTrack(withMediaType: .video,
             preferredTrackID: kCMPersistentTrackID_Invalid) else { throw BuildError.missingVideo }
-        let sourceAudio = includeAudio ? asset.tracks(withMediaType: .audio) : []
+        // Only what a player plays: never an alternate language or a
+        // multi-track file's separate sources on top of its mix.
+        let sourceAudio: [AVAssetTrack] = includeAudio
+            ? PreparedVideoSource.playedAudioTracks(asset.tracks(withMediaType: .audio), isEnabled: { $0.isEnabled })
+            : []
         let frameDuration = sourceFrameDuration ?? VideoFrameCadence.declaredDuration(in: asset.metadata)
             ?? VideoFrameCadence.Inspection(track: sourceVideo).duration()
         let timeScale = editingTimeScale(tracks: [sourceVideo] + sourceAudio, frameDuration: frameDuration)

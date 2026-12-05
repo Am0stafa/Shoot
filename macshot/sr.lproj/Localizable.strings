@@ -267,6 +267,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Пречице и даље раде. Да бисте поново приказали иконицу, поново покрените macshot.";
 "Check for updates automatically" = "Аутоматски проверавај ажурирања";
 "Check for beta updates" = "Проверавај бета ажурирања";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Ова копија је изграђена из изворног кода, па се не ажурира сама. Да бисте је ажурирали, преузмите најновији код и поново је изградите.";
 "Thumbnail" = "Приказ";
 "  Dismiss after:" = "  Одбаци после:";
 "seconds before auto-dismiss (0 = never)" = "секунди до аутоматског одбацивања (0 = никад)";
@@ -929,3 +930,27 @@
 "Return to stack when editor closes" = "Врати у гомилу након затварања уређивача";
 "  Click on preview:" = "  Клик на преглед:";
 "  When opened in Editor:" = "  При отварању у уређивачу:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Снимљено са „Само пречице“: укуцани текст није сачуван. Да бисте приказали куцање, пре снимања изаберите „Сви притисци тастера“.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Омогућите снимање екрана, па поново отворите macshot";
+"Allow macshot in Login Items so it opens at login." = "Дозволите macshot у ставкама за пријављивање да би се отварао при пријављивању.";
+"Open Login Items" = "Отвори ставке за пријављивање";
+"Launch at login failed: %@" = "Покретање при пријављивању није успело: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot није у ставкама за пријављивање, па се неће отварати при пријављивању.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS је одбио ову пречицу. Изаберите пречицу са ⌘ или ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS је одбио пречицу за %@. Изаберите пречицу са ⌘ или ⌃ (Подешавања › Пречице).";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Омогућава другим апликацијама и веб страницама којима то дозволите да преко ових веза покрећу снимање екрана и видео записа. Оставите искључено ако их не користите.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Везе macshot:// су искључене, па је ова занемарена. Укључите их у одељку Подешавања › Опште да бисте их користили.";
+"Open a video file in the video editor" = "Отвори видео датотеку у видео уређивачу";
+"macOS refused this shortcut. Choose a different one." = "macOS је одбио ову пречицу. Изаберите другу.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS је одбио пречицу за %@. Изаберите другу (Подешавања › Пречице).";
+/* studio-export-and-motion */
+"On-screen size" = "Величина на екрану";
+"Not copied: the clipboard changed during the export." = "Није копирано: остава се променила током извоза.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Снимање је завршено са проблемом: %@";
+"Recovered an unfinished recording from %@." = "Враћен је недовршени снимак од %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Враћени недовршени снимци: %d. Најновији је од %@.";

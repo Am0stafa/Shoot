@@ -248,6 +248,7 @@
 "Move down" = "下へ移動";
 "Check for updates automatically" = "自動的にアップデートを確認";
 "Check for beta updates" = "ベータアップデートを確認";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "このコピーはソースコードからビルドされたため、自動では更新されません。更新するには、最新のコードを取得してもう一度ビルドしてください。";
 "Thumbnail" = "サムネイル";
 "  Dismiss after:" = "  自動非表示:";
 "seconds before auto-dismiss (0 = never)" = "秒後に自動非表示 (0 = 無効)";
@@ -925,3 +926,27 @@
 "Return to stack when editor closes" = "エディタを閉じたらスタックに戻す";
 "  Click on preview:" = "  プレビューをクリック:";
 "  When opened in Editor:" = "  エディタで開いたとき:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "「ショートカットのみ」で録画したため、入力したテキストは保存されていません。入力内容を表示するには、録画前に「すべてのキー入力」を選択してください。";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "画面収録を有効にしてから、macshot を終了して開き直してください";
+"Allow macshot in Login Items so it opens at login." = "ログイン時に開くように、ログイン項目で macshot を許可してください。";
+"Open Login Items" = "ログイン項目を開く";
+"Launch at login failed: %@" = "ログイン時の起動に失敗しました: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot はログイン項目にないため、ログイン時に開きません。";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS がこのショートカットを拒否しました。⌘ または ⌃ を含むショートカットを選択してください。";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS が %@ のショートカットを拒否しました。設定 › ショートカット で ⌘ または ⌃ を含むショートカットを選択してください。";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "ほかのアプリや、許可した Web ページが、これらのリンクでキャプチャや録画を開始できるようになります。使わない場合はオフのままにしてください。";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot:// リンクはオフになっているため、このリンクは無視されました。使用するには 設定 › 一般 でオンにしてください。";
+"Open a video file in the video editor" = "動画エディタで動画ファイルを開く";
+"macOS refused this shortcut. Choose a different one." = "macOS がこのショートカットを拒否しました。別のショートカットを選択してください。";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS が %@ のショートカットを拒否しました。設定 › ショートカット で別のショートカットを選択してください。";
+/* studio-export-and-motion */
+"On-screen size" = "画面上のサイズ";
+"Not copied: the clipboard changed during the export." = "コピーされませんでした: 書き出し中にクリップボードが変更されました。";
+/* recording-durability */
+"Recording finished with a problem: %@" = "録画は完了しましたが、問題がありました: %@";
+"Recovered an unfinished recording from %@." = "%@ の未完了の録画を復元しました。";
+"Recovered %d unfinished recordings. The newest is from %@." = "未完了の録画を復元しました: %d 件。最新は %@ のものです。";

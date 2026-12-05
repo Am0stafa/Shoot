@@ -227,7 +227,7 @@ struct RecordingStress {
                 "fileBytes": (try url.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0])
         } catch {
             writer.requestStop()
-            try? await writer.finish()
+            _ = try? await writer.finish()
             try? emit(["event": "failure", "error": error.localizedDescription,
                        "elapsed": ProcessInfo.processInfo.systemUptime - start])
             throw error

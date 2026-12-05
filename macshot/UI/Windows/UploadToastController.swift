@@ -9,13 +9,44 @@ class UploadToastController {
     private var iconView: NSImageView?
     private var spinner: NSProgressIndicator?
     private var dismissTask: DispatchWorkItem?
+    /// The auto-dismiss delay last scheduled, restarted when a temporarily
+    /// hidden toast returns.
+    private var autoDismissSeconds: Double?
     private var currentLink: String?
+    private var noticeActions: [NoticeAction] = []
+    /// A notice's response to a click outside its buttons, which dismisses it.
+    private var noticeClickAway: (() -> Void)?
+    private(set) var isTemporarilyHidden = false
+    /// Whether the toast slides away when it is dismissed (see `show`).
+    private var animatesOut = true
     var onDismiss: (() -> Void)?
+
+    /// The toast's panel while it exists.
+    var panel: NSPanel? { window }
+
+    /// A button of a notice (`showNotice`). Clicking it closes the notice.
+    struct NoticeAction {
+        let title: String
+        let handler: () -> Void
+    }
 
     private let toastWidth: CGFloat = 380
     private let cornerRadius: CGFloat = 14
 
+    /// False when `show(status:)` found no screen to show it on.
+    var isOnScreen: Bool { window != nil }
+
     func show(status: String) {
+        show(status: status, asNotice: false)
+    }
+
+    /// Every toast leaves the screen whenever macshot captures it
+    /// (`setTemporarilyHidden`), so none is `.stationary`: macOS keeps an
+    /// ordered-out stationary window on the screen. A toast hidden before it
+    /// is shown starts off screen. A notice also goes in place and leaves at
+    /// once, without the slide: window animations stall while the display
+    /// sleeps, never finishing (see `animateOut` for the toasts that slide).
+    private func show(status: String, asNotice: Bool) {
         guard let screen = NSScreen.preferred else { return }
         let screenFrame = screen.frame
         let visibleFrame = screen.visibleFrame
@@ -26,9 +57,10 @@ class UploadToastController {
         let x = screenFrame.midX - toastWidth / 2
         let startY = visibleFrame.maxY + 10
         let finalY = visibleFrame.maxY - toastHeight - topPadding
+        let slidesIn = !asNotice && !isTemporarilyHidden
 
         let panel = NSPanel(
-            contentRect: NSRect(x: x, y: startY, width: toastWidth, height: toastHeight),
+            contentRect: NSRect(x: x, y: slidesIn ? startY : finalY, width: toastWidth, height: toastHeight),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -39,11 +71,11 @@ class UploadToastController {
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary]
+        panel.collectionBehavior = [.canJoinAllSpaces]
 
         let contentView = ToastBackgroundView(frame: NSRect(origin: .zero, size: NSSize(width: toastWidth, height: toastHeight)))
         contentView.cornerRadius = cornerRadius
-        contentView.onClicked = { [weak self] in self?.animateOut() }
+        contentView.onClicked = { [weak self] in self?.backgroundClicked() }
         panel.contentView = contentView
 
         // App icon
@@ -73,7 +105,10 @@ class UploadToastController {
         self.statusLabel = label
 
         self.window = panel
+        animatesOut = !asNotice
+        guard !isTemporarilyHidden else { return }
         panel.orderFrontRegardless()
+        guard slidesIn else { return }
 
         // Animate in from top
         NSAnimationContext.runAnimationGroup { ctx in
@@ -176,15 +211,15 @@ class UploadToastController {
         guard let panel = window, let contentView = panel.contentView else { return }
 
         let fullMessage = asUploadFailure ? String(format: L("Upload failed: %@"), message) : message
-        let labelFont = NSFont.systemFont(ofSize: 13, weight: .medium)
         let maxLabelW = toastWidth - 66  // 50 left pad + 16 right pad
-        let textSize = (fullMessage as NSString).boundingRect(
-            with: NSSize(width: maxLabelW, height: 200),
-            options: [.usesLineFragmentOrigin],
-            attributes: [.font: labelFont]
-        ).size
+        // Update label to wrap
+        statusLabel?.stringValue = fullMessage
+        statusLabel?.textColor = .systemRed
+        statusLabel?.lineBreakMode = .byWordWrapping
+        statusLabel?.maximumNumberOfLines = 0
+        let textHeight = statusLabel.map { Self.wrappedTextHeight(of: $0, width: maxLabelW) } ?? 18
 
-        let toastHeight = max(56, ceil(textSize.height) + 28)
+        let toastHeight = max(56, textHeight + 28)
 
         // Resize and reposition
         guard let screen = NSScreen.preferred else { return }
@@ -200,12 +235,7 @@ class UploadToastController {
         contentView.frame = NSRect(origin: .zero, size: NSSize(width: toastWidth, height: toastHeight))
         contentView.needsDisplay = true
 
-        // Update label to wrap
-        statusLabel?.stringValue = fullMessage
-        statusLabel?.textColor = .systemRed
-        statusLabel?.lineBreakMode = .byWordWrapping
-        statusLabel?.maximumNumberOfLines = 0
-        statusLabel?.frame = NSRect(x: 50, y: (toastHeight - ceil(textSize.height)) / 2, width: maxLabelW, height: ceil(textSize.height) + 2)
+        statusLabel?.frame = NSRect(x: 50, y: (toastHeight - textHeight) / 2, width: maxLabelW, height: textHeight)
 
         // Reposition icon
         iconView?.frame = NSRect(x: 14, y: (toastHeight - 28) / 2, width: 28, height: 28)
@@ -213,8 +243,98 @@ class UploadToastController {
         scheduleDismiss(seconds: 6)
     }
 
+    /// A notice: the message above a row of buttons, such as a recovered
+    /// recording's Open and Show in Finder. The panel never activates
+    /// macshot, and hiding it always takes it off screen (see `show`).
+    /// Clicking the toast outside its buttons dismisses it and calls
+    /// `onClickAway`; with `dismissAfter`, it also leaves on its own after
+    /// that many seconds on screen, without calling anything.
+    func showNotice(_ message: String, actions: [NoticeAction], dismissAfter seconds: Double? = nil,
+                    onClickAway: (() -> Void)? = nil) {
+        show(status: message, asNotice: true)
+        noticeClickAway = onClickAway
+        if let seconds { scheduleDismiss(seconds: seconds) }
+        spinner?.stopAnimation(nil)
+        spinner?.removeFromSuperview()
+        spinner = nil
+        iconView?.isHidden = false
+        guard let panel = window, let contentView = panel.contentView, let label = statusLabel,
+              let screen = NSScreen.preferred else { return }
+        noticeActions = actions
+
+        let labelWidth = toastWidth - 66  // 50 left pad + 16 right pad
+        label.font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        label.lineBreakMode = .byWordWrapping
+        label.maximumNumberOfLines = 0
+        let textHeight = Self.wrappedTextHeight(of: label, width: labelWidth)
+        let buttonHeight: CGFloat = 28
+        let toastHeight = 14 + textHeight + 10 + buttonHeight + 12
+
+        let x = screen.frame.midX - toastWidth / 2
+        let y = screen.visibleFrame.maxY - toastHeight - 12
+        panel.setFrame(NSRect(x: x, y: y, width: toastWidth, height: toastHeight), display: true)
+        contentView.frame = NSRect(origin: .zero, size: NSSize(width: toastWidth, height: toastHeight))
+        contentView.needsDisplay = true
+
+        label.frame = NSRect(x: 50, y: toastHeight - 14 - textHeight, width: labelWidth, height: textHeight)
+        iconView?.frame = NSRect(x: 14, y: toastHeight - 14 - 28, width: 28, height: 28)
+
+        // Right-aligned, in order, the last action rightmost.
+        var right = toastWidth - 14
+        for (index, action) in actions.enumerated().reversed() {
+            let button = NSButton(title: action.title, target: self, action: #selector(noticeButtonClicked(_:)))
+            button.bezelStyle = .rounded
+            button.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+            button.tag = index
+            button.sizeToFit()
+            let width = max(72, button.frame.width + 8)
+            button.frame = NSRect(x: right - width, y: 12, width: width, height: buttonHeight)
+            contentView.addSubview(button)
+            right -= width + 8
+        }
+    }
+
+    @objc private func noticeButtonClicked(_ sender: NSButton) {
+        withExtendedLifetime(self) {
+            guard noticeActions.indices.contains(sender.tag) else { return }
+            let handler = noticeActions[sender.tag].handler
+            dismiss()
+            handler()
+        }
+    }
+
+    private func backgroundClicked() {
+        let handler = noticeClickAway
+        noticeClickAway = nil
+        animateOut()
+        handler?()
+    }
+
+    /// Takes the toast off screen without dismissing it (while macshot
+    /// captures the screen, so it is never in a screenshot or recording) and
+    /// brings it back. An auto-dismiss countdown runs only while it is on
+    /// screen, and starts over on return. Set before `show`, the toast starts
+    /// off screen.
+    func setTemporarilyHidden(_ hidden: Bool) {
+        guard hidden != isTemporarilyHidden else { return }
+        isTemporarilyHidden = hidden
+        guard let window else { return }
+        if hidden {
+            dismissTask?.cancel()
+            dismissTask = nil
+            window.orderOut(nil)
+        } else {
+            window.orderFrontRegardless()
+            if let seconds = autoDismissSeconds { scheduleDismiss(seconds: seconds) }
+        }
+    }
+
     private func scheduleDismiss(seconds: Double) {
         dismissTask?.cancel()
+        dismissTask = nil
+        autoDismissSeconds = seconds
+        // A hidden toast's time starts once it is back on screen.
+        guard !isTemporarilyHidden else { return }
         let task = DispatchWorkItem { [weak self] in
             self?.animateOut()
         }
@@ -231,6 +351,9 @@ class UploadToastController {
     func dismiss() {
         dismissTask?.cancel()
         dismissTask = nil
+        autoDismissSeconds = nil
+        noticeClickAway = nil
+        isTemporarilyHidden = false
         window?.orderOut(nil)
         window?.close()
         window = nil
@@ -239,12 +362,14 @@ class UploadToastController {
         openButton = nil
         iconView = nil
         spinner = nil
+        noticeActions = []
         onDismiss?()
         onDismiss = nil
     }
 
     private func animateOut() {
         guard let window = window else { return }
+        guard animatesOut else { dismiss(); return }
         let frame = window.frame
         guard let screen = NSScreen.preferred else { dismiss(); return }
         let offscreenY = screen.visibleFrame.maxY + 10
@@ -260,6 +385,100 @@ class UploadToastController {
         }, completionHandler: { [weak self] in
             self?.dismiss()
         })
+        // The slide never finishes while the display sleeps, and a toast's
+        // `onDismiss` (the failure toast frees its slot there) must not wait
+        // for it: the toast goes on time either way.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, weak window] in
+            guard let self, let window, self.window === window else { return }
+            self.dismiss()
+        }
+    }
+
+    /// The height `label` needs for all of its text at `width`, measured by
+    /// the label's own cell, which wraps inside its padding: the string's
+    /// bare bounding box can be a line short (an Arabic notice was clipped).
+    static func wrappedTextHeight(of label: NSTextField, width: CGFloat) -> CGFloat {
+        ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 10_000)).height ?? 18)
+    }
+}
+
+// MARK: - Result message
+
+extension UploadToastController {
+    /// A finished result in plain text ("Saved to …"), optionally with one
+    /// button under it, such as Show in Finder, which runs `action` and
+    /// closes the toast. The toast leaves on its own, later with a button.
+    func showMessage(_ message: String, actionTitle: String? = nil, action: (() -> Void)? = nil) {
+        spinner?.stopAnimation(nil)
+        spinner?.removeFromSuperview()
+        spinner = nil
+        iconView?.isHidden = false
+        guard let panel = window, let contentView = panel.contentView,
+              let screen = NSScreen.preferred else { return }
+
+        let labelWidth = toastWidth - 66  // 50 left pad + 16 right pad
+        statusLabel?.stringValue = message
+        statusLabel?.font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        statusLabel?.textColor = .labelColor
+        statusLabel?.lineBreakMode = .byWordWrapping
+        statusLabel?.maximumNumberOfLines = 0
+        let textHeight = statusLabel.map { Self.wrappedTextHeight(of: $0, width: labelWidth) } ?? 18
+        var button: ToastActionButton?
+        if let actionTitle, let action {
+            let actionButton = ToastActionButton(frame: .zero)
+            actionButton.title = actionTitle
+            actionButton.bezelStyle = .rounded
+            actionButton.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+            actionButton.handler = { [weak self] in
+                action()
+                self?.dismiss()
+            }
+            actionButton.sizeToFit()
+            contentView.addSubview(actionButton)
+            button = actionButton
+        }
+        // The button sits under the message, so no translation of its title
+        // is cut off and the message keeps the toast's width.
+        let buttonHeight: CGFloat = 28
+        let toastHeight = button == nil ? max(56, textHeight + 28) : 14 + textHeight + 10 + buttonHeight + 12
+
+        let x = screen.frame.midX - toastWidth / 2
+        let y = screen.visibleFrame.maxY - toastHeight - 12
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.15
+            panel.animator().setFrame(NSRect(x: x, y: y, width: toastWidth, height: toastHeight), display: true)
+        }
+        contentView.frame = NSRect(origin: .zero, size: NSSize(width: toastWidth, height: toastHeight))
+        contentView.needsDisplay = true
+
+        if let button {
+            statusLabel?.frame = NSRect(x: 50, y: toastHeight - 14 - textHeight, width: labelWidth, height: textHeight)
+            iconView?.frame = NSRect(x: 14, y: toastHeight - 14 - 28, width: 28, height: 28)
+            let width = min(toastWidth - 64, max(72, button.frame.width + 8))
+            button.frame = NSRect(x: toastWidth - 14 - width, y: 12, width: width, height: buttonHeight)
+        } else {
+            statusLabel?.frame = NSRect(x: 50, y: (toastHeight - textHeight) / 2, width: labelWidth, height: textHeight)
+            iconView?.frame = NSRect(x: 14, y: (toastHeight - 28) / 2, width: 28, height: 28)
+        }
+        scheduleDismiss(seconds: button == nil ? 4 : 8)
+    }
+}
+
+/// A toast button that runs its own closure, so the toast stores no action.
+private final class ToastActionButton: NSButton {
+    var handler: (() -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        target = self
+        action = #selector(performHandler)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func performHandler() {
+        // The handler closes the toast, which releases this button.
+        withExtendedLifetime(self) { handler?() }
     }
 }
 

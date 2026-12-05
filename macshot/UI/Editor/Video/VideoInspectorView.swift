@@ -546,7 +546,17 @@ final class VideoInspectorView: NSView {
         }
         add(toggle(L("Show keystrokes"), get: { [unowned self] in self.look.keystrokes.show }) { p, on in p.look.keystrokes.show = on })
         add(toggle(L("Shortcuts only"), subtitle: L("Hide ordinary typing, show key combinations"),
-                   get: { [unowned self] in self.look.keystrokes.shortcutsOnly }) { p, on in p.look.keystrokes.shortcutsOnly = on })
+                   get: { [unowned self] in self.look.keystrokes.shortcutsOnly }) { [unowned self] p, on in
+            p.look.keystrokes.shortcutsOnly = on
+            // Remembered for later takes now that the user chose it.
+            self.document.choseShortcutsOnly = true
+        })
+        if document.keystrokesExcludeTyping {
+            // Turning Shortcuts only off can't bring typing back: it was
+            // never saved.
+            add(note(L("Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording."),
+                     symbol: "lock"))
+        }
         add(InspectorCard([
             slider(L("Size"), 0.5...2.5, get: { [unowned self] in self.look.keystrokes.size },
                    format: { String(format: "%.1f×", $0) }) { p, v in p.look.keystrokes.size = v },

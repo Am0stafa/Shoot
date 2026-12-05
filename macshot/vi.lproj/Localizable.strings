@@ -271,6 +271,7 @@
 "Move down" = "Di chuyển xuống";
 "Check for updates automatically" = "Tự động kiểm tra cập nhật";
 "Check for beta updates" = "Kiểm tra bản cập nhật beta";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Bản này được dựng từ mã nguồn nên không tự cập nhật. Để cập nhật, hãy tải mã mới nhất về và dựng lại.";
 "Thumbnail" = "Ảnh thu nhỏ";
 "  Dismiss after:" = "  Ẩn sau:";
 "seconds before auto-dismiss (0 = never)" = "giây trước khi tự động ẩn (0 = không bao giờ)";
@@ -925,3 +926,27 @@
 "Return to stack when editor closes" = "Trở lại ngăn xếp khi đóng trình chỉnh sửa";
 "  Click on preview:" = "  Nhấp vào bản xem trước:";
 "  When opened in Editor:" = "  Khi mở trong trình chỉnh sửa:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Đã quay với “Chỉ phím tắt”: văn bản đã gõ không được lưu. Để hiển thị phần gõ phím, hãy chọn “Tất cả phím bấm” trước khi quay.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Bật Ghi màn hình, rồi thoát và mở lại macshot";
+"Allow macshot in Login Items so it opens at login." = "Cho phép macshot trong Mục đăng nhập để ứng dụng mở khi đăng nhập.";
+"Open Login Items" = "Mở Mục đăng nhập";
+"Launch at login failed: %@" = "Khởi chạy khi đăng nhập thất bại: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot không có trong Mục đăng nhập nên sẽ không mở khi đăng nhập.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS đã từ chối phím tắt này. Hãy chọn phím tắt có ⌘ hoặc ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS đã từ chối phím tắt cho %@. Hãy chọn phím tắt có ⌘ hoặc ⌃ trong Cài đặt › Phím tắt.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Cho phép các ứng dụng khác và các website bạn cho phép bắt đầu chụp và quay bằng các liên kết này. Hãy để tắt nếu bạn không dùng chúng.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Liên kết macshot:// đang tắt nên liên kết này đã bị bỏ qua. Hãy bật chúng trong Cài đặt để sử dụng.";
+"Open a video file in the video editor" = "Mở tệp video trong trình chỉnh sửa video";
+"macOS refused this shortcut. Choose a different one." = "macOS đã từ chối phím tắt này. Hãy chọn phím tắt khác.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS đã từ chối phím tắt cho %@. Hãy chọn phím tắt khác trong Cài đặt › Phím tắt.";
+/* studio-export-and-motion */
+"On-screen size" = "Kích thước trên màn hình";
+"Not copied: the clipboard changed during the export." = "Chưa sao chép: bộ nhớ tạm đã thay đổi trong khi xuất.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Quay màn hình đã hoàn tất nhưng có sự cố: %@";
+"Recovered an unfinished recording from %@." = "Đã khôi phục một bản ghi chưa hoàn tất từ %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Đã khôi phục bản ghi chưa hoàn tất: %d. Bản mới nhất từ %@.";

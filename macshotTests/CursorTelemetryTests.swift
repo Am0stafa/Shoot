@@ -33,6 +33,41 @@ final class CursorTelemetryTests: XCTestCase {
         XCTAssertEqual(decoded.events, sampleEvents)
     }
 
+    private func file(headerJSON: String) -> Data {
+        var data = Data(CursorTelemetry.magic)
+        data.appendLE(CursorTelemetry.version)
+        data.appendLE(UInt32(headerJSON.utf8.count))
+        data.append(Data(headerJSON.utf8))
+        return data
+    }
+
+    func testHeaderStatesTheKeystrokeMode() throws {
+        for mode in [CursorTelemetry.KeystrokeMode.shortcutsOnly, .allKeystrokes] {
+            var stated = header
+            stated.keystrokeMode = mode
+            let decoded = try CursorTelemetry.decode(try CursorTelemetry.encodeHeader(stated)).header
+            XCTAssertEqual(decoded, stated)
+            XCTAssertEqual(decoded.keystrokesIncludeTyping, mode == .allKeystrokes)
+        }
+    }
+
+    func testFilesWithoutAKeystrokeModeMayHoldTyping() throws {
+        // Written before the mode was stored: every key was recorded.
+        let old = try CursorTelemetry.decode(file(headerJSON: """
+            {"sourcePointSize":[800,600],"pixelSize":[1600,1200],"frameRate":60,"createdAt":0,
+             "cursorHiddenInVideo":true,"overlaysInTelemetry":true}
+            """)).header
+        XCTAssertNil(old.keystrokeMode)
+        XCTAssertTrue(old.keystrokesIncludeTyping)
+        XCTAssertEqual(old.pixelSize, CGSize(width: 1600, height: 1200))
+        XCTAssertTrue(old.overlaysInTelemetry)
+        // A mode from a newer build is unknown here, so it may hold typing.
+        let newer = try CursorTelemetry.decode(file(headerJSON: #"{"frameRate":30,"keystrokeMode":"somethingNew"}"#)).header
+        XCTAssertNil(newer.keystrokeMode)
+        XCTAssertTrue(newer.keystrokesIncludeTyping)
+        XCTAssertEqual(newer.frameRate, 30)
+    }
+
     func testEveryTruncationKeepsACompletePrefix() throws {
         let data = try encode(sampleEvents)
         let headerLength = try CursorTelemetry.encodeHeader(header).count
@@ -215,6 +250,157 @@ final class CursorMotionTests: XCTestCase {
         XCTAssertNil(CursorClickEffect.activeClick(at: 1.6, clicks: clicks))
         XCTAssertLessThan(CursorClickEffect.pressScale(at: 1.05, clicks: clicks), 1)
         XCTAssertEqual(CursorClickEffect.pressScale(at: 3, clicks: clicks), 1)
+    }
+
+    // MARK: Click-aware smoothing
+
+    /// Pixel size of the synthetic takes, to express errors in pixels.
+    private static let pixels = CGSize(width: 1600, height: 1200)
+
+    private struct Gesture {
+        let name: String
+        let origin: CGPoint
+        /// Minimum-jerk moves (how a hand moves a mouse) between rests.
+        let moves: [(start: Double, end: Double, to: CGPoint)]
+        let clicks: [(down: Double, up: Double?)]
+        let duration: Double
+
+        func position(at t: Double) -> CGPoint {
+            var p = origin
+            for move in moves {
+                guard t > move.start else { return p }
+                guard t < move.end else { p = move.to; continue }
+                let x = (t - move.start) / (move.end - move.start)
+                let s = CGFloat(x * x * x * (10 - 15 * x + 6 * x * x))
+                return CGPoint(x: p.x + (move.to.x - p.x) * s, y: p.y + (move.to.y - p.y) * s)
+            }
+            return p
+        }
+
+        /// 120 Hz samples plus button events on the path, in time order, as
+        /// the recorder writes them.
+        var recording: CursorRecording {
+            var timed: [(Double, CursorTelemetry.Event)] = []
+            for i in 0...Int(duration * 120) {
+                let t = Double(i) / 120, p = position(at: t)
+                timed.append((t, .move(time: t, x: Float(p.x), y: Float(p.y))))
+            }
+            for click in clicks {
+                let p = position(at: click.down)
+                timed.append((click.down, .button(time: click.down, button: .left, down: true, x: Float(p.x), y: Float(p.y))))
+                if let up = click.up {
+                    let q = position(at: up)
+                    timed.append((up, .button(time: up, button: .left, down: false, x: Float(q.x), y: Float(q.y))))
+                }
+            }
+            let events = timed.enumerated().sorted { ($0.element.0, $0.offset) < ($1.element.0, $1.offset) }.map(\.element.1)
+            let header = CursorTelemetry.Header(sourcePointSize: CGSize(width: 800, height: 600), pixelSize: pixels,
+                                                frameRate: 60, cursorHiddenInVideo: true, overlaysInTelemetry: true)
+            return CursorRecording(header: header, events: [.start(time: 0)] + events)
+        }
+    }
+
+    private let gestures = [
+        // Arrive on a button, settle for 150 ms, click, then move on.
+        Gesture(name: "pause", origin: CGPoint(x: 0.2, y: 0.3),
+                moves: [(0.5, 0.8, CGPoint(x: 0.45, y: 0.3)), (1.4, 1.7, CGPoint(x: 0.3, y: 0.5))],
+                clicks: [(0.95, 1.05)], duration: 2.2),
+        // Click the moment the hand arrives, the case a spring misses most,
+        // after a quick and after an unhurried move.
+        Gesture(name: "arrival", origin: CGPoint(x: 0.2, y: 0.3),
+                moves: [(0.5, 0.75, CGPoint(x: 0.45, y: 0.6))],
+                clicks: [(0.75, 0.83)], duration: 1.5),
+        Gesture(name: "slow arrival", origin: CGPoint(x: 0.2, y: 0.3),
+                moves: [(0.5, 1.0, CGPoint(x: 0.45, y: 0.6))],
+                clicks: [(1.0, 1.08)], duration: 1.8),
+        // Drag with the button held, release, and move straight away.
+        Gesture(name: "drag", origin: CGPoint(x: 0.45, y: 0.6),
+                moves: [(0.4, 0.8, CGPoint(x: 0.7, y: 0.55)), (1.05, 1.35, CGPoint(x: 0.5, y: 0.5))],
+                clicks: [(0.3, 1.0)], duration: 1.8),
+        // Double-click after a long move; one press has no recorded release.
+        Gesture(name: "double", origin: CGPoint(x: 0.7, y: 0.55),
+                moves: [(0.3, 0.6, CGPoint(x: 0.3, y: 0.4))],
+                clicks: [(0.7, 0.77), (0.88, nil)], duration: 1.5),
+    ]
+
+    private func pixelDistance(_ a: CGPoint, _ b: CGPoint) -> Double {
+        Double(hypot((a.x - b.x) * Self.pixels.width, (a.y - b.y) * Self.pixels.height))
+    }
+
+    func testSmoothedPointerIsOnTheRealPointerAtEveryClickAndThroughDrags() throws {
+        for smoothing in [0.5, 1.0] {
+            for gesture in gestures {
+                let recording = gesture.recording
+                XCTAssertEqual(recording.clicks.count, gesture.clicks.count)
+                let track = CursorMotion.buildTrack(from: recording, smoothing: smoothing)
+                XCTAssertFalse(track.xs.isEmpty)
+                for click in recording.clicks {
+                    let drawn = try XCTUnwrap(track.position(at: click.time))
+                    XCTAssertLessThanOrEqual(pixelDistance(drawn, click.position), 0.5,
+                        "\(gesture.name) at smoothing \(smoothing): pointer off the click at \(click.time)")
+                    let held = stride(from: click.time, through: click.upTime ?? click.time, by: 0.01)
+                    for t in held {
+                        let real = try XCTUnwrap(recording.rawPosition(at: t))
+                        XCTAssertLessThanOrEqual(pixelDistance(try XCTUnwrap(track.position(at: t)), real), 0.5,
+                            "\(gesture.name) at smoothing \(smoothing): held pointer left the real one at \(t)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testSmoothingStillShapesMotionAwayFromClicks() throws {
+        // Mid-way through the move after the click, the spring trails the hand.
+        let gesture = gestures[0]
+        let track = CursorMotion.buildTrack(from: gesture.recording, smoothing: 0.5)
+        let real = gesture.position(at: 1.55)
+        XCTAssertGreaterThan(pixelDistance(try XCTUnwrap(track.position(at: 1.55)), real), 20)
+        // Long after the last click the pointer still settles on the real one.
+        XCTAssertLessThan(pixelDistance(try XCTUnwrap(track.position(at: 2.2)), gesture.position(at: 2.2)), 1)
+    }
+
+    func testSnappingOntoClicksNeverMakesThePointerJumpOrDart() throws {
+        for smoothing in [0.5, 1.0] {
+            for gesture in gestures {
+                let recording = gesture.recording
+                let track = CursorMotion.buildTrack(from: recording, smoothing: smoothing)
+                var largestRaw = 0.0, largestDrawn = 0.0
+                var previousRaw = try XCTUnwrap(recording.rawPosition(at: 0))
+                var previousDrawn = try XCTUnwrap(track.position(at: 0))
+                for i in 1...Int((gesture.duration + 0.5) * 240) {
+                    let t = Double(i) / 240
+                    let raw = try XCTUnwrap(recording.rawPosition(at: t))
+                    let drawn = try XCTUnwrap(track.position(at: t))
+                    largestRaw = max(largestRaw, pixelDistance(raw, previousRaw))
+                    largestDrawn = max(largestDrawn, pixelDistance(drawn, previousDrawn))
+                    previousRaw = raw
+                    previousDrawn = drawn
+                }
+                XCTAssertGreaterThan(largestRaw, 5)
+                XCTAssertLessThanOrEqual(largestDrawn, 1.5 * largestRaw,
+                    "\(gesture.name) at smoothing \(smoothing): \(largestDrawn) px step vs \(largestRaw) px real")
+            }
+        }
+    }
+
+    func testClickSnapWeightRampsBeforeThePressAndHoldsUntilRelease() {
+        let clicks = [CursorRecording.Click(time: 1, upTime: 1.3, button: .left, position: .zero),
+                      CursorRecording.Click(time: 2, upTime: nil, button: .right, position: .zero)]
+        let snap = CursorClickSnap(clicks: clicks, leadIn: 0.2, gridStart: 0, gridInterval: 1.0 / 120)
+        XCTAssertEqual(snap.weight(at: 0.5), 0)
+        XCTAssertEqual(snap.weight(at: 0.8), 0, accuracy: 0.000001)
+        XCTAssertEqual(snap.weight(at: 0.9), 0.5, accuracy: 0.000001)
+        XCTAssertEqual(snap.weight(at: 1), 1)
+        XCTAssertEqual(snap.weight(at: 1.3), 1)
+        XCTAssertEqual(snap.weight(at: 1.31), 0)
+        XCTAssertEqual(snap.weight(at: 2), 1)
+        XCTAssertEqual(snap.weight(at: 2.5), 0)
+        XCTAssertEqual(snap.weight(at: .nan), 0)
+        // A hold ends on the first track sample at or after the release.
+        XCTAssertEqual(snap.holdEnds.first ?? 0, 1.3, accuracy: 1.0 / 120)
+        XCTAssertGreaterThanOrEqual(snap.holdEnds.first ?? 0, 1.3)
+        XCTAssertTrue(CursorClickSnap().isEmpty)
+        XCTAssertEqual(CursorClickSnap().weight(at: 1), 0)
     }
 }
 
@@ -419,6 +605,18 @@ final class KeystrokeAndCaptionTimelineTests: XCTestCase {
         XCTAssertEqual(labels.map(\.text), ["⌘ C"])
     }
 
+    func testCharactersTypedWithOptionAreTyping() {
+        // An e-mail address typed on a German layout (⌥L is "@"), then a
+        // word jump and a ⌥Space launcher. Takes recorded with All
+        // Keystrokes, or by older builds, hold such presses.
+        let option = KeystrokeTimeline.optionMask
+        let keys = [key(0, "a"), key(0.2, "@", option), key(0.4, "b"), key(1, "←", option), key(2, "Space", option)]
+        XCTAssertEqual(KeystrokeTimeline.labels(from: keys, shortcutsOnly: false).map(\.text),
+                       ["a", "a@", "a@b", "⌥ ←", "⌥ Space"])
+        XCTAssertEqual(KeystrokeTimeline.labels(from: keys, shortcutsOnly: true).map(\.text), ["⌥ ←", "⌥ Space"],
+                       "Shortcuts only must hide what was typed with ⌥")
+    }
+
     func testActiveLabelFades() {
         let labels = [KeystrokeTimeline.Label(start: 1, end: 2, text: "⌘ C")]
         XCTAssertNil(KeystrokeTimeline.active(at: 0.5, in: labels))
@@ -517,6 +715,167 @@ final class PointerSamplerTests: XCTestCase {
         let track = CursorMotion.buildTrack(from: CursorRecording(header: header, events: events), smoothing: 0)
         XCTAssertEqual(track.position(at: 6)?.x ?? 0, 0.2, accuracy: 0.001, "no drift while resting")
         XCTAssertEqual(track.idleOpacity(at: 8, delay: 2), 0, "idle hiding sees the pause")
+    }
+}
+
+/// A trackpad tap posts its press and release almost together, usually both
+/// between two 8 ms polls of the button state. The window server's press
+/// count still counts it.
+final class PointerSamplerTapTests: XCTestCase {
+    private let up = [false, false, false]
+    private let leftDown = [true, false, false]
+    private let header = CursorTelemetry.Header(sourcePointSize: CGSize(width: 100, height: 100),
+                                                pixelSize: CGSize(width: 200, height: 200), frameRate: 60,
+                                                cursorHiddenInVideo: true, overlaysInTelemetry: true)
+
+    private func changes(_ events: [CursorTelemetry.Event]) -> [(time: Double, button: CursorTelemetry.Button, down: Bool)] {
+        events.compactMap { event in
+            guard case let .button(time, button, down, _, _) = event else { return nil }
+            return (time, button, down)
+        }
+    }
+
+    private func assertIncreasing(_ times: [Double], file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(times, times.sorted(), "changes out of order: \(times)", file: file, line: line)
+    }
+
+    func testATapBetweenTwoPollsBecomesAClick() throws {
+        var sampler = PointerSampler()
+        var events: [CursorTelemetry.Event] = [.start(time: 1)]
+        events += sampler.sample(time: 1, x: 0.5, y: 0.5, buttons: up, pressCounts: [40, 7])
+        // The states never changed, but the left press count advanced.
+        events += sampler.sample(time: 1.008, x: 0.5, y: 0.5, buttons: up, pressCounts: [41, 7]) { _ in 0.003 }
+        let tap = changes(events)
+        XCTAssertEqual(tap.map(\.down), [true, false])
+        XCTAssertEqual(tap.map(\.button), [.left, .left])
+        XCTAssertEqual(tap[0].time, 1.005, accuracy: 1e-9, "pressed when the window server saw it")
+        XCTAssertGreaterThan(tap[1].time, tap[0].time)
+        XCTAssertLessThanOrEqual(tap[1].time, 1.008)
+        // Studio gets a click to ripple and zoom on.
+        let recording = CursorRecording(header: header, events: events)
+        XCTAssertEqual(recording.clicks.count, 1)
+        XCTAssertEqual(recording.clicks[0].time, 0.005, accuracy: 1e-9)
+        XCTAssertNotNil(recording.clicks[0].upTime)
+        XCTAssertNotNil(CursorClickEffect.activeClick(at: 0.2, clicks: recording.clicks))
+        XCTAssertEqual(AutoZoomPlanner.suggestions(recording: recording, track: nil, range: 0...10, level: 2).count, 1)
+    }
+
+    func testATwoFingerTapIsARightClick() {
+        var sampler = PointerSampler()
+        _ = sampler.sample(time: 1, x: 0.5, y: 0.5, buttons: up, pressCounts: [40, 7])
+        let tap = changes(sampler.sample(time: 1.008, x: 0.5, y: 0.5, buttons: up, pressCounts: [40, 8]) { _ in 0.002 })
+        XCTAssertEqual(tap.map(\.button), [.right, .right])
+        XCTAssertEqual(tap.map(\.down), [true, false])
+    }
+
+    func testEveryCountedTapBecomesItsOwnClick() {
+        var sampler = PointerSampler()
+        _ = sampler.sample(time: 1, x: 0.5, y: 0.5, buttons: up, pressCounts: [40, 7])
+        // A stalled timer let two taps pass between polls.
+        let taps = changes(sampler.sample(time: 1.2, x: 0.5, y: 0.5, buttons: up, pressCounts: [42, 7]) { _ in 0.05 })
+        XCTAssertEqual(taps.map(\.down), [true, false, true, false])
+        assertIncreasing(taps.map(\.time))
+        XCTAssertGreaterThan(taps[0].time, 1)
+        XCTAssertEqual(taps[2].time, 1.15, accuracy: 1e-9, "the latest press keeps its real time")
+        XCTAssertLessThanOrEqual(taps[3].time, 1.2)
+    }
+
+    func testAHeldPressIsOneClick() {
+        var sampler = PointerSampler()
+        _ = sampler.sample(time: 1, x: 0.5, y: 0.5, buttons: up, pressCounts: [40, 7])
+        let press = changes(sampler.sample(time: 1.008, x: 0.5, y: 0.5, buttons: leftDown, pressCounts: [41, 7]))
+        XCTAssertEqual(press.map(\.down), [true])
+        XCTAssertEqual(press[0].time, 1.008, "an ordinary press is stamped when the poll saw it")
+        XCTAssertTrue(changes(sampler.sample(time: 1.016, x: 0.5, y: 0.5, buttons: leftDown, pressCounts: [41, 7])).isEmpty)
+        let release = changes(sampler.sample(time: 1.3, x: 0.5, y: 0.5, buttons: up, pressCounts: [41, 7]))
+        XCTAssertEqual(release.map(\.down), [false])
+        XCTAssertEqual(release[0].time, 1.3)
+    }
+
+    func testACountArrivingAfterTheStateAddsNoClick() {
+        // The count was read just before the press, the state just after.
+        var sampler = PointerSampler()
+        _ = sampler.sample(time: 1, x: 0.5, y: 0.5, buttons: up, pressCounts: [40, 7])
+        XCTAssertEqual(changes(sampler.sample(time: 1.008, x: 0.5, y: 0.5, buttons: leftDown, pressCounts: [40, 7]))
+            .map(\.down), [true])
+        XCTAssertTrue(changes(sampler.sample(time: 1.016, x: 0.5, y: 0.5, buttons: leftDown, pressCounts: [41, 7])).isEmpty)
+        XCTAssertEqual(changes(sampler.sample(time: 1.3, x: 0.5, y: 0.5, buttons: up, pressCounts: [41, 7])).map(\.down), [false])
+    }
+
+    func testAReleaseAndATapInOnePollStayInOrder() {
+        var sampler = PointerSampler()
+        var events: [CursorTelemetry.Event] = [.start(time: 1)]
+        events += sampler.sample(time: 1, x: 0.5, y: 0.5, buttons: up, pressCounts: [40, 7])
+        events += sampler.sample(time: 1.008, x: 0.5, y: 0.5, buttons: leftDown, pressCounts: [41, 7])
+        // Released, then tapped again, all before the next poll.
+        let later = sampler.sample(time: 1.1, x: 0.5, y: 0.5, buttons: up, pressCounts: [42, 7]) { _ in 0.03 }
+        events += later
+        XCTAssertEqual(changes(later).map(\.down), [false, true, false])
+        assertIncreasing(changes(later).map(\.time))
+        let recording = CursorRecording(header: header, events: events)
+        XCTAssertEqual(recording.clicks.count, 2)
+        XCTAssertTrue(recording.clicks.allSatisfy { $0.upTime != nil }, "both clicks end")
+    }
+
+    func testCounterJumpsAndWrapsAreHandled() {
+        var sampler = PointerSampler()
+        _ = sampler.sample(time: 1, x: 0.5, y: 0.5, buttons: up, pressCounts: [40, 7])
+        XCTAssertTrue(changes(sampler.sample(time: 1.008, x: 0.5, y: 0.5, buttons: up, pressCounts: [4000, 7])).isEmpty,
+                      "a jump is a reset, not thousands of clicks")
+        XCTAssertEqual(changes(sampler.sample(time: 1.016, x: 0.5, y: 0.5, buttons: up, pressCounts: [4001, 7])).count, 2,
+                       "counting continues from the new value")
+        var wrapping = PointerSampler()
+        _ = wrapping.sample(time: 1, x: 0.5, y: 0.5, buttons: up, pressCounts: [UInt32.max, 7])
+        XCTAssertEqual(changes(wrapping.sample(time: 1.008, x: 0.5, y: 0.5, buttons: up, pressCounts: [0, 7])).count, 2)
+    }
+
+    func testPressesWhilePausedAreNotClicks() {
+        var sampler = PointerSampler()
+        _ = sampler.sample(time: 1, x: 0.5, y: 0.5, buttons: up, pressCounts: [40, 7])
+        sampler.forgetPresses()
+        XCTAssertTrue(changes(sampler.sample(time: 9, x: 0.5, y: 0.5, buttons: up, pressCounts: [45, 9])).isEmpty)
+        XCTAssertEqual(changes(sampler.sample(time: 9.008, x: 0.5, y: 0.5, buttons: up, pressCounts: [46, 9])).count, 2)
+    }
+
+    func testWithoutPressCountsOnlyStatesProduceClicks() {
+        var sampler = PointerSampler()
+        _ = sampler.sample(time: 1, x: 0.5, y: 0.5, buttons: up)
+        XCTAssertTrue(changes(sampler.sample(time: 1.008, x: 0.5, y: 0.5, buttons: up)).isEmpty)
+        XCTAssertEqual(changes(sampler.sample(time: 1.016, x: 0.5, y: 0.5, buttons: leftDown)).map(\.down), [true])
+    }
+
+    func testARecoveredTapAfterARestFollowsTheHoldSample() {
+        var sampler = PointerSampler()
+        _ = sampler.sample(time: 0, x: 0.2, y: 0.5, buttons: up, pressCounts: [40, 7])
+        _ = sampler.sample(time: 5, x: 0.2, y: 0.5, buttons: up, pressCounts: [40, 7])
+        // A slow poll after a rest: the tap happened well before it.
+        let events = sampler.sample(time: 5.1, x: 0.2, y: 0.5, buttons: up, pressCounts: [41, 7]) { _ in 0.09 }
+        guard case let .move(holdTime, holdX, _)? = events.first else { return XCTFail("no hold sample first: \(events)") }
+        XCTAssertEqual(holdX, 0.2)
+        let taps = changes(events)
+        XCTAssertEqual(taps.map(\.down), [true, false])
+        XCTAssertLessThan(holdTime, taps[0].time, "the resting position is recorded before the tap")
+        XCTAssertEqual(taps[0].time, 5.01, accuracy: 1e-9)
+    }
+
+    func testTransitionsBetweenTwoPolls() {
+        XCTAssertEqual(PointerSampler.transitions(wasDown: false, isDown: false, presses: 0), [])
+        XCTAssertEqual(PointerSampler.transitions(wasDown: false, isDown: false, presses: 1), [true, false])
+        XCTAssertEqual(PointerSampler.transitions(wasDown: false, isDown: true, presses: 1), [true])
+        XCTAssertEqual(PointerSampler.transitions(wasDown: false, isDown: true, presses: 2), [true, false, true])
+        XCTAssertEqual(PointerSampler.transitions(wasDown: true, isDown: false, presses: 0), [false])
+        XCTAssertEqual(PointerSampler.transitions(wasDown: true, isDown: false, presses: 1), [false, true, false])
+        XCTAssertEqual(PointerSampler.transitions(wasDown: true, isDown: true, presses: 0), [])
+        XCTAssertEqual(PointerSampler.transitions(wasDown: true, isDown: true, presses: 1), [false, true])
+    }
+
+    func testAnImplausiblePressTimeStaysBetweenThePolls() {
+        for latest in [-100.0, 0.5, 2, .nan] {
+            let times = PointerSampler.times(for: [true, false], after: 1, until: 1.008, latestPress: latest)
+            XCTAssertEqual(times.count, 2)
+            XCTAssertTrue(times.allSatisfy { $0 > 1 && $0 <= 1.008 }, "\(latest): \(times)")
+            assertIncreasing(times)
+        }
     }
 }
 

@@ -251,6 +251,7 @@
 "Enter any SF Symbol name (e.g. camera.fill) or pick a preset. Browse names in Apple's SF Symbols app. Invalid names fall back to the default icon." = "Herhangi bir SF Symbol adı girin (örn. camera.fill) veya bir hazır ayar seçin. Adlara Apple'ın SF Symbols uygulamasından göz atın. Geçersiz adlar varsayılan simgeye döner.";
 "Check for updates automatically" = "Güncellemeleri otomatik denetle";
 "Check for beta updates" = "Beta güncellemelerini denetle";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Bu kopya kaynak koddan derlendiği için kendini güncellemez. Güncellemek için en son kodu indirip yeniden derleyin.";
 "Thumbnail" = "Küçük Resim";
 "  Dismiss after:" = "  Kapatma süresi:";
 "seconds before auto-dismiss (0 = never)" = "saniye sonra otomatik kapat (0 = asla)";
@@ -929,3 +930,27 @@
 "Return to stack when editor closes" = "Düzenleyici kapanınca yığına geri dön";
 "  Click on preview:" = "  Önizlemeye tıklama:";
 "  When opened in Editor:" = "  Düzenleyicide açıldığında:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "“Yalnızca Kısayollar” ile kaydedildi: yazılan metin saklanmadı. Yazılanları göstermek için kayıttan önce “Tüm Tuş Vuruşları” seçeneğini seçin.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Ekran Kaydı'nı etkinleştirin, ardından macshot'u kapatıp yeniden açın";
+"Allow macshot in Login Items so it opens at login." = "Oturum açılışında açılması için macshot'u Giriş Öğeleri'nde etkinleştirin.";
+"Open Login Items" = "Giriş Öğeleri'ni aç";
+"Launch at login failed: %@" = "Oturum açılışında başlatma başarısız: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot Giriş Öğeleri'nde yok, bu yüzden oturum açılışında açılmayacak.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS bu kısayolu reddetti. ⌘ veya ⌃ içeren bir kısayol seçin.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS, %@ kısayolunu reddetti. Ayarlar › Kısayollar bölümünden ⌘ veya ⌃ içeren bir kısayol seçin.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Diğer uygulamaların ve onay verdiğiniz web sayfalarının bu bağlantılarla yakalama ve kayıt başlatmasını sağlar. Kullanmıyorsanız kapalı bırakın.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot:// bağlantıları kapalı olduğundan bu bağlantı yok sayıldı. Kullanmak için Ayarlar › Genel bölümünden açın.";
+"Open a video file in the video editor" = "Video düzenleyicide bir video dosyası aç";
+"macOS refused this shortcut. Choose a different one." = "macOS bu kısayolu reddetti. Başka bir kısayol seçin.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS, %@ kısayolunu reddetti. Ayarlar › Kısayollar bölümünden başka bir kısayol seçin.";
+/* studio-export-and-motion */
+"On-screen size" = "Ekrandaki boyut";
+"Not copied: the clipboard changed during the export." = "Kopyalanmadı: dışa aktarma sırasında pano değişti.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Kayıt bir sorunla tamamlandı: %@";
+"Recovered an unfinished recording from %@." = "%@ tarihli tamamlanmamış bir kayıt kurtarıldı.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Kurtarılan tamamlanmamış kayıtlar: %d. En yenisi %@ tarihli.";

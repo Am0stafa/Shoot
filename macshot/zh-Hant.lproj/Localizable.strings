@@ -271,6 +271,7 @@
 "Move down" = "下移";
 "Check for updates automatically" = "自動檢查更新";
 "Check for beta updates" = "檢查測試版更新";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "此副本是從原始碼建置的，因此不會自動更新。若要更新，請拉取最新程式碼並重新建置。";
 "Thumbnail" = "縮圖";
 "  Dismiss after:" = "  自動關閉：";
 "seconds before auto-dismiss (0 = never)" = "秒後自動關閉（0 = 永不）";
@@ -927,3 +928,27 @@
 "Return to stack when editor closes" = "關閉編輯器後返回堆疊";
 "  Click on preview:" = "  按一下預覽:";
 "  When opened in Editor:" = "  在編輯器中開啟時:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "以「僅快捷鍵」模式錄製：未儲存輸入的文字。若要顯示輸入內容，請在錄製前選擇「所有按鍵」。";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "啟用螢幕錄製，然後結束並重新開啟 macshot";
+"Allow macshot in Login Items so it opens at login." = "請在「登入項目」中允許 macshot，讓它在登入時開啟。";
+"Open Login Items" = "開啟登入項目";
+"Launch at login failed: %@" = "登入時啟動失敗：%@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot 不在「登入項目」中，因此不會在登入時開啟。";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS 拒絕了此快捷鍵。請選擇包含 ⌘ 或 ⌃ 的快捷鍵。";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS 拒絕了「%@」的快捷鍵。請在「設定 › 快捷鍵」中選擇包含 ⌘ 或 ⌃ 的快捷鍵。";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "允許其他應用程式以及你允許的網頁透過這些連結開始擷取與錄製。如果不使用，請保持關閉。";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot:// 連結已關閉，因此已忽略此連結。如需使用，請在「設定 › 一般」中開啟。";
+"Open a video file in the video editor" = "在影片編輯器中開啟影片檔案";
+"macOS refused this shortcut. Choose a different one." = "macOS 拒絕了此快捷鍵。請選擇其他快捷鍵。";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS 拒絕了「%@」的快捷鍵。請在「設定 › 快捷鍵」中選擇其他快捷鍵。";
+/* studio-export-and-motion */
+"On-screen size" = "螢幕顯示尺寸";
+"Not copied: the clipboard changed during the export." = "未拷貝：輸出期間剪貼簿已變更。";
+/* recording-durability */
+"Recording finished with a problem: %@" = "錄製已完成，但發生問題：%@";
+"Recovered an unfinished recording from %@." = "已復原一段未完成的錄製（%@）。";
+"Recovered %d unfinished recordings. The newest is from %@." = "已復原 %d 段未完成的錄製。最新的一段來自 %@。";

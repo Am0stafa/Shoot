@@ -83,12 +83,16 @@ sources=(
   macshot/Services/FilenameSanitizer.swift
   macshot/Services/KeyboardShortcutMatcher.swift
   macshot/Services/MediaExportCoordinator.swift
+  macshot/Services/PresetColorPalette.swift
   macshot/Services/VideoSourceSnapshot.swift
+  macshot/Services/ScreenFallback.swift
+  macshot/Services/UIFonts.swift
   macshot/UI/Editor/Video/VideoEditorChrome.swift
   macshot/UI/Editor/Video/VideoEditorDocument.swift
   macshot/UI/Editor/Video/VideoEditorExporter.swift
   macshot/UI/Editor/Video/VideoEditorPlayback.swift
   macshot/UI/Editor/Video/VideoEditorStyle.swift
+  macshot/UI/Editor/Video/VideoExportReporting.swift
   macshot/UI/Editor/Video/VideoInspectorView.swift
   macshot/UI/Editor/Video/VideoRenderPlanner.swift
   macshot/UI/Editor/Video/VideoStageView.swift
@@ -96,10 +100,12 @@ sources=(
   macshot/UI/Editor/VideoEditorWindowController.swift
   macshot/UI/Editor/VideoEditorWindowController+Export.swift
   macshot/UI/Popover/ColorPickerView.swift
+  macshot/UI/Popover/ForeignTextEditing.swift
   macshot/UI/Popover/PopoverHelper.swift
   macshot/UI/Tools/ScopedUndoTextView.swift
   macshot/UI/Windows/MediaExportProgressController.swift
   macshot/UI/Windows/AudioMergeController.swift
+  macshot/UI/Windows/UploadToastController.swift
 )
 swiftc -O -swift-version 5 -default-isolation MainActor "${probe_conditions[@]}" -parse-as-library   "${sources[@]}" scripts/probe-video-editor.swift   -o "$probe_bundle/Contents/MacOS/SourceEditorProbe" > "$probe_directory/build.log" 2>&1 || {
     cat "$probe_directory/build.log" >&2

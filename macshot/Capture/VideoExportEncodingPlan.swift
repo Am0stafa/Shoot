@@ -70,14 +70,14 @@ struct VideoExportEncodingPlan: Sendable {
         return settings
     }
 
-    /// A source-informed approximation including every encoded audio track.
+    /// A source-informed approximation including the export's one audio track
+    /// (`audioBitrate` 0 without audio; several sources are mixed into one).
     /// Sparse/unknown/different-codec sources use a pixel-based encoder budget,
     /// which can exceed actual output by orders of magnitude. Do not present
     /// that fallback budget as a file-size prediction.
-    func estimatedBytes(duration: Double, audioTrackCount: Int, audioBitrate: Int) -> Int64? {
-        guard supportsSizeEstimate, duration.isFinite, duration > 0,
-              audioTrackCount >= 0, audioBitrate >= 0 else { return nil }
-        let rate = Double(videoBitrate) + Double(audioTrackCount) * Double(audioBitrate)
+    func estimatedBytes(duration: Double, audioBitrate: Int) -> Int64? {
+        guard supportsSizeEstimate, duration.isFinite, duration > 0, audioBitrate >= 0 else { return nil }
+        let rate = Double(videoBitrate) + Double(audioBitrate)
         let bytes = rate * duration / 8 * 1.03 + 16_384
         guard bytes.isFinite, bytes > 0, bytes < Double(Int64.max) else { return nil }
         return Int64(bytes.rounded(.up))

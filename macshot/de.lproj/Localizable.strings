@@ -252,6 +252,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Kurzbefehle funktionieren weiterhin. Um das Symbol wieder anzuzeigen, starten Sie macshot neu.";
 "Check for updates automatically" = "Automatisch nach Updates suchen";
 "Check for beta updates" = "Nach Beta-Updates suchen";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Diese Kopie wurde aus dem Quellcode kompiliert und aktualisiert sich daher nicht selbst. Rufen Sie zum Aktualisieren den neuesten Code ab und kompilieren Sie erneut.";
 "Thumbnail" = "Vorschaubild";
 "  Dismiss after:" = "  Ausblenden nach:";
 "seconds before auto-dismiss (0 = never)" = "Sekunden bis zum automatischen Ausblenden (0 = nie)";
@@ -927,3 +928,27 @@
 "Return to stack when editor closes" = "Nach Schließen des Editors zurück in den Stapel";
 "  Click on preview:" = "  Klick auf Vorschau:";
 "  When opened in Editor:" = "  Beim Öffnen im Editor:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Mit „Nur Kurzbefehle“ aufgenommen: Getippter Text wurde nicht gespeichert. Um Eingaben anzuzeigen, wählen Sie vor der Aufnahme „Alle Tastenanschläge“.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Aktivieren Sie die Bildschirmaufnahme und starten Sie macshot dann neu";
+"Allow macshot in Login Items so it opens at login." = "Erlauben Sie macshot unter „Anmeldeobjekte“, damit es bei der Anmeldung startet.";
+"Open Login Items" = "Anmeldeobjekte öffnen";
+"Launch at login failed: %@" = "Start bei Anmeldung fehlgeschlagen: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot ist nicht unter „Anmeldeobjekte“ eingetragen und startet deshalb nicht bei der Anmeldung.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS hat diesen Kurzbefehl abgelehnt. Wähle einen mit ⌘ oder ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS hat den Kurzbefehl für %@ abgelehnt. Wähle unter Einstellungen › Kurzbefehle einen mit ⌘ oder ⌃.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Erlaubt anderen Apps und Webseiten, die du zulässt, über diese Links Aufnahmen und Aufzeichnungen zu starten. Lass es aus, wenn du sie nicht nutzt.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot://-Links sind ausgeschaltet, deshalb wurde dieser ignoriert. Schalte sie unter Einstellungen › Allgemein ein, um sie zu nutzen.";
+"Open a video file in the video editor" = "Eine Videodatei im Video-Editor öffnen";
+"macOS refused this shortcut. Choose a different one." = "macOS hat diesen Kurzbefehl abgelehnt. Wähle einen anderen.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS hat den Kurzbefehl für %@ abgelehnt. Wähle unter Einstellungen › Kurzbefehle einen anderen.";
+/* studio-export-and-motion */
+"On-screen size" = "Größe auf dem Bildschirm";
+"Not copied: the clipboard changed during the export." = "Nicht kopiert: Die Zwischenablage hat sich während des Exports geändert.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Aufzeichnung mit einem Problem beendet: %@";
+"Recovered an unfinished recording from %@." = "Eine unvollständige Aufnahme vom %@ wurde wiederhergestellt.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Unvollständige Aufnahmen wiederhergestellt: %d. Die neueste ist vom %@.";

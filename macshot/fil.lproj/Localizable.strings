@@ -268,6 +268,7 @@
 "Move down" = "Ilipat pababa";
 "Check for updates automatically" = "Awtomatikong tingnan ang mga update";
 "Check for beta updates" = "Tingnan ang mga beta update";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Na-build ang kopyang ito mula sa source code, kaya hindi ito kusang nag-a-update. Para mag-update, kunin ang pinakabagong code at i-build itong muli.";
 "Thumbnail" = "Thumbnail";
 "  Dismiss after:" = "  I-dismiss pagkatapos ng:";
 "seconds before auto-dismiss (0 = never)" = "segundo bago mag-auto-dismiss (0 = hindi kailanman)";
@@ -927,3 +928,27 @@
 "Return to stack when editor closes" = "Ibalik sa stack kapag isinara ang editor";
 "  Click on preview:" = "  Pag-click sa preview:";
 "  When opened in Editor:" = "  Kapag binuksan sa Editor:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Na-record gamit ang “Mga Shortcut Lamang”: hindi na-save ang na-type na teksto. Para ipakita ang pagta-type, piliin ang “Lahat ng Keystroke” bago mag-record.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "I-enable ang Screen Recording, pagkatapos ay isara at buksan muli ang macshot";
+"Allow macshot in Login Items so it opens at login." = "Payagan ang macshot sa Login Items para bumukas ito kapag nag-login.";
+"Open Login Items" = "Buksan ang Login Items";
+"Launch at login failed: %@" = "Nabigo ang pagbukas kapag nag-login: %@";
+"macshot isn't in Login Items, so it won't open at login." = "Wala ang macshot sa Login Items, kaya hindi ito bubukas kapag nag-login.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "Tinanggihan ng macOS ang shortcut na ito. Pumili ng shortcut na may ⌘ o ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "Tinanggihan ng macOS ang shortcut para sa %@. Pumili ng shortcut na may ⌘ o ⌃ sa Settings › Mga Shortcut.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Pinapayagan ang ibang app, at ang mga web page na papayagan mo, na magsimula ng mga capture at recording gamit ang mga link na ito. Iwanan itong naka-off maliban kung ginagamit mo ang mga ito.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Naka-off ang mga macshot:// link, kaya hindi pinansin ang link na ito. I-on ang mga ito sa Settings › Pangkalahatan para magamit.";
+"Open a video file in the video editor" = "Magbukas ng video file sa video editor";
+"macOS refused this shortcut. Choose a different one." = "Tinanggihan ng macOS ang shortcut na ito. Pumili ng ibang shortcut.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "Tinanggihan ng macOS ang shortcut para sa %@. Pumili ng ibang shortcut sa Settings › Mga Shortcut.";
+/* studio-export-and-motion */
+"On-screen size" = "Laki sa screen";
+"Not copied: the clipboard changed during the export." = "Hindi nakopya: nagbago ang clipboard habang nag-e-export.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Natapos ang pag-record nang may problema: %@";
+"Recovered an unfinished recording from %@." = "Na-recover ang isang hindi natapos na recording mula %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Mga na-recover na hindi natapos na recording: %d. Ang pinakabago ay mula %@.";

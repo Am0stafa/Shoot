@@ -248,6 +248,7 @@
 "Move down" = "아래로 이동";
 "Check for updates automatically" = "자동으로 업데이트 확인";
 "Check for beta updates" = "베타 업데이트 확인";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "이 사본은 소스 코드로 빌드되어 자동으로 업데이트되지 않습니다. 업데이트하려면 최신 코드를 받아 다시 빌드하세요.";
 "Thumbnail" = "썸네일";
 "  Dismiss after:" = "  자동 닫기:";
 "seconds before auto-dismiss (0 = never)" = "초 후 자동 닫기 (0 = 사용 안 함)";
@@ -927,3 +928,27 @@
 "Return to stack when editor closes" = "편집기를 닫으면 스택으로 복귀";
 "  Click on preview:" = "  미리보기 클릭 시:";
 "  When opened in Editor:" = "  편집기에서 열 때:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "'단축키만'으로 녹화되어 입력한 텍스트는 저장되지 않았습니다. 입력 내용을 표시하려면 녹화 전에 '모든 키 입력'을 선택하세요.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "화면 기록을 활성화한 다음 macshot을 종료하고 다시 여세요";
+"Allow macshot in Login Items so it opens at login." = "로그인 시 열리도록 로그인 항목에서 macshot을 허용하세요.";
+"Open Login Items" = "로그인 항목 열기";
+"Launch at login failed: %@" = "로그인 시 실행 실패: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot이 로그인 항목에 없어서 로그인 시 열리지 않습니다.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS에서 이 단축키를 거부했습니다. ⌘ 또는 ⌃가 포함된 단축키를 선택하세요.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS에서 %@ 단축키를 거부했습니다. 설정 › 단축키에서 ⌘ 또는 ⌃가 포함된 단축키를 선택하세요.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "다른 앱과 사용자가 허용한 웹 페이지가 이 링크로 캡처와 녹화를 시작할 수 있습니다. 사용하지 않는다면 꺼 두세요.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot:// 링크가 꺼져 있어 이 링크는 무시되었습니다. 사용하려면 설정 › 일반에서 켜세요.";
+"Open a video file in the video editor" = "비디오 편집기에서 비디오 파일 열기";
+"macOS refused this shortcut. Choose a different one." = "macOS에서 이 단축키를 거부했습니다. 다른 단축키를 선택하세요.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS에서 %@ 단축키를 거부했습니다. 설정 › 단축키에서 다른 단축키를 선택하세요.";
+/* studio-export-and-motion */
+"On-screen size" = "화면상 크기";
+"Not copied: the clipboard changed during the export." = "복사하지 않음: 내보내는 동안 클립보드가 변경되었습니다.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "녹화가 완료되었지만 문제가 있습니다: %@";
+"Recovered an unfinished recording from %@." = "%@의 완료되지 않은 녹화를 복구했습니다.";
+"Recovered %d unfinished recordings. The newest is from %@." = "완료되지 않은 녹화를 복구했습니다: %d개. 가장 최근 녹화는 %@의 것입니다.";

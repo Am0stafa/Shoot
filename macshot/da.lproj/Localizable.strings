@@ -258,6 +258,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Genvejstaster virker stadig. For at vise ikonet igen skal du genstarte macshot.";
 "Check for updates automatically" = "S\U00F8g efter opdateringer automatisk";
 "Check for beta updates" = "S\U00F8g efter betaopdateringer";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Denne kopi er bygget fra kildekoden, så den opdaterer ikke sig selv. Hent den nyeste kode, og byg igen for at opdatere.";
 "Thumbnail" = "Miniature";
 "  Dismiss after:" = "  Luk efter:";
 "seconds before auto-dismiss (0 = never)" = "sekunder f\U00F8r automatisk lukning (0 = aldrig)";
@@ -923,3 +924,27 @@
 "Return to stack when editor closes" = "Tilbage i stakken når editoren lukkes";
 "  Click on preview:" = "  Klik på forhåndsvisning:";
 "  When opened in Editor:" = "  Når den åbnes i editoren:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Optaget med »Kun genveje«: indtastet tekst blev ikke gemt. Vælg »Alle tastetryk« før optagelse for at vise indtastning.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Aktivér skærminspilning, og genåbn derefter macshot";
+"Allow macshot in Login Items so it opens at login." = "Tillad macshot under Login-emner, så det åbner ved login.";
+"Open Login Items" = "Åbn Login-emner";
+"Launch at login failed: %@" = "Start ved login mislykkedes: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot er ikke under Login-emner, så det åbner ikke ved login.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS afviste denne genvej. Vælg en med ⌘ eller ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS afviste genvejen til %@. Vælg en med ⌘ eller ⌃ under Indstillinger › Genveje.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Lader andre apps og websider, du giver lov, tage skærmbilleder og starte optagelser med disse links. Lad det være slået fra, medmindre du bruger dem.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot://-links er slået fra, så dette blev ignoreret. Slå dem til under Indstillinger › Generelt for at bruge dem.";
+"Open a video file in the video editor" = "Åbn en videofil i videoredigeringen";
+"macOS refused this shortcut. Choose a different one." = "macOS afviste denne genvej. Vælg en anden.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS afviste genvejen til %@. Vælg en anden under Indstillinger › Genveje.";
+/* studio-export-and-motion */
+"On-screen size" = "Størrelse på skærmen";
+"Not copied: the clipboard changed during the export." = "Ikke kopieret: udklipsholderen blev ændret under eksporten.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Optagelsen blev afsluttet med et problem: %@";
+"Recovered an unfinished recording from %@." = "En ufærdig optagelse fra %@ blev gendannet.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Ufærdige optagelser gendannet: %d. Den nyeste er fra %@.";

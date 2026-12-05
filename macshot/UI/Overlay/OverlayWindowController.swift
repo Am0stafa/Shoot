@@ -279,11 +279,26 @@ class OverlayWindowController {
         return state != .idle
     }
 
+    /// Whether this display's overlay is on screen, i.e. its capture landed.
+    var isPresented: Bool { overlayWindow?.isVisible ?? false }
+
     func makeKey() {
         overlayWindow?.ignoresMouseEvents = false
         overlayWindow?.makeKeyAndOrderFront(nil)
         if let view = overlayView {
             overlayWindow?.makeFirstResponder(view)
+        }
+    }
+
+    /// Takes the keyboard back after another app was activated under the
+    /// overlay. Unlike `makeKey()`, keeps whatever inside the overlay had the
+    /// keys, such as a text annotation being typed.
+    func reclaimKeyboard() {
+        guard let window = overlayWindow else { return }
+        window.ignoresMouseEvents = false
+        window.makeKeyAndOrderFront(nil)
+        if let view = overlayView {
+            OverlayKeyboardFocus.restoreFirstResponder(in: window, overlayView: view)
         }
     }
 

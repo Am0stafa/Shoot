@@ -251,6 +251,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Scurtăturile funcționează în continuare. Pentru a afișa din nou pictograma, repornește macshot.";
 "Check for updates automatically" = "Verifică actualizările automat";
 "Check for beta updates" = "Verifică actualizările beta";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Această copie a fost compilată din codul sursă, așa că nu se actualizează singură. Pentru actualizare, descarcă cel mai recent cod și compilează din nou.";
 "Thumbnail" = "Miniatură";
 "  Dismiss after:" = "  Închide după:";
 "seconds before auto-dismiss (0 = never)" = "secunde înainte de închidere automată (0 = niciodată)";
@@ -927,3 +928,27 @@
 "Return to stack when editor closes" = "Revino în stivă la închiderea editorului";
 "  Click on preview:" = "  Clic pe previzualizare:";
 "  When opened in Editor:" = "  La deschiderea în editor:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Înregistrat cu „Doar scurtături”: textul tastat nu a fost salvat. Pentru a afișa tastarea, alege „Toate apăsările de taste” înainte de înregistrare.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Activează Înregistrarea ecranului, apoi redeschide macshot";
+"Allow macshot in Login Items so it opens at login." = "Permite macshot în Elemente de autentificare ca să pornească la autentificare.";
+"Open Login Items" = "Deschide Elemente de autentificare";
+"Launch at login failed: %@" = "Pornirea la autentificare a eșuat: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot nu este în Elemente de autentificare, deci nu va porni la autentificare.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS a refuzat această scurtătură. Alege una cu ⌘ sau ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS a refuzat scurtătura pentru %@. Alege una cu ⌘ sau ⌃ în Setări › Scurtături.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Permite altor aplicații și paginilor web pe care le permiți să pornească capturi și înregistrări cu aceste linkuri. Lasă opțiunea dezactivată dacă nu le folosești.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Linkurile macshot:// sunt dezactivate, așa că acesta a fost ignorat. Activează-le în Setări › General pentru a le folosi.";
+"Open a video file in the video editor" = "Deschide un fișier video în editorul video";
+"macOS refused this shortcut. Choose a different one." = "macOS a refuzat această scurtătură. Alege alta.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS a refuzat scurtătura pentru %@. Alege alta în Setări › Scurtături.";
+/* studio-export-and-motion */
+"On-screen size" = "Dimensiune pe ecran";
+"Not copied: the clipboard changed during the export." = "Necopiat: clipboardul s-a schimbat în timpul exportului.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Înregistrarea s-a încheiat cu o problemă: %@";
+"Recovered an unfinished recording from %@." = "A fost recuperată o înregistrare neterminată din %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Înregistrări neterminate recuperate: %d. Cea mai recentă este din %@.";

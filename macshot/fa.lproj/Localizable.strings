@@ -251,6 +251,7 @@
 "Enter any SF Symbol name (e.g. camera.fill) or pick a preset. Browse names in Apple's SF Symbols app. Invalid names fall back to the default icon." = "هر نام SF Symbol دلخواه (مثلاً camera.fill) را وارد کنید یا یک پیش‌تنظیم انتخاب کنید. نام‌ها را در برنامه SF Symbols اپل مرور کنید. نام‌های نامعتبر به آیکون پیش‌فرض بازمی‌گردند.";
 "Check for updates automatically" = "بررسی خودکار به‌روزرسانی‌ها";
 "Check for beta updates" = "بررسی به‌روزرسانی‌های بتا";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "این نسخه از کد منبع ساخته شده است، بنابراین خودش به‌روزرسانی نمی‌شود. برای به‌روزرسانی، آخرین کد را دریافت کنید و دوباره بسازید.";
 "Thumbnail" = "تصویر بندانگشتی";
 "  Dismiss after:" = "  بستن بعد از:";
 "seconds before auto-dismiss (0 = never)" = "ثانیه قبل از بستن خودکار (0 = هرگز)";
@@ -929,3 +930,27 @@
 "Return to stack when editor closes" = "بازگشت به پشته پس از بستن ویرایشگر";
 "  Click on preview:" = "  کلیک روی پیش‌نمایش:";
 "  When opened in Editor:" = "  هنگام باز شدن در ویرایشگر:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "با «فقط میانبرها» ضبط شد: متن تایپ‌شده ذخیره نشد. برای نمایش تایپ، پیش از ضبط «همه کلیدها» را انتخاب کنید.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "ضبط صفحه را فعال کنید، سپس macshot را ببندید و دوباره باز کنید";
+"Allow macshot in Login Items so it opens at login." = "به macshot در موارد ورود اجازه دهید تا هنگام ورود باز شود.";
+"Open Login Items" = "باز کردن موارد ورود";
+"Launch at login failed: %@" = "اجرا هنگام ورود ناموفق بود: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot در موارد ورود نیست، بنابراین هنگام ورود باز نمی‌شود.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS این میانبر را نپذیرفت. میانبری با ⌘ یا ⌃ انتخاب کنید.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS میانبر %@ را نپذیرفت. در تنظیمات › میانبرها میانبری با ⌘ یا ⌃ انتخاب کنید.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "برنامه‌های دیگر و صفحه‌های وبی که مجاز می‌کنید می‌توانند با این پیوندها ضبط تصویر و ضبط ویدیو را آغاز کنند. اگر از آن‌ها استفاده نمی‌کنید، این گزینه را خاموش بگذارید.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "پیوندهای macshot:// خاموش هستند، بنابراین این پیوند نادیده گرفته شد. برای استفاده، آن‌ها را در تنظیمات › عمومی روشن کنید.";
+"Open a video file in the video editor" = "باز کردن یک فایل ویدیویی در ویرایشگر ویدیو";
+"macOS refused this shortcut. Choose a different one." = "macOS این میانبر را نپذیرفت. میانبر دیگری انتخاب کنید.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS میانبر %@ را نپذیرفت. در تنظیمات › میانبرها میانبر دیگری انتخاب کنید.";
+/* studio-export-and-motion */
+"On-screen size" = "اندازه روی صفحه";
+"Not copied: the clipboard changed during the export." = "کپی نشد: کلیپ‌بورد در حین خروجی گرفتن تغییر کرد.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "ضبط ویدیو با یک مشکل به پایان رسید: %@";
+"Recovered an unfinished recording from %@." = "یک ضبط ناتمام از %@ بازیابی شد.";
+"Recovered %d unfinished recordings. The newest is from %@." = "ضبط‌های ناتمام بازیابی‌شده: %d. جدیدترین مربوط به %@ است.";

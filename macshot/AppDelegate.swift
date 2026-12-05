@@ -216,6 +216,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// Transient toast for failures that would otherwise be invisible — a save
     /// that couldn't be written, a recording that produced no file.
     private var errorToastController: UploadToastController?
+    /// Who gets that toast next: a failure at once, a notice once it's free.
+    private var failureToastQueue = FailureToastQueue()
     private var recordingEngine: RecordingEngine?
     private var terminatingAfterRecording = false
     private let terminationCoordinator = ApplicationTerminationCoordinator()
@@ -255,6 +257,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// `.userInitiated` creates a `PreventUserIdleSystemSleep` assertion and
     /// keeps Macs awake indefinitely.
     private var appNapAssertion: NSObjectProtocol?
+    /// Takes started before this are left by an earlier run of the app.
+    private let launchDate = Date()
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         // Prevent multiple instances — if already running, activate the existing one and quit
@@ -318,7 +322,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // something references ScreenshotHistory.shared.
         _ = ScreenshotHistory.shared
 
-        updaterController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+        // Only a Developer ID release may update itself: the feed ships the
+        // upstream release, which would replace a build made from source.
+        updaterController = SPUStandardUpdaterController(
+            startingUpdater: BuildOrigin.isDistributedRelease, updaterDelegate: self, userDriverDelegate: nil)
         // Disable silent update downloads — updates should only apply
         // via explicit user action ("Check for Updates..." / Install),
         // so an automatic update can't be mistaken for a silent crash.
@@ -334,6 +341,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             setMenuBarIconVisible(false)
         }
         registerHotkey()
+        reconcileLoginItem()
         // Load the capture sound ahead of the first capture, off the main thread.
         CaptureSound.shared.warmUp()
 
@@ -356,6 +364,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             self, selector: #selector(screenParametersDidChange),
             name: NSApplication.didChangeScreenParametersNotification, object: nil
         )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(otherAppDidActivate(_:)),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil
+        )
 
         // Pin from history panel
         NotificationCenter.default.addObserver(
@@ -375,6 +387,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             }
         }
 
+        // Studio's result and upload toasts take turns with the others.
+        VideoExportToasts.visibilityDidChange = { [weak self] in self?.updateToastVisibility() }
+
+        // Offer any take that never reached the user: cut short by a crash,
+        // force quit or power loss, ended by Quit, or never finalized.
+        RecoveredRecordingsNotice.offer(createdBefore: launchDate, afterExitOf: otherPIDs)
+
         // Replay requests on the next run-loop turn so AppKit has completely
         // finished its launch lifecycle before an action presents UI or starts
         // a capture. Keep accepting requests into the queue until this runs so
@@ -388,13 +407,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
     }
 
-    private func showOnboarding() {
+    private func showOnboarding(returningUser: Bool? = nil) {
         // If already open, just bring it to front
         if let existing = onboardingController {
             existing.show()
             return
         }
-        let oc = PermissionOnboardingController(returningUser: hasUsedMacshotBefore || isReadyForScreenCapture)
+        let oc = PermissionOnboardingController(returningUser: returningUser ?? (hasUsedMacshotBefore || isReadyForScreenCapture))
         oc.onPermissionGranted = { [weak self] in
             guard let self = self else { return }
             self.onboardingController = nil
@@ -409,6 +428,59 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         onboardingController = oc
         oc.show()
+    }
+
+    /// A capture was refused because Screen Recording is not granted. Tear down
+    /// the half-started session and show the permission guide instead of leaving
+    /// macOS's blurred privacy image on screen.
+    ///
+    /// Captures wait for onboarding again: a grant that looked ready (revoked
+    /// since launch, or stale after a differently signed build) must not send
+    /// every later hotkey back to ScreenCaptureKit, which can raise the system
+    /// prompt each time. Someone whose grant used to work gets the returning
+    /// layout, with the `tccutil reset` fallback and a restart button.
+    private func abortCaptureForMissingScreenRecordingPermission() {
+        restoreLastAreaSession = nil
+        dismissOverlays(refocusPreviousApp: true)
+        let returningUser = hasUsedMacshotBefore || isReadyForScreenCapture
+        isReadyForScreenCapture = false
+        PermissionOnboardingController.noteCaptureRefused()
+        showOnboarding(returningUser: returningUser)
+    }
+
+    /// A ScreenCaptureKit capture worked, which proves Screen Recording is
+    /// granted: forget a refusal remembered earlier in this process. If
+    /// captures were still waiting for the grant (the preflight can lag
+    /// behind it, e4329e3, and after a refusal onboarding asks for a
+    /// relaunch), finish onboarding: it would otherwise keep asking, come
+    /// back after every capture and keep focus from returning to the
+    /// previous app.
+    private func screenCaptureKitProvedTheGrant() {
+        ScreenRecordingPermission.shared.clearDenial()
+        guard !isReadyForScreenCapture else { return }
+        PermissionOnboardingController.rememberGranted()
+        // This capture supersedes actions queued behind onboarding; replaying
+        // them later would surprise, as when onboarding is closed.
+        pendingScreenCaptureURLs.removeAll()
+        // Its callback marks capture ready, as a grant seen there does.
+        onboardingController?.finishBecauseCaptureWorked()
+        markScreenCaptureReady()
+    }
+
+    /// A reinstall signed differently from the copy that registered the login
+    /// item (the release and a build from source, an ad hoc and a locally
+    /// signed build) leaves this copy unregistered while Settings still says
+    /// "Launch at login", and macshot quietly stops starting at login.
+    /// Register it again, but never undo a removal the user made in System
+    /// Settings (`LoginItemPolicy`). An item waiting for approval is shown in
+    /// Settings.
+    private func reconcileLoginItem() {
+        guard #available(macOS 13.0, *) else { return }
+        do {
+            try LoginItemPolicy.reconcileAtLaunch()
+        } catch {
+            showFailureToast(LoginItemPolicy.failureMessage(error))
+        }
     }
 
     private func prewarmCapturePath() {
@@ -515,8 +587,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         // Only open settings if no windows are visible (e.g. pure menu-bar state).
         // If editor/video editor is already open, just bring the app to the front.
+        // A minimized window comes back instead, as a Dock click does in
+        // other apps: it is what keeps macshot in the Dock (DockPresence).
         if !flag {
-            openSettings()
+            if let minimized = NSApp.windows.first(where: { $0.isMiniaturized && $0.styleMask.contains(.titled) }) {
+                bringWindowForward(minimized)
+            } else {
+                openSettings()
+            }
         }
         return false
     }
@@ -559,6 +637,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     @objc private func activateWindowFromDockMenu(_ sender: NSMenuItem) {
         guard let window = sender.representedObject as? NSWindow else { return }
+        bringWindowForward(window)
+    }
+
+    private func bringWindowForward(_ window: NSWindow) {
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -629,17 +711,24 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites,
+        terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MP4WriterSession.parkedWritersHoldUpQuit
+                                           || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites,
             drain: { [weak self] in
                 if let self, let engine = self.recordingEngine {
                     self.terminatingAfterRecording = true
                     await withCheckedContinuation { continuation in
                         self.recordingTerminationWaiter = continuation
-                        engine.stopRecording()
+                        // Not delivered: the next launch offers the take.
+                        engine.stopRecordingForQuit()
                     }
                 }
                 await MediaExportCoordinator.shared.waitUntilIdle()
                 await ScreenshotHistory.shared.waitUntilIdle()
+                // A take whose finalization outlived its watchdog gets one more
+                // window (15 s from then) to complete before the process exits.
+                // After it the writer no longer counts as active work, so the
+                // retried Quit exits even if AVFoundation never completes it.
+                _ = await MP4WriterSession.waitForParkedWritersBeforeQuit()
             }, terminate: { sender.terminate(nil) })
     }
 
@@ -652,6 +741,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         overlayControllerPool.removeAll()
         HotkeyManager.shared.unregister()
+        // A login item removed in System Settings while this copy ran stays
+        // removed, even if the next copy is signed differently.
+        if #available(macOS 13.0, *) { LoginItemPolicy.reconcileBeforeQuit() }
         DistributedNotificationCenter.default().removeObserver(self)
         if macshotSignalLogFd >= 0 {
             close(macshotSignalLogFd)
@@ -685,7 +777,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         mainMenu.addItem(appMenuItem)
 
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About macshot", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let aboutItem = appMenu.addItem(withTitle: "About macshot", action: #selector(showAboutPanel), keyEquivalent: "")
+        aboutItem.target = self
+        appMenu.addItem(NSMenuItem.separator())
+        // ⌘, opens Settings from an editor window too, not only from the
+        // menu bar menu. Disabled under a capture overlay (validateMenuItem).
+        let settingsItem = appMenu.addItem(withTitle: L("Settings..."), action: #selector(openSettingsFromAppMenu), keyEquivalent: ",")
+        settingsItem.target = self
         appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(withTitle: "Quit macshot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
@@ -733,6 +831,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         editMenuItem.submenu = editMenu
 
         NSApp.mainMenu = mainMenu
+    }
+
+    /// The standard About panel. A build made from source shows the revision
+    /// it was built from after the build number, as Settings › About does.
+    @objc private func showAboutPanel() {
+        NSApp.orderFrontStandardAboutPanel(options: BuildOrigin.aboutPanelOptions(of: .main))
     }
 
     // MARK: - Status Bar
@@ -851,14 +955,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
         // Launch-at-login: sync the login item to the imported value.
         if #available(macOS 13.0, *) {
-            let enabled = UserDefaults.standard.bool(forKey: "launchAtLogin")
             do {
-                if enabled { try SMAppService.mainApp.register() }
-                else { try SMAppService.mainApp.unregister() }
+                try LoginItemPolicy.apply(wants: UserDefaults.standard.bool(forKey: "launchAtLogin"),
+                                          opensLoginItems: false)
             } catch {
-                #if DEBUG
-                print("reapplySettingsAfterImport: login item update failed: \(error)")
-                #endif
+                showFailureToast(LoginItemPolicy.failureMessage(error))
             }
         }
 
@@ -891,6 +992,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     private func rebuildStatusBarMenu() {
+        statusMenuRefusedHotkeys = HotkeyManager.shared.failedSlots
+        statusMenuChords = HotkeyManager.chordSnapshot
         let menu = NSMenu()
         menu.autoenablesItems = false
 
@@ -994,10 +1097,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         prefsItem.image = NSImage(systemSymbolName: "gear", accessibilityDescription: nil)
         menu.addItem(prefsItem)
 
-        let updateItem = NSMenuItem(title: L("Check for Updates..."), action: #selector(checkForUpdates), keyEquivalent: "")
-        updateItem.target = self
-        updateItem.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)
-        menu.addItem(updateItem)
+        // A build made from source never starts Sparkle (see BuildOrigin), so
+        // there is nothing to check.
+        if BuildOrigin.isDistributedRelease {
+            let updateItem = NSMenuItem(title: L("Check for Updates..."), action: #selector(checkForUpdates), keyEquivalent: "")
+            updateItem.target = self
+            updateItem.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)
+            menu.addItem(updateItem)
+        }
 
         menu.addItem(NSMenuItem.separator())
 
@@ -1042,7 +1149,43 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     // MARK: - Hotkey
 
+    /// Refused shortcuts already reported, so re-registering doesn't repeat it.
+    private var hotkeyFailureReporter = HotkeyFailureReporter()
+
+    /// The refused slots the status menu was last built with.
+    private var statusMenuRefusedHotkeys: Set<HotkeyManager.HotkeySlot> = []
+    /// The chords the status menu was last built with (`chordSnapshot`).
+    private var statusMenuChords: [[UInt32]] = []
+
+    /// A chord macOS refused never fires: keep it out of the status menu, mark
+    /// it in Settings if that's open, and say so once. HotkeyManager calls
+    /// this whenever registration takes effect, including when Settings
+    /// resumes the hotkeys after recording a shortcut, so a menu rebuilt while
+    /// they were suspended is brought up to date too.
+    private func hotkeysDidRegister() {
+        let hotkeys = HotkeyManager.shared
+        guard !hotkeys.isSuspended else { return }
+        // Registering can also change the chords: at launch the menu is built
+        // before `resolveDuplicateHotkeys` rewrites colliding defaults.
+        if hotkeys.failedSlots != statusMenuRefusedHotkeys || HotkeyManager.chordSnapshot != statusMenuChords,
+           statusItem != nil {
+            rebuildStatusBarMenu()
+        }
+        settingsController?.refreshHotkeyFields()
+        let refused = hotkeyFailureReporter.slotsToReport(failed: hotkeys.failedSlots)
+        if !refused.isEmpty {
+            showNoticeToast {
+                // Worded when it goes up: a shortcut fixed while it waited
+                // behind a failure toast is left out.
+                let stillRefused = refused.filter { HotkeyManager.shared.failedSlots.contains($0) }
+                return stillRefused.isEmpty ? nil : HotkeyManager.failureMessage(for: stillRefused)
+            }
+        }
+    }
+
     private func registerHotkey() {
+        // Also called after resume(), which Settings triggers without coming here.
+        HotkeyManager.shared.onDidRegister = { [weak self] in self?.hotkeysDidRegister() }
         // Stamp entry time at the very FIRST instruction of each callback so
         // any runloop wake-up cost before startCapture is attributed.
         let stamp: () -> Void = { [weak self] in
@@ -1139,6 +1282,29 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var backgroundWindowRestoreObserver: NSObjectProtocol?
     private var stashedWindowCloseObserver: NSObjectProtocol?
 
+    /// Toasts stay out of every screenshot and recording: hidden from the
+    /// start of a capture until macshot is neither showing its overlay,
+    /// counting down to a recording, nor recording. They also take turns at
+    /// the top of the screen, so nothing that loses nothing covers a failure
+    /// (`ToastVisibility`, `FailureToastQueue`). Call it whenever capturing
+    /// starts or ends, and whenever a toast comes or goes.
+    private func updateToastVisibility() {
+        let capturing = isCapturing || recordingScreen != nil || recordingEngine != nil
+        #if OFFLINE
+        let uploadToastUp = false
+        #else
+        let uploadToastUp = uploadToastController != nil
+        #endif
+        let visibility = ToastVisibility(capturing: capturing, failureToastUp: errorToastController != nil,
+                                         otherToastUp: uploadToastUp || VideoExportToasts.isShowing)
+        errorToastController?.setTemporarilyHidden(visibility.failureToastHidden)
+        #if !OFFLINE
+        uploadToastController?.setTemporarilyHidden(visibility.otherToastsHidden)
+        #endif
+        VideoExportToasts.setHidden(visibility.otherToastsHidden)
+        RecoveredRecordingsNotice.setHidden(visibility.recoveredNoticeHidden)
+    }
+
     /// True when floating thumbnails or pin windows are visible.
     var hasVisibleFloatingPanels: Bool {
         !thumbnailControllers.isEmpty || !pinControllers.isEmpty
@@ -1161,7 +1327,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             // the previous app regains focus, so we mustn't downgrade.
             let hasStashedWindows = !(self?.stashedBackgroundWindows.isEmpty ?? true)
             guard !hasVisibleWindows else { return }
-            if !hasStashedWindows {
+            // A minimized window, or any open editor, keeps the Dock icon
+            // too: scripts/build-local.sh asks before quitting a copy in the
+            // Dock, since quitting drops an editor's unsaved capture.
+            let openEditors = DetachedEditorWindowController.openEditorCount
+                + VideoEditorWindowController.openEditorCount
+            if !DockPresence.keepsDockIcon(titledWindows: DockPresence.titledWindows(NSApp.windows),
+                                           hasStashedWindows: hasStashedWindows, openEditors: openEditors) {
                 NSApp.setActivationPolicy(.accessory)
             }
             if let prev = appToActivate, !prev.isTerminated,
@@ -1301,8 +1473,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         guard prepareToStartCapture() else { return }
         pendingRestoreLastArea = true
         startCapture(fromMenu: fromMenu)
+        // startCapture bound the request to its capture, if one started.
+        pendingRestoreLastArea = false
     }
+    /// A Capture Last Area request on its way to `startCapture`.
     private var pendingRestoreLastArea: Bool = false
+    /// The capture a Capture Last Area request belongs to: its selection
+    /// waits for its display's capture (`applyPendingRestoredSelectionIfNeeded`)
+    /// and never carries into a later capture.
+    private var restoreLastAreaSession: UInt?
 
     @objc private func recordArea() {
         beginRecordArea(fromMenu: true)
@@ -1376,7 +1555,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// ScreenCaptureKit, which would raise the system prompt again (#493).
     /// The preflight can lag behind a grant the capture itself would accept,
     /// so once the user has been sent to Settings from onboarding, a capture
-    /// may try anyway; if it fails it lands on onboarding as before.
+    /// may try anyway. If ScreenCaptureKit refuses it, the capture ends on
+    /// onboarding (`abortCaptureForMissingScreenRecordingPermission`) and the
+    /// next one waits until the user goes back to Settings or relaunches.
     private func prepareToStartCapture() -> Bool {
         guard canStartCapture else { return false }
         if !isReadyForScreenCapture {
@@ -1405,6 +1586,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         isCapturing = true
         captureSessionID &+= 1
         let sessionID = captureSessionID
+        restoreLastAreaSession = pendingRestoreLastArea ? sessionID : nil
+        pendingRestoreLastArea = false
         trace?.mark("capture session created id=\(sessionID)")
         previousApp = NSWorkspace.shared.frontmostApplication
         trace?.mark("frontmost application captured")
@@ -1441,6 +1624,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         measureCaptureTiming("hide thumbnails before capture") {
             for tc in thumbnailControllers { tc.hideWindow() }
         }
+        updateToastVisibility()
 
         let delay = UserDefaults.standard.integer(forKey: "captureDelaySeconds")
         trace?.mark("capture delay read delay=\(delay)")
@@ -1455,8 +1639,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     private func showPreCaptureCountdown(seconds: Int) {
-        // No display to show a countdown on (all asleep, or headless).
-        guard let screen = NSScreen.preferred else { return }
+        // No display to show a countdown on (all asleep, or headless): the
+        // capture ends here, or `isCapturing` would refuse every later one.
+        guard let screen = NSScreen.preferred else {
+            cancelPreCaptureCountdown()
+            return
+        }
         let size = NSSize(width: 140, height: 140)
         let origin = NSPoint(
             x: screen.frame.midX - size.width / 2,
@@ -1520,7 +1708,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         delayCountdownWindow?.orderOut(nil)
         delayCountdownWindow = nil
         removeDelayEscMonitors()
-        isCapturing = false
         pendingRecordMode = false
         pendingFullScreen = false
         pendingFullScreenRecord = false
@@ -1530,7 +1717,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         pendingTranslateOverlayLang = nil
         pendingQuickCaptureMode = false
         pendingScrollCaptureMode = false
-        pendingRestoreLastArea = false
+        restoreLastAreaSession = nil
+        // Ends the capture like any other: startCapture took the editor
+        // windows and thumbnails off screen and made macshot active before
+        // the countdown, and nothing else brings them back.
+        dismissOverlays()
     }
 
     private func performCapture(fromMenu: Bool) {
@@ -1606,10 +1797,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         Task { [weak self] in
             trace?.mark("background screenshot begin")
             var captures: [ScreenCapture]? = nil
+            var permissionDenied = false
             if #available(macOS 14.0, *) {
                 // Install each display's overlay as soon as its own capture
                 // lands, cursor display first, instead of waiting for all of them.
-                captures = await ScreenCaptureManager.captureAllScreensImmediatelySCK(
+                let batch = await ScreenCaptureManager.captureAllScreensImmediatelySCK(
                     priorityScreen: mouseScreen,
                     timing: { label in trace?.mark(label) },
                     onCapture: { capture in
@@ -1632,6 +1824,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                         // on the display the user is working on.
                         if !isFirst { self.refocusOverlay(among: controllers, installed: progressive.installed) }
                     })
+                captures = batch?.captures
+                permissionDenied = batch?.permissionDenied ?? false
+                if !permissionDenied, progressive.shownAny || !(batch?.captures.isEmpty ?? true) {
+                    await MainActor.run { self?.screenCaptureKitProvedTheGrant() }
+                }
+            }
+            // Without Screen Recording, the window-list fallback returns macOS's
+            // privacy-blurred desktop. Never present that as a screenshot: ask for
+            // the permission instead.
+            if permissionDenied {
+                trace?.mark("background screenshot end — screen recording denied")
+                await MainActor.run {
+                    guard let self = self, self.isCapturing,
+                          self.captureSessionID == sessionID else { return }
+                    self.abortCaptureForMissingScreenRecordingPermission()
+                }
+                return
             }
             let remaining = controllers.filter { !progressive.installed.contains(ObjectIdentifier($0)) }
             if let captures, progressive.shownAny, remaining.isEmpty {
@@ -1709,9 +1918,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             captureTimingTrace?.mark("no captures returned — bailing out")
             // This accepted capture is ending without a selection, so nothing
             // consumes the remaining pending flags. Clear them here so they don't
-            // strand into the next capture (e.g. pendingRestoreLastArea, which
+            // strand into the next capture (e.g. a Capture Last Area request, which
             // performCapture doesn't clear). See issue #276.
-            pendingRestoreLastArea = false
+            restoreLastAreaSession = nil
             dismissOverlays(refocusPreviousApp: true)
             showOnboarding()
             return
@@ -1743,6 +1952,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             }
         }
 
+        // Every install, not just the first: Capture Last Area's display may
+        // be captured after the one under the pointer.
+        applyPendingRestoredSelectionIfNeeded()
         guard markInteractive else { return }
         captureTimingTrace?.mark("overlays installed and shown — INTERACTIVE")
         // Beacon: schedule periodic main-runloop marks so we can see if the
@@ -1753,7 +1965,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             os_log("=== TRACE @ INTERACTIVE ===\n%{public}@", log: timingLog, type: .info, report)
             startRunloopBeacon()
         }
-        applyPendingRestoredSelectionIfNeeded()
     }
 
     private var runloopBeaconTimer: Timer?
@@ -1777,28 +1988,37 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         runloopBeaconTimer = nil
     }
 
+    /// Capture Last Area's selection goes on its display once that display
+    /// shows its capture, which may come after the first one installed.
     private func applyPendingRestoredSelectionIfNeeded() {
-        guard pendingRestoreLastArea else { return }
-        pendingRestoreLastArea = false
-        restoreLastSelection(controllers: overlayControllers)
+        guard let session = restoreLastAreaSession, session == captureSessionID else { return }
+        if restoreLastSelection(controllers: overlayControllers) != .wait {
+            restoreLastAreaSession = nil
+        }
     }
 
-    /// Apply the stored last selection rect to the matching overlay controller.
-    private func restoreLastSelection(controllers: [OverlayWindowController]) {
+    /// Apply the stored last selection rect to the matching overlay
+    /// controller, once it shows its capture (`LastSelectionRestore`).
+    @discardableResult
+    private func restoreLastSelection(controllers: [OverlayWindowController]) -> LastSelectionRestore {
         guard let rectStr = UserDefaults.standard.string(forKey: "lastSelectionRect"),
-              let screenStr = UserDefaults.standard.string(forKey: "lastSelectionScreenFrame") else { return }
+              let screenStr = UserDefaults.standard.string(forKey: "lastSelectionScreenFrame") else { return .drop }
         let savedRect = NSRectFromString(rectStr)
         let savedScreenFrame = NSRectFromString(screenStr)
-        guard savedRect.width > 1, savedRect.height > 1 else { return }
-        for controller in controllers where controller.screen.frame == savedScreenFrame {
+        guard savedRect.width > 1, savedRect.height > 1 else { return .drop }
+        let restore = LastSelectionRestore(savedScreenFrame: savedScreenFrame,
+                                           screenFrames: controllers.map { $0.screen.frame },
+                                           presented: controllers.map { $0.isPresented })
+        if case .restore(let index) = restore {
+            let controller = controllers[index]
             controller.applySelection(savedRect)
             // The install loop made the LAST overlay it showed the key window,
             // but keyboard handling (Cmd+C, F, Enter) is per-window and gated
             // on that window's own selection state — so key focus must follow
             // the overlay that received the restored selection (#281).
             controller.showOverlay()
-            break
         }
+        return restore
     }
 
     /// Returns the title of the frontmost window via CGWindowList (requires Screen Recording permission).
@@ -1844,6 +2064,45 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
     }
 
+    /// Keep the keyboard with a capture's overlays when another app is
+    /// activated under them.
+    ///
+    /// The overlay is a non-activating panel: it is the key window while
+    /// another app stays active. ⌘-Tab (or anything else) activating a third
+    /// app hands that app the keyboard, though the overlay still covers every
+    /// screen and nothing seems to change — and Esc then went to the hidden
+    /// app, leaving no way to cancel the capture. The overlay takes the key
+    /// back. Not at once: taken inside the notification, it was lost again as
+    /// the other app finished activating; a moment later it holds. Scroll
+    /// capture works in the app beneath and keeps its own Esc monitor, and a
+    /// recording has no overlay left, so both are left alone. A text
+    /// annotation being typed keeps the keys (`reclaimKeyboard`).
+    @objc private func otherAppDidActivate(_ note: Notification) {
+        guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app.bundleIdentifier != Bundle.main.bundleIdentifier,
+              overlaysHoldTheKeyboard else { return }
+        let session = captureSessionID
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self, self.captureSessionID == session, self.overlaysHoldTheKeyboard else { return }
+            self.keyboardOverlayController()?.reclaimKeyboard()
+        }
+    }
+
+    private var overlaysHoldTheKeyboard: Bool {
+        isCapturing && !overlayControllers.isEmpty && recordingEngine == nil && scrollCaptureController == nil
+    }
+
+    /// The overlay that should have the keyboard: of those showing their
+    /// capture, the one holding a selection, else the one under the pointer.
+    private func keyboardOverlayController() -> OverlayWindowController? {
+        let candidates = overlayControllers.map {
+            OverlayKeyboardFocus.Candidate(isPresented: $0.isPresented, hasSelection: $0.hasSelection,
+                                           screenFrame: $0.screen.frame)
+        }
+        return OverlayKeyboardFocus.target(among: candidates, pointer: NSEvent.mouseLocation)
+            .map { overlayControllers[$0] }
+    }
+
     @objc private func spaceDidChange() {
         guard !overlayControllers.isEmpty else { return }
         dismissOverlays()
@@ -1863,6 +2122,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         measureCaptureTiming("restore thumbnails") {
             for tc in thumbnailControllers { tc.showWindow() }
         }
+        // Stays hidden when the capture continues as a recording.
+        updateToastVisibility()
         if refocusPreviousApp {
             // Restore AFTER another app takes focus so the stashed windows
             // come back behind it instead of on top. See
@@ -2020,7 +2281,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         textView.drawsBackground = true
         textView.backgroundColor = .textBackgroundColor
         textView.textColor = .textColor
-        textView.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        textView.font = UIFonts.monospaced(ofSize: 12, weight: .regular)
         textView.string = report
         textView.minSize = NSSize(width: 0, height: scrollView.contentSize.height)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -2092,15 +2353,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         controller.onPin = { [weak self, weak controller] in
             guard let self = self, let controller = controller else { return }
-            let image = controller.image
-            let data = controller.annotationData
-            ScreenshotHistory.shared.add(
-                image: image,
-                rawImage: data?.rawImage,
-                annotations: data?.annotations,
-                editState: data?.editState
-            )
-            self.showPin(image: image)
+            self.recordThumbnailInHistory(controller)
+            self.showPin(image: controller.image)
         }
         controller.onEdit = { [weak self, weak controller] in
             guard let controller else { return }
@@ -2145,19 +2399,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         #if !OFFLINE
         controller.onUpload = { [weak self, weak controller] in
             guard let self = self, let controller = controller else { return }
-            let image = controller.image
-            let data = controller.annotationData
-            ScreenshotHistory.shared.add(
-                image: image,
-                rawImage: data?.rawImage,
-                annotations: data?.annotations,
-                editState: data?.editState
-            )
-            self.showUploadProgress(image: image)
+            self.recordThumbnailInHistory(controller)
+            self.showUploadProgress(image: controller.image)
         }
         #endif
-        controller.onTransform = { transformed in
-            if let id = historyEntryID {
+        controller.onTransform = { [weak controller] transformed in
+            if let id = controller?.historyEntryID ?? historyEntryID {
                 ScreenshotHistory.shared.updateEntry(id: id, compositedImage: transformed, rawImage: nil, annotations: nil)
             }
         }
@@ -2165,8 +2412,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             guard let image = controller?.image else { return }
             self?.runOCR(on: image)
         }
-        controller.onDelete = {
-            if let id = historyEntryID {
+        controller.onDelete = { [weak controller] in
+            // The card's current entry: Pin, Upload or an editor save may
+            // have given it one since it was shown.
+            if let id = controller?.historyEntryID ?? historyEntryID {
                 ScreenshotHistory.shared.removeEntry(id: id)
             }
         }
@@ -2303,6 +2552,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         corner.isLeft ? frame.minX + padding : frame.maxX - width - padding
     }
 
+    /// Pin and Upload keep what they act on in history, under the card's own
+    /// entry while it has one, so rotating or deleting the card later acts on
+    /// the right entry.
+    private func recordThumbnailInHistory(_ controller: FloatingThumbnailController) {
+        controller.historyEntryID = ScreenshotHistory.shared.previewEntryID(
+            existing: controller.historyEntryID, image: controller.image, annotationData: controller.annotationData)
+    }
+
     /// Update a floating thumbnail's image if it matches the given history entry.
     func refreshThumbnail(for entryID: String, image: NSImage, annotationData: CaptureAnnotationData? = nil) {
         for tc in thumbnailControllers where tc.historyEntryID == entryID {
@@ -2389,14 +2646,42 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// Reports a failure the user needs to know about. Losing a capture without
     /// any indication is worse than any error message.
     func showFailureToast(_ message: String) {
-        errorToastController?.dismiss()
+        failureToastQueue.postFailure()
+        putUpFailureToast(message)
+    }
+
+    /// Tells the user something that lost nothing: a link that was ignored, a
+    /// shortcut macOS refused. It never covers a failure toast; it waits until
+    /// that one is gone and is worded then (nil: nothing left to say).
+    func showNoticeToast(_ notice: @escaping () -> String?) {
+        guard let text = failureToastQueue.postNotice(notice) else { return }
+        putUpFailureToast(text)
+    }
+
+    private func putUpFailureToast(_ message: String) {
+        if let replaced = errorToastController {
+            // Replaced, not gone: the queue already knows what shows next.
+            replaced.onDismiss = nil
+            replaced.dismiss()
+        }
         let toast = UploadToastController()
         errorToastController = toast
-        toast.onDismiss = { [weak self] in
-            self?.errorToastController = nil
+        // The other toasts step aside before it goes up in the same spot, and
+        // it starts off screen while macshot captures.
+        updateToastVisibility()
+        toast.onDismiss = { [weak self, weak toast] in
+            guard let self, let toast, self.errorToastController === toast else { return }
+            self.errorToastController = nil
+            if let next = self.failureToastQueue.toastDidGoAway() {
+                self.putUpFailureToast(next)
+            }
+            // Back once the last toast in line is gone.
+            self.updateToastVisibility()
         }
         toast.show(status: message)
         toast.showError(message: message, asUploadFailure: false)
+        // No screen to show it on: count it as gone, or notices would wait forever.
+        if !toast.isOnScreen { toast.dismiss() }
     }
 
     func showPin(image: NSImage) {
@@ -2411,9 +2696,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         uploadToastController?.dismiss()
         let toast = UploadToastController()
         uploadToastController = toast
-        toast.onDismiss = { [weak self] in
-            self?.uploadToastController = nil
+        toast.onDismiss = { [weak self, weak toast] in
+            guard let self, self.uploadToastController === toast else { return }
+            self.uploadToastController = nil
+            self.updateToastVisibility()
         }
+        // Off screen while macshot captures or a failure shows; the
+        // recovered-recordings notice steps aside for it.
+        updateToastVisibility()
         toast.show(status: "Uploading...")
 
         let provider = UserDefaults.standard.string(forKey: "uploadProvider") ?? "imgbb"
@@ -2682,13 +2972,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     private func handleOpenURLs(_ urls: [URL]) {
-        let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "tiff", "tif", "bmp", "gif", "heic", "heif", "webp", "icns"]
-        let videoExtensions: Set<String> = ["mp4", "mov", "m4v"]
         for url in urls {
-            if url.scheme == "macshot" {
-                let urlSchemeEnabled = UserDefaults.standard.object(forKey: "urlSchemeEnabled") as? Bool ?? true
-                guard urlSchemeEnabled else { continue }
-                if Self.screenCaptureURLActions.contains(url.host ?? "") {
+            switch OpenRoute(url: url) {
+            case .ignoredLink:
+                noteIgnoredURLSchemeRequest()
+            case .linkAction(let action):
+                if Self.screenCaptureURLActions.contains(action) {
                     if !isReadyForScreenCapture,
                        PermissionOnboardingController.hasScreenRecordingPermission() {
                         markScreenCaptureReady()
@@ -2704,19 +2993,29 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                     }
                 }
                 handleURLSchemeAction(url)
-                continue
+            case .file(let kind, let fileURL):
+                switch kind {
+                case .project: openProjectFile(url: fileURL)
+                case .image: openImageFile(url: fileURL)
+                case .video: openVideoFile(url: fileURL)
+                }
+            case .unsupported:
+                break
             }
-            let ext = url.pathExtension.lowercased()
-            // GIFs can be opened in either the image editor or the video
-            // editor. Default to image editor (matches prior behavior) — users
-            // wanting to trim a GIF use "Open Video..." explicitly.
-            if ext == MacshotProjectFile.fileExtension {
-                openProjectFile(url: url)
-            } else if imageExtensions.contains(ext) {
-                openImageFile(url: url)
-            } else if videoExtensions.contains(ext) {
-                openVideoFile(url: url)
-            }
+        }
+    }
+
+    /// macshot:// links used to be on by default, so a Raycast or Alfred
+    /// command that stops working after the update needs a word. Once per
+    /// launch: a page that keeps opening links mustn't keep showing it.
+    private var didNoteIgnoredURLSchemeRequest = false
+
+    private func noteIgnoredURLSchemeRequest() {
+        guard !didNoteIgnoredURLSchemeRequest else { return }
+        didNoteIgnoredURLSchemeRequest = true
+        showNoticeToast {
+            URLSchemeAccess.isEnabled ? nil
+                : L("macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them.")
         }
     }
 
@@ -2747,16 +3046,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         case "settings":            openSettings()
         case "stop-recording":      stopRecording()
         case "capture-last":        captureLastArea()
-        case "open":
-            if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-               let path = components.queryItems?.first(where: { $0.name == "file" })?.value {
-                let fileURL = URL(fileURLWithPath: path)
-                if MacshotProjectFile.isProjectURL(fileURL) {
-                    openProjectFile(url: fileURL)
-                } else {
-                    openImageFile(url: fileURL)
-                }
-            }
+        // `open?file=` never gets here: OpenRoute turns it into a file to open.
         case "edit":
             if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
                let id = components.queryItems?.first(where: { $0.name == "id" })?.value {
@@ -2780,6 +3070,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             }
         }
         settingsController?.showWindow()
+    }
+
+    /// ⌘, from the app menu. An open Settings window only comes forward:
+    /// showWindow() reloads every field from UserDefaults and recenters the
+    /// window, which would move it and throw away a field still being edited
+    /// (an API key is saved only when its field commits).
+    @objc private func openSettingsFromAppMenu() {
+        if let window = settingsController?.window, window.isVisible {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        openSettings()
     }
 
     // MARK: - Quit
@@ -3092,6 +3395,17 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         selectionBorderOverlay?.close()
         selectionBorderOverlay = nil
         removeDelayEscMonitors()
+        // No recording follows.
+        recordingScreenRect = .zero
+        recordingScreen = nil
+        updateToastVisibility()
+    }
+
+    /// The failure toast for a take. A delivered movie had a problem; a take
+    /// with no movie to deliver failed.
+    static func recordingProblemMessage(_ error: Error, delivered: Bool) -> String {
+        String(format: delivered ? L("Recording finished with a problem: %@") : L("Recording failed: %@"),
+               error.localizedDescription)
     }
 
     /// Recordings that open in the video editor keep the pointer, clicks and
@@ -3106,6 +3420,11 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                                  onStopOverride: String?,
                                  existingWebcam: WebcamOverlay? = nil,
                                  hideHUD: Bool = false) {
+        // The border, overlays, HUD, camera placement and the take all use
+        // the exact area the video holds: whole pixels with even sides.
+        let rect = RecordingConfiguration.capturedRect(for: rect, displayBounds: screen.frame,
+                                                       backingScale: screen.backingScaleFactor) ?? rect
+        recordingScreenRect = rect
         let engine = RecordingEngine()
         let output = pendingRecordingOutput
         pendingRecordingOutput = RecordingOutput()
@@ -3115,8 +3434,14 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         // Capture audio settings before recording starts (they may change during)
         let hadSystemAudio = UserDefaults.standard.bool(forKey: "recordSystemAudio")
         let hadMicAudio = UserDefaults.standard.bool(forKey: "recordMicAudio")
+        // Shortcuts Only (the default) keeps typed text out of the take's data.
+        let keystrokeMode: CursorTelemetry.KeystrokeMode =
+            UserDefaults.standard.bool(forKey: "keystrokeShowAll") ? .allKeystrokes : .shortcutsOnly
+        // Such a take is delivered only once the audio-track prompt below is
+        // answered: until then it stays on offer for the next launch.
+        engine.deliveryAwaitsConfirmation = hadSystemAudio && hadMicAudio
 
-        engine.onCompletion = { [weak self] url, error in
+        engine.onCompletion = { [weak self, weak engine] url, error in
             guard let self = self else { return }
             self.stopRecordingUI()
             if self.terminatingAfterRecording {
@@ -3129,7 +3454,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             if let error = error {
                 // Interrupted capture can still have a playable partial file.
                 // Explain the interruption while delivering that file below.
-                self.showFailureToast(String(format: L("Recording failed: %@"), error.localizedDescription))
+                self.showFailureToast(Self.recordingProblemMessage(error, delivered: url != nil))
             }
 
             if let url = url {
@@ -3152,8 +3477,11 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                     let merger = AudioMergeController()
                     let mergeID = UUID()
                     self.audioMergeControllers[mergeID] = merger
+                    // Held until the prompt is answered, to confirm delivery.
+                    let engine = engine
                     merger.show(url: url) { [weak self] finalURL in
                         self?.audioMergeControllers.removeValue(forKey: mergeID)
+                        engine?.confirmDelivery()
                         deliverRecording(finalURL)
                     }
                 } else {
@@ -3162,6 +3490,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             }
         }
         recordingEngine = engine
+        updateToastVisibility()
 
         // Always show selection border so user knows what area is being recorded
         // (may already exist from countdown — recreate to be safe)
@@ -3206,7 +3535,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             let overlay = KeystrokeOverlay(screen: screen)
             overlay.setRecordingRect(rect)
             overlay.orderFrontRegardless()
-            overlay.startMonitoring()
+            overlay.startMonitoring(mode: keystrokeMode)
             keystrokeOverlay = overlay
         }
 
@@ -3215,7 +3544,9 @@ extension AppDelegate: OverlayWindowControllerDelegate {
            AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
             if let existing = existingWebcam {
                 // Reuse the live preview; it stays movable and resizable
-                // inside the recorded area while recording (#425).
+                // inside the recorded area while recording (#425). It was
+                // set up for the selection, before snapping.
+                existing.setRecordingRect(rect)
                 existing.setDraggable(true)
                 existing.orderFrontRegardless()
                 webcamOverlay = existing
@@ -3281,7 +3612,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
         // Start recording
         engine.startRecording(rect: rect, screen: screen, fpsOverride: fpsOverride, excludeWindowNumbers: excludeIDs,
-                              editablePointer: editable, cameraWindowID: cameraWindowID, appName: output.appName)
+                              editablePointer: editable, cameraWindowID: cameraWindowID, appName: output.appName,
+                              keystrokeMode: keystrokeMode)
     }
 
     func overlayDidRequestStopRecording(_ controller: OverlayWindowController) {
@@ -3549,6 +3881,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         recordingScreenRect = .zero
         recordingScreen = nil
         exitRecordingMenuBarMode()
+        updateToastVisibility()
     }
 
     func overlayDidRequestScrollCapture(_ controller: OverlayWindowController, rect: NSRect, screen: NSScreen) {
@@ -3825,7 +4158,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             saveImageToConfiguredFolder(image, copyPathToClipboard: delivery.copyPath)
         }
         playCopySound()
-        showFloatingThumbnail(image: image)
+        showFloatingThumbnail(image: image, historyEntryID: entryID)
 
         if UserDefaults.standard.bool(forKey: "quickCaptureOpenEditor") {
             DetachedEditorWindowController.open(image: image, historyEntryID: entryID, disableBeautify: true)
@@ -3845,10 +4178,11 @@ extension AppDelegate: PinWindowControllerDelegate {
 // MARK: - Menu validation
 
 extension AppDelegate: NSMenuItemValidation {
-    /// ⌘O would open a panel underneath a capture overlay; the overlay owns
-    /// the keyboard until the capture ends.
+    /// ⌘O and ⌘, would open a window underneath a capture overlay; the
+    /// overlay owns the keyboard until the capture ends. (The status bar menu
+    /// doesn't auto-enable its items, so this only affects the main menu.)
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(openImageFromMenu) {
+        if menuItem.action == #selector(openImageFromMenu) || menuItem.action == #selector(openSettingsFromAppMenu) {
             return overlayControllers.isEmpty
         }
         return true

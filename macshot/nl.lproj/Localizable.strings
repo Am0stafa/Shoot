@@ -251,6 +251,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Sneltoetsen werken nog steeds. Start macshot opnieuw op om het pictogram weer te tonen.";
 "Check for updates automatically" = "Automatisch op updates controleren";
 "Check for beta updates" = "Controleren op bèta-updates";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Deze kopie is gebouwd vanuit de broncode en werkt zichzelf daarom niet bij. Haal de nieuwste code op en bouw opnieuw om bij te werken.";
 "Thumbnail" = "Miniatuur";
 "  Dismiss after:" = "  Verberg na:";
 "seconds before auto-dismiss (0 = never)" = "seconden voor automatisch verbergen (0 = nooit)";
@@ -927,3 +928,27 @@
 "Return to stack when editor closes" = "Terug in stapel na sluiten editor";
 "  Click on preview:" = "  Klik op voorvertoning:";
 "  When opened in Editor:" = "  Bij openen in editor:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Opgenomen met ‘Alleen sneltoetsen’: getypte tekst is niet bewaard. Kies ‘Alle toetsaanslagen’ voordat je opneemt om typen te tonen.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Schakel schermopname in en open macshot opnieuw";
+"Allow macshot in Login Items so it opens at login." = "Sta macshot toe bij Inlogonderdelen zodat het opent bij inloggen.";
+"Open Login Items" = "Open Inlogonderdelen";
+"Launch at login failed: %@" = "Openen bij inloggen mislukt: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot staat niet bij Inlogonderdelen en opent dus niet bij inloggen.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS heeft deze sneltoets geweigerd. Kies er een met ⌘ of ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS heeft de sneltoets voor %@ geweigerd. Kies er een met ⌘ of ⌃ in Instellingen › Sneltoetsen.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Laat andere apps, en webpagina's die je toestaat, met deze links opnamen en video-opnamen starten. Laat dit uit tenzij je ze gebruikt.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot://-links staan uit, dus deze is genegeerd. Zet ze aan in Instellingen › Algemeen om ze te gebruiken.";
+"Open a video file in the video editor" = "Open een videobestand in de video-editor";
+"macOS refused this shortcut. Choose a different one." = "macOS heeft deze sneltoets geweigerd. Kies een andere.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS heeft de sneltoets voor %@ geweigerd. Kies een andere in Instellingen › Sneltoetsen.";
+/* studio-export-and-motion */
+"On-screen size" = "Grootte op het scherm";
+"Not copied: the clipboard changed during the export." = "Niet gekopieerd: het klembord is tijdens de export gewijzigd.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Opname voltooid met een probleem: %@";
+"Recovered an unfinished recording from %@." = "Een onvoltooide opname van %@ is hersteld.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Onvoltooide opnamen hersteld: %d. De nieuwste is van %@.";

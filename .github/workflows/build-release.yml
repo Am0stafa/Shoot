@@ -22,6 +22,9 @@ permissions:
 
 jobs:
   release:
+    # Releases come from upstream only: in a fork, a tag like v4.5.0-fork.1
+    # would otherwise run this and push appcasts, taps and cask PRs.
+    if: github.repository == 'sw33tLie/macshot'
     runs-on: macos-26        # Xcode 26 + macOS 26 SDK (needed for NSGlassEffectView / Liquid Glass)
     timeout-minutes: 360
 

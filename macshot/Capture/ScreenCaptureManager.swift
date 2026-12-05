@@ -6,6 +6,83 @@ struct ScreenCapture {
     let image: CGImage
 }
 
+/// Result of a ScreenCaptureKit attempt. `permissionDenied` is separate from a
+/// plain failure because macOS answers every capture API with a privacy-blurred
+/// desktop image when Screen Recording is not granted: falling back to the
+/// window-list API would produce a "successful" but useless screenshot.
+struct ScreenCaptureBatch {
+    let captures: [ScreenCapture]
+    let permissionDenied: Bool
+
+    init(captures: [ScreenCapture], permissionDenied: Bool = false) {
+        self.captures = captures
+        self.permissionDenied = permissionDenied
+    }
+}
+
+/// Process-wide Screen Recording permission state.
+///
+/// Once ScreenCaptureKit refuses (see `classify`), every later capture API
+/// keeps returning the privacy-blurred desktop and each attempt re-triggers
+/// the system consent prompt. Remember the denial so captures stop being
+/// attempted (and the onboarding explains what to do) until the app is
+/// relaunched, which is when macOS applies a new Screen Recording grant, or
+/// until a ScreenCaptureKit capture succeeds again.
+final class ScreenRecordingPermission: @unchecked Sendable {
+    static let shared = ScreenRecordingPermission()
+
+    private let lock = NSLock()
+    private var denied = false
+
+    var wasDenied: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return denied
+    }
+
+    func noteDenied() {
+        lock.lock()
+        denied = true
+        lock.unlock()
+    }
+
+    /// A ScreenCaptureKit capture worked again (the grant applied without a
+    /// relaunch), or the user chose to retry.
+    func clearDenial() {
+        lock.lock()
+        denied = false
+        lock.unlock()
+    }
+
+    /// Whether an error is ScreenCaptureKit's "the user did not authorize
+    /// capture" refusal (`SCStreamErrorUserDeclined`, -3801).
+    nonisolated static func isUserDeclined(_ error: Error?) -> Bool {
+        guard let error else { return false }
+        let nsError = error as NSError
+        return nsError.domain == SCStreamErrorDomain
+            && nsError.code == SCStreamError.userDeclined.rawValue
+    }
+
+    enum Failure: Equatable {
+        /// Screen Recording isn't granted to this process: end the capture
+        /// and show onboarding. Never fall back to CGWindowListCreateImage.
+        case permissionDenied
+        /// Anything else: the window-list fallback may still capture.
+        case other
+    }
+
+    /// What a failed ScreenCaptureKit capture means. `userDeclined` always
+    /// means Screen Recording isn't granted to this process. Any other failure
+    /// means the same while `preflight` (CGPreflightScreenCaptureAccess) says
+    /// no: without the grant the window-list fallback returns only the
+    /// wallpaper and menu bar, so there is nothing to fall back to. Callers
+    /// pass `preflight: true` once a display was captured in the same attempt,
+    /// which proves the grant. `error` is nil for a failure without an error.
+    nonisolated static func classify(error: Error?, preflight: Bool) -> Failure {
+        isUserDeclined(error) || !preflight ? .permissionDenied : .other
+    }
+}
+
 class ScreenCaptureManager {
 
     struct ImmediateCaptureContext {
@@ -130,45 +207,70 @@ class ScreenCaptureManager {
     /// falls back to the older content-filter path, which fetches fresh
     /// shareable content so transient UI present at hotkey time — open menus,
     /// Spotlight/Raycast panels — is in the window list and gets captured.
+    /// Both paths capture one display at a time, `priorityScreen` first, and
+    /// hand each capture to `onCapture` as it lands; the content-filter path
+    /// leaves alone the displays the rect path already handed over. A batch
+    /// that isn't refused holds every display, those already handed to
+    /// `onCapture` included.
     /// Returns nil on any failure so the caller can fall back to the synchronous
-    /// CGWindowListCreateImage path.
+    /// CGWindowListCreateImage path for the displays not handed over yet. A
+    /// batch with `permissionDenied` set must not fall back: the fallback would
+    /// silently capture macOS's privacy-blurred desktop instead of the user's
+    /// screen.
     @available(macOS 14.0, *)
     static func captureAllScreensImmediatelySCK(
         priorityScreen: NSScreen? = nil,
         timing: (@Sendable (String) -> Void)? = nil,
         onCapture: ((ScreenCapture) -> Void)? = nil
-    ) async -> [ScreenCapture]? {
+    ) async -> ScreenCaptureBatch? {
         let showsCursor = UserDefaults.standard.bool(forKey: "captureCursor")
+        // Every display handed to onCapture in this attempt, by either path.
+        var delivered: [ScreenCapture] = []
+        let deliver: (ScreenCapture) -> Void = { capture in
+            delivered.append(capture)
+            onCapture?(capture)
+        }
+        // The rect path gives up without a refusal only after capturing a
+        // display (perhaps under-painted) or after failures while the
+        // preflight said yes, so below only an explicit refusal counts then.
+        var grantSeen = false
         if #available(macOS 26.0, *) {
-            if let captures = await captureAllScreensImmediatelySCKRect(
+            if let batch = await captureAllScreensImmediatelySCKRect(
                 showsCursor: showsCursor,
                 priorityScreen: priorityScreen,
                 timing: timing,
-                onCapture: onCapture
+                onCapture: deliver
             ) {
-                return captures
+                return batch
             }
+            grantSeen = true
         }
 
         timing?("SCK immediate: shareable content begin")
-        guard
-            let content = try? await SCShareableContent.excludingDesktopWindows(
+        let content: SCShareableContent
+        do {
+            content = try await SCShareableContent.excludingDesktopWindows(
                 false, onScreenWindowsOnly: true)
-        else {
+        } catch {
             timing?("SCK immediate: shareable content failed — fallback")
+            let preflight = grantSeen || CGPreflightScreenCaptureAccess()
+            if ScreenRecordingPermission.classify(error: error, preflight: preflight) == .permissionDenied {
+                ScreenRecordingPermission.shared.noteDenied()
+                timing?("SCK immediate: screen recording permission denied")
+                return ScreenCaptureBatch(captures: [], permissionDenied: true)
+            }
             return nil
         }
         timing?("SCK immediate: shareable content end displays=\(content.displays.count) windows=\(content.windows.count)")
 
+        // Paired in NSScreen.screens order, the order the rect path uses.
         let screens = NSScreen.screens
         var pairs: [(SCDisplay, NSScreen)] = []
-        for display in content.displays {
-            if let screen = screens.first(where: { nsScreen in
-                let screenNumber =
-                    nsScreen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
-                    as? CGDirectDisplayID
-                return screenNumber == display.displayID
-            }) {
+        for screen in screens {
+            let screenNumber =
+                screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
+                as? CGDirectDisplayID
+            if let display = content.displays.first(where: { $0.displayID == screenNumber }) {
                 pairs.append((display, screen))
             }
         }
@@ -177,46 +279,133 @@ class ScreenCaptureManager {
             return nil
         }
 
-        let captures = await withTaskGroup(
-            of: ScreenCapture?.self, returning: [ScreenCapture].self
-        ) { group in
-            for (index, pair) in pairs.enumerated() {
-                let (display, screen) = pair
-                group.addTask {
-                    // Capture the whole display, excluding nothing: transient UI
-                    // must be preserved. The cursor is controlled by showsCursor,
-                    // not by the window list.
-                    let filter = SCContentFilter(display: display, excludingWindows: [])
-                    let config = SCStreamConfiguration()
-                    let scale = Int(screen.backingScaleFactor)
-                    config.width = display.width * scale
-                    config.height = display.height * scale
-                    config.showsCursor = showsCursor
-                    config.captureResolution = .best
-                    timing?("SCK immediate capture begin display=\(index)")
-                    guard
-                        let image = try? await SCScreenshotManager.captureImage(
-                            contentFilter: filter, configuration: config)
-                    else {
-                        timing?("SCK immediate capture failed display=\(index)")
-                        return nil
-                    }
+        var captured = 0
+        var requested = 0
+        var failures: [Error?] = []
+        if #available(macOS 26.0, *) {
+            // One display at a time, the pointer's first, as in the rect path:
+            // replayd serialises concurrent requests and charges far more for
+            // each queued one. Displays the rect path already handed to
+            // onCapture are left alone: the caller shows them already.
+            let order = captureOrder(of: pairs.map { $0.1 }, pointerDisplay: priorityScreen,
+                                     delivered: delivered.map { $0.screen })
+            guard !order.isEmpty else {
+                timing?("SCK immediate: no display left to capture — fallback")
+                return nil
+            }
+            requested = order.count
+            for index in order {
+                let (display, screen) = pairs[index]
+                timing?("SCK immediate capture begin display=\(index)")
+                do {
+                    let image = try await SCScreenshotManager.captureImage(
+                        contentFilter: Self.wholeDisplayFilter(display),
+                        configuration: Self.wholeDisplayConfiguration(display, screen: screen, showsCursor: showsCursor))
                     timing?("SCK immediate capture end display=\(index) pixels=\(image.width)x\(image.height)")
-                    return ScreenCapture(screen: screen, image: image)
+                    captured += 1
+                    deliver(ScreenCapture(screen: screen, image: image))
+                } catch {
+                    timing?("SCK immediate capture failed display=\(index) error=\(error.localizedDescription)")
+                    failures.append(error)
+                    // No point asking for the other displays again.
+                    if ScreenRecordingPermission.isUserDeclined(error) { break }
                 }
             }
-            var results: [ScreenCapture] = []
-            for await capture in group { if let capture = capture { results.append(capture) } }
-            return results
+        } else {
+            // Before macOS 26 this is the only ScreenCaptureKit path: every
+            // display is captured at once, and the batch installs them together.
+            requested = pairs.count
+            let result = await withTaskGroup(
+                of: (ScreenCapture?, Error?).self,
+                returning: (captures: [ScreenCapture], failures: [Error?]).self
+            ) { group in
+                for (index, pair) in pairs.enumerated() {
+                    let (display, screen) = pair
+                    group.addTask {
+                        timing?("SCK immediate capture begin display=\(index)")
+                        do {
+                            let image = try await SCScreenshotManager.captureImage(
+                                contentFilter: Self.wholeDisplayFilter(display),
+                                configuration: Self.wholeDisplayConfiguration(display, screen: screen,
+                                                                               showsCursor: showsCursor))
+                            timing?("SCK immediate capture end display=\(index) pixels=\(image.width)x\(image.height)")
+                            return (ScreenCapture(screen: screen, image: image), nil)
+                        } catch {
+                            timing?("SCK immediate capture failed display=\(index) error=\(error.localizedDescription)")
+                            return (nil, error)
+                        }
+                    }
+                }
+                var captures: [ScreenCapture] = []
+                var failures: [Error?] = []
+                for await (capture, error) in group {
+                    if let capture {
+                        captures.append(capture)
+                    } else {
+                        failures.append(error)
+                        // No point asking for the other displays again.
+                        if ScreenRecordingPermission.isUserDeclined(error) { group.cancelAll() }
+                    }
+                }
+                return (captures, failures)
+            }
+            delivered = result.captures
+            captured = result.captures.count
+            failures = result.failures
         }
 
-        // If SCK couldn't produce an image for every display, fall back rather
-        // than show a partial capture.
-        guard captures.count == pairs.count else {
-            timing?("SCK immediate: partial captures \(captures.count)/\(pairs.count) — fallback")
+        if !failures.isEmpty {
+            let preflight = grantSeen || captured > 0 || CGPreflightScreenCaptureAccess()
+            if failures.contains(where: {
+                ScreenRecordingPermission.classify(error: $0, preflight: preflight) == .permissionDenied
+            }) {
+                ScreenRecordingPermission.shared.noteDenied()
+                timing?("SCK immediate: screen recording permission denied")
+                return ScreenCaptureBatch(captures: delivered, permissionDenied: true)
+            }
+        }
+
+        // If SCK couldn't produce an image for every display it was asked
+        // for, fall back for the rest rather than show a partial capture.
+        guard captured == requested else {
+            timing?("SCK immediate: partial captures \(captured)/\(requested) — fallback")
             return nil
         }
-        return captures
+        return ScreenCaptureBatch(captures: delivered)
+    }
+
+    /// The whole display, excluding nothing: transient UI must be preserved.
+    /// The cursor is controlled by `showsCursor`, not by the window list.
+    @available(macOS 14.0, *)
+    nonisolated private static func wholeDisplayFilter(_ display: SCDisplay) -> SCContentFilter {
+        SCContentFilter(display: display, excludingWindows: [])
+    }
+
+    @available(macOS 14.0, *)
+    nonisolated private static func wholeDisplayConfiguration(_ display: SCDisplay, screen: NSScreen,
+                                                              showsCursor: Bool) -> SCStreamConfiguration {
+        let config = SCStreamConfiguration()
+        let scale = Int(screen.backingScaleFactor)
+        config.width = display.width * scale
+        config.height = display.height * scale
+        config.showsCursor = showsCursor
+        config.captureResolution = .best
+        return config
+    }
+
+    /// The order displays are captured in, one at a time: the display under
+    /// the pointer first, then the others in their given order, leaving out
+    /// the ones already delivered. Returns indices into `displays`.
+    nonisolated static func captureOrder<Display: Equatable>(
+        of displays: [Display], pointerDisplay: Display?, delivered: [Display] = []
+    ) -> [Int] {
+        var order = displays.indices.filter { !delivered.contains(displays[$0]) }
+        if let pointerDisplay,
+           let hit = order.firstIndex(where: { displays[$0] == pointerDisplay }), hit != 0 {
+            let first = order.remove(at: hit)
+            order.insert(first, at: 0)
+        }
+        return order
     }
 
     @available(macOS 26.0, *)
@@ -225,7 +414,7 @@ class ScreenCaptureManager {
         priorityScreen: NSScreen? = nil,
         timing: (@Sendable (String) -> Void)? = nil,
         onCapture: ((ScreenCapture) -> Void)? = nil
-    ) async -> [ScreenCapture]? {
+    ) async -> ScreenCaptureBatch? {
         let screens = NSScreen.screens
         guard !screens.isEmpty else {
             timing?("SCK rect immediate: no screens — fallback")
@@ -239,7 +428,7 @@ class ScreenCaptureManager {
         // The two only coincide for the primary display — non-primary screens
         // captured with the raw AppKit frame come back vertically shifted with a
         // black stripe where the rect fell off the display (#291, #294).
-        guard let primaryScreen = screens.first else { return [] }
+        guard let primaryScreen = screens.first else { return ScreenCaptureBatch(captures: []) }
         let primaryHeight = primaryScreen.frame.maxY
         // NOTE: capture displays SEQUENTIALLY, not concurrently.
         // On macOS 26 replayd serialises concurrent SCScreenshotManager requests
@@ -248,15 +437,13 @@ class ScreenCaptureManager {
         // Capture the cursor's display first and hand each capture back through
         // onCapture the moment it lands, so the overlay on the display the user
         // is looking at goes interactive after ONE capture, not after all of them.
-        var order = Array(screens.enumerated())
-        if let priority = priorityScreen,
-           let hit = order.firstIndex(where: { $0.element === priority }), hit != 0 {
-            let entry = order.remove(at: hit)
-            order.insert(entry, at: 0)
-            timing?("SCK rect: prioritised cursor display index=\(entry.offset)")
+        let order = captureOrder(of: screens, pointerDisplay: priorityScreen)
+        if let first = order.first, first != 0 {
+            timing?("SCK rect: prioritised cursor display index=\(first)")
         }
         var captures: [ScreenCapture] = []
-        for (index, screen) in order {
+        for index in order {
+            let screen = screens[index]
             let appKitFrame = screen.frame
             let rect = CGRect(
                 x: appKitFrame.origin.x,
@@ -281,6 +468,15 @@ class ScreenCaptureManager {
             else {
                 let reason = result.error?.localizedDescription ?? "no image returned"
                 timing?("SCK rect capture failed screen=\(index) error=\(reason)")
+                // A refusal is not a transient failure: the fallback would return
+                // a blurred desktop, so stop at the first one (the other displays
+                // would only ask TCC again) and let the caller ask for permission.
+                let preflight = !captures.isEmpty || CGPreflightScreenCaptureAccess()
+                if ScreenRecordingPermission.classify(error: result.error, preflight: preflight) == .permissionDenied {
+                    ScreenRecordingPermission.shared.noteDenied()
+                    timing?("SCK rect immediate: screen recording permission denied")
+                    return ScreenCaptureBatch(captures: captures, permissionDenied: true)
+                }
                 continue
             }
             timing?("SCK rect capture end screen=\(index) pixels=\(image.width)x\(image.height)")
@@ -303,7 +499,7 @@ class ScreenCaptureManager {
         }
 
         timing?("SCK rect immediate: end")
-        return captures
+        return ScreenCaptureBatch(captures: captures)
     }
 
     /// True when a display capture has transparent pixels in its top-right,

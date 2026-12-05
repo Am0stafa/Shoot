@@ -100,10 +100,30 @@ class HotkeyManager {
             }
         }
 
+        /// A Carbon hotkey takes its chord away from every app, macshot's own
+        /// windows included, so only Capture Area keeps the classic ⇧⌘. The
+        /// other defaults use ⌃⇧⌘: ⇧⌘S is Save Project in the editor and Save
+        /// As in the video editor, and ⇧⌘R/T/F/H are hard reload, reopen tab,
+        /// find in files and Finder's Home elsewhere (#115).
         var defaultModifiers: UInt32 {
+            // keyCode 0 is the A key: a slot without a default key must not
+            // get modifiers, or it would register ⇧⌘A.
+            guard defaultKeyCode != 0 else { return 0 }
             switch self {
-            case .recordScreen, .scrollCapture, .openFromClipboard, .captureLastArea, .pinFromClipboard, .clearHistory, .recordGIF: return 0
-            default: return UInt32(cmdKey | shiftKey)
+            case .captureArea: return UInt32(cmdKey | shiftKey)
+            default: return UInt32(controlKey | shiftKey | cmdKey)
+            }
+        }
+
+        /// The ⇧⌘ default a slot had before its default moved to ⌃⇧⌘ (#115).
+        /// When the user had already given the new default to another slot,
+        /// the slot keeps this one instead of ending up with no shortcut.
+        var previousDefaultModifiers: UInt32? {
+            switch self {
+            case .captureFullScreen, .recordArea, .historyOverlay, .captureOCR, .quickCapture:
+                return UInt32(cmdKey | shiftKey)
+            default:
+                return nil
             }
         }
     }
@@ -114,6 +134,25 @@ class HotkeyManager {
     /// settings import) only stores callbacks; `resume()` arms them.
     private(set) var isSuspended = false
     private var eventHandlerRef: EventHandlerRef?
+    /// The status `RegisterEventHotKey` returned for each slot whose chord did
+    /// not register at its last registration. macOS refuses some chords
+    /// (15.0 and 15.1 turn down ones that use only ⌥ or ⌥⇧), and one process
+    /// can't register the same chord twice. A chord another app uses is not
+    /// refused: macshot registers without `kEventHotKeyExclusive`, which
+    /// CarbonEvents.h says succeeds even while another app holds the chord,
+    /// exclusively or not. Both apps then get the key (or only the other
+    /// one, if it registered exclusively), so that conflict can't be seen here.
+    private(set) var registrationFailures: [HotkeySlot: OSStatus] = [:]
+
+    /// Slots whose chord macOS refused. Such a chord never fires, so Settings
+    /// marks it, the status menu doesn't show it, and AppDelegate reports it.
+    var failedSlots: Set<HotkeySlot> { Set(registrationFailures.keys) }
+
+    /// Called once registration has taken effect: after `registerAll` when
+    /// not suspended, and after `resume()`. A `registerAll` while Settings
+    /// records a shortcut asks macOS nothing, so whoever shows the refused
+    /// chords (the status menu, Settings) must look again only from here.
+    var onDidRegister: (() -> Void)?
 
     private init() {}
 
@@ -128,6 +167,7 @@ class HotkeyManager {
         }
 
         guard !isSuspended else { return }
+        registrationFailures[slot] = nil
         let (keyCode, modifiers) = Self.readHotkey(for: slot)
         guard modifiers != 0 || Self.isFunctionKey(keyCode) else { return }  // no modifiers = disabled (unless function key)
 
@@ -141,6 +181,10 @@ class HotkeyManager {
         )
         if status == noErr, let ref = ref {
             hotKeyRefs[slot] = ref
+        } else {
+            registrationFailures[slot] = status == noErr ? OSStatus(eventInternalErr) : status
+            os_log("RegisterEventHotKey refused slot=%{public}d key=%{public}u modifiers=%{public}u status=%{public}d",
+                   log: hotkeyLog, type: .error, slot.rawValue, keyCode, modifiers, status)
         }
     }
 
@@ -148,6 +192,7 @@ class HotkeyManager {
     func registerAll(captureArea: @escaping () -> Void, captureFullScreen: @escaping () -> Void, recordArea: @escaping () -> Void, recordScreen: @escaping () -> Void, historyOverlay: @escaping () -> Void, captureOCR: @escaping () -> Void, quickCapture: @escaping () -> Void, scrollCapture: @escaping () -> Void, openFromClipboard: @escaping () -> Void, captureLastArea: @escaping () -> Void, pinFromClipboard: @escaping () -> Void, clearHistory: @escaping () -> Void, recordGIF: @escaping () -> Void) {
         unregisterAll()
         Self.resolveDuplicateHotkeys()
+        defer { didRegister() }
         register(slot: .captureArea, callback: captureArea)
         register(slot: .captureFullScreen, callback: captureFullScreen)
         register(slot: .recordArea, callback: recordArea)
@@ -203,6 +248,11 @@ class HotkeyManager {
             UnregisterEventHotKey(ref)
         }
         hotKeyRefs.removeAll()
+        // While suspended, nothing is registered and nothing is asked of
+        // macOS: the refusals of the last real registration stand until
+        // resume() asks again, so the status menu and Settings keep them
+        // instead of advertising a refused chord in the meantime.
+        if !isSuspended { registrationFailures.removeAll() }
         if let handler = eventHandlerRef {
             RemoveEventHandler(handler)
             eventHandlerRef = nil
@@ -230,11 +280,27 @@ class HotkeyManager {
         for (slot, callback) in callbacks {
             register(slot: slot, callback: callback)
         }
+        didRegister()
+    }
+
+    private func didRegister() {
+        guard !isSuspended else { return }
+        onDidRegister?()
     }
 
     deinit { unregisterAll() }
 
     // MARK: - UserDefaults Helpers
+
+    /// Every slot's chord as `readHotkey` gives it, comparable: what a menu
+    /// built now would show. It changes when `resolveDuplicateHotkeys`
+    /// rewrites a stored chord, which nothing else announces.
+    static var chordSnapshot: [[UInt32]] {
+        HotkeySlot.allCases.map { slot in
+            let hotkey = readHotkey(for: slot)
+            return [hotkey.keyCode, hotkey.modifiers]
+        }
+    }
 
     /// Read the stored (or default) keyCode and modifiers for a slot.
     static func readHotkey(for slot: HotkeySlot) -> (keyCode: UInt32, modifiers: UInt32) {
@@ -269,20 +335,40 @@ class HotkeyManager {
         return displaced
     }
 
-    /// Clear any slot whose chord an earlier slot already has. Settings import
-    /// and older builds can leave duplicates behind; registration order follows
-    /// `allCases`, so the slot that keeps the chord is the one that already
-    /// worked, and the dead one now shows "None" instead of a shortcut that
-    /// never fires.
+    /// Clear any slot whose chord another slot already has. Settings import
+    /// and older builds can leave duplicates behind, and a new default can land
+    /// on a chord the user already gave another slot. A chord the user chose
+    /// wins over a default; otherwise registration order follows `allCases`,
+    /// so the slot that keeps the chord is the one that already worked. The
+    /// dead one now shows "None" instead of a shortcut that never fires.
+    ///
+    /// A default that lost to a chosen chord first falls back to the slot's
+    /// previous ⇧⌘ default, stored as its own, when that one is free: someone
+    /// who bound Record Screen to ⌃⇧⌘R next to Record Area's old ⇧⌘R keeps
+    /// both after the update, as before it.
     static func resolveDuplicateHotkeys() {
         var taken = Set<[UInt32]>()
-        for slot in HotkeySlot.allCases {
+        let chosen = HotkeySlot.allCases.filter { hasChosenHotkey(for: $0) }
+        let defaulted = HotkeySlot.allCases.filter { !hasChosenHotkey(for: $0) }
+        for slot in chosen + defaulted {
             let bound = readHotkey(for: slot)
             guard bound.modifiers != 0 || isFunctionKey(bound.keyCode) else { continue }
-            if !taken.insert([bound.keyCode, bound.modifiers]).inserted {
+            if taken.insert([bound.keyCode, bound.modifiers]).inserted { continue }
+            if defaulted.contains(slot), let previous = slot.previousDefaultModifiers,
+               taken.insert([slot.defaultKeyCode, previous]).inserted {
+                saveHotkey(for: slot, keyCode: slot.defaultKeyCode, modifiers: previous)
+            } else {
                 disableHotkey(for: slot)
             }
         }
+    }
+
+    /// Whether the slot's chord was stored by the user (Settings, an import,
+    /// or Reset to default), rather than coming from its default.
+    static func hasChosenHotkey(for slot: HotkeySlot) -> Bool {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: slot.disabledKey) else { return false }
+        return defaults.integer(forKey: slot.keyCodeKey) != 0 || defaults.integer(forKey: slot.modifiersKey) != 0
     }
 
     /// Save a hotkey to UserDefaults.
@@ -302,6 +388,41 @@ class HotkeyManager {
         let (keyCode, modifiers) = readHotkey(for: slot)
         if keyCode == 0 && modifiers == 0 { return L("None") }
         return modifierString(from: modifiers) + keyString(from: keyCode)
+    }
+
+    /// Whether the slot's chord has neither ⌘ nor ⌃: the kind of chord macOS
+    /// is known to refuse (15.0 and 15.1 turn down ⌥- and ⌥⇧-only ones). Only
+    /// then is adding ⌘ or ⌃ the advice; a refused chord that already has one
+    /// needs to be a different chord.
+    static func lacksCommandAndControl(_ slot: HotkeySlot) -> Bool {
+        readHotkey(for: slot).modifiers & UInt32(cmdKey | controlKey) == 0
+    }
+
+    /// Shown with a refused shortcut in Settings.
+    static func refusedShortcutHelp(for slot: HotkeySlot) -> String {
+        lacksCommandAndControl(slot)
+            ? L("macOS refused this shortcut. Choose one with ⌘ or ⌃.")
+            : L("macOS refused this shortcut. Choose a different one.")
+    }
+
+    /// The toast for slots whose shortcut did not register, naming each one
+    /// with its chord, in `allCases` order. Chords without ⌘ or ⌃ are told to
+    /// add one; the others are asked for a different chord.
+    static func failureMessage(for slots: [HotkeySlot]) -> String {
+        let refused = HotkeySlot.allCases.filter(slots.contains)
+        func names(_ group: [HotkeySlot]) -> String {
+            group.map { "\($0.label) (\(displayString(for: $0)))" }.joined(separator: ", ")
+        }
+        let needModifier = refused.filter { lacksCommandAndControl($0) }
+        let needOtherChord = refused.filter { !lacksCommandAndControl($0) }
+        var sentences: [String] = []
+        if !needModifier.isEmpty {
+            sentences.append(String(format: L("macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts."), names(needModifier)))
+        }
+        if !needOtherChord.isEmpty {
+            sentences.append(String(format: L("macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts."), names(needOtherChord)))
+        }
+        return sentences.joined(separator: " ")
     }
 
     /// Returns true if the keyCode is a function key (F1–F20), safe to use without modifiers.
@@ -431,7 +552,10 @@ class HotkeyManager {
     }
 
     /// Apply the configured hotkey for a slot to an NSMenuItem (if one is set).
+    /// A chord macOS refused is left out: it would advertise a shortcut that
+    /// does nothing.
     static func applyMenuShortcut(for slot: HotkeySlot, to item: NSMenuItem) {
+        guard !shared.failedSlots.contains(slot) else { return }
         if let equiv = menuKeyEquivalent(for: slot) {
             // This shortcut is stored as a physical Carbon key code and has
             // already been translated for the active layout. Letting AppKit
@@ -440,5 +564,26 @@ class HotkeyManager {
             item.keyEquivalent = equiv.key
             item.keyEquivalentModifierMask = equiv.modifiers
         }
+    }
+}
+
+/// Picks the refused shortcuts to tell the user about. Registering again after
+/// an unrelated change (another shortcut, the menu order, a settings import)
+/// must not repeat the toast, so each slot is reported once per chord: again
+/// only when it fails with a different chord, or after it worked in between.
+struct HotkeyFailureReporter {
+    private var reported: [HotkeyManager.HotkeySlot: [UInt32]] = [:]
+
+    mutating func slotsToReport(failed: Set<HotkeyManager.HotkeySlot>) -> [HotkeyManager.HotkeySlot] {
+        var nowFailing: [HotkeyManager.HotkeySlot: [UInt32]] = [:]
+        var fresh: [HotkeyManager.HotkeySlot] = []
+        for slot in HotkeyManager.HotkeySlot.allCases where failed.contains(slot) {
+            let bound = HotkeyManager.readHotkey(for: slot)
+            let chord = [bound.keyCode, bound.modifiers]
+            nowFailing[slot] = chord
+            if reported[slot] != chord { fresh.append(slot) }
+        }
+        reported = nowFailing
+        return fresh
     }
 }

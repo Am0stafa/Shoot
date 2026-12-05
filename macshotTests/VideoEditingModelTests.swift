@@ -258,3 +258,103 @@ final class VideoZoomSegmentTests: XCTestCase {
         XCTAssertFalse(first.overlaps(segment(start: 6, end: 8)))
     }
 }
+
+/// A new take's Studio project never starts its keystrokes more revealing
+/// than the take was recorded, and a remembered "Shortcuts only" sticks.
+final class NewTakeKeystrokeLookTests: XCTestCase {
+    private func remembered(shortcutsOnly: Bool) -> VideoLook {
+        var look = VideoLook.recordingDefault
+        look.keystrokes.shortcutsOnly = shortcutsOnly
+        return look
+    }
+
+    /// The look a new project for a take recorded in `mode` starts with.
+    private func newTake(_ mode: CursorTelemetry.KeystrokeMode?, remembered: VideoLook?) -> VideoLook {
+        VideoEditorDocument.initialLook(sessionOwned: true, remembered: remembered, keystrokeMode: mode,
+                                        hasCameraPlacement: false)
+    }
+
+    func testAShortcutsOnlyTakeStartsWithShortcutsOnly() {
+        for look in [nil, remembered(shortcutsOnly: false), remembered(shortcutsOnly: true)] {
+            XCTAssertTrue(newTake(.shortcutsOnly, remembered: look).keystrokes.shortcutsOnly,
+                          "a remembered look must not show what the take hid")
+        }
+    }
+
+    func testOtherTakesKeepTheRememberedChoice() {
+        // All Keystrokes takes, and takes from builds that didn't state a mode.
+        for mode in [CursorTelemetry.KeystrokeMode.allKeystrokes, nil] {
+            XCTAssertTrue(newTake(mode, remembered: remembered(shortcutsOnly: true)).keystrokes.shortcutsOnly,
+                          "a remembered Shortcuts only must keep typing out of exports")
+            XCTAssertFalse(newTake(mode, remembered: remembered(shortcutsOnly: false)).keystrokes.shortcutsOnly)
+            XCTAssertFalse(newTake(mode, remembered: nil).keystrokes.shortcutsOnly,
+                           "the first take shows the typing recorded on purpose")
+        }
+    }
+
+    func testANewTakeKeepsTheRestOfTheRememberedLook() {
+        var look = remembered(shortcutsOnly: false)
+        look.keystrokes.size = 2
+        look.keystrokes.position = .topLeft
+        look.zoom.motionBlur = 0.2
+        let started = VideoEditorDocument.initialLook(sessionOwned: true, remembered: look, keystrokeMode: .shortcutsOnly,
+                                                      hasCameraPlacement: true)
+        look.keystrokes.shortcutsOnly = true
+        look.camera.followsRecording = true
+        XCTAssertEqual(started, look)
+        XCTAssertFalse(VideoEditorDocument.initialLook(sessionOwned: true, remembered: started, keystrokeMode: nil,
+                                                       hasCameraPlacement: false).camera.followsRecording,
+                       "a take without a placement track can't follow it")
+    }
+
+    func testFirstTakesAndOtherFilesStartFromTheirDefaults() {
+        let first = newTake(nil, remembered: nil)
+        XCTAssertTrue(first.frame.enabled)
+        XCTAssertEqual(first.frame.background.gradientID, VideoGradientCatalog.defaultID)
+        let otherFile = VideoEditorDocument.initialLook(sessionOwned: false, remembered: nil, keystrokeMode: nil,
+                                                        hasCameraPlacement: false)
+        XCTAssertEqual(otherFile, VideoLook())
+    }
+
+    func testAdoptingTheModeChangesNothingElse() {
+        var style = VideoKeystrokeStyle()
+        style.show = false
+        style.position = .topLeft
+        style.size = 2
+        style.lightAppearance = true
+        var adopted = style
+        adopted.adopt(recordedMode: .shortcutsOnly)
+        adopted.shortcutsOnly = style.shortcutsOnly
+        XCTAssertEqual(adopted, style)
+    }
+
+    /// Every default take is Shortcuts Only, and any style edit in Studio
+    /// remembers the look. The "Shortcuts only" such a take turned on by
+    /// itself must not become the remembered choice, or the next All
+    /// Keystrokes take opens with its typing hidden.
+    func testAShortcutsOnlyTakeDoesNotRememberWhatItForced() {
+        for before in [nil, remembered(shortcutsOnly: false)] {
+            var edited = newTake(.shortcutsOnly, remembered: before)
+            edited.zoom.motionBlur = 0.3
+            let saved = VideoEditorDocument.lookToRemember(edited, keepsRememberedShortcutsOnly: true,
+                                                           remembered: before)
+            XCTAssertFalse(saved.keystrokes.shortcutsOnly)
+            XCTAssertEqual(saved.zoom.motionBlur, 0.3, "the rest of the edit is remembered")
+            XCTAssertFalse(newTake(.allKeystrokes, remembered: saved).keystrokes.shortcutsOnly,
+                           "the next All Keystrokes take shows its typing")
+        }
+        let chosenBefore = remembered(shortcutsOnly: true)
+        let saved = VideoEditorDocument.lookToRemember(newTake(.shortcutsOnly, remembered: chosenBefore),
+                                                       keepsRememberedShortcutsOnly: true, remembered: chosenBefore)
+        XCTAssertTrue(saved.keystrokes.shortcutsOnly, "a choice remembered before stays")
+    }
+
+    func testAShortcutsOnlyChoiceMadeInStudioIsRemembered() {
+        var look = newTake(.shortcutsOnly, remembered: nil)
+        XCTAssertTrue(VideoEditorDocument.lookToRemember(look, keepsRememberedShortcutsOnly: false,
+                                                         remembered: nil).keystrokes.shortcutsOnly)
+        look.keystrokes.shortcutsOnly = false
+        XCTAssertFalse(VideoEditorDocument.lookToRemember(look, keepsRememberedShortcutsOnly: false,
+                                                          remembered: remembered(shortcutsOnly: true)).keystrokes.shortcutsOnly)
+    }
+}

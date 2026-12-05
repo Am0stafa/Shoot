@@ -251,6 +251,7 @@
 "Enter any SF Symbol name (e.g. camera.fill) or pick a preset. Browse names in Apple's SF Symbols app. Invalid names fall back to the default icon." = "הזן שם SF Symbol כלשהו (למשל camera.fill) או בחר ערכה מוגדרת מראש. עיין בשמות באפליקציית SF Symbols של Apple. שמות לא חוקיים חוזרים לסמל ברירת המחדל.";
 "Check for updates automatically" = "בדוק עדכונים באופן אוטומטי";
 "Check for beta updates" = "בדוק עדכוני בטא";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "עותק זה נבנה מקוד המקור, ולכן אינו מתעדכן מעצמו. כדי לעדכן, משוך את הקוד העדכני ובנה מחדש.";
 "Thumbnail" = "תמונה ממוזערת";
 "  Dismiss after:" = "  סגור אחרי:";
 "seconds before auto-dismiss (0 = never)" = "שניות לסגירה אוטומטית (0 = אף פעם)";
@@ -929,3 +930,27 @@
 "Return to stack when editor closes" = "החזר לערימה כשהעורך נסגר";
 "  Click on preview:" = "  לחיצה על התצוגה המקדימה:";
 "  When opened in Editor:" = "  בעת פתיחה בעורך:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "הוקלט במצב „קיצורים בלבד”: הטקסט שהוקלד לא נשמר. כדי להציג הקלדה, בחר „כל ההקשות” לפני ההקלטה.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "הפעל את הקלטת המסך, ואז סגור ופתח מחדש את macshot";
+"Allow macshot in Login Items so it opens at login." = "אפשר את macshot ברכיבי ההתחברות כדי שייפתח בהתחברות.";
+"Open Login Items" = "פתח רכיבי התחברות";
+"Launch at login failed: %@" = "ההפעלה בהתחברות נכשלה: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot לא נמצא ברכיבי ההתחברות, ולכן הוא לא ייפתח בהתחברות.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS דחה את קיצור הדרך הזה. בחר קיצור עם ⌘ או ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS דחה את קיצור הדרך של %@. בחר קיצור עם ⌘ או ⌃ בהגדרות › קיצורי דרך.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "מאפשר לאפליקציות אחרות ולדפי אינטרנט שתאשר להתחיל לכידות והקלטות באמצעות קישורים אלה. השאר כבוי אם אינך משתמש בהם.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "קישורי macshot:// כבויים, ולכן הקישור הזה לא בוצע. הפעל אותם בהגדרות › כללי כדי להשתמש בהם.";
+"Open a video file in the video editor" = "פתח קובץ וידאו בעורך הווידאו";
+"macOS refused this shortcut. Choose a different one." = "macOS דחה את קיצור הדרך הזה. בחר קיצור אחר.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS דחה את קיצור הדרך של %@. בחר קיצור אחר בהגדרות › קיצורי דרך.";
+/* studio-export-and-motion */
+"On-screen size" = "הגודל על המסך";
+"Not copied: the clipboard changed during the export." = "לא הועתק: הלוח השתנה במהלך הייצוא.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "ההקלטה הסתיימה עם בעיה: %@";
+"Recovered an unfinished recording from %@." = "שוחזרה הקלטה שלא הושלמה מ-%@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "שוחזרו הקלטות שלא הושלמו: %d. החדשה ביותר היא מ-%@.";

@@ -245,6 +245,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Le scorciatoie continuano a funzionare. Per mostrare di nuovo l'icona, riavvia macshot.";
 "Check for updates automatically" = "Controlla aggiornamenti automaticamente";
 "Check for beta updates" = "Controlla aggiornamenti beta";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Questa copia è stata compilata dal codice sorgente, quindi non si aggiorna da sola. Per aggiornarla, scarica il codice più recente e ricompila.";
 "Thumbnail" = "Miniatura";
 "  Dismiss after:" = "  Nascondi dopo:";
 "seconds before auto-dismiss (0 = never)" = "secondi prima della chiusura automatica (0 = mai)";
@@ -908,3 +909,27 @@
 "Return to stack when editor closes" = "Torna nella pila alla chiusura dell’editor";
 "  Click on preview:" = "  Clic sull’anteprima:";
 "  When opened in Editor:" = "  All’apertura nell’editor:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Registrato con «Solo scorciatoie»: il testo digitato non è stato salvato. Per mostrare la digitazione, scegli «Tutti i tasti» prima di registrare.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Abilita la registrazione dello schermo, poi chiudi e riapri macshot";
+"Allow macshot in Login Items so it opens at login." = "Consenti macshot negli elementi di login perché si apra al login.";
+"Open Login Items" = "Apri elementi di login";
+"Launch at login failed: %@" = "Avvio al login non riuscito: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot non è negli elementi di login, quindi non si aprirà al login.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS ha rifiutato questa scorciatoia. Scegline una con ⌘ o ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS ha rifiutato la scorciatoia per %@. Scegline una con ⌘ o ⌃ in Impostazioni › Scorciatoie.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Consente ad altre app, e alle pagine web che autorizzi, di avviare catture e registrazioni con questi link. Lascialo disattivato se non li usi.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "I link macshot:// sono disattivati, quindi questo è stato ignorato. Attivali in Impostazioni › Generali per usarli.";
+"Open a video file in the video editor" = "Apri un file video nell'editor video";
+"macOS refused this shortcut. Choose a different one." = "macOS ha rifiutato questa scorciatoia. Scegline un'altra.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS ha rifiutato la scorciatoia per %@. Scegline un'altra in Impostazioni › Scorciatoie.";
+/* studio-export-and-motion */
+"On-screen size" = "Dimensione sullo schermo";
+"Not copied: the clipboard changed during the export." = "Non copiato: gli appunti sono cambiati durante l'esportazione.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Registrazione terminata con un problema: %@";
+"Recovered an unfinished recording from %@." = "Recuperata una registrazione incompleta del %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Registrazioni incomplete recuperate: %d. La più recente è del %@.";

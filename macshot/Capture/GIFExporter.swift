@@ -2,8 +2,7 @@ import AVFoundation
 
 /// Exports a prepared timeline at the video composition's explicit cadence.
 /// The reader supplies real presentation times; neither nominal source FPS nor
-/// source frame counts determine animation timing. Work and memory stay bounded
-/// to the reader and the encoder's current/previous frame.
+/// source frame counts determine animation timing. The encoder bounds its frame queue.
 enum GIFExporter {
     struct Request: @unchecked Sendable {
         nonisolated(unsafe) let asset: AVAsset

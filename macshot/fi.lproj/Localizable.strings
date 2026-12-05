@@ -258,6 +258,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Pikanäppäimet toimivat edelleen. Näytä kuvake uudelleen käynnistämällä macshot.";
 "Check for updates automatically" = "Tarkista päivitykset automaattisesti";
 "Check for beta updates" = "Tarkista beetapäivitykset";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Tämä kopio on käännetty lähdekoodista, joten se ei päivity itsestään. Päivitä hakemalla uusin koodi ja kääntämällä se uudelleen.";
 "Thumbnail" = "Pienoiskuva";
 "  Dismiss after:" = "  Hylkää jälkeen:";
 "seconds before auto-dismiss (0 = never)" = "sekuntia ennen automaattista hylkäämistä (0 = ei koskaan)";
@@ -923,3 +924,27 @@
 "Return to stack when editor closes" = "Palauta pinoon, kun editori suljetaan";
 "  Click on preview:" = "  Esikatselun napsautus:";
 "  When opened in Editor:" = "  Kun avataan editorissa:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Nauhoitettu tilassa ”Vain pikanäppäimet”: kirjoitettua tekstiä ei tallennettu. Jos haluat näyttää kirjoittamisen, valitse ennen nauhoitusta ”Kaikki näppäinpainallukset”.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Ota näytöntallennus käyttöön ja avaa macshot uudelleen";
+"Allow macshot in Login Items so it opens at login." = "Salli macshot kirjautumiskohteissa, jotta se käynnistyy kirjautuessa.";
+"Open Login Items" = "Avaa kirjautumiskohteet";
+"Launch at login failed: %@" = "Käynnistys kirjautumisen yhteydessä epäonnistui: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot ei ole kirjautumiskohteissa, joten se ei käynnisty kirjautuessa.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS hylkäsi tämän pikanäppäimen. Valitse sellainen, jossa on ⌘ tai ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS hylkäsi kohteen %@ pikanäppäimen. Valitse sellainen, jossa on ⌘ tai ⌃ (Asetukset › Pikanäppäimet).";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Sallii muiden sovellusten ja sallimiesi verkkosivujen aloittaa kaappauksia ja nauhoituksia näillä linkeillä. Pidä se poissa käytöstä, jos et käytä niitä.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot://-linkit ovat poissa käytöstä, joten tämä ohitettiin. Ota ne käyttöön kohdassa Asetukset › Yleiset, jos haluat käyttää niitä.";
+"Open a video file in the video editor" = "Avaa videotiedosto videoeditorissa";
+"macOS refused this shortcut. Choose a different one." = "macOS hylkäsi tämän pikanäppäimen. Valitse toinen.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS hylkäsi kohteen %@ pikanäppäimen. Valitse toinen (Asetukset › Pikanäppäimet).";
+/* studio-export-and-motion */
+"On-screen size" = "Koko näytöllä";
+"Not copied: the clipboard changed during the export." = "Ei kopioitu: leikepöytä muuttui viennin aikana.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Nauhoitus valmistui, mutta siinä ilmeni ongelma: %@";
+"Recovered an unfinished recording from %@." = "Keskeneräinen nauhoitus ajalta %@ palautettiin.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Keskeneräisiä nauhoituksia palautettiin: %d. Uusin on ajalta %@.";

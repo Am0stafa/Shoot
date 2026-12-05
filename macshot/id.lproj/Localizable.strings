@@ -268,6 +268,7 @@
 "Move down" = "Pindah ke bawah";
 "Check for updates automatically" = "Periksa pembaruan secara otomatis";
 "Check for beta updates" = "Periksa pembaruan beta";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Salinan ini dibangun dari kode sumber, jadi tidak memperbarui dirinya sendiri. Untuk memperbarui, ambil kode terbaru lalu bangun ulang.";
 "Thumbnail" = "Thumbnail";
 "  Dismiss after:" = "  Tutup setelah:";
 "seconds before auto-dismiss (0 = never)" = "detik sebelum ditutup otomatis (0 = tidak pernah)";
@@ -925,3 +926,27 @@
 "Return to stack when editor closes" = "Kembali ke tumpukan saat editor ditutup";
 "  Click on preview:" = "  Klik pada pratinjau:";
 "  When opened in Editor:" = "  Saat dibuka di Editor:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Direkam dengan “Pintasan Saja”: teks yang diketik tidak disimpan. Untuk menampilkan ketikan, pilih “Semua Ketukan Tombol” sebelum merekam.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Aktifkan Perekaman Layar, lalu tutup dan buka kembali macshot";
+"Allow macshot in Login Items so it opens at login." = "Izinkan macshot di Item Masuk agar terbuka saat masuk.";
+"Open Login Items" = "Buka Item Masuk";
+"Launch at login failed: %@" = "Gagal menjalankan saat masuk: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot tidak ada di Item Masuk, jadi tidak akan terbuka saat masuk.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS menolak pintasan ini. Pilih pintasan dengan ⌘ atau ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS menolak pintasan untuk %@. Pilih pintasan dengan ⌘ atau ⌃ di Pengaturan › Pintasan.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Mengizinkan app lain, dan halaman web yang Anda izinkan, memulai tangkapan dan rekaman dengan tautan ini. Biarkan nonaktif kecuali Anda menggunakannya.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Tautan macshot:// dinonaktifkan, jadi tautan ini diabaikan. Aktifkan di Pengaturan › Umum untuk menggunakannya.";
+"Open a video file in the video editor" = "Buka file video di editor video";
+"macOS refused this shortcut. Choose a different one." = "macOS menolak pintasan ini. Pilih pintasan lain.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS menolak pintasan untuk %@. Pilih pintasan lain di Pengaturan › Pintasan.";
+/* studio-export-and-motion */
+"On-screen size" = "Ukuran di layar";
+"Not copied: the clipboard changed during the export." = "Tidak disalin: papan klip berubah selama ekspor.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Perekaman selesai dengan masalah: %@";
+"Recovered an unfinished recording from %@." = "Rekaman yang belum selesai dari %@ telah dipulihkan.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Rekaman belum selesai yang dipulihkan: %d. Yang terbaru dari %@.";

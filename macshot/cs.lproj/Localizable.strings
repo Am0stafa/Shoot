@@ -267,6 +267,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Klávesové zkratky stále fungují. Pro opětovné zobrazení ikony znovu spusťte macshot.";
 "Check for updates automatically" = "Automaticky kontrolovat aktualizace";
 "Check for beta updates" = "Kontrolovat beta aktualizace";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Tato kopie byla sestavena ze zdrojového kódu, proto se sama neaktualizuje. Chcete-li ji aktualizovat, stáhněte nejnovější kód a sestavte ji znovu.";
 "Thumbnail" = "Náhled";
 "  Dismiss after:" = "  Zavřít po:";
 "seconds before auto-dismiss (0 = never)" = "sekund před automatickým zavřením (0 = nikdy)";
@@ -927,3 +928,27 @@
 "Return to stack when editor closes" = "Vrátit do zásobníku po zavření editoru";
 "  Click on preview:" = "  Kliknutí na náhled:";
 "  When opened in Editor:" = "  Při otevření v editoru:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Nahráno v režimu „Pouze zkratky“: psaný text nebyl uložen. Chcete-li zobrazit psaní, před nahráváním zvolte „Všechny klávesy“.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Zapněte nahrávání obrazovky, poté macshot ukončete a znovu otevřete";
+"Allow macshot in Login Items so it opens at login." = "Povolte macshot v položkách otevíraných po přihlášení, aby se spouštěl při přihlášení.";
+"Open Login Items" = "Otevřít položky otevírané po přihlášení";
+"Launch at login failed: %@" = "Spuštění při přihlášení selhalo: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot není v položkách otevíraných po přihlášení, takže se při přihlášení nespustí.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS tuto zkratku odmítl. Vyberte zkratku s ⌘ nebo ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS odmítl zkratku pro %@. Vyberte zkratku s ⌘ nebo ⌃ (Nastavení › Zkratky).";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Umožní jiným aplikacím a webovým stránkám, které povolíte, spouštět snímání a nahrávání pomocí těchto odkazů. Pokud je nepoužíváte, nechte to vypnuté.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Odkazy macshot:// jsou vypnuté, proto byl tento ignorován. Chcete-li je používat, zapněte je v Nastavení › Obecné.";
+"Open a video file in the video editor" = "Otevřít video soubor ve video editoru";
+"macOS refused this shortcut. Choose a different one." = "macOS tuto zkratku odmítl. Vyberte jinou.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS odmítl zkratku pro %@. Vyberte jinou (Nastavení › Zkratky).";
+/* studio-export-and-motion */
+"On-screen size" = "Velikost na obrazovce";
+"Not copied: the clipboard changed during the export." = "Nezkopírováno: schránka se během exportu změnila.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Nahrávání skončilo s problémem: %@";
+"Recovered an unfinished recording from %@." = "Byla obnovena nedokončená nahrávka z %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Obnovené nedokončené nahrávky: %d. Nejnovější je z %@.";

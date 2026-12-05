@@ -233,6 +233,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Hotkeys still work. To show the icon again, re-launch macshot.";
 "Check for updates automatically" = "Check for updates automatically";
 "Check for beta updates" = "Check for beta updates";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "This copy was built from source, so it does not update itself. Pull the latest code and build again to update.";
 "Thumbnail" = "Thumbnail";
 "  Dismiss after:" = "  Dismiss after:";
 "seconds before auto-dismiss (0 = never)" = "seconds before auto-dismiss (0 = never)";
@@ -926,3 +927,27 @@
 "The project's image could not be read." = "The project's image could not be read.";
 "This line is %d px long. How long is it in real life?" = "This line is %d px long. How long is it in real life?";
 "e.g. 90 mm or 3 1/2 in" = "e.g. 90 mm or 3 1/2 in";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Enable Screen Recording, then quit and reopen macshot";
+"Allow macshot in Login Items so it opens at login." = "Allow macshot in Login Items so it opens at login.";
+"Open Login Items" = "Open Login Items";
+"Launch at login failed: %@" = "Launch at login failed: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot isn't in Login Items, so it won't open at login.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS refused this shortcut. Choose one with ⌘ or ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them.";
+"Open a video file in the video editor" = "Open a video file in the video editor";
+"macOS refused this shortcut. Choose a different one." = "macOS refused this shortcut. Choose a different one.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts.";
+/* studio-export-and-motion */
+"On-screen size" = "On-screen size";
+"Not copied: the clipboard changed during the export." = "Not copied: the clipboard changed during the export.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Recording finished with a problem: %@";
+"Recovered an unfinished recording from %@." = "Recovered an unfinished recording from %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Recovered %d unfinished recordings. The newest is from %@.";

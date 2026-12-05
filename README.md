@@ -1,5 +1,8 @@
 # macshot
 
+> [!NOTE]
+> **This is an unofficial fork** of [sw33tLie/macshot](https://github.com/sw33tLie/macshot), built from source as a daily driver. It doesn't update itself and isn't affiliated with upstream. To build, install and update it, see [docs/fork.md](docs/fork.md). How to use it day to day, from screenshots to product-demo recordings, is in the [user guide](docs/USER_GUIDE.md). What it changes is listed in [FORK-CHANGES.md](FORK-CHANGES.md).
+
 > [!IMPORTANT]
 > **Updating to 4.4.0 from 4.3.x or earlier?** macshot's developer signature changed in 4.4.0, so macOS may require you to grant permissions again. If Screen Recording looks enabled but capture fails, remove macshot with the minus button (−) in System Settings, then add it back from Applications with the plus button (+). Re-enable Accessibility or Input Monitoring if prompted. Your settings, history and recordings are preserved. If you already restored permissions on a 4.4.0 beta (beta.3 or later), you don't need to do this again.
 >
@@ -54,6 +57,15 @@ brew install --cask macshot
 
 **Manual:** Download the latest `.dmg` from [Releases](https://github.com/sw33tLie/macshot/releases), open it, drag to `/Applications`.
 
+**Build from source:** with Xcode 26 or later installed, run
+
+```bash
+scripts/build-local.sh --setup   # first time on a Mac: checks Xcode, offers the signing identity, builds and installs
+scripts/build-local.sh           # afterwards: rebuild; asks to quit the running copy, installs and reopens it
+```
+
+macOS ties Screen Recording and the other permissions to the app's signature. `--setup` offers to create a signing identity, a self-signed certificate in your login keychain used for code signing only. With it, permissions survive rebuilds. Without it the build is signed ad hoc, and macOS asks for those permissions again after every rebuild. A build made from source doesn't update itself: pull and run `scripts/build-local.sh` again. `scripts/build-local.sh --help` lists the options, such as the offline variant, a build without installing, and uninstalling. [docs/fork.md](docs/fork.md) covers updating, keeping one copy, and troubleshooting permissions.
+
 ---
 
 ## Quick Start
@@ -76,8 +88,8 @@ brew install --cask macshot
 - **Scroll capture** — auto-detects vertical or horizontal scrolling, stitches with Apple Vision, live preview panel beside the capture region
 - **Capture delay** — 3/5/10/30 second countdown before capture, set via menu bar. Escape to cancel.
 - **Multi-monitor** — captures all screens simultaneously; drag a selection across screens for a stitched image
-- **Quick save** — `Cmd+Shift+S` to select and save/copy instantly without annotation. Enter key also saves/copies based on preference.
-- **Quick OCR** — `Cmd+Shift+T` to select and extract text instantly
+- **Quick save** — `Ctrl+Shift+Cmd+S` to select and save/copy instantly without annotation. Enter key also saves/copies based on preference.
+- **Quick OCR** — `Ctrl+Shift+Cmd+T` to select and extract text instantly
 - **Move mode (optional)** — turn on **Settings → General → Start captures in move mode** and dragging inside a new selection repositions it until you pick an annotation tool; Space and the Move Selection button move the area at any time
 
 ### Annotation Tools
@@ -137,11 +149,12 @@ brew install --cask macshot
 - **Background removal** — Apple Vision foreground mask (macOS 14+)
 - **Pin to screen** — floating always-on-top window
 - **Floating thumbnail** — auto-dismiss preview with Copy/Save/Pin/Edit/Upload
-- **Screenshot history with editable annotations** — menu bar submenu + drop-down history panel (`Cmd+Shift+H`). Re-open any capture in the editor with live annotations preserved — edit, then press Done to save back. Drag-and-drop, Quick Look, and right-click actions
+- **Screenshot history with editable annotations** — menu bar submenu + drop-down history panel (`Ctrl+Shift+Cmd+H`). Re-open any capture in the editor with live annotations preserved — edit, then press Done to save back. Drag-and-drop, Quick Look, and right-click actions
 - **QR & barcode detection** — inline Open/Copy actions
 - **Snap alignment guides** — annotations snap to midlines and edges
 - **Liquid Glass theme** (macOS 26 Tahoe) — render toolbars, popovers, and HUDs as Apple's translucent Liquid Glass material
 - **Custom menu bar icon** — use the default, a built-in preset, or any SF Symbol
+- **macshot:// links** — start captures, recordings and OCR from Raycast, Alfred, Shortcuts or a script (`open macshot://capture`). Off by default, because any app, and any web page you allow, can open them: turn them on in **Settings › General**, where the ⓘ next to the checkbox lists every link
 - **Auto-updates** via Sparkle
 
 </details>
@@ -154,11 +167,15 @@ brew install --cask macshot
 | Shortcut | Action |
 |---|---|
 | `Cmd+Shift+X` | Capture Area |
-| `Cmd+Shift+F` | Capture Full Screen |
-| `Cmd+Shift+S` | Quick Capture (instant save) |
-| `Cmd+Shift+T` | Capture OCR (instant text extraction) |
-| `Cmd+Shift+R` | Record Area |
-| `Cmd+Shift+H` | Show History Panel |
+| `Ctrl+Shift+Cmd+F` | Capture Full Screen |
+| `Ctrl+Shift+Cmd+S` | Quick Capture (instant save) |
+| `Ctrl+Shift+Cmd+T` | Capture OCR (instant text extraction) |
+| `Ctrl+Shift+Cmd+R` | Record Area |
+| `Ctrl+Shift+Cmd+H` | Show History Panel |
+
+A global hotkey works in every app, so it takes that shortcut away from all of them. Apart from Capture Area, the defaults therefore use `Ctrl+Shift+Cmd`, leaving `Cmd+Shift+S` (Save As, and Save Project in macshot's editor), `Cmd+Shift+R` (reload), `Cmd+Shift+T` (reopen tab), `Cmd+Shift+F` (find in files) and `Cmd+Shift+H` (Finder's Home) to the apps that use them. Shortcuts you set yourself are kept, and if you had already given one of the new defaults to another action, the action whose default moved keeps its old `Cmd+Shift` shortcut.
+
+If macOS refuses to register a shortcut (macOS 15.0 and 15.1 refuse ones that use only `Option` or `Option+Shift`, for example), macshot tells you, leaves it out of the menu bar menu, and shows it in red in Settings › Shortcuts. macshot can't tell when another app uses the same shortcut: macOS accepts both, and pressing it triggers both apps, or only the other one if that app reserved it for itself. If a shortcut does nothing or also starts something else, choose a different one.
 
 **General** (during capture)
 
@@ -193,7 +210,8 @@ brew install --cask macshot
 | `H` | Highlight (spotlight) |
 | `I` | Color Sampler |
 | `G` | Stamp / Emoji |
-| `S` | Select & Edit |
+| `V` | Select & Move |
+| `S` | Auto-Adjust Selection |
 | `E` | Open in Editor |
 
 </details>
@@ -205,6 +223,12 @@ brew install --cask macshot
 macshot requires **Screen Recording** permission. On first launch, click **Open Screen Recording Settings** in macshot and enable it in System Settings. If macOS asks, choose **Quit & Reopen** before trying to capture again.
 
 If captures stop working after an update even though macshot is switched on, macshot shows a **Turn Screen Recording back on** window: remove macshot from the list and add it again. If that doesn't help, run the Terminal command shown in that window, which resets macshot's privacy entries, and restart macshot.
+
+---
+
+## Opening Files
+
+macshot is listed under **Open With** for images and videos, but it never makes itself their default app. If an earlier version became the default for `.mp4` or `.m4v` files, select one of them in Finder, choose **File › Get Info**, pick your player (QuickTime Player, for example) under **Open with**, and click **Change All**. A `.macshot` project still opens in macshot when you double-click it.
 
 ---
 

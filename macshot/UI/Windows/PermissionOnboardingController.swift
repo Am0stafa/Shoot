@@ -30,6 +30,15 @@ class PermissionOnboardingController: NSWindowController {
     /// preflight still says no (see `AppDelegate.prepareToStartCapture`).
     private(set) static var didOpenScreenRecordingSettings = false
 
+    /// ScreenCaptureKit refused a capture. Remember it for the process, and
+    /// let captures try again only after the user goes back to Settings from
+    /// this window: retrying on every hotkey can raise the system prompt each
+    /// time, and a new grant usually needs a relaunch anyway.
+    static func noteCaptureRefused() {
+        ScreenRecordingPermission.shared.noteDenied()
+        didOpenScreenRecordingSettings = false
+    }
+
     /// Sparkle records the first launch; the flag covers later grants.
     static func isReturningUser(_ defaults: UserDefaults = .standard) -> Bool {
         defaults.bool(forKey: grantedBeforeKey) || defaults.bool(forKey: "SUHasLaunchedBefore")
@@ -147,11 +156,15 @@ class PermissionOnboardingController: NSWindowController {
         stepBox.translatesAutoresizingMaskIntoConstraints = false
         cv.addSubview(stepBox)
 
-        // Status label (inside box)
-        let statusLbl = NSTextField(labelWithString: L("Screen Recording not yet granted"))
+        // Status label (inside box). Longer instructions and translations wrap
+        // onto a second line instead of running past the box.
+        let statusLbl = NSTextField(wrappingLabelWithString: L("Screen Recording not yet granted"))
         statusLbl.font = NSFont.systemFont(ofSize: 12, weight: .medium)
         statusLbl.textColor = .secondaryLabelColor
         statusLbl.alignment = .center
+        statusLbl.maximumNumberOfLines = 2
+        statusLbl.cell?.truncatesLastVisibleLine = true
+        statusLbl.isSelectable = false
         statusLbl.translatesAutoresizingMaskIntoConstraints = false
         stepBox.addSubview(statusLbl)
         self.statusLabel = statusLbl
@@ -210,7 +223,7 @@ class PermissionOnboardingController: NSWindowController {
         commandBox.translatesAutoresizingMaskIntoConstraints = false
 
         let commandField = NSTextField(labelWithString: resetCommand)
-        commandField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        commandField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
         commandField.textColor = .labelColor
         commandField.isSelectable = true
         commandField.alignment = .center
@@ -301,7 +314,9 @@ class PermissionOnboardingController: NSWindowController {
             check.leadingAnchor.constraint(equalTo: stepBox.leadingAnchor, constant: 11),
             check.centerYAnchor.constraint(equalTo: stepBox.centerYAnchor),
 
-            statusLbl.centerXAnchor.constraint(equalTo: stepBox.centerXAnchor),
+            // Clear of the spinner and checkmark, and symmetric so it stays centered.
+            statusLbl.leadingAnchor.constraint(equalTo: stepBox.leadingAnchor, constant: 30),
+            statusLbl.trailingAnchor.constraint(equalTo: stepBox.trailingAnchor, constant: -30),
             statusLbl.centerYAnchor.constraint(equalTo: stepBox.centerYAnchor),
 
             openBtn.topAnchor.constraint(equalTo: stepBox.bottomAnchor, constant: 14),
@@ -317,24 +332,43 @@ class PermissionOnboardingController: NSWindowController {
     // MARK: - Show
 
     func show() {
-        // Reset granted state each time we show — handles the revoke-then-reshown case.
-        // CGPreflightScreenCaptureAccess() caches true within a process lifetime, so
-        // we cannot rely on it after revocation. We reset here so polling starts fresh.
-        permissionGranted = false
-
-        // Reset UI back to initial state in case this controller is being reused
-        spinner?.isHidden = false
-        spinner?.startAnimation(nil)
-        checkmark?.isHidden = true
-        statusLabel?.stringValue = L("Screen Recording not yet granted")
-        statusLabel?.textColor = .secondaryLabelColor
-        actionButton?.isHidden = false
-        continueButton?.isHidden = true
-
+        let pollsForGrant = resetStatus()
         window?.center()
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        startPolling()
+        if pollsForGrant {
+            startPolling()
+        }
+    }
+
+    /// Puts the window back in its waiting state, in case this controller is
+    /// being reused, and returns whether to poll for the grant.
+    ///
+    /// Granted state is reset each time — the revoke-then-reshown case:
+    /// CGPreflightScreenCaptureAccess() caches true within a process lifetime,
+    /// so we cannot rely on it after revocation. For the same reason, once
+    /// ScreenCaptureKit has refused in this process the window asks for a
+    /// relaunch, which is when macOS applies a new grant, instead of polling a
+    /// preflight that could flip it to "granted" while captures keep failing.
+    @discardableResult
+    func resetStatus() -> Bool {
+        permissionGranted = false
+        pollTimer?.invalidate()
+        pollTimer = nil
+        checkmark?.isHidden = true
+        statusLabel?.textColor = .secondaryLabelColor
+        actionButton?.isHidden = false
+        continueButton?.isHidden = true
+        if ScreenRecordingPermission.shared.wasDenied {
+            spinner?.stopAnimation(nil)
+            spinner?.isHidden = true
+            statusLabel?.stringValue = L("Enable Screen Recording, then quit and reopen macshot")
+            return false
+        }
+        spinner?.isHidden = false
+        spinner?.startAnimation(nil)
+        statusLabel?.stringValue = L("Screen Recording not yet granted")
+        return true
     }
 
     // MARK: - Permission polling
@@ -361,7 +395,11 @@ class PermissionOnboardingController: NSWindowController {
     /// Check screen recording permission without triggering a system dialog.
     /// Uses CGPreflightScreenCaptureAccess() which is purely a status query.
     /// NOTE: This may return a stale cached value if permission was revoked since launch.
+    /// A refusal reported by ScreenCaptureKit during this process also counts as
+    /// missing: macOS keeps returning the privacy-blurred desktop until the app
+    /// is relaunched, and every capture attempt re-triggers the system prompt.
     static func hasScreenRecordingPermission() -> Bool {
+        guard !ScreenRecordingPermission.shared.wasDenied else { return false }
         return CGPreflightScreenCaptureAccess()
     }
 
@@ -381,9 +419,11 @@ class PermissionOnboardingController: NSWindowController {
         continueButton?.isHidden = false
         continueButton?.keyEquivalent = "\r"
 
-        // Auto-advance after 1 second
+        // Auto-advance after 1 second, unless the window was reset since
+        // (a capture refused in the meantime puts it back to waiting).
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-            self?.continueClicked()
+            guard let self, self.permissionGranted else { return }
+            self.continueClicked()
         }
     }
 
@@ -406,7 +446,11 @@ class PermissionOnboardingController: NSWindowController {
             NSWorkspace.shared.open(url)
         }
 
-        statusLabel?.stringValue = L("Enable macshot, then try taking a screenshot")
+        // After a refusal a new grant usually applies only to a relaunched
+        // process, so keep saying so.
+        statusLabel?.stringValue = ScreenRecordingPermission.shared.wasDenied
+            ? L("Enable Screen Recording, then quit and reopen macshot")
+            : L("Enable macshot, then try taking a screenshot")
     }
 
     @objc private func copyResetCommand() {
@@ -431,7 +475,27 @@ class PermissionOnboardingController: NSWindowController {
         pollTimer?.invalidate()
         pollTimer = nil
         window?.orderOut(nil)
+        // The grant was seen; let the next capture ask ScreenCaptureKit again.
+        ScreenRecordingPermission.shared.clearDenial()
         onPermissionGranted?()
+    }
+
+    /// A ScreenCaptureKit capture went through. That proves the grant even
+    /// while this window still polls a lagging preflight or, after a refusal,
+    /// asks for a relaunch: finish the way a seen grant does. The window is
+    /// closed, not ordered out, so the capture that hid it can't bring it
+    /// back afterwards.
+    func finishBecauseCaptureWorked() {
+        Self.rememberGranted()
+        ScreenRecordingPermission.shared.clearDenial()
+        pollTimer?.invalidate()
+        pollTimer = nil
+        permissionGranted = true
+        let granted = onPermissionGranted
+        onPermissionGranted = nil
+        onClose = nil
+        close()
+        granted?()
     }
 }
 

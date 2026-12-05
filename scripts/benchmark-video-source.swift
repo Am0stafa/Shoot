@@ -4,7 +4,7 @@ import Foundation
 // swiftc -O -swift-version 5 -parse-as-library \
 //   macshot/Services/AtomicMediaSave.swift macshot/Services/MediaExportCoordinator.swift \
 //   macshot/Services/VideoSourceSnapshot.swift macshot/Capture/RecordingSessionStore.swift \
-//   macshot/Services/FilenameSanitizer.swift \
+//   macshot/Services/FilenameSanitizer.swift macshot/Capture/CursorTelemetry.swift macshot/Model/LenientDecoding.swift \
 //   scripts/benchmark-video-source.swift -o /tmp/macshot-source-benchmark
 // /usr/bin/time -l /tmp/macshot-source-benchmark
 // Measures preparation of a 256 MiB synthetic source, not full-editor loading

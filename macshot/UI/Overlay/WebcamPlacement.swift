@@ -67,6 +67,17 @@ enum WebcamPlacement {
         return clamped(NSRect(x: center.x - s / 2, y: center.y - s / 2, width: s, height: s), to: bounds)
     }
 
+    /// `frame`, placed in `bounds`, moved into `newBounds`: a bubble in a
+    /// corner slot keeps that slot, any other keeps its center, clamped.
+    /// For an area that changed slightly, as when a take snaps the selection
+    /// to whole pixels.
+    static func refitted(_ frame: NSRect, from bounds: NSRect, to newBounds: NSRect) -> NSRect {
+        if let corner = snapCorner(for: frame, in: bounds, threshold: 0.5) {
+            return cornerFrame(corner, size: fittedSize(frame.width, in: newBounds), in: newBounds)
+        }
+        return self.frame(center: NSPoint(x: frame.midX, y: frame.midY), size: frame.width, in: newBounds)
+    }
+
     /// Resizes `frame` to `size` keeping the corner at `anchor` (a corner of
     /// `frame`) fixed, then clamps into `bounds`.
     static func resized(_ frame: NSRect, to size: CGFloat, keeping anchor: NSPoint, in bounds: NSRect) -> NSRect {

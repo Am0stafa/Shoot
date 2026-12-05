@@ -247,6 +247,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Les dreceres segueixen funcionant. Per mostrar la icona de nou, reinicieu macshot.";
 "Check for updates automatically" = "Cercar actualitzacions automàticament";
 "Check for beta updates" = "Cercar actualitzacions beta";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Aquesta còpia s'ha compilat a partir del codi font, per això no s'actualitza sola. Per actualitzar-la, baixeu el codi més recent i torneu a compilar.";
 "Thumbnail" = "Miniatura";
 "  Dismiss after:" = "  Descartar després de:";
 "seconds before auto-dismiss (0 = never)" = "segons abans de descartar automàticament (0 = mai)";
@@ -929,3 +930,27 @@
 "Return to stack when editor closes" = "Torna a la pila en tancar l’editor";
 "  Click on preview:" = "  Clic a la previsualització:";
 "  When opened in Editor:" = "  En obrir a l’editor:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Enregistrat amb «Només dreceres»: el text escrit no s'ha desat. Per mostrar l'escriptura, trieu «Totes les pulsacions» abans d'enregistrar.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Activeu la gravació de pantalla i torneu a obrir macshot";
+"Allow macshot in Login Items so it opens at login." = "Permeteu macshot als ítems d'inici de sessió perquè s'obri en iniciar sessió.";
+"Open Login Items" = "Obrir els ítems d'inici de sessió";
+"Launch at login failed: %@" = "No s'ha pogut canviar l'inici en iniciar sessió: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot no és als ítems d'inici de sessió, així que no s'obrirà en iniciar sessió.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS ha rebutjat aquesta drecera. Trieu-ne una amb ⌘ o ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS ha rebutjat la drecera de %@. Trieu-ne una amb ⌘ o ⌃ a Configuració › Dreceres.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Permet que altres apps, i les pàgines web que autoritzeu, iniciïn captures i gravacions amb aquests enllaços. Deixeu-ho desactivat si no els feu servir.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Els enllaços macshot:// estan desactivats, així que s'ha ignorat aquest. Activeu-los a Configuració › General per fer-los servir.";
+"Open a video file in the video editor" = "Obrir un fitxer de vídeo a l'editor de vídeo";
+"macOS refused this shortcut. Choose a different one." = "macOS ha rebutjat aquesta drecera. Trieu-ne una altra.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS ha rebutjat la drecera de %@. Trieu-ne una altra a Configuració › Dreceres.";
+/* studio-export-and-motion */
+"On-screen size" = "Mida en pantalla";
+"Not copied: the clipboard changed during the export." = "No s'ha copiat: el porta-retalls ha canviat durant l'exportació.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "La gravació ha acabat amb un problema: %@";
+"Recovered an unfinished recording from %@." = "S'ha recuperat una gravació inacabada del %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "S'han recuperat gravacions inacabades: %d. La més recent és del %@.";

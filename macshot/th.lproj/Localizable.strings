@@ -271,6 +271,7 @@
 "Move down" = "เลื่อนลง";
 "Check for updates automatically" = "ตรวจสอบอัปเดตอัตโนมัติ";
 "Check for beta updates" = "ตรวจสอบอัปเดตเบต้า";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "สำเนานี้สร้างจากซอร์สโค้ด จึงไม่อัปเดตตัวเอง หากต้องการอัปเดต ให้ดึงโค้ดล่าสุดแล้วบิลด์ใหม่";
 "Thumbnail" = "ภาพขนาดย่อ";
 "  Dismiss after:" = "  ปิดหลังจาก:";
 "seconds before auto-dismiss (0 = never)" = "วินาทีก่อนปิดอัตโนมัติ (0 = ไม่ปิด)";
@@ -925,3 +926,27 @@
 "Return to stack when editor closes" = "กลับเข้ากองเมื่อปิดตัวแก้ไข";
 "  Click on preview:" = "  คลิกที่ภาพตัวอย่าง:";
 "  When opened in Editor:" = "  เมื่อเปิดในตัวแก้ไข:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "บันทึกด้วยโหมด “เฉพาะปุ่มลัด”: ไม่มีการเก็บข้อความที่พิมพ์ไว้ หากต้องการแสดงการพิมพ์ ให้เลือก “การกดปุ่มทั้งหมด” ก่อนบันทึก";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "เปิดใช้งานการบันทึกหน้าจอ แล้วปิดและเปิด macshot ใหม่";
+"Allow macshot in Login Items so it opens at login." = "อนุญาต macshot ในรายการเข้าสู่ระบบเพื่อให้เปิดเมื่อเข้าสู่ระบบ";
+"Open Login Items" = "เปิดรายการเข้าสู่ระบบ";
+"Launch at login failed: %@" = "การเปิดเมื่อเข้าสู่ระบบล้มเหลว: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot ไม่อยู่ในรายการเข้าสู่ระบบ จึงจะไม่เปิดเมื่อเข้าสู่ระบบ";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS ปฏิเสธปุ่มลัดนี้ เลือกปุ่มลัดที่มี ⌘ หรือ ⌃";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS ปฏิเสธปุ่มลัดของ %@ เลือกปุ่มลัดที่มี ⌘ หรือ ⌃ ใน การตั้งค่า › ปุ่มลัด";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "อนุญาตให้แอปอื่นและหน้าเว็บที่คุณอนุญาตเริ่มการจับภาพและการบันทึกด้วยลิงก์เหล่านี้ ปิดไว้หากคุณไม่ได้ใช้";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "ลิงก์ macshot:// ถูกปิดอยู่ จึงไม่ได้ดำเนินการลิงก์นี้ เปิดใช้งานได้ที่ การตั้งค่า › ทั่วไป";
+"Open a video file in the video editor" = "เปิดไฟล์วิดีโอในตัวแก้ไขวิดีโอ";
+"macOS refused this shortcut. Choose a different one." = "macOS ปฏิเสธปุ่มลัดนี้ เลือกปุ่มลัดอื่น";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS ปฏิเสธปุ่มลัดของ %@ เลือกปุ่มลัดอื่นใน การตั้งค่า › ปุ่มลัด";
+/* studio-export-and-motion */
+"On-screen size" = "ขนาดบนหน้าจอ";
+"Not copied: the clipboard changed during the export." = "ไม่ได้คัดลอก: คลิปบอร์ดเปลี่ยนไประหว่างการส่งออก";
+/* recording-durability */
+"Recording finished with a problem: %@" = "การอัดเสร็จสิ้นแต่มีปัญหา: %@";
+"Recovered an unfinished recording from %@." = "กู้คืนการอัดที่ยังไม่เสร็จจาก %@ แล้ว";
+"Recovered %d unfinished recordings. The newest is from %@." = "กู้คืนการอัดที่ยังไม่เสร็จแล้ว: %d รายการ ล่าสุดจาก %@";

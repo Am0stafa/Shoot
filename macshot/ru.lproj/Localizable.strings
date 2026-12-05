@@ -267,6 +267,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Горячие клавиши по-прежнему работают. Чтобы вернуть значок, перезапустите macshot.";
 "Check for updates automatically" = "Автоматически проверять обновления";
 "Check for beta updates" = "Проверять бета-обновления";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Эта копия собрана из исходного кода, поэтому не обновляется сама. Чтобы обновить, загрузите последний код и соберите приложение заново.";
 "Thumbnail" = "Миниатюра";
 "  Dismiss after:" = "  Скрывать через:";
 "seconds before auto-dismiss (0 = never)" = "секунд до автоскрытия (0 = никогда)";
@@ -927,3 +928,27 @@
 "Return to stack when editor closes" = "Вернуть в стопку после закрытия редактора";
 "  Click on preview:" = "  Клик по превью:";
 "  When opened in Editor:" = "  При открытии в редакторе:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Записано в режиме «Только сочетания»: набранный текст не сохранён. Чтобы показывать ввод, перед записью выберите «Все нажатия клавиш».";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Включите запись экрана, затем закройте и снова откройте macshot";
+"Allow macshot in Login Items so it opens at login." = "Разрешите macshot в разделе «Объекты входа», чтобы он открывался при входе.";
+"Open Login Items" = "Открыть «Объекты входа»";
+"Launch at login failed: %@" = "Не удалось настроить запуск при входе: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot нет в разделе «Объекты входа», поэтому он не откроется при входе.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS отклонила это сочетание клавиш. Выберите сочетание с ⌘ или ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS отклонила сочетание клавиш для %@. Выберите сочетание с ⌘ или ⌃ в разделе «Настройки › Быстрые клавиши».";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Позволяет другим приложениям и веб-страницам, которым вы это разрешите, запускать захват и запись с помощью этих ссылок. Оставьте выключенным, если не пользуетесь ими.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "Ссылки macshot:// выключены, поэтому эта ссылка проигнорирована. Чтобы пользоваться ими, включите их в разделе «Настройки › Основные».";
+"Open a video file in the video editor" = "Открыть видеофайл в видеоредакторе";
+"macOS refused this shortcut. Choose a different one." = "macOS отклонила это сочетание клавиш. Выберите другое.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS отклонила сочетание клавиш для %@. Выберите другое в разделе «Настройки › Быстрые клавиши».";
+/* studio-export-and-motion */
+"On-screen size" = "Размер на экране";
+"Not copied: the clipboard changed during the export." = "Не скопировано: буфер обмена изменился во время экспорта.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Запись завершена с проблемой: %@";
+"Recovered an unfinished recording from %@." = "Восстановлена незавершённая запись от %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Восстановлено незавершённых записей: %d. Самая новая — от %@.";

@@ -251,6 +251,7 @@
 "Enter any SF Symbol name (e.g. camera.fill) or pick a preset. Browse names in Apple's SF Symbols app. Invalid names fall back to the default icon." = "أدخل أي اسم SF Symbol (مثل camera.fill) أو اختر إعدادًا مسبقًا. تصفّح الأسماء في تطبيق SF Symbols من Apple. الأسماء غير الصالحة تعود إلى الأيقونة الافتراضية.";
 "Check for updates automatically" = "التحقق من التحديثات تلقائيًا";
 "Check for beta updates" = "التحقق من التحديثات التجريبية";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "تم بناء هذه النسخة من الشيفرة المصدرية، لذا لا تُحدِّث نفسها. للتحديث، احصل على أحدث شيفرة وأعد البناء.";
 "Thumbnail" = "صورة مصغرة";
 "  Dismiss after:" = "  إخفاء بعد:";
 "seconds before auto-dismiss (0 = never)" = "ثوانٍ قبل الإخفاء التلقائي (0 = أبدًا)";
@@ -929,3 +930,27 @@
 "Return to stack when editor closes" = "إعادة إلى المكدس عند إغلاق المحرر";
 "  Click on preview:" = "  النقر على المعاينة:";
 "  When opened in Editor:" = "  عند الفتح في المحرر:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "سُجّل بوضع «الاختصارات فقط»: لم يُحفظ النص المكتوب. لعرض الكتابة، اختر «كل ضغطات المفاتيح» قبل التسجيل.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "فعّل تسجيل الشاشة، ثم أغلق macshot وأعد فتحه";
+"Allow macshot in Login Items so it opens at login." = "اسمح لـ macshot في عناصر تسجيل الدخول ليفتح عند تسجيل الدخول.";
+"Open Login Items" = "فتح عناصر تسجيل الدخول";
+"Launch at login failed: %@" = "فشل التشغيل عند تسجيل الدخول: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot ليس ضمن عناصر تسجيل الدخول، لذا لن يفتح عند تسجيل الدخول.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "رفض macOS هذا الاختصار. اختر اختصارًا يتضمن ⌘ أو ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "رفض macOS اختصار %@. اختر اختصارًا يتضمن ⌘ أو ⌃ من الإعدادات › الاختصارات.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "يتيح للتطبيقات الأخرى ولصفحات الويب التي تسمح لها بدء الالتقاطات والتسجيلات عبر هذه الروابط. اتركه متوقفًا ما لم تكن تستخدمها.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "روابط macshot:// متوقفة، لذا تم تجاهل هذا الرابط. فعّلها من الإعدادات › عام لاستخدامها.";
+"Open a video file in the video editor" = "فتح ملف فيديو في محرر الفيديو";
+"macOS refused this shortcut. Choose a different one." = "رفض macOS هذا الاختصار. اختر اختصارًا آخر.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "رفض macOS اختصار %@. اختر اختصارًا آخر من الإعدادات › الاختصارات.";
+/* studio-export-and-motion */
+"On-screen size" = "الحجم على الشاشة";
+"Not copied: the clipboard changed during the export." = "لم يتم النسخ: تغيّرت الحافظة أثناء التصدير.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "انتهى التسجيل مع وجود مشكلة: %@";
+"Recovered an unfinished recording from %@." = "تم استرداد تسجيل غير مكتمل من %@.";
+"Recovered %d unfinished recordings. The newest is from %@." = "تم استرداد تسجيلات غير مكتملة: %d. أحدثها من %@.";

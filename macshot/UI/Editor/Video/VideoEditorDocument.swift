@@ -43,6 +43,9 @@ final class VideoEditorDocument {
     let frameDuration: CMTime
     let encodingSource: VideoExportEncodingPlan.Source?
     let audioTrackCount: Int
+    /// Source time range of each audio track the editor plays, loaded with
+    /// the source: the size estimate counts the ones the timeline keeps.
+    let audioTimeRanges: [CMTimeRange]
     let fileSize: Int64
     /// Recorded pointer data, if the take has it.
     let recording: CursorRecording?
@@ -78,12 +81,22 @@ final class VideoEditorDocument {
     /// Revision bumps on every change; exports and caches key off it.
     private(set) var revision: UInt64 = 0
 
+    /// Video pixels per screen point while recording (2 on Retina); 1 when
+    /// the take didn't record it, such as a file from elsewhere.
+    var pixelsPerPoint: CGFloat {
+        guard let header = recording?.header, header.sourcePointSize.width > 0, header.pixelSize.width > 0 else { return 1 }
+        let ratio = header.pixelSize.width / header.sourcePointSize.width
+        return ratio.isFinite ? min(4, max(1, ratio)) : 1
+    }
+
     /// Cursor, click and keystroke rendering is available because the take
     /// recorded them separately from its pixels.
     var cursorIsEditable: Bool { recording?.header.cursorHiddenInVideo == true && recording?.isEmpty == false }
     var overlaysAreEditable: Bool { recording?.header.overlaysInTelemetry == true }
     var hasPointerData: Bool { recording?.isEmpty == false }
     var hasKeystrokes: Bool { !(recording?.keys.isEmpty ?? true) }
+    /// A Shortcuts Only take kept typing out of its keystrokes.
+    var keystrokesExcludeTyping: Bool { recording?.header.keystrokesIncludeTyping == false }
 
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
@@ -98,6 +111,7 @@ final class VideoEditorDocument {
         frameDuration = VideoFrameCadence.isUsable(cadence) ? cadence : CMTime(value: 1, timescale: 30)
         encodingSource = prepared.encodingSource
         audioTrackCount = prepared.audioTrackCount
+        audioTimeRanges = prepared.audioTimeRanges
         fileSize = prepared.fileSize
 
         let original = prepared.snapshot.originalURL
@@ -124,20 +138,10 @@ final class VideoEditorDocument {
             saved.sanitizeSegments()
             project = saved
         } else {
-            var look: VideoLook
-            if sessionOwned {
-                if let remembered = VideoLook.remembered() {
-                    look = remembered
-                } else {
-                    var first = VideoLook.recordingDefault
-                    first.frame.background.gradientID = VideoGradientCatalog.defaultID
-                    look = first
-                }
-            } else {
-                look = VideoLook()
-            }
-            // A new take starts with the camera where it was while recording.
-            look.camera.followsRecording = cameraPlacement != nil
+            let look = Self.initialLook(sessionOwned: sessionOwned,
+                                        remembered: sessionOwned ? VideoLook.remembered() : nil,
+                                        keystrokeMode: recording?.header.keystrokeMode,
+                                        hasCameraPlacement: cameraPlacement != nil)
             project = VideoProject(sourceDuration: prepared.duration, look: look)
         }
         savedState = project.encoded()
@@ -146,6 +150,30 @@ final class VideoEditorDocument {
                                                                      object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.saveNow(synchronously: true) }
         }
+    }
+
+    /// The look a new project starts with. A take (`sessionOwned`) starts
+    /// from the remembered look, or the first-run recording look; any other
+    /// file from the plain look. The camera follows where it was while
+    /// recording when the take has a placement track, and a Shortcuts Only
+    /// take (`keystrokeMode`, nil for files that don't state it) shows
+    /// shortcuts only.
+    static func initialLook(sessionOwned: Bool, remembered: VideoLook?,
+                            keystrokeMode: CursorTelemetry.KeystrokeMode?, hasCameraPlacement: Bool) -> VideoLook {
+        var look: VideoLook
+        if sessionOwned {
+            if let remembered {
+                look = remembered
+            } else {
+                look = VideoLook.recordingDefault
+                look.frame.background.gradientID = VideoGradientCatalog.defaultID
+            }
+        } else {
+            look = VideoLook()
+        }
+        look.camera.followsRecording = hasCameraPlacement
+        look.keystrokes.adopt(recordedMode: keystrokeMode)
+        return look
     }
 
     /// Projects for files outside the recording library live in Application
@@ -262,10 +290,29 @@ final class VideoEditorDocument {
         self.selection = nil
     }
 
+    /// Whether the user set "Shortcuts only" in this document (the inspector
+    /// toggle). A Shortcuts Only take turns it on by itself (`initialLook`).
+    var choseShortcutsOnly = false
+
     /// The look is remembered for the next recording whenever it changes.
     func rememberLook() {
         guard RecordingSessionStore.owns(source.originalURL) else { return }
-        project.look.remember()
+        Self.lookToRemember(project.look,
+                            keepsRememberedShortcutsOnly: recording?.header.keystrokeMode == .shortcutsOnly
+                                && !choseShortcutsOnly,
+                            remembered: VideoLook.remembered()).remember()
+    }
+
+    /// The look to remember from a project. "Shortcuts only" turned on by a
+    /// Shortcuts Only take (`keepsRememberedShortcutsOnly`) is not the user's
+    /// choice: remembering it would hide the typing of every later All
+    /// Keystrokes take, so the remembered choice (default: off) stays.
+    static func lookToRemember(_ look: VideoLook, keepsRememberedShortcutsOnly: Bool,
+                               remembered: VideoLook?) -> VideoLook {
+        guard keepsRememberedShortcutsOnly else { return look }
+        var look = look
+        look.keystrokes.shortcutsOnly = (remembered ?? VideoLook()).keystrokes.shortcutsOnly
+        return look
     }
 
     // MARK: Pointer motion

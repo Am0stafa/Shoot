@@ -2627,8 +2627,6 @@ class OverlayView: NSView {
             withAttributes: attrs)
     }
 
-    private static let sizeLabelFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-
     /// Compute where the resolution box sits relative to the selection. Aligns
     /// the box's W↔H midpoint (the "×") with the selection's horizontal center,
     /// so the dimensions read as centered on the selection — the trailing presets
@@ -3703,7 +3701,7 @@ class OverlayView: NSView {
         guard let context = NSGraphicsContext.current else { return }
         context.saveGraphicsState()
 
-        let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .medium)
+        let font = UIFonts.monospaced(ofSize: 12, weight: .medium)
         let copyFont = NSFont.systemFont(ofSize: 10, weight: .regular)
         let hexAttrs: [NSAttributedString.Key: Any] = [
             .font: font, .foregroundColor: NSColor.white,

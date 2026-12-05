@@ -9,12 +9,11 @@ final class EffectsMigrationTests: XCTestCase {
     private var suiteName: String!
 
     override func setUpWithError() throws {
-        suiteName = "macshot-effects-migration-\(UUID().uuidString)"
-        defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        (defaults, suiteName) = try ScratchDefaults.make(prefix: "macshot-effects-migration")
     }
 
     override func tearDownWithError() throws {
-        defaults.removePersistentDomain(forName: suiteName)
+        ScratchDefaults.discard(suiteName)
     }
 
     private func writeLegacyVividState() {

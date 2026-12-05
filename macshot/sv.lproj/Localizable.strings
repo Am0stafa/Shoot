@@ -258,6 +258,7 @@
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Kortkommandon fungerar fortfarande. F\U00F6r att visa ikonen igen, starta om macshot.";
 "Check for updates automatically" = "S\U00F6k efter uppdateringar automatiskt";
 "Check for beta updates" = "S\U00F6k efter betauppdateringar";
+"This copy was built from source, so it does not update itself. Pull the latest code and build again to update." = "Den h\U00E4r kopian \U00E4r byggd fr\U00E5n k\U00E4llkoden och uppdaterar sig d\U00E4rf\U00F6r inte sj\U00E4lv. H\U00E4mta den senaste koden och bygg igen f\U00F6r att uppdatera.";
 "Thumbnail" = "Miniatyrbild";
 "  Dismiss after:" = "  St\U00E4ng efter:";
 "seconds before auto-dismiss (0 = never)" = "sekunder f\U00F6re automatisk st\U00E4ngning (0 = aldrig)";
@@ -923,3 +924,27 @@
 "Return to stack when editor closes" = "Tillbaka till stapeln när redigeraren stängs";
 "  Click on preview:" = "  Klick på förhandsvisning:";
 "  When opened in Editor:" = "  När den öppnas i redigeraren:";
+
+/* recording-capture-integrity */
+"Recorded with Shortcuts Only: typed text was not saved. To show typing, choose All Keystrokes before recording." = "Inspelat med ”Endast genvägar”: inskriven text sparades inte. Välj ”Alla tangenttryckningar” före inspelningen för att visa skrivandet.";
+/* image-output-and-capture-lifecycle */
+"Enable Screen Recording, then quit and reopen macshot" = "Aktivera skärminspelning och öppna sedan macshot igen";
+"Allow macshot in Login Items so it opens at login." = "Tillåt macshot under Inloggningsobjekt så att det öppnas vid inloggning.";
+"Open Login Items" = "Öppna Inloggningsobjekt";
+"Launch at login failed: %@" = "Start vid inloggning misslyckades: %@";
+"macshot isn't in Login Items, so it won't open at login." = "macshot finns inte under Inloggningsobjekt, så det öppnas inte vid inloggning.";
+/* daily-driver-quick-wins */
+"macOS refused this shortcut. Choose one with ⌘ or ⌃." = "macOS nekade den här genvägen. Välj en med ⌘ eller ⌃.";
+"macOS refused the shortcut for %@. Choose one with ⌘ or ⌃ in Settings › Shortcuts." = "macOS nekade genvägen för %@. Välj en med ⌘ eller ⌃ under Inställningar › Genvägar.";
+"Lets other apps, and web pages you allow, start captures and recordings with these links. Leave it off unless you use them." = "Låter andra appar, och webbsidor du tillåter, starta fångster och inspelningar med de här länkarna. Låt det vara avstängt om du inte använder dem.";
+"macshot:// links are off, so this one was ignored. Turn them on in Settings › General to use them." = "macshot://-länkar är avstängda, så den här ignorerades. Slå på dem under Inställningar › Allmänt för att använda dem.";
+"Open a video file in the video editor" = "Öppna en videofil i videoredigeraren";
+"macOS refused this shortcut. Choose a different one." = "macOS nekade den här genvägen. Välj en annan.";
+"macOS refused the shortcut for %@. Choose a different one in Settings › Shortcuts." = "macOS nekade genvägen för %@. Välj en annan under Inställningar › Genvägar.";
+/* studio-export-and-motion */
+"On-screen size" = "Storlek på skärmen";
+"Not copied: the clipboard changed during the export." = "Inte kopierat: urklippet ändrades under exporten.";
+/* recording-durability */
+"Recording finished with a problem: %@" = "Inspelningen slutfördes med ett problem: %@";
+"Recovered an unfinished recording from %@." = "En oavslutad inspelning från %@ återställdes.";
+"Recovered %d unfinished recordings. The newest is from %@." = "Oavslutade inspelningar återställdes: %d. Den senaste är från %@.";

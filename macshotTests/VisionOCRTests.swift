@@ -1,11 +1,73 @@
 import AppKit
 import CoreText
+import IOKit
 import Vision
 import XCTest
 
 final class VisionOCRTests: XCTestCase {
     private func line(_ text: String) -> OCRTextObservation {
         OCRTextObservation(text: text, boundingBox: CGRect(x: 0.1, y: 0.2, width: 0.8, height: 0.3))
+    }
+
+    /// macOS 27 builds the accurate text model for the Neural Engine only, so
+    /// a Mac without one, such as the virtual machines GitHub's macOS 27
+    /// runners are, fails every accurate request with unknownError ("No
+    /// available backends on platform [universal] for compute units ane").
+    /// That says nothing about macshot: those tests skip there, but only while
+    /// no accurate request has succeeded in this run. Where the model loads, a
+    /// later failure is still a failure (the first-succeeds-then-fails bug), and
+    /// on a Mac with a Neural Engine every failure is.
+    private static let accurateModelMayBeMissing: Bool = {
+        var inVirtualMachine: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        let isVirtual = sysctlbyname("kern.hv_vmm_present", &inVirtualMachine, &size, nil, 0) == 0
+            && inVirtualMachine == 1
+        let neuralEngine = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("H11ANEIn"))
+        defer { if neuralEngine != 0 { IOObjectRelease(neuralEngine) } }
+        return isVirtual || neuralEngine == 0
+    }()
+    /// Set once an accurate request succeeds: the model runs here.
+    private static var accurateModelLoaded = false
+
+    /// One accurate request through `startTextRecognition`, which has no
+    /// deadline or fast fallback, waited for; nil if it timed out (the wait
+    /// has failed the test then).
+    private func accurateResult(_ image: CGImage, preferredLanguages: [String]? = nil,
+                                _ description: String) -> Result<[OCRTextObservation], Error>? {
+        let done = expectation(description: description)
+        var outcome: Result<[OCRTextObservation], Error>?
+        let completion: (Result<[OCRTextObservation], Error>) -> Void = { result in
+            outcome = result
+            done.fulfill()
+        }
+        if let preferredLanguages {
+            _ = VisionOCR.startTextRecognition(cgImage: image, recognitionLevel: .accurate,
+                                               preferredLanguages: preferredLanguages, completion: completion)
+        } else {
+            _ = VisionOCR.startTextRecognition(cgImage: image, recognitionLevel: .accurate, completion: completion)
+        }
+        // Cold accurate model compilation can still take >30s on macOS 27.
+        wait(for: [done], timeout: 60)
+        if case .success = outcome { Self.accurateModelLoaded = true }
+        return outcome
+    }
+
+    /// The lines an accurate request recognized, or nil after reporting its
+    /// failure; skips where the model can't run (`accurateModelMayBeMissing`).
+    private func accurateLines(_ image: CGImage, preferredLanguages: [String]? = nil,
+                               _ description: String) throws -> [OCRTextObservation]? {
+        switch accurateResult(image, preferredLanguages: preferredLanguages, description) {
+        case .success(let lines)?:
+            return lines
+        case .failure(let error)?:
+            if Self.accurateModelMayBeMissing && !Self.accurateModelLoaded {
+                throw XCTSkip("The accurate text model can't run on this Mac (no Neural Engine): \(error)")
+            }
+            XCTFail("\(description) failed: \(error)")
+            return nil
+        case nil:
+            return nil
+        }
     }
 
     private func image(_ text: String) -> CGImage {
@@ -50,40 +112,23 @@ final class VisionOCRTests: XCTestCase {
     }
 
     // A fast fallback must not mask the legacy first-succeeds-then-fails bug.
-    func testRepeatedRequestsThroughAccurateAPI() {
+    func testRepeatedRequestsThroughAccurateAPI() throws {
         let image = image("Accurate recognition")
         for attempt in 1...6 {
-            let done = expectation(description: "primary accurate request \(attempt)")
-            _ = VisionOCR.startTextRecognition(cgImage: image, recognitionLevel: .accurate) { result in
-                switch result {
-                case .failure(let error): XCTFail("Accurate request \(attempt) failed: \(error)")
-                case .success(let lines):
-                    let text = lines.map(\.text).joined(separator: "\n")
-                    XCTAssertTrue(text.contains("Accurate recognition"), text)
-                }
-                done.fulfill()
-            }
             // This unbounded single-attempt entry point intentionally bypasses
             // recovery. The production deadline is tested independently.
-            wait(for: [done], timeout: 60)
+            guard let lines = try accurateLines(image, "Accurate request \(attempt)") else { continue }
+            let text = lines.map(\.text).joined(separator: "\n")
+            XCTAssertTrue(text.contains("Accurate recognition"), text)
         }
     }
 
     func testTextRecognitionPreservesCyrillic() throws {
         guard #available(macOS 15.0, *) else { throw XCTSkip("Modern Vision language support") }
-        let done = expectation(description: "Cyrillic OCR")
-        _ = VisionOCR.startTextRecognition(cgImage: image("Привет мир"), recognitionLevel: .accurate) { result in
-            switch result {
-            case .failure(let error): XCTFail("Cyrillic OCR failed: \(error)")
-            case .success(let lines):
-                let text = lines.map(\.text).joined(separator: "\n")
-                XCTAssertTrue(text.contains("Привет"), text)
-            }
-            done.fulfill()
-        }
-        // Cold accurate model compilation can still take >30s on macOS 27.
         // The production deadline/fallback is exercised separately above.
-        wait(for: [done], timeout: 60)
+        guard let lines = try accurateLines(image("Привет мир"), "Cyrillic OCR") else { return }
+        let text = lines.map(\.text).joined(separator: "\n")
+        XCTAssertTrue(text.contains("Привет"), text)
     }
 
     func testEmptyAccurateResultRetriesFast() {
@@ -113,20 +158,11 @@ final class VisionOCRTests: XCTestCase {
     // or "#*#I Screen Recording EA" while only English was listed.
     func testMixedChineseAndEnglishLineKeepsTheChinese() throws {
         guard #available(macOS 13.0, *) else { throw XCTSkip("Language list needs macOS 13") }
-        let done = expectation(description: "Chinese OCR")
-        _ = VisionOCR.startTextRecognition(cgImage: image("隐私与安全性 Privacy & Security"),
-                                           recognitionLevel: .accurate,
-                                           preferredLanguages: ["zh-Hans-CN", "en-US"]) { result in
-            switch result {
-            case .failure(let error): XCTFail("Chinese OCR failed: \(error)")
-            case .success(let lines):
-                let text = lines.map(\.text).joined(separator: "\n")
-                XCTAssertTrue(text.contains("隐私与安全性"), text)
-                XCTAssertTrue(text.contains("Privacy"), text)
-            }
-            done.fulfill()
-        }
-        wait(for: [done], timeout: 60)
+        guard let lines = try accurateLines(image("隐私与安全性 Privacy & Security"),
+                                            preferredLanguages: ["zh-Hans-CN", "en-US"], "Chinese OCR") else { return }
+        let text = lines.map(\.text).joined(separator: "\n")
+        XCTAssertTrue(text.contains("隐私与安全性"), text)
+        XCTAssertTrue(text.contains("Privacy"), text)
     }
 
     private func assertRetry(for firstResult: Result<[OCRTextObservation], Error>) {

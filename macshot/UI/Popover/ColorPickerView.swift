@@ -107,7 +107,7 @@ class ColorPickerView: NSView, NSTextFieldDelegate {
         let size = preferredSize
         frame.size = size
 
-        hexField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
+        hexField.font = UIFonts.monospaced(ofSize: 11, weight: .medium)
         hexField.isBordered = false
         hexField.drawsBackground = false
         // The bubble behind the field is always dark, whatever the toolbar theme, so the
@@ -317,7 +317,7 @@ class ColorPickerView: NSView, NSTextFieldDelegate {
         // Label
         let label = "\(Int(opacity * 100))%" as NSString
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 8, weight: .medium),
+            .font: UIFonts.monospacedDigit(ofSize: 8, weight: .medium),
             .foregroundColor: ToolbarLayout.iconColor.withAlphaComponent(0.8),
         ]
         let size = label.size(withAttributes: attrs)

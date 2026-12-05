@@ -22,7 +22,8 @@ final class RecordingEngine: NSObject {
     /// it waits for setup to hand them to the single finalization path.
     private var setupTask: Task<Void, Never>?
     private var captureError: Error?
-    private var recordingActivity: NSObjectProtocol?
+    /// Keeps the Mac (and, while recording, the display) awake for the take.
+    private let power = RecordingPowerActivity()
     private var diskMonitor: DispatchSourceTimer?
     private var sleepObserver: NSObjectProtocol?
 
@@ -43,6 +44,17 @@ final class RecordingEngine: NSObject {
     private var writerSession: MP4WriterSession?
     private var outputURL: URL?
     private var storedSession: RecordingSessionStore?
+    /// Set when macshot quits during the take: its completion is not
+    /// delivered, so the take is left for the next launch to offer.
+    private var deliveryDeferred = false
+    /// Set before the take ends when the caller delivers it only after asking
+    /// the user something (the audio-track prompt for a take with microphone
+    /// and system audio). Until `confirmDelivery()` the manifest says
+    /// `undelivered`, so a quit, crash or power loss while the prompt waits
+    /// leaves the take on offer at the next launch.
+    var deliveryAwaitsConfirmation = false
+    /// The take waiting for `confirmDelivery()`, and the problem it ended with.
+    private var takeAwaitingConfirmation: (store: RecordingSessionStore, error: Error?)?
 
     // MARK: - Mic capture
 
@@ -93,9 +105,11 @@ final class RecordingEngine: NSObject {
 
     /// Start recording the given rect (in NSScreen/AppKit coordinates, bottom-left origin).
     /// Optional overrides take precedence over UserDefaults for this session.
-    /// `appName` fills the filename template's `{app}` token.
+    /// `appName` fills the filename template's `{app}` token. `keystrokeMode`
+    /// is the Show Keystrokes mode the take's key records follow.
     func startRecording(rect: NSRect, screen: NSScreen, fpsOverride: Int? = nil, excludeWindowNumbers: [CGWindowID] = [],
-                        editablePointer: Bool = false, cameraWindowID: CGWindowID? = nil, appName: String? = nil) {
+                        editablePointer: Bool = false, cameraWindowID: CGWindowID? = nil, appName: String? = nil,
+                        keystrokeMode: CursorTelemetry.KeystrokeMode = .shortcutsOnly) {
         guard state == .idle else { return }
         var configuration: RecordingConfiguration
         do {
@@ -110,10 +124,11 @@ final class RecordingEngine: NSObject {
                 microphone: defaults.bool(forKey: "recordMicAudio"), systemAudio: defaults.bool(forKey: "recordSystemAudio"),
                 microphoneDeviceID: defaults.string(forKey: "selectedMicDeviceUID"), excludedWindows: excludeWindowNumbers,
                 filename: Self.takeFilename(template: template, appName: appName))
-            configuration.pointerRegion = CursorTelemetryRecorder.globalRegion(forAppKitRect: rect)
+            configuration.pointerRegion = CursorTelemetryRecorder.globalRegion(forAppKitRect: configuration.capturedRect)
             configuration.hidesCursor = editablePointer
             configuration.overlaysInTelemetry = editablePointer
             configuration.cameraWindowID = cameraWindowID
+            configuration.keystrokeMode = keystrokeMode
         } catch {
             guard lifecycle.begin() != nil else { return }
             stopRecording(error: error)
@@ -173,6 +188,7 @@ final class RecordingEngine: NSObject {
         writerSession?.pause()
         cursorTelemetry?.pause()
         cameraRecorder?.pause()
+        power.setPaused(true)
         progressTimer?.invalidate()
         progressTimer = nil
         onPauseChanged?(true)
@@ -184,11 +200,21 @@ final class RecordingEngine: NSObject {
         writerSession?.resume(addingPausedDuration: pausedFor)
         cursorTelemetry?.resume(pausedDuration: pausedFor)
         cameraRecorder?.resume(pausedDuration: pausedFor)
+        power.setPaused(false)
         startProgressTimer()
         onPauseChanged?(false)
     }
 
     func stopRecording() {
+        stopRecording(error: nil)
+    }
+
+    /// Ends the take because macshot is quitting: it is finalized into the
+    /// recording library but never delivered, so it stays on offer for the
+    /// next launch. Also covers a take the user already stopped and that is
+    /// still finalizing.
+    func stopRecordingForQuit() {
+        deliveryDeferred = true
         stopRecording(error: nil)
     }
 
@@ -198,6 +224,8 @@ final class RecordingEngine: NSObject {
         guard let sessionID = lifecycle.requestStop() else { return }
         // Stop accepting samples ASAP (more may arrive during SCStream teardown).
         writerSession?.requestStop()
+        // Finishing the file needs the Mac awake, not the display.
+        power.setPaused(true)
         progressTimer?.invalidate()
         progressTimer = nil
         let startingTask = setupTask
@@ -298,8 +326,7 @@ final class RecordingEngine: NSObject {
             storedSession = stored
             let outURL = stored.mediaURL
             outputURL = outURL
-            recordingActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
-                reason: "Screen recording")
+            power.begin()
             startDiskMonitor(directory: stored.directoryURL, sessionID: sessionID)
             sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification,
                 object: nil, queue: .main) { [weak self] _ in
@@ -310,11 +337,9 @@ final class RecordingEngine: NSObject {
                 }
 
             if let region = configuration.pointerRegion {
-                let header = CursorTelemetry.Header(sourcePointSize: region.size,
-                    pixelSize: CGSize(width: pixelW, height: pixelH), frameRate: configuration.frameRate,
-                    cursorHiddenInVideo: configuration.hidesCursor, overlaysInTelemetry: configuration.overlaysInTelemetry)
                 cursorTelemetry = try? CursorTelemetryRecorder(
-                    url: stored.directoryURL.appendingPathComponent(CursorTelemetry.filename), region: region, header: header)
+                    url: stored.directoryURL.appendingPathComponent(CursorTelemetry.filename), region: region,
+                    header: configuration.telemetryHeader(pointerRegion: region))
             }
             let telemetry = cursorTelemetry
             let camera = cameraRecorder
@@ -417,10 +442,16 @@ final class RecordingEngine: NSObject {
     }
 
     private func finalizeCapture(sessionID: UUID) async {
+        // Neither ScreenCaptureKit nor the camera's writer may hold up the
+        // screen take for good: its own writer has a watchdog
+        // (`MP4WriterSession`), which only starts once these steps are done.
+        let stepTimeout = MP4WriterSession.defaultFinalizationTimeout
         if let stream = stream {
             if streamStartAttempted {
-                do { try await stream.stopCapture() }
-                catch { captureError = captureError ?? error }
+                _ = await Self.waitAtMost(stepTimeout) { [weak self] in
+                    do { try await stream.stopCapture() }
+                    catch { self?.captureError = self?.captureError ?? error }
+                }
             }
             self.stream = nil
         }
@@ -430,7 +461,9 @@ final class RecordingEngine: NSObject {
         cursorTelemetry = nil
         if let camera = cameraRecorder {
             onCameraFinished?()
-            await camera.finish()
+            // A camera file still unfinished then stays unusable; the take is
+            // delivered without it rather than never.
+            _ = await Self.waitAtMost(stepTimeout) { await camera.finish() }
             cameraRecorder = nil
         }
         await microphoneCapture?.stop()
@@ -444,13 +477,15 @@ final class RecordingEngine: NSObject {
             return
         }
         do {
-            try await writer.finish()
+            let finished = try await writer.finish()
             writerSession = nil
-            complete(sessionID: sessionID, url: outputURL, error: captureError)
+            // The movie completed: deliver it, with the problem (if any) that
+            // cut the take short or that the writer reported along the way.
+            complete(sessionID: sessionID, url: outputURL, error: captureError ?? finished.warning)
         } catch {
             writerSession = nil
-            // Preserve partial media for the session-recovery path. Never
-            // delete the user's only recording merely because finish failed.
+            // The partial movie stays in the session folder. Never delete
+            // the user's only recording merely because finish failed.
             complete(sessionID: sessionID, url: nil, error: captureError ?? error)
         }
     }
@@ -486,8 +521,7 @@ final class RecordingEngine: NSObject {
         diskMonitor = nil
         if let observer = sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         sleepObserver = nil
-        if let activity = recordingActivity { ProcessInfo.processInfo.endActivity(activity) }
-        recordingActivity = nil
+        power.end()
         progressTimer?.invalidate()
         progressTimer = nil
         setupTask = nil
@@ -496,21 +530,71 @@ final class RecordingEngine: NSObject {
         captureError = nil
         let stored = storedSession
         storedSession = nil
+        let mediaExists = stored.map { FileManager.default.fileExists(atPath: $0.mediaURL.path) } ?? false
         if let stored = stored {
-            recordingQueue.async {
-                try? stored.update(status: error == nil ? "complete" : "interrupted", error: error)
-                stored.removeIfEmpty()
-            }
+            // A movie that never reaches the user (Quit, or a finalization
+            // failure) stays on offer for the next launch, and so does one
+            // whose delivery waits on the caller's prompt until it confirms.
+            let awaitsConfirmation = url != nil && !deliveryDeferred && deliveryAwaitsConfirmation
+            let status = RecordingSessionStore.Status.ending(
+                delivered: url != nil && !deliveryDeferred && !awaitsConfirmation,
+                movieExists: mediaExists, failed: error != nil)
+            recordingQueue.async { stored.close(status: status, error: error) }
+            if awaitsConfirmation { takeAwaitingConfirmation = (stored, error) }
         }
         if let error = error, let stored = stored {
-            onCompletion?(url, NSError(domain: "macshot.recording", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: error.localizedDescription + " Original recording data is kept in Show Recordings in Finder.",
-                NSUnderlyingErrorKey: error,
-                NSURLErrorKey: stored.mediaURL,
-            ]))
+            onCompletion?(url, Self.completionError(error, mediaURL: stored.mediaURL, mediaExists: mediaExists))
         } else {
             onCompletion?(url, error)
         }
+    }
+
+    /// The take held back for the caller's prompt (`deliveryAwaitsConfirmation`)
+    /// reached the user: its manifest stops offering it. Written on the
+    /// recording queue, after the engine's own close of the take.
+    func confirmDelivery() {
+        guard let pending = takeAwaitingConfirmation else { return }
+        takeAwaitingConfirmation = nil
+        let status = RecordingSessionStore.Status.ending(delivered: true, movieExists: true,
+                                                         failed: pending.error != nil)
+        recordingQueue.async { try? pending.store.update(status: status, error: pending.error) }
+    }
+
+    /// Waits for `work` at most `seconds` and says whether it finished in
+    /// time. Work that outlives the wait keeps running on its own.
+    static func waitAtMost(_ seconds: TimeInterval, for work: @escaping @MainActor () async -> Void) async -> Bool {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            let first = FirstResult(continuation)
+            Task { @MainActor in
+                await work()
+                first.resume(true)
+            }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+                first.resume(false)
+            }
+        }
+    }
+
+    /// Resumes a continuation once, from whichever side answers first.
+    private final class FirstResult {
+        private var continuation: CheckedContinuation<Bool, Never>?
+        init(_ continuation: CheckedContinuation<Bool, Never>) { self.continuation = continuation }
+        func resume(_ finished: Bool) {
+            continuation?.resume(returning: finished)
+            continuation = nil
+        }
+    }
+
+    /// The error a take reports. It points at the recording library only
+    /// when the take's movie is actually there to find.
+    static func completionError(_ error: Error, mediaURL: URL, mediaExists: Bool) -> Error {
+        guard mediaExists else { return error }
+        return NSError(domain: "macshot.recording", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: error.localizedDescription + " Original recording data is kept in Show Recordings in Finder.",
+            NSUnderlyingErrorKey: error,
+            NSURLErrorKey: mediaURL,
+        ])
     }
 
     enum RecordingError: LocalizedError {

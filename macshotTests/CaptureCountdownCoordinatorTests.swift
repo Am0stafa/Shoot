@@ -278,3 +278,41 @@ final class CaptureCountdownCoordinatorTests: XCTestCase {
         XCTAssertEqual(effects, ["restore", "abandon"], "nothing starts after Quit")
     }
 }
+
+/// A delayed screenshot's countdown leaves the app being captured active,
+/// so the user can switch apps while it runs. The capture then belongs to
+/// the app frontmost when the screen freezes: its name and window title fill
+/// `{app}` and `{window}`, and it gets focus back afterwards.
+@MainActor
+final class DelayedCaptureTargetTests: XCTestCase {
+
+    private func twoOtherApps() throws -> (NSRunningApplication, NSRunningApplication) {
+        let others = NSWorkspace.shared.runningApplications.filter {
+            $0.bundleIdentifier != nil && $0.bundleIdentifier != Bundle.main.bundleIdentifier
+                && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
+        }
+        try XCTSkipIf(others.count < 2, "needs two other running apps")
+        return (others[0], others[1])
+    }
+
+    func testTheAppFrontmostAtTheFreezeIsTheTarget() throws {
+        let (startedIn, switchedTo) = try twoOtherApps()
+        XCTAssertTrue(AppDelegate.delayedCaptureTarget(startedWith: startedIn, frontmostAtFreeze: switchedTo)
+                      === switchedTo, "the user switched apps during the countdown")
+        XCTAssertTrue(AppDelegate.delayedCaptureTarget(startedWith: startedIn, frontmostAtFreeze: startedIn)
+                      === startedIn)
+        XCTAssertTrue(AppDelegate.delayedCaptureTarget(startedWith: nil, frontmostAtFreeze: switchedTo)
+                      === switchedTo)
+    }
+
+    /// The test runner isn't a registered app, so another app stands in for
+    /// macshot: the user clicked into a macshot window during the countdown.
+    func testMacshotItselfNeverBecomesTheTarget() throws {
+        let (startedIn, macshot) = try twoOtherApps()
+        XCTAssertTrue(AppDelegate.delayedCaptureTarget(startedWith: startedIn, frontmostAtFreeze: macshot,
+                                                       ownProcess: macshot.processIdentifier)
+                      === startedIn, "focus must go back to an app, not to macshot")
+        XCTAssertTrue(AppDelegate.delayedCaptureTarget(startedWith: startedIn, frontmostAtFreeze: nil)
+                      === startedIn, "no frontmost app reported: keep the one from the start")
+    }
+}

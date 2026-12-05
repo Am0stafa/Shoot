@@ -1494,8 +1494,35 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         countdowns.startScreenshotCountdown(
             seconds: seconds, display: panel,
-            capture: { [weak self] in self?.performCapture(fromMenu: false) },
+            capture: { [weak self] in
+                guard let self else { return }
+                self.retargetDelayedCapture()
+                self.performCapture(fromMenu: false)
+            },
             restore: { [weak self] in self?.abandonPendingCapture() })
+    }
+
+    /// The app a delayed screenshot is taken of, and the one that gets focus
+    /// back after it: whichever app is frontmost when the screen freezes. The
+    /// countdown never activates macshot, so the user may have switched apps
+    /// while it ran. If macshot itself (`ownProcess`) is frontmost then, the
+    /// app from the start stays the target.
+    static func delayedCaptureTarget(startedWith start: NSRunningApplication?,
+                                     frontmostAtFreeze frontmost: NSRunningApplication?,
+                                     ownProcess: pid_t = ProcessInfo.processInfo.processIdentifier)
+        -> NSRunningApplication? {
+        guard let frontmost, frontmost.processIdentifier != ownProcess else { return start }
+        return frontmost
+    }
+
+    /// The screen is about to freeze for a delayed screenshot: the `{app}` and
+    /// `{window}` filename tokens and the focus hand-back follow the app the
+    /// user is in now, not the one active when the countdown began.
+    private func retargetDelayedCapture() {
+        previousApp = Self.delayedCaptureTarget(startedWith: previousApp,
+                                                frontmostAtFreeze: NSWorkspace.shared.frontmostApplication)
+        capturedWindowTitle = nil
+        resolveFocusedWindowTitleAsync(for: previousApp?.processIdentifier, sessionID: captureSessionID)
     }
 
     /// Ends a capture that was accepted but never reached its overlay (its

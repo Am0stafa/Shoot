@@ -63,8 +63,8 @@ protocol CountdownEnvironment {
 }
 
 /// One delay countdown: the screenshot delay before the screen freezes, or
-/// the single countdown right before a take. AppDelegate owns at most one,
-/// and no capture can start while it exists.
+/// the single countdown right before a take. `CaptureCountdownCoordinator`
+/// owns at most one, and no capture can start while it exists.
 ///
 /// The display never activates macshot, so the app being captured keeps its
 /// hover states, open menus and active window chrome. Escape calls the

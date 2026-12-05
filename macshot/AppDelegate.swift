@@ -207,10 +207,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var historyMenu: NSMenu?
     private var historyOverlayController: HistoryOverlayController?
     private var isCapturing = false
-    /// The pending delay countdown, screenshot or recording. There is at most
-    /// one, and no capture starts while it exists. It is only ever cleared
-    /// from its own completion or cancel closure, never dropped.
-    private var captureCountdown: CaptureCountdown?
+    /// The pending delay countdown, screenshot or recording, and what can end
+    /// it. There is at most one, and no capture starts while it exists.
+    private let countdowns = CaptureCountdownCoordinator()
     #if !OFFLINE
     private var uploadToastController: UploadToastController?
     #endif
@@ -652,7 +651,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // Normal quit drains the recording writer and coordinated exports.
         // A force quit leaves the durable take in place.
         // A pending countdown gives its Escape binding back before the hotkeys go.
-        captureCountdown?.cancel()
+        countdowns.cancelForQuit()
         for (_, controller) in overlayControllerPool {
             controller.tearDown()
         }
@@ -1326,12 +1325,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// The record hotkeys toggle: pressed again they stop the take, or call
     /// off its countdown. True when the press did one of those.
     private func recordHotkeyEndedATake() -> Bool {
-        switch RecordHotkeyAction(takeRunning: recordingEngine != nil, pendingCountdown: captureCountdown?.kind) {
-        case .stopTake, .cancelCountdown:
-            stopRecording()
-            return true
-        case .setUpTake:
-            return false
+        countdowns.recordHotkeyPressed(takeRunning: recordingEngine != nil) {
+            recordingEngine?.stopRecording()
         }
     }
 
@@ -1393,7 +1388,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// accepted (not-yet-consumed) capture. A take's countdown runs after its
     /// overlay is gone (`isCapturing` false), so it is checked on its own.
     private var canStartCapture: Bool {
-        !isCapturing && recordingEngine == nil && captureCountdown == nil
+        countdowns.allowsNewCapture(capturing: isCapturing, takeRunning: recordingEngine != nil)
     }
 
     /// `canStartCapture`, plus the permission gate. While access is missing,
@@ -1487,24 +1482,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// captured keeps its hover states, open menus and active window chrome
     /// until the screen freezes.
     private func showPreCaptureCountdown(seconds: Int) {
-        // No display to show a countdown on (all asleep, or headless).
-        guard let screen = NSScreen.preferred else {
-            abandonPendingCapture()
-            return
+        // No display to show a countdown on (all asleep, or headless): the
+        // coordinator calls the capture off at once.
+        let panel = NSScreen.preferred.map {
+            CountdownPanel(centeredAt: NSPoint(x: $0.frame.midX, y: $0.frame.midY), on: $0)
         }
-        let panel = CountdownPanel(centeredAt: NSPoint(x: screen.frame.midX, y: screen.frame.midY), on: screen)
-        let countdown = CaptureCountdown(
-            kind: .screenshot, seconds: seconds, display: panel,
-            onComplete: { [weak self] in
-                self?.captureCountdown = nil
-                self?.performCapture(fromMenu: false)
-            },
-            onCancel: { [weak self] in
-                self?.captureCountdown = nil
-                self?.abandonPendingCapture()
-            })
-        captureCountdown = countdown
-        countdown.start()
+        countdowns.startScreenshotCountdown(
+            seconds: seconds, display: panel,
+            capture: { [weak self] in self?.performCapture(fromMenu: false) },
+            restore: { [weak self] in self?.abandonPendingCapture() })
     }
 
     /// Ends a capture that was accepted but never reached its overlay (its
@@ -2981,7 +2967,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
     func overlayDidRequestStartRecording(_ controller: OverlayWindowController, rect: NSRect, screen: NSScreen) {
         // A take or its countdown already owns the recording UI.
-        guard recordingEngine == nil, captureCountdown == nil else {
+        guard recordingEngine == nil, countdowns.pendingKind == nil else {
             dismissOverlays()
             return
         }
@@ -2989,16 +2975,19 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         recordingScreen = screen
 
         // Capture session overrides before dismissing overlays (which destroys the overlay view)
-        let fpsOverride = controller.sessionRecordingFPS
-        let onStopOverride = controller.sessionRecordingOnStop
         let delayOverride = controller.sessionRecordingDelay
-        let hideHUD = controller.sessionHideRecordingHUD ?? UserDefaults.standard.bool(forKey: "hideRecordingHUD")
         pendingRecordingOutput = RecordingOutput(isGIF: nextRecordingIsGIF, appName: controller.resolvedAppName(),
                                                  startDate: Date(), backingScale: screen.backingScaleFactor)
         nextRecordingIsGIF = false
-
-        // Detach webcam preview before dismissing overlays so we can reuse the live session
-        let existingWebcam = controller.detachWebcamPreview()
+        // One request for the immediate and the delayed start alike. The
+        // webcam preview is detached before the overlays go, so the take
+        // reuses the live session.
+        let take = TakeRequest(
+            rect: rect, screen: screen,
+            fpsOverride: controller.sessionRecordingFPS,
+            onStopOverride: controller.sessionRecordingOnStop,
+            existingWebcam: controller.detachWebcamPreview(),
+            hideHUD: controller.sessionHideRecordingHUD ?? UserDefaults.standard.bool(forKey: "hideRecordingHUD"))
 
         // Put the recorded area's marker up BEFORE the overlay comes down.
         // Both draw the same scrim outside the selection; building the marker
@@ -3022,54 +3011,37 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             sessionOverride: delayOverride,
             configured: UserDefaults.standard.integer(forKey: "captureDelaySeconds"))
         if delay > 0 {
-            // Started right away: a capture must not slip in before it exists.
-            startRecordingCountdown(seconds: delay, rect: rect, screen: screen,
-                                    fpsOverride: fpsOverride, onStopOverride: onStopOverride,
-                                    existingWebcam: existingWebcam, hideHUD: hideHUD)
+            // The take's one countdown, over the live screen with the recorded
+            // area marked. Started right away: a capture must not slip in
+            // before it exists.
+            countdowns.startTakeCountdown(
+                take, seconds: delay,
+                display: CountdownPanel(centeredAt: NSPoint(x: rect.midX, y: rect.midY), on: screen),
+                begin: { [weak self] in self?.beginRecording($0) },
+                abandon: { [weak self] in self?.abandonPendingTake($0) })
             return
         }
         DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
-            self.beginRecording(rect: rect, screen: screen,
-                                fpsOverride: fpsOverride,
-                                onStopOverride: onStopOverride,
-                                existingWebcam: existingWebcam,
-                                hideHUD: hideHUD)
+            self?.beginRecording(take)
         }
     }
 
-    /// The take's one countdown, over the live screen with the recorded area
-    /// marked. The webcam preview stays live through it for the take to
-    /// reuse, and "Hide recording controls" still applies to the take.
-    private func startRecordingCountdown(seconds: Int, rect: NSRect, screen: NSScreen,
-                                         fpsOverride: Int?, onStopOverride: String?,
-                                         existingWebcam: WebcamOverlay?, hideHUD: Bool) {
-        let panel = CountdownPanel(centeredAt: NSPoint(x: rect.midX, y: rect.midY), on: screen)
-        let countdown = CaptureCountdown(
-            kind: .recording, seconds: seconds, display: panel,
-            onComplete: { [weak self] in
-                guard let self else { return }
-                self.captureCountdown = nil
-                self.beginRecording(rect: rect, screen: screen,
-                                    fpsOverride: fpsOverride,
-                                    onStopOverride: onStopOverride,
-                                    existingWebcam: existingWebcam,
-                                    hideHUD: hideHUD)
-            },
-            onCancel: { [weak self] in
-                existingWebcam?.stopPreview()
-                existingWebcam?.close()
-                guard let self else { return }
-                self.captureCountdown = nil
-                self.abandonPendingTake()
-            })
-        captureCountdown = countdown
-        countdown.start()
+    /// Starts the take a request describes, right away or once its countdown
+    /// is over.
+    private func beginRecording(_ take: TakeRequest) {
+        beginRecording(rect: take.rect, screen: take.screen,
+                       fpsOverride: take.fpsOverride,
+                       onStopOverride: take.onStopOverride,
+                       existingWebcam: take.existingWebcam,
+                       hideHUD: take.hideHUD)
     }
 
     /// The take was called off before it started: take down what was put up
-    /// for it and bring the floating previews back.
-    private func abandonPendingTake() {
+    /// for it, including its webcam preview, and bring the floating previews
+    /// back.
+    private func abandonPendingTake(_ take: TakeRequest) {
+        take.existingWebcam?.stopPreview()
+        take.existingWebcam?.close()
         selectionBorderOverlay?.close()
         selectionBorderOverlay = nil
         pendingRecordingOutput = RecordingOutput()
@@ -3303,13 +3275,13 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
     // MARK: - Recording UI
 
-    /// Stops the take. Before it has started (the record hotkeys,
-    /// macshot://stop-recording), this calls off its countdown instead.
+    /// Stops the take. Before it has started (macshot://stop-recording),
+    /// this calls off its countdown instead.
     @objc private func stopRecording() {
         if let engine = recordingEngine {
             engine.stopRecording()
-        } else if let countdown = captureCountdown, countdown.kind == .recording {
-            countdown.cancel()
+        } else {
+            countdowns.stopRequestedBeforeTake()
         }
     }
 

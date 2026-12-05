@@ -8,13 +8,49 @@ protocol CountdownResource: AnyObject {
     func stop()
 }
 
+/// Escape for a countdown.
+@MainActor
+protocol CountdownEscapeListener: CountdownResource {
+    /// Whether Escape reaches the countdown while another app is active.
+    /// False when macOS refused the binding (or hotkeys are parked while
+    /// Settings records a shortcut): only a local monitor is left then,
+    /// which hears Escape only while macshot itself is active.
+    var hearsEscapeFromAnyApp: Bool { get }
+}
+
+/// What the countdown says about calling it off. It only offers what works
+/// from the app being captured, which stays active.
+enum CountdownHint: Equatable {
+    case pressEscape
+    case click
+    case none
+
+    init(kind: CaptureCountdown.Kind, escapeFromAnyApp: Bool) {
+        if escapeFromAnyApp {
+            self = .pressEscape
+        } else {
+            // A take's countdown also takes a click; a screenshot countdown
+            // lets the pointer through to the hover being set up.
+            self = kind == .recording ? .click : .none
+        }
+    }
+
+    var text: String? {
+        switch self {
+        case .pressEscape: return L("Press Esc to cancel")
+        case .click: return L("Click to cancel")
+        case .none: return nil
+        }
+    }
+}
+
 /// The countdown on screen.
 @MainActor
 protocol CountdownDisplay: AnyObject {
     /// Set while a click on the display calls the countdown off. Nil lets
     /// clicks (and hovering) through to the app underneath.
     var onClick: (() -> Void)? { get set }
-    func show(remaining: Int)
+    func show(remaining: Int, hint: CountdownHint)
     func update(remaining: Int)
     func close()
 }
@@ -23,7 +59,7 @@ protocol CountdownDisplay: AnyObject {
 @MainActor
 protocol CountdownEnvironment {
     func startTicking(every interval: TimeInterval, _ tick: @escaping () -> Void) -> CountdownResource
-    func listenForEscape(_ handler: @escaping () -> Void) -> CountdownResource
+    func listenForEscape(_ handler: @escaping () -> Void) -> CountdownEscapeListener
 }
 
 /// One delay countdown: the screenshot delay before the screen freezes, or
@@ -32,7 +68,8 @@ protocol CountdownEnvironment {
 ///
 /// The display never activates macshot, so the app being captured keeps its
 /// hover states, open menus and active window chrome. Escape calls the
-/// countdown off from any app, and a click on a recording countdown does too.
+/// countdown off from any app, and a click on a recording countdown does too;
+/// the hint names only what works (`CountdownHint`).
 /// Every exit (completion, Escape, a click, `cancel()`) stops the tick and
 /// the Escape listener, closes the display and calls exactly one of the two
 /// closures, once. An owner must end a countdown it started, never drop it:
@@ -85,13 +122,15 @@ final class CaptureCountdown {
             return
         }
         state = .counting(remaining: seconds)
+        let escape = environment.listenForEscape { [weak self] in self?.cancel() }
+        escapeListener = escape
         // A screenshot countdown lets the pointer through: the user may be
         // setting up a hover under it.
         if kind == .recording {
             display?.onClick = { [weak self] in self?.cancel() }
         }
-        display?.show(remaining: seconds)
-        escapeListener = environment.listenForEscape { [weak self] in self?.cancel() }
+        display?.show(remaining: seconds,
+                      hint: CountdownHint(kind: kind, escapeFromAnyApp: escape.hearsEscapeFromAnyApp))
         ticker = environment.startTicking(every: 1) { [weak self] in self?.tick() }
     }
 
@@ -178,7 +217,7 @@ struct LiveCountdownEnvironment: CountdownEnvironment {
         RunLoopTicker(interval: interval, tick: tick)
     }
 
-    func listenForEscape(_ handler: @escaping () -> Void) -> CountdownResource {
+    func listenForEscape(_ handler: @escaping () -> Void) -> CountdownEscapeListener {
         EscapeKeyListener(handler: handler)
     }
 }
@@ -211,14 +250,18 @@ final class RunLoopTicker: CountdownResource {
 
 /// Escape for a countdown, whichever app is active: a transient Carbon
 /// hotkey, which needs no activation and no Input Monitoring and keeps the
-/// key from the app being captured, plus a local monitor for when Carbon
-/// refuses the binding (another app holds plain Escape) or macshot is active.
-final class EscapeKeyListener: CountdownResource {
+/// key from the app being captured, plus a local monitor for while macshot
+/// is active. Without the hotkey (macOS refused it, or hotkeys are parked
+/// while Settings records a shortcut) only the monitor is left, and
+/// `hearsEscapeFromAnyApp` says so.
+final class EscapeKeyListener: CountdownEscapeListener {
+    private let manager: HotkeyManager
     private var hotkey: TransientHotkey?
     private var monitor: Any?
 
-    init(handler: @escaping () -> Void) {
-        hotkey = HotkeyManager.shared.registerTransient(keyCode: UInt32(kVK_Escape), modifiers: 0, callback: handler)
+    init(manager: HotkeyManager = .shared, handler: @escaping () -> Void) {
+        self.manager = manager
+        hotkey = manager.registerTransient(keyCode: UInt32(kVK_Escape), modifiers: 0, callback: handler)
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard event.keyCode == UInt16(kVK_Escape) else { return event }
             handler()
@@ -226,8 +269,13 @@ final class EscapeKeyListener: CountdownResource {
         }
     }
 
+    var hearsEscapeFromAnyApp: Bool {
+        guard let hotkey else { return false }
+        return manager.isArmed(hotkey)
+    }
+
     func stop() {
-        if let hotkey { HotkeyManager.shared.unregisterTransient(hotkey) }
+        if let hotkey { manager.unregisterTransient(hotkey) }
         hotkey = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil

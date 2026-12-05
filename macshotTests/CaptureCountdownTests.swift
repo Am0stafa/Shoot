@@ -2,11 +2,11 @@ import Carbon
 import Cocoa
 import XCTest
 
-// MARK: - Fakes
+// MARK: - Fakes (shared with CaptureCountdownCoordinatorTests)
 
 /// Something started by a countdown, recording whether it was stopped.
 @MainActor
-private final class FakeResource: CountdownResource {
+class FakeCountdownResource: CountdownResource {
     let handler: () -> Void
     private(set) var stopCount = 0
     var isStopped: Bool { stopCount > 0 }
@@ -18,25 +18,40 @@ private final class FakeResource: CountdownResource {
     func stop() { stopCount += 1 }
 }
 
+/// Escape, heard from any app unless the test says the binding was refused.
+@MainActor
+final class FakeEscapeListener: FakeCountdownResource, CountdownEscapeListener {
+    let hearsEscapeFromAnyApp: Bool
+
+    init(hearsEscapeFromAnyApp: Bool, handler: @escaping () -> Void) {
+        self.hearsEscapeFromAnyApp = hearsEscapeFromAnyApp
+        super.init(handler: handler)
+    }
+}
+
 /// Drives the clock and Escape by hand, and counts what is still running.
 @MainActor
-private final class FakeCountdownEnvironment: CountdownEnvironment {
-    private(set) var tickers: [FakeResource] = []
-    private(set) var escapeListeners: [FakeResource] = []
+final class FakeCountdownEnvironment: CountdownEnvironment {
+    private(set) var tickers: [FakeCountdownResource] = []
+    private(set) var escapeListeners: [FakeEscapeListener] = []
+    /// False plays a refused Escape binding: only the local monitor is left.
+    var escapeWorksFromAnyApp = true
 
     var runningTickers: Int { tickers.filter { !$0.isStopped }.count }
     var activeEscapeListeners: Int { escapeListeners.filter { !$0.isStopped }.count }
-    var everyResourceStoppedOnce: Bool { (tickers + escapeListeners).allSatisfy { $0.stopCount == 1 } }
+    var everyResourceStoppedOnce: Bool {
+        (tickers + escapeListeners.map { $0 as FakeCountdownResource }).allSatisfy { $0.stopCount == 1 }
+    }
 
     func startTicking(every interval: TimeInterval, _ tick: @escaping () -> Void) -> CountdownResource {
         XCTAssertEqual(interval, 1, "the count goes down one per second")
-        let ticker = FakeResource(handler: tick)
+        let ticker = FakeCountdownResource(handler: tick)
         tickers.append(ticker)
         return ticker
     }
 
-    func listenForEscape(_ handler: @escaping () -> Void) -> CountdownResource {
-        let listener = FakeResource(handler: handler)
+    func listenForEscape(_ handler: @escaping () -> Void) -> CountdownEscapeListener {
+        let listener = FakeEscapeListener(hearsEscapeFromAnyApp: escapeWorksFromAnyApp, handler: handler)
         escapeListeners.append(listener)
         return listener
     }
@@ -54,13 +69,17 @@ private final class FakeCountdownEnvironment: CountdownEnvironment {
 }
 
 @MainActor
-private final class FakeDisplay: CountdownDisplay {
+final class FakeCountdownDisplay: CountdownDisplay {
     var onClick: (() -> Void)?
     private(set) var shown: [Int] = []
+    private(set) var hints: [CountdownHint] = []
     private(set) var updates: [Int] = []
     private(set) var closeCount = 0
 
-    func show(remaining: Int) { shown.append(remaining) }
+    func show(remaining: Int, hint: CountdownHint) {
+        shown.append(remaining)
+        hints.append(hint)
+    }
     func update(remaining: Int) { updates.append(remaining) }
     func close() { closeCount += 1 }
 }
@@ -75,14 +94,14 @@ private final class FakeDisplay: CountdownDisplay {
 final class CaptureCountdownTests: XCTestCase {
 
     private var environment: FakeCountdownEnvironment!
-    private var display: FakeDisplay!
+    private var display: FakeCountdownDisplay!
     private var completions = 0
     private var cancellations = 0
 
     override func setUp() {
         super.setUp()
         environment = FakeCountdownEnvironment()
-        display = FakeDisplay()
+        display = FakeCountdownDisplay()
         completions = 0
         cancellations = 0
     }
@@ -168,6 +187,41 @@ final class CaptureCountdownTests: XCTestCase {
         // The user may be setting up a hover or a menu under it.
         makeCountdown(.screenshot).start()
         XCTAssertNil(display.onClick)
+    }
+
+    // MARK: - The hint names only what works
+
+    func testBothCountdownsSayEscapeWhenItWorksFromAnyApp() {
+        makeCountdown(.screenshot).start()
+        makeCountdown(.recording).start()
+        XCTAssertEqual(display.hints, [.pressEscape, .pressEscape])
+    }
+
+    /// Without the Carbon binding, Escape is heard only while macshot is
+    /// active, which a countdown never makes it. Saying "Press Esc" then
+    /// would send the key to the app being captured (Keynote leaves its
+    /// slideshow) while the take starts anyway.
+    func testWithoutAGlobalEscapeATakeSaysClickAndAScreenshotSaysNothing() throws {
+        environment.escapeWorksFromAnyApp = false
+        let take = makeCountdown(.recording)
+        take.start()
+        XCTAssertEqual(display.hints, [.click])
+        try XCTUnwrap(display.onClick, "the click it offers works")()
+        XCTAssertEqual(cancellations, 1)
+
+        makeCountdown(.screenshot).start()
+        XCTAssertEqual(display.hints.last, CountdownHint.none, "nothing calls it off from another app")
+        XCTAssertNil(display.onClick, "the pointer still goes through to the hover being set up")
+    }
+
+    func testEachHintHasItsText() {
+        XCTAssertEqual(CountdownHint.pressEscape.text, L("Press Esc to cancel"))
+        XCTAssertEqual(CountdownHint.click.text, L("Click to cancel"))
+        XCTAssertNil(CountdownHint.none.text)
+        XCTAssertEqual(CountdownHint(kind: .screenshot, escapeFromAnyApp: true), .pressEscape)
+        XCTAssertEqual(CountdownHint(kind: .recording, escapeFromAnyApp: true), .pressEscape)
+        XCTAssertEqual(CountdownHint(kind: .recording, escapeFromAnyApp: false), .click)
+        XCTAssertEqual(CountdownHint(kind: .screenshot, escapeFromAnyApp: false), CountdownHint.none)
     }
 
     func testCancellingFromAnyPathFinishesOnce() {
@@ -315,7 +369,7 @@ final class CountdownPanelTests: XCTestCase {
         var clicks = 0
         panel.onClick = { clicks += 1 }
         let shown: TimeInterval = 1_000
-        panel.prepareToShow(remaining: 3, at: shown)
+        panel.prepareToShow(remaining: 3, hint: .pressEscape, at: shown)
 
         click(panel, clickCount: 2, at: shown + 0.2)     // the double-click's second press
         click(panel, clickCount: 1, at: shown + 0.05)    // a press the system didn't pair
@@ -339,11 +393,11 @@ final class CountdownPanelTests: XCTestCase {
     func testOnlyTheDiscAndTheHintAreClickable() throws {
         let content = CountdownContentView(caption: "Esc")
         let disc = content.countdown.frame
+        let pill = try XCTUnwrap(content.caption).frame
         XCTAssertTrue(content.isClickTarget(NSPoint(x: disc.midX, y: disc.midY)), "the disc")
-        XCTAssertTrue(content.isClickTarget(NSPoint(x: content.caption.frame.midX, y: content.caption.frame.midY)),
-                      "the hint")
+        XCTAssertTrue(content.isClickTarget(NSPoint(x: pill.midX, y: pill.midY)), "the hint")
         XCTAssertFalse(content.isClickTarget(NSPoint(x: disc.minX + 3, y: disc.maxY - 3)), "the disc's clear corner")
-        XCTAssertFalse(content.isClickTarget(NSPoint(x: 2, y: content.caption.frame.midY)), "beside a short hint")
+        XCTAssertFalse(content.isClickTarget(NSPoint(x: 2, y: pill.midY)), "beside a short hint")
 
         let panel = CountdownPanel(centeredAt: NSPoint(x: 400, y: 300), on: nil)
         defer { panel.close() }
@@ -361,6 +415,33 @@ final class CountdownPanelTests: XCTestCase {
         XCTAssertEqual(panel.remaining, 4)
     }
 
+    /// The hint names only what works, and the countdown stays centered
+    /// whatever its size.
+    func testThePanelShowsTheHintItIsGiven() throws {
+        let panel = CountdownPanel(centeredAt: NSPoint(x: 400, y: 300), on: nil)
+        defer { panel.close() }
+        var clicks = 0
+        panel.onClick = { clicks += 1 }
+
+        panel.prepareToShow(remaining: 5, hint: .click, at: 0)
+        XCTAssertEqual(panel.caption, L("Click to cancel"))
+        XCTAssertEqual(panel.remaining, 5)
+        XCTAssertEqual(panel.frame.midX, 400, accuracy: 1)
+        XCTAssertEqual(panel.frame.midY, 300, accuracy: 1)
+        click(panel, at: 10)
+        drainMainQueue()
+        XCTAssertEqual(clicks, 1, "the new hint keeps the click that calls the take off")
+
+        panel.prepareToShow(remaining: 5, hint: .none, at: 0)
+        XCTAssertNil(panel.caption)
+        XCTAssertEqual(panel.frame.size, NSSize(width: 140, height: 140), "just the disc")
+        XCTAssertEqual(panel.frame.midX, 400, accuracy: 1)
+        XCTAssertEqual(panel.frame.midY, 300, accuracy: 1)
+
+        panel.prepareToShow(remaining: 5, hint: .pressEscape, at: 0)
+        XCTAssertEqual(panel.caption, L("Press Esc to cancel"))
+    }
+
     func testThePanelStaysOnItsScreen() throws {
         try XCTSkipIf(NSScreen.main == nil, "no main screen in this environment")
         let screen = try XCTUnwrap(NSScreen.main)
@@ -368,14 +449,17 @@ final class CountdownPanelTests: XCTestCase {
         for corner in [NSPoint(x: frame.minX, y: frame.minY), NSPoint(x: frame.maxX, y: frame.maxY)] {
             let panel = CountdownPanel(centeredAt: corner, on: screen)
             XCTAssertTrue(frame.contains(panel.frame), "\(panel.frame) leaves \(frame)")
+            panel.prepareToShow(remaining: 3, hint: .none, at: 0)
+            XCTAssertTrue(frame.contains(panel.frame), "\(panel.frame) leaves \(frame) after a new hint")
             panel.close()
         }
     }
 
-    func testTheHintFitsLongTranslations() {
+    func testTheHintFitsLongTranslations() throws {
         let long = CountdownContentView(caption: "A megszakításhoz nyomd meg az Esc billentyűt")
-        XCTAssertGreaterThanOrEqual(long.frame.width, long.caption.frame.width)
-        XCTAssertGreaterThan(long.caption.frame.width, 140)
+        let caption = try XCTUnwrap(long.caption)
+        XCTAssertGreaterThanOrEqual(long.frame.width, caption.frame.width)
+        XCTAssertGreaterThan(caption.frame.width, 140)
         let short = CountdownContentView(caption: "Esc")
         XCTAssertEqual(short.frame.width, 140, "never narrower than the disc")
     }

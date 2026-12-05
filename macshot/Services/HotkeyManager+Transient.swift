@@ -1,5 +1,8 @@
 import Carbon
 import Cocoa
+import os.log
+
+private let transientHotkeyLog = OSLog(subsystem: "com.sw33tlie.macshot.macshot", category: "hotkey")
 
 /// A key bound only while something short-lived is on screen, such as Escape
 /// while a capture countdown runs. Carbon delivers it while another app is
@@ -18,7 +21,14 @@ struct CarbonHotkeyCalls {
         register: { keyCode, modifiers, id in
             var ref: EventHotKeyRef?
             let status = RegisterEventHotKey(keyCode, modifiers, id, GetApplicationEventTarget(), 0, &ref)
-            return status == noErr ? ref : nil
+            guard status == noErr, let ref else {
+                // The caller falls back to a local monitor, which hears the
+                // key only while macshot is active; leave a trace of why.
+                os_log("RegisterEventHotKey refused transient key=%{public}u modifiers=%{public}u status=%{public}d",
+                       log: transientHotkeyLog, type: .error, keyCode, modifiers, status)
+                return nil
+            }
+            return ref
         },
         unregister: { ref in
             UnregisterEventHotKey(ref)
@@ -49,11 +59,18 @@ extension HotkeyManager {
     /// Transient bindings still registered (or waiting for `resume()`).
     var transientHotkeyCount: Int { transients.entries.count }
 
+    /// Whether the binding is live in Carbon right now, rather than parked
+    /// while hotkeys are suspended.
+    func isArmed(_ hotkey: TransientHotkey) -> Bool {
+        transients.entries[hotkey.id]?.ref != nil
+    }
+
     /// Binds `keyCode` + `modifiers` until `unregisterTransient(_:)`. Returns
-    /// nil when Carbon refuses the chord, typically because another app
-    /// already holds it, so the caller can fall back to a local monitor.
-    /// While hotkeys are suspended (Settings records a shortcut) the binding
-    /// is kept and armed by `resume()`.
+    /// nil when Carbon refuses the chord (macOS rejects it, or this process
+    /// already holds it; another app holding it does not stop a
+    /// non-exclusive binding), so the caller can fall back to a local
+    /// monitor. While hotkeys are suspended (Settings records a shortcut) the
+    /// binding is kept, unarmed, and armed by `resume()`.
     func registerTransient(keyCode: UInt32, modifiers: UInt32,
                            callback: @escaping () -> Void) -> TransientHotkey? {
         let id = transients.nextID

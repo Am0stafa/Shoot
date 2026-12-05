@@ -114,4 +114,67 @@ final class TransientHotkeyTests: XCTestCase {
         XCTAssertEqual(manager.transientHotkeyCount, 0)
         XCTAssertEqual(carbon.unregistered.count, 1)
     }
+
+    // MARK: - The countdown's Escape listener
+
+    func testTheCountdownListenerHoldsEscapeUntilItStops() throws {
+        var presses = 0
+        let listener = EscapeKeyListener(manager: manager) { presses += 1 }
+        XCTAssertEqual(manager.transientHotkeyCount, 1)
+        XCTAssertTrue(listener.hearsEscapeFromAnyApp)
+        let registration = try XCTUnwrap(carbon.registered.last)
+        XCTAssertEqual(registration.keyCode, UInt32(kVK_Escape))
+        XCTAssertEqual(registration.modifiers, 0, "plain Escape, in whatever app is active")
+
+        manager.dispatchTransient(id: registration.id.id)
+        drainMainQueue()
+        XCTAssertEqual(presses, 1)
+
+        listener.stop()
+        XCTAssertEqual(manager.transientHotkeyCount, 0, "Escape goes back to the other apps")
+        XCTAssertEqual(carbon.unregistered.count, 1)
+        XCTAssertFalse(listener.hearsEscapeFromAnyApp)
+        listener.stop()
+        XCTAssertEqual(carbon.unregistered.count, 1, "stopping twice is harmless")
+
+        manager.dispatchTransient(id: registration.id.id)
+        drainMainQueue()
+        XCTAssertEqual(presses, 1, "a press after the countdown ended does nothing")
+    }
+
+    func testARefusedEscapeIsReportedSoTheCountdownDoesNotOfferIt() {
+        carbon.refuses = true
+        let listener = EscapeKeyListener(manager: manager) {}
+        XCTAssertFalse(listener.hearsEscapeFromAnyApp)
+        XCTAssertEqual(manager.transientHotkeyCount, 0)
+        listener.stop()
+        XCTAssertTrue(carbon.unregistered.isEmpty)
+    }
+
+    func testAnEscapeParkedWhileSettingsRecordsAShortcutIsNotOffered() {
+        manager.suspend()
+        defer { if manager.isSuspended { manager.resume() } }
+        let listener = EscapeKeyListener(manager: manager) {}
+        XCTAssertEqual(manager.transientHotkeyCount, 1, "kept for resume")
+        XCTAssertFalse(listener.hearsEscapeFromAnyApp, "not armed while hotkeys are parked")
+        manager.resume()
+        XCTAssertTrue(listener.hearsEscapeFromAnyApp)
+        listener.stop()
+        XCTAssertEqual(manager.transientHotkeyCount, 0)
+    }
+
+    /// The one test that asks macOS itself: a countdown depends on plain
+    /// Escape, with no modifier, being accepted as a hotkey. macOS 15.0 and
+    /// 15.1 already refused some modifier-only chords; if a release refuses
+    /// this one, countdowns can no longer be called off from other apps. The
+    /// binding lives for a moment and only in this test process.
+    func testMacOSAcceptsPlainEscapeAsAHotkey() throws {
+        try XCTSkipIf(NSScreen.screens.isEmpty, "no window server to register a hotkey with")
+        manager.transients.calls = .live
+        let listener = EscapeKeyListener(manager: manager) {}
+        defer { listener.stop() }
+        XCTAssertTrue(listener.hearsEscapeFromAnyApp, "RegisterEventHotKey refused plain Escape; see the hotkey log")
+        listener.stop()
+        XCTAssertEqual(manager.transientHotkeyCount, 0)
+    }
 }

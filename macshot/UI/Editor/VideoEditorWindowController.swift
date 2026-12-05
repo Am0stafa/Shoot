@@ -1027,15 +1027,20 @@ extension VideoEditorWindowController {
             return "timeline \(timeline.probeFollowDescription) t=\(String(format: "%.2f", playback.currentSourceTime)) "
                 + "playing=\(playback.isPlaying) items=\(playback.itemGeneration)"
         case "scroll":
-            // scroll <points>: a sideways live scroll of the timeline, the way a
-            // trackpad gesture or a scroller drag delivers one (positive moves later).
+            // scroll <dx> [dy]: a live scroll of the timeline, the way a trackpad
+            // gesture or a scroller drag delivers one (positive moves later / lower).
             let clip = timelineScroll.contentView
             NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: timelineScroll)
-            clip.scroll(to: NSPoint(x: clip.bounds.minX + CGFloat(number(0)), y: clip.bounds.minY))
+            clip.scroll(to: NSPoint(x: clip.bounds.minX + CGFloat(number(0)), y: clip.bounds.minY + CGFloat(number(1))))
             timelineScroll.reflectScrolledClipView(clip)
             NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: timelineScroll)
             NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: timelineScroll)
-            return "scroll \(timeline.probeFollowDescription)"
+            return "scroll \(timeline.probeFollowDescription) scrollY=\(String(format: "%.1f", clip.bounds.minY))"
+        case "windows":
+            // Child windows of the editor (an export's progress panel) and the app's visible panels.
+            let children = window?.childWindows?.map { "\($0.title)@\($0.isVisible)" } ?? []
+            let panels = NSApp.windows.filter { $0 is NSPanel && $0.isVisible }.map(\.title)
+            return "windows children=\(children) visible-panels=\(panels)"
         case "wheel":
             // wheel <points>: a sideways scroll-wheel event handed to the timeline.
             guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0,

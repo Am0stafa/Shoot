@@ -2370,12 +2370,13 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         name.textColor = .labelColor
         stack.addArrangedSubview(name)
 
-        // Version
+        // Version; a build made from source adds the revision it was built from.
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        let build = BuildOrigin.buildDescription(of: .main)
         let versionLabel = NSTextField(labelWithString: String(format: L("Version %@ (%@)"), version, build))
         versionLabel.font = NSFont.systemFont(ofSize: 12)
         versionLabel.textColor = .secondaryLabelColor
+        versionLabel.isSelectable = true
         stack.addArrangedSubview(versionLabel)
         stack.setCustomSpacing(20, after: versionLabel)
 
@@ -2423,8 +2424,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             Task { @MainActor in
                 var lines: [String] = []
                 let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-                let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-                lines.append("macshot \(version) (\(build))")
+                lines.append("macshot \(version) (\(BuildOrigin.buildDescription(of: .main)))")
                 lines.append("macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
                 lines.append("")
                 lines.append("=== NSScreen Info ===")

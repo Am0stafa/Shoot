@@ -584,8 +584,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         // Only open settings if no windows are visible (e.g. pure menu-bar state).
         // If editor/video editor is already open, just bring the app to the front.
+        // A minimized window comes back instead, as a Dock click does in
+        // other apps: it is what keeps macshot in the Dock (DockPresence).
         if !flag {
-            openSettings()
+            if let minimized = NSApp.windows.first(where: { $0.isMiniaturized && $0.styleMask.contains(.titled) }) {
+                bringWindowForward(minimized)
+            } else {
+                openSettings()
+            }
         }
         return false
     }
@@ -628,6 +634,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     @objc private func activateWindowFromDockMenu(_ sender: NSMenuItem) {
         guard let window = sender.representedObject as? NSWindow else { return }
+        bringWindowForward(window)
+    }
+
+    private func bringWindowForward(_ window: NSWindow) {
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -761,7 +771,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         mainMenu.addItem(appMenuItem)
 
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About macshot", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let aboutItem = appMenu.addItem(withTitle: "About macshot", action: #selector(showAboutPanel), keyEquivalent: "")
+        aboutItem.target = self
+        appMenu.addItem(NSMenuItem.separator())
+        // ⌘, opens Settings from an editor window too, not only from the
+        // menu bar menu. Disabled under a capture overlay (validateMenuItem).
+        let settingsItem = appMenu.addItem(withTitle: L("Settings..."), action: #selector(openSettingsFromAppMenu), keyEquivalent: ",")
+        settingsItem.target = self
         appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(withTitle: "Quit macshot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
@@ -809,6 +825,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         editMenuItem.submenu = editMenu
 
         NSApp.mainMenu = mainMenu
+    }
+
+    /// The standard About panel. A build made from source shows the revision
+    /// it was built from after the build number, as Settings › About does.
+    @objc private func showAboutPanel() {
+        NSApp.orderFrontStandardAboutPanel(options: BuildOrigin.aboutPanelOptions(of: .main))
     }
 
     // MARK: - Status Bar
@@ -1280,7 +1302,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             // the previous app regains focus, so we mustn't downgrade.
             let hasStashedWindows = !(self?.stashedBackgroundWindows.isEmpty ?? true)
             guard !hasVisibleWindows else { return }
-            if !hasStashedWindows {
+            // A minimized window, or any open editor, keeps the Dock icon
+            // too: scripts/build-local.sh asks before quitting a copy in the
+            // Dock, since quitting drops an editor's unsaved capture.
+            let openEditors = DetachedEditorWindowController.openEditorCount
+                + VideoEditorWindowController.openEditorCount
+            if !DockPresence.keepsDockIcon(titledWindows: DockPresence.titledWindows(NSApp.windows),
+                                           hasStashedWindows: hasStashedWindows, openEditors: openEditors) {
                 NSApp.setActivationPolicy(.accessory)
             }
             if let prev = appToActivate, !prev.isTerminated,
@@ -2987,6 +3015,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         settingsController?.showWindow()
     }
 
+    /// ⌘, from the app menu. An open Settings window only comes forward:
+    /// showWindow() reloads every field from UserDefaults and recenters the
+    /// window, which would move it and throw away a field still being edited
+    /// (an API key is saved only when its field commits).
+    @objc private func openSettingsFromAppMenu() {
+        if let window = settingsController?.window, window.isVisible {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        openSettings()
+    }
+
     // MARK: - Quit
 
     @objc private func checkForUpdates() {
@@ -4074,10 +4115,11 @@ extension AppDelegate: PinWindowControllerDelegate {
 // MARK: - Menu validation
 
 extension AppDelegate: NSMenuItemValidation {
-    /// ⌘O would open a panel underneath a capture overlay; the overlay owns
-    /// the keyboard until the capture ends.
+    /// ⌘O and ⌘, would open a window underneath a capture overlay; the
+    /// overlay owns the keyboard until the capture ends. (The status bar menu
+    /// doesn't auto-enable its items, so this only affects the main menu.)
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(openImageFromMenu) {
+        if menuItem.action == #selector(openImageFromMenu) || menuItem.action == #selector(openSettingsFromAppMenu) {
             return overlayControllers.isEmpty
         }
         return true

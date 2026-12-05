@@ -43,9 +43,14 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         let controller = VideoEditorWindowController(window: nil)
         if let exportFormat { controller.exportSettings.format = exportFormat }
         activeControllers.append(controller)
-        if activeControllers.count == 1 { NSApp.setActivationPolicy(.regular) }
+        // Every time, not only for the first editor (DockPresence).
+        NSApp.setActivationPolicy(.regular)
         controller.prepare(url: url, deleteOnClose: deleteOnClose)
     }
+
+    /// Video editors open or still preparing their video, minimized or not.
+    /// Each keeps macshot in the Dock (DockPresence).
+    static var openEditorCount: Int { activeControllers.count }
 
     private func prepare(url: URL, deleteOnClose: Bool) {
         var prepared: PreparedVideoSource?
@@ -62,7 +67,14 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                 self.preparationJob = nil
                 switch result {
                 case .success:
-                    if let prepared, self.show(prepared: prepared) { return }
+                    if let prepared, self.show(prepared: prepared) {
+                        // A GIF opened in its own viewer, which hands focus
+                        // back when it closes. Kept here, this controller
+                        // would stop every later video editor's close from
+                        // doing the same and from leaving the Dock.
+                        if self.editorDocument == nil { Self.activeControllers.removeAll { $0 === self } }
+                        return
+                    }
                     (NSApp.delegate as? AppDelegate)?.showFailureToast(CocoaError(.fileReadUnknown).localizedDescription)
                 case .failure(let error):
                     if !(error is CancellationError) {

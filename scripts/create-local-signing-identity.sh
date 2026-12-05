@@ -19,7 +19,7 @@ set -euo pipefail
 NAME="macshot Local Signing"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 
-if security find-identity -p codesigning | grep -q "\"$NAME\""; then
+if grep -q "\"$NAME\"" <<<"$(security find-identity -p codesigning)"; then
   echo "\"$NAME\" already exists in your keychain."
   exit 0
 fi
@@ -54,5 +54,5 @@ security import "$WORK/identity.p12" -k "$KEYCHAIN" -P "$PASSWORD" -T /usr/bin/c
 echo "Trusting the certificate for code signing (macOS asks for your password)…"
 security add-trusted-cert -r trustRoot -p codeSign -k "$KEYCHAIN" "$WORK/cert.pem"
 
-security find-identity -p codesigning | grep "\"$NAME\"" | head -1
+awk -v n="\"$NAME\"" 'index($0, n) { print; exit }' <<<"$(security find-identity -p codesigning)"
 echo "Done. Build and install with: scripts/build-local.sh"

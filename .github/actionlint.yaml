@@ -1,0 +1,6 @@
+# actionlint, which fork-ci.yml runs, doesn't know every GitHub-hosted runner
+# label yet. xcode-27 is GitHub's macOS 27 image with Xcode 27 (see
+# https://github.com/actions/runner-images); it is not a self-hosted runner.
+self-hosted-runner:
+  labels:
+    - xcode-27

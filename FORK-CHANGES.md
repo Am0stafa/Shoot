@@ -1,6 +1,6 @@
 # Changes in this fork
 
-This repository, [Am0stafa/abdo-macshot](https://github.com/Am0stafa/abdo-macshot),
+This repository, [Am0stafa/Shoot](https://github.com/Am0stafa/Shoot),
 is a modified version of [macshot](https://github.com/sw33tLie/macshot) by
 sw33tLie. It is licensed, like the original, under the GNU General Public
 License v3.0 (see [LICENSE](LICENSE)). It is an unofficial fork, not
@@ -10,7 +10,7 @@ license requires, this file states that the program was modified and when.
 The complete record of the modifications is the commit history of the
 `production-ready` branch since upstream's `main`:
 `git log --no-merges upstream/main..production-ready`, or on GitHub,
-[main...production-ready](https://github.com/Am0stafa/abdo-macshot/compare/main...production-ready).
+[main...production-ready](https://github.com/Am0stafa/Shoot/compare/main...production-ready).
 How the fork is built, installed and kept in sync is in
 [docs/fork.md](docs/fork.md).
 
@@ -81,6 +81,11 @@ never go in `CHANGELOG.md`, which follows upstream.
 - Capture Last Area on several displays no longer shows its overlay on the
   saved display before that display is captured (the screenshot held
   macshot's own overlay); the selection waits for its display.
+- The repository is now [Am0stafa/Shoot](https://github.com/Am0stafa/Shoot).
+  Fork CI recognises it by its id, which a rename keeps (gated on the old
+  name, every job was skipped after the rename), and the docs use the new
+  name. Fork CI's accurate-OCR tests skip on runners that can't load the
+  model (no Neural Engine), as GitHub's macOS 27 virtual machines can't.
 
 ## 2026-12-04
 

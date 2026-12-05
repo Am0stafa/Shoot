@@ -1,9 +1,12 @@
 name: Fork CI
 
-# The fork's own checks (Am0stafa/abdo-macshot only; see docs/fork.md). The
+# The fork's own checks (Am0stafa/Shoot only; see docs/fork.md). The
 # daily driver is built from production-ready with Xcode 27.2 on macOS 27,
 # so that is what runs here, together with the from-source build script.
 # Upstream's tests.yml keeps checking Xcode 26, which upstream releases use.
+# Jobs run in this repository only, recognised by its numeric id, which a
+# rename keeps: gated on the name, every job was skipped once the
+# repository was renamed (abdo-macshot to Shoot), so nothing ran and nothing failed.
 on:
   push:
     branches: [production-ready]
@@ -22,7 +25,7 @@ concurrency:
 
 jobs:
   lint:
-    if: github.repository == 'Am0stafa/abdo-macshot'
+    if: github.repository_id == '1483779303'  # Am0stafa/Shoot
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -50,7 +53,7 @@ jobs:
             .github/workflows/fork-ci.yml
 
   tests:
-    if: github.repository == 'Am0stafa/abdo-macshot'
+    if: github.repository_id == '1483779303'  # Am0stafa/Shoot
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -91,7 +94,7 @@ jobs:
           retention-days: 7
 
   build-from-source:
-    if: github.repository == 'Am0stafa/abdo-macshot'
+    if: github.repository_id == '1483779303'  # Am0stafa/Shoot
     runs-on: xcode-27
     timeout-minutes: 60
     steps:

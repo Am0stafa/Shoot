@@ -1,6 +1,6 @@
 # This fork: build, install, update
 
-[Am0stafa/abdo-macshot](https://github.com/Am0stafa/abdo-macshot) is an
+[Am0stafa/Shoot](https://github.com/Am0stafa/Shoot) is an
 unofficial fork of [sw33tLie/macshot](https://github.com/sw33tLie/macshot),
 used as a daily driver built from source on Apple silicon. It doesn't update
 itself and isn't affiliated with upstream. What it changes is listed in
@@ -20,7 +20,7 @@ One-time GitHub setup, done by the repository owner:
 
 ```bash
 git push -u origin production-ready
-gh repo edit Am0stafa/abdo-macshot --default-branch production-ready
+gh repo edit Am0stafa/Shoot --default-branch production-ready
 ```
 
 Then enable Actions in the repository's **Actions** tab, so fork CI runs.
@@ -30,8 +30,8 @@ Then enable Actions in the repository's **Actions** tab, so fork CI runs.
 With Xcode 26 or later installed:
 
 ```bash
-git clone https://github.com/Am0stafa/abdo-macshot.git ~/Developer/repos/abdo-macshot
-~/Developer/repos/abdo-macshot/scripts/build-local.sh --setup
+git clone https://github.com/Am0stafa/Shoot.git ~/Developer/repos/Shoot
+~/Developer/repos/Shoot/scripts/build-local.sh --setup
 ```
 
 `--setup` does these steps in order:
@@ -51,7 +51,7 @@ options on.
 ## Update
 
 ```bash
-cd ~/Developer/repos/abdo-macshot
+cd ~/Developer/repos/Shoot
 git checkout production-ready && git pull --ff-only
 scripts/build-local.sh
 ```
@@ -181,7 +181,8 @@ The script does these steps in order:
    diverged makes the script stop. `--no-push` skips this step.
 5. Previews conflicts.
 6. Merges `upstream/main` into a new `sync/upstream-<DD-MM-YY>` branch, in a
-   worktree under `~/Developer/worktrees/abdo-macshot/`.
+   worktree under `~/Developer/worktrees/<checkout folder>/`
+   (`~/Developer/worktrees/Shoot/` for the clone above).
 7. Runs both test suites there, then prints the next steps:
    1. Push the branch and open a pull request into `production-ready`.
    2. Merge it with **Create a merge commit**.
@@ -218,7 +219,7 @@ Rules:
   It runs on pull requests and on pushes to `main`.
 - **`build-release.yml`** runs only in sw33tLie/macshot. To make sure it
   never runs in the fork, you can also turn it off there:
-  `gh workflow disable build-release.yml -R Am0stafa/abdo-macshot`.
+  `gh workflow disable build-release.yml -R Am0stafa/Shoot`.
 
 ## Permissions troubleshooting
 

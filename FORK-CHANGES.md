@@ -25,6 +25,10 @@ never go in `CHANGELOG.md`, which follows upstream.
   upstream, and that display is captured first. The fork's capture flow
   hid the request from upstream's check, so only the pointer's display
   dimmed, and an area on another display wasn't restored.
+- `scripts/build-local.sh` builds in a terminal with a UTF-8 locale, where it
+  used to stop before building anything and still exit 0. A run that stops
+  early now fails, `scripts/test-build-local.sh` included, and fork CI's
+  build job, which passed without building, now needs both apps.
 
 ## 2026-12-05
 

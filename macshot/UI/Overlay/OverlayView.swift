@@ -8630,7 +8630,11 @@ class OverlayView: NSView {
     /// Sequentially request mic and camera permissions so system dialogs don't overlap behind the overlay.
     private func preCheckRecordingPermissions() {
         checkMicPermission { [weak self] in
-            self?.checkCameraPermission()
+            // The microphone check can end recording setup ("Open Settings",
+            // or Escape while the system prompt was up): no camera preview
+            // for a session that is gone.
+            guard let self, self.isRecording else { return }
+            self.checkCameraPermission()
         }
     }
 
@@ -8783,12 +8787,9 @@ class OverlayView: NSView {
         alert.alertStyle = .warning
         alert.addButton(withTitle: L("Open Settings"))
         alert.addButton(withTitle: L("Cancel"))
-        let response = runAlertAboveOverlay(alert)
-        if response == .alertFirstButtonReturn {
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {
-                NSWorkspace.shared.open(url)
-            }
-        }
+        handleRecordingPermissionAlert(
+            runAlertAboveOverlay(alert),
+            settingsURL: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera"))
     }
 
     private func showWebcamDeviceMenu(anchorView: NSView) {
@@ -9667,14 +9668,9 @@ class OverlayView: NSView {
         alert.alertStyle = .warning
         alert.addButton(withTitle: L("Open Settings"))
         alert.addButton(withTitle: L("Cancel"))
-        let response = runAlertAboveOverlay(alert)
-        if response == .alertFirstButtonReturn {
-            if let url = URL(
-                string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
-            ) {
-                NSWorkspace.shared.open(url)
-            }
-        }
+        handleRecordingPermissionAlert(
+            runAlertAboveOverlay(alert),
+            settingsURL: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"))
     }
 
     /// Runs an alert where the user can see and answer it. The overlay sits
@@ -9686,6 +9682,23 @@ class OverlayView: NSView {
         window?.level = .normal
         defer { if let savedLevel { window?.level = savedLevel } }
         return alert.runModal()
+    }
+
+    /// Acts on the answer to a recording permission alert. "Open Settings"
+    /// ends recording setup first: its overlay sits above System Settings and
+    /// takes every click, and Record Screen with a delay would start its take
+    /// right after the alert, in front of the pane where access is granted.
+    func handleRecordingPermissionAlert(_ response: NSApplication.ModalResponse, settingsURL: URL?,
+                                        open: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) }) {
+        guard response == .alertFirstButtonReturn else { return }
+        if isRecording {
+            isRecording = false
+            overlayDelegate?.overlayViewDidCancel()
+        }
+        guard let settingsURL else { return }
+        // After the overlay has handed focus back, so System Settings ends up
+        // in front of the app it activates.
+        DispatchQueue.main.async { open(settingsURL) }
     }
 
     // MARK: - Mic Level Monitor

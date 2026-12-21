@@ -1956,6 +1956,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         let capturesByScreen = Dictionary(uniqueKeysWithValues: captures.map { ($0.screen, $0.image) })
 
         for controller in controllers {
+            // A display handled earlier in this loop can end the session: its
+            // take started by itself, or "Open Settings" in a recording
+            // permission alert. Nothing more is shown for it then.
+            guard isCapturing else { return }
             if let image = capturesByScreen[controller.screen] {
                 measureCaptureTiming("set screenshot") {
                     controller.setScreenshot(image)

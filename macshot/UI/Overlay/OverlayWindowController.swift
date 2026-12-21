@@ -421,9 +421,16 @@ class OverlayWindowController {
         overlayWindow?.isOpaque = false
         overlayWindow?.backgroundColor = .clear
         overlayView?.isRecording = true
+        // Entering checks microphone and camera access, and "Open Settings"
+        // in its alert ends the session there and then.
+        guard isInRecordingSetup else { return }
         overlayView?.rebuildToolbarLayout()
         overlayView?.needsDisplay = true
     }
+
+    /// Recording setup is on screen: the take hasn't started and the session
+    /// hasn't ended.
+    var isInRecordingSetup: Bool { overlayView?.isRecording == true }
 
     /// True while the live screen shows through: no frozen screenshot behind
     /// the overlay and a transparent window (recording setup, scroll capture).
@@ -434,9 +441,14 @@ class OverlayWindowController {
     }
 
     /// Auto-start recording immediately (used when timer + fullscreen record).
-    func autoStartRecording() {
-        overlayView?.overlayDelegate?.overlayViewDidRequestStartRecording(
-            rect: overlayView?.selectionRect ?? .zero)
+    /// Only from recording setup: if entering it ended the session (the
+    /// user chose "Open Settings" in a permission alert), no take starts.
+    /// Returns whether the take was requested.
+    @discardableResult
+    func autoStartRecording() -> Bool {
+        guard isInRecordingSetup, let view = overlayView else { return false }
+        view.overlayDelegate?.overlayViewDidRequestStartRecording(rect: view.selectionRect)
+        return true
     }
 
     func setScrollCaptureState(isActive: Bool, stripCount: Int = 0, pixelSize: CGSize = .zero,

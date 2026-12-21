@@ -325,6 +325,33 @@ final class OverlayAutoSelectionTests: XCTestCase {
             XCTAssertFalse(controller.showsLiveScreen)
         }
     }
+
+    /// Record Screen with a delay starts its take right after entering
+    /// recording setup. Entering it can end the session ("Open Settings" in
+    /// the microphone or camera alert); the take must not start then, in
+    /// front of the System Settings pane the user went to.
+    func testATakeStartsByItselfOnlyFromRecordingSetup() throws {
+        try XCTSkipIf(NSScreen.main == nil, "no main screen in this environment")
+        try withDefaults(["recordMicAudio": false, "recordWebcam": false,
+                          "recordMouseHighlight": false, "recordKeystroke": false]) {
+            let controller = try pooledController()
+            defer { controller.tearDown() }
+            controller.applyFullScreenSelection()
+            XCTAssertFalse(controller.autoStartRecording(), "a screenshot session never starts a take")
+
+            controller.enterRecordingMode()
+            XCTAssertTrue(controller.isInRecordingSetup)
+            controller.dismiss()   // what "Open Settings" does to the session
+            XCTAssertFalse(controller.isInRecordingSetup)
+            XCTAssertFalse(controller.autoStartRecording())
+
+            let image = ImageProbe.quadrantImage(width: 64, height: 48)
+            controller.setScreenshot(try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil)))
+            controller.applyFullScreenSelection()
+            controller.enterRecordingMode()
+            XCTAssertTrue(controller.autoStartRecording(), "the delayed Record Screen still starts by itself")
+        }
+    }
 }
 
 /// Counts the delegate calls the auto-selection tests care about.

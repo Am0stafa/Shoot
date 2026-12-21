@@ -322,6 +322,13 @@ class Annotation {
         textDrawRect = src.textDrawRect
         rotation = src.rotation
         censorMode = src.censorMode
+        if tool == .text {
+            // Undoing a re-edit of a label restores what it said, not only
+            // how it was styled.
+            text = src.text
+            attributedText = src.attributedText
+            textImage = src.textImage
+        }
         // A snapshot's bake already matches the geometry and settings being
         // restored. Re-baking instead would need `sourceImage`, which censors
         // restored from history/projects or moved over from the overlay don't
@@ -525,6 +532,17 @@ class Annotation {
         if outlineGlowImage != nil {
             outlineGlowRect.origin.x += dx
             outlineGlowRect.origin.y += dy
+        }
+    }
+
+    /// Move this annotation together with the image under it (a crop, canvas
+    /// growth, the hand-over to the editor or to editable history). Unlike a
+    /// drag, a two-circle loupe's source circle moves too: it marks pixels,
+    /// and those moved.
+    func moveWithImage(dx: CGFloat, dy: CGFloat) {
+        move(dx: dx, dy: dy)
+        if tool == .loupe, let source = loupeSourceRect {
+            loupeSourceRect = source.offsetBy(dx: dx, dy: dy)
         }
     }
 

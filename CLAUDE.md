@@ -99,6 +99,7 @@ macshot/
 │   ├── BuildOrigin.swift               # Release vs build from source (Sparkle gate), revision shown in About
 │   ├── DockPresence.swift              # When macshot keeps its Dock icon (open editors, minimized windows)
 │   ├── ScreenshotHistory.swift         # Local history in ~/Library/Application Support/
+│   ├── NSImage+BackingCGImage.swift    # An image's own bitmap, never AppKit's screen-matched copy
 │   └── SaveDirectoryAccess.swift       # Security-scoped bookmark for save directory
 │
 ├── Upload/
@@ -120,6 +121,7 @@ macshot/
 │   │   ├── OverlayView+WindowSnapping.swift    # Window detection + snap highlight drawing
 │   │   ├── OverlayWindowController.swift       # One per screen: fullscreen borderless overlay window
 │   │   ├── OverlayKeyboardFocus.swift  # After another app activates: which overlay, if any, takes the keyboard back, and which app gets the focus afterwards
+│   │   ├── CrossScreenStitch.swift     # A selection spanning displays, on the starting display's pixel grid
 │   │   └── ColorWheelRenderer.swift    # Radial color wheel for right-click quick color pick
 │   │
 │   ├── Editor/
@@ -214,6 +216,7 @@ The core canvas view. Handles selection state machine, annotation rendering, inp
 - **`compositedImage()`** renders at `captureDrawRect.size`, not `bounds.size`.
 - **`sourceImageBounds`** for pixelate/blur/loupe must be set to `captureDrawRect`, not `bounds`.
 - **For Vision API region crops** (OCR, barcode, auto-redact), draw the screenshot at `captureDrawRect` size, not `bounds` size.
+- **Outputs are pixel-exact.** Everything rendered from the selection uses `pixelSnappedSelectionRect` (Copy, pins, Open in Editor, editable history's raw image and its annotation offsets, the cross-display stitch). Turn a snapped length into pixels with `OverlayView.pixelCount` (rounds; truncating made 0.99999… a missing row). Read an image's pixels with `NSImage.backingCGImage`: `cgImage(forProposedRect: nil, …)` can hand back a copy re-rendered at 2x the points when the pixel size isn't the multiple it expects (300 dpi files), which halves an export. Copy pixels at whole-pixel offsets with interpolation `.none`; canvas growth grows by whole pixels.
 - **Cursor management** is fully imperative (no cursor rects) via `updateCursorForPoint()` + `mouseMoved`. Each window only sets cursors when the mouse is actually over it (prevents cross-window flicker on multi-monitor).
 
 **Drawing pipeline in `draw(_:)`:**
@@ -234,6 +237,8 @@ Each annotation tool's creation logic (start/update/finish) is extracted into an
 **`TextEditingCanvas` protocol** — additional interface for `TextEditingController` to access coordinate transforms and commit annotations.
 
 Tools not extracted (handled directly in OverlayView): `select` (annotation interaction system), `colorSampler` (touches private color state), `crop` (editor-only image manipulation), `text` start/click detection (but all formatting/commit/cancel logic is in `TextEditingController`).
+
+**Text still in the box is not an annotation until `commitTextFieldIfNeeded()`.** Toolbar buttons and the editor's top bar are views of their own, so a click on them never reaches the canvas's mouseDown commit. Anything that renders, hands off or rewrites the canvas commits first: `handleToolbarAction` does it for the actions in `actionNeedsCommittedText` (outputs, undo/redo, …), and so do the Save menu items, flips, the overlay controller's `captureRegion`/`captureImageForSave`/detach, and the editor's `captureHistorySave` and `windowShouldClose` (before `isDirty()`, so typing triggers "Save changes?"). A new output path must do the same. Re-edit a label only through `editTextAnnotation(_:)` → `TextEditingController.beginEditing`: the label leaves `annotations` while its box is open, commit writes the new text into the same object as one `.propertyChange`, cancel puts it back at its old index, and `dismiss()` forgets it so a pooled overlay can't restore it into the next capture.
 
 #### Annotation — Data Model + Drawing
 Class (not struct) with `clone()` for safe copying. Lives in `Model/Annotation.swift`.
@@ -258,6 +263,7 @@ translateOverlay, crop, colorSampler
 
 #### DetachedEditorWindowController — Standalone Editor
 - Opens from overlay ("Open in Editor Window" button) or from thumbnail/pin "Edit" action
+- From the overlay it gets `OverlayWindowController.editorHandoff`: `captureSelectedRegionRaw()` (or the cross-display stitch) and the annotations moved by the snapped origin. Never crop the screenshot again for it: that resampled every pixel (#525).
 - Creates: NSScrollView → CenteringClipView → EditorView (documentView)
 - The document view is the image plus `OverlayView.editorDocumentMargin` on every side (bounds origin `(-m, -m)`), so canvas coordinates still equal view coordinates and the image stays at (0, 0). Resize it only with `layoutEditorDocument(forImageSize:)`. Handles past the image edge are clickable there (`pointHitsAnnotationInteraction`), nothing new is drawn outside the image, and annotation content is clipped to the export area (`clipToEditorCanvasContent`).
 - Container view holds scroll view + EditorTopBarView
@@ -291,7 +297,7 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 - **Time-dependent motion is precomputed and pure.** Cursor smoothing (`CursorMotion`) and the camera path (`CameraPathBuilder`) are sampled deterministically so scrubbing, playback and export produce identical frames. Motion-blur averaging must weight alpha only (Core Image color matrices are unpremultiplied).
 - **Clicks land on target.** Smoothing yields to the recorded pointer around clicks (`CursorClickSnap`): it eases onto it before each press (lead-in `max(0.12, 5/ω)` s, so it never darts faster than the hand), is pinned to it while a button is down, and the spring resumes from there at the hand's recent speed. Read positions through `CursorTrack.position(at:)`, never `xs`/`ys` directly.
 - **Webcam.** When the camera records separately, `VideoCompositionBuilder` adds its track in lockstep with every cut/speed/freeze piece.
-- **Visual checks (screenshot editor).** `scripts/probe-annotation-workflows.sh` builds the real editor into an isolated sandboxed app, drives the Select tool, editing past the canvas edge, measure scale and `.macshot` save/reopen with synthesized events, prints PASS/FAIL, and renders its own windows to PNGs in its container.
+- **Visual checks (screenshot editor).** `scripts/probe-annotation-workflows.sh` builds the real editor into an isolated sandboxed app, drives the Select tool, editing past the canvas edge, measure scale, `.macshot` save/reopen and text still being typed (close prompt, re-edit undo) with synthesized events, prints PASS/FAIL, and renders its own windows to PNGs in its container.
 - **Visual checks.** `scripts/probe-video-editor.sh` builds the real editor into an isolated app; with `-D VIDEO_EDITOR_PROBE` it accepts scripted commands (`PROBE_COMMANDS` file) and renders in-process snapshots, including the preview frame. `scripts/make-studio-fixture.swift` generates a synthetic recording with pointer data.
 - **Visual checks (recovered recordings).** `scripts/probe-recovered-recordings.sh` builds the real app into an isolated sandboxed app with a fixture recording library and drives the launch notice: layout in every language, hidden off screen during captures, leaving unanswered, answered by a click or Open. It prints PASS/FAIL and renders its own windows to PNGs in its container.
 
@@ -436,6 +442,7 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 - `scripts/run-tests.sh` runs everything; add `--offline` for the offline variant, and pass `ClassName` or `ClassName/testName` to narrow it. It reports failures and preserves the full log/result bundle on failure. Set `MACSHOT_KEEP_TEST_RESULTS=1` to preserve successful results too. Empty/all-skipped runs are errors. It resolves packages with `-scmProvider system -packageAuthorizationProvider netrc` like the other scripts, so a fresh checkout (a sync worktree) never stalls on a keychain prompt.
 - The `macshotTests` target compiles the app sources directly (a synchronized group over `macshot/`, minus `main.swift`), so there is **no host app**: tests run headless, with no Screen Recording permission and no window server dependency. `internal` symbols are reachable without `@testable import`; `private` ones are not.
 - Shared helpers live in `macshotTests/TestSupport.swift`: `withDefaults` (isolated UserDefaults), `ImageProbe` (scale-independent fixture images + pixel probes — never build fixtures with `lockFocus`, it produces 2x buffers on Retina and 1x in CI), `TestKeyEvent` (synthesized `NSEvent`s), and `Reflect`/`FieldDescriber` (compare every stored property of a value at once).
+- Pixel-exactness helpers live in `macshotTests/PixelTestSupport.swift`: `Checkerboard` (a 1-px black/white fixture: resampling turns it gray, a 1-px shift swaps every pixel) and `PixelGrid` (reads an output's own bitmap; asking an `NSImage` for a CGImage with no hints can return a copy re-rendered for the main screen).
 - Logic that is worth testing but buried in a permission-gated class should be extracted rather than left untested — see `ScrollFrameAnalyzer` and `RecordingEngine.cropRect(for:displayBounds:)`.
 - `.github/workflows/tests.yml` (upstream's, Xcode 26) runs the suite plus a Release build of both variants on pushes to `main` and on every PR. The Release build is what catches strict-concurrency errors that Debug builds let through.
 - `.github/workflows/fork-ci.yml` runs only in this fork, on `production-ready` pushes and PRs, weekly and on demand: the suite for both variants on Xcode 27.2 / macOS 27, `scripts/test-build-local.sh`, `scripts/build-local.sh --build-only` for both variants, shellcheck/actionlint, and a pinned-team guard.

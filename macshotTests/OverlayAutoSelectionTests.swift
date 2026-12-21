@@ -240,9 +240,19 @@ final class OverlayAutoSelectionTests: XCTestCase {
     private func pooledController() throws -> OverlayWindowController {
         let screen = try XCTUnwrap(NSScreen.main, "no main screen in this environment")
         let controller = OverlayWindowController(screen: screen)
-        let image = ImageProbe.quadrantImage(width: 64, height: 48)
-        controller.setScreenshot(try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil)))
+        controller.setScreenshot(try screenshot(of: screen))
         return controller
+    }
+
+    /// A screenshot of `screen` at 1 px per point, so the selections below
+    /// are many pixels on any display. A fixed 64x48 fixture stretched over
+    /// the display left a 30-pt selection under half a pixel tall on one
+    /// wider than 3840 pt: nothing rendered and OCR never ran. The rounding
+    /// that made it 0 px at 1496 pt is covered by PixelExactOutputTests.
+    private func screenshot(of screen: NSScreen) throws -> CGImage {
+        let image = ImageProbe.quadrantImage(width: max(1, Int(screen.frame.width.rounded())),
+                                             height: max(1, Int(screen.frame.height.rounded())))
+        return try XCTUnwrap(image.backingCGImage)
     }
 
     private func drainMainQueue() {
@@ -277,11 +287,13 @@ final class OverlayAutoSelectionTests: XCTestCase {
 
         controller.applySelection(NSRect(x: 10, y: 10, width: 40, height: 30))
         controller.overlayViewDidRequestOCR()
+        // Without a recognizer call there is no late result to deliver, and
+        // the assertion below would pass without testing anything.
+        XCTAssertNotNil(finish, "the recognizer must have been asked")
         controller.dismiss()  // Escape while Vision is still working
 
         let next = NSRect(x: 5, y: 5, width: 20, height: 20)
-        let image = ImageProbe.quadrantImage(width: 64, height: 48)
-        controller.setScreenshot(try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil)))
+        controller.setScreenshot(try screenshot(of: controller.screen))
         controller.applySelection(next)
 
         finish?(OCRScanResult(text: "late", qrCodes: []))

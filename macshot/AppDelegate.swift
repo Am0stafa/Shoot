@@ -3365,10 +3365,11 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                error.localizedDescription)
     }
 
-    /// Marks the recorded area: a scrim outside it and a border on its edge.
-    /// The marker already up for this screen is moved rather than rebuilt,
-    /// which would blink the scrim off for a frame.
-    private func showSelectionBorder(rect: NSRect, screen: NSScreen) {
+    /// Marks the recorded area: a scrim outside it (unless `dimsSurroundings`
+    /// is off) and a border on its edge. The marker already up for this
+    /// screen is moved rather than rebuilt, which would blink the scrim off
+    /// for a frame.
+    private func showSelectionBorder(rect: NSRect, screen: NSScreen, dimsSurroundings: Bool = true) {
         let border: SelectionBorderOverlay
         if let existing = selectionBorderOverlay, existing.frame == screen.frame {
             border = existing
@@ -3377,6 +3378,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             border = SelectionBorderOverlay(screen: screen)
             selectionBorderOverlay = border
         }
+        border.dimsSurroundings = dimsSurroundings
         border.setSelectionRect(rect)
         border.orderFrontRegardless()
     }
@@ -3467,8 +3469,10 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
         // Always show the selection border so the user knows what area is
         // being recorded. The one put up when the take was requested is
-        // reused, now on the snapped area.
-        showSelectionBorder(rect: rect, screen: screen)
+        // reused, now on the snapped area. With the controls hidden, only the
+        // border stays for the take: whoever watches a shared screen should
+        // not see the rest of it darkened.
+        showSelectionBorder(rect: rect, screen: screen, dimsSurroundings: !hideHUD)
 
         if !hideHUD {
             // Show the floating timer HUD

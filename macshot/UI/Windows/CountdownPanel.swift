@@ -171,7 +171,7 @@ final class CountdownCaptionView: NSView {
     let text: String
 
     private var attributes: [NSAttributedString.Key: Any] {
-        [.font: Self.font, .foregroundColor: NSColor.white.withAlphaComponent(0.9)]
+        [.font: Self.font, .foregroundColor: CountdownColors.text.withAlphaComponent(0.9)]
     }
 
     init(text: String) {
@@ -187,7 +187,7 @@ final class CountdownCaptionView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        NSColor.black.withAlphaComponent(0.7).setFill()
+        CountdownColors.background.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
         let string = text as NSString
         let size = string.size(withAttributes: attributes)

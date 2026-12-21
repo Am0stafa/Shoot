@@ -30,6 +30,18 @@ class SelectionBorderOverlay: NSPanel {
         contentView = borderView
     }
 
+    /// Whether everything outside the region is dimmed, or only the border
+    /// shows. The recording never holds this window, but a screen share does:
+    /// a take with "Hide recording controls" keeps just the border.
+    var dimsSurroundings: Bool {
+        get { borderView.dimsSurroundings }
+        set {
+            guard newValue != borderView.dimsSurroundings else { return }
+            borderView.dimsSurroundings = newValue
+            borderView.needsDisplay = true
+        }
+    }
+
     /// Set the selection rect in screen coordinates.
     func setSelectionRect(_ screenRect: NSRect) {
         // Convert screen coords to window-local coords
@@ -42,6 +54,7 @@ class SelectionBorderOverlay: NSPanel {
 private class SelectionBorderView: NSView {
 
     var selectionRect: NSRect = .zero
+    var dimsSurroundings = true
 
     override func draw(_ dirtyRect: NSRect) {
         guard selectionRect.width > 0, selectionRect.height > 0 else { return }
@@ -53,7 +66,7 @@ private class SelectionBorderView: NSView {
         // Even-odd leaves the region itself untouched, so a full-screen
         // recording dims nothing. The scrim can never reach the recording:
         // SCStream crops to the region, and this only paints outside it.
-        if !UserDefaults.standard.bool(forKey: "disableSelectionOutsideShadow") {
+        if dimsSurroundings, !UserDefaults.standard.bool(forKey: "disableSelectionOutsideShadow") {
             let outside = NSBezierPath(rect: bounds)
             outside.append(NSBezierPath(rect: selectionRect))
             outside.windingRule = .evenOdd

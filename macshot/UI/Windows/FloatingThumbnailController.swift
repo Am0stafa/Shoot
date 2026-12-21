@@ -361,6 +361,8 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     private(set) var isHeldOffScreen = false
     /// Whether the preview may be on screen right now.
     var mayAppearOnScreen: Bool { !isSuspended && !isHeldOffScreen }
+    /// Whether it is on screen right now.
+    var isOnScreen: Bool { window?.isVisible == true }
 
     // Action callbacks
     var onCopy:     (() -> Void)?

@@ -408,6 +408,50 @@ final class CountdownPanelTests: XCTestCase {
         XCTAssertNil(view.hitTest(NSPoint(x: view.frame.minX + 1, y: view.frame.maxY - 1)))
     }
 
+    /// The darkest and the lightest visible pixel of `rect` in `view`.
+    private func brightness(of view: NSView, in rect: NSRect) throws -> (darkest: CGFloat, lightest: CGFloat) {
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
+        var values: [CGFloat] = []
+        for x in Int(rect.minX * scale)..<Int(rect.maxX * scale) {
+            for y in Int((view.bounds.height - rect.maxY) * scale)..<Int((view.bounds.height - rect.minY) * scale) {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                      color.alphaComponent > 0.5 else { continue }
+                values.append(color.brightnessComponent)
+            }
+        }
+        return (try XCTUnwrap(values.min()), try XCTUnwrap(values.max()))
+    }
+
+    /// The countdown is chrome like the overlay's hint pills: dark unless the
+    /// toolbar appearance is light, and readable on both.
+    func testTheCountdownFollowsTheToolbarAppearance() throws {
+        let disc = CountdownView(frame: NSRect(x: 0, y: 0, width: 140, height: 140))
+        disc.remaining = 8
+        let pill = CountdownCaptionView(text: "Press Esc to cancel")
+        // Between the ring and the number, and before the first letter.
+        let discBackground = NSRect(x: 65, y: 20, width: 10, height: 8)
+        let pillBackground = NSRect(x: 4, y: 10, width: 5, height: 4)
+        let number = NSRect(x: 45, y: 45, width: 50, height: 50)
+        let letters = pill.bounds.insetBy(dx: 12, dy: 4)
+
+        for appearance in [nil, HUDAppearance.dark.rawValue] {
+            try withDefaults([HUDAppearance.defaultsKey: appearance]) {
+                XCTAssertLessThan(try brightness(of: disc, in: discBackground).lightest, 0.05)
+                XCTAssertLessThan(try brightness(of: pill, in: pillBackground).lightest, 0.05)
+                XCTAssertGreaterThan(try brightness(of: disc, in: number).lightest, 0.95)
+                XCTAssertGreaterThan(try brightness(of: pill, in: letters).lightest, 0.8)
+            }
+        }
+        try withDefaults([HUDAppearance.defaultsKey: HUDAppearance.light.rawValue]) {
+            XCTAssertGreaterThan(try brightness(of: disc, in: discBackground).darkest, 0.9)
+            XCTAssertGreaterThan(try brightness(of: pill, in: pillBackground).darkest, 0.9)
+            XCTAssertLessThan(try brightness(of: disc, in: number).darkest, 0.25)
+            XCTAssertLessThan(try brightness(of: pill, in: letters).darkest, 0.4)
+        }
+    }
+
     func testThePanelShowsTheCount() {
         let panel = CountdownPanel(centeredAt: NSPoint(x: 400, y: 300), on: nil)
         defer { panel.close() }

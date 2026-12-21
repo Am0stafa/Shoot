@@ -198,14 +198,17 @@ enum MacshotProjectFile {
         return image
     }
 
-    /// The stored point size, if it describes the pixels at a sane density.
+    /// The stored point size, if it can belong to these pixels. Any density
+    /// can: a project keeps the editor's image at its own, and a 600 dpi scan
+    /// has 8.3 pixels per point. Refusing one the editor saved would put every
+    /// annotation in the wrong place. Only a size that stretches the pixels,
+    /// or reaches past the editor's coordinates, is damage.
     nonisolated private static func validPointSize(width: Double?, height: Double?, pixels: CGImage) -> CGSize? {
-        guard let width, let height, width.isFinite, height.isFinite, width > 0, height > 0 else { return nil }
+        guard let width, let height, width.isFinite, height.isFinite, width > 0, height > 0,
+              max(width, height) <= Double(SavedCaptureValidation.maximumCoordinate) else { return nil }
         let scaleX = Double(pixels.width) / width
         let scaleY = Double(pixels.height) / height
-        guard (0.25...8).contains(scaleX), (0.25...8).contains(scaleY), abs(scaleX - scaleY) < 0.05 * scaleX else {
-            return nil
-        }
+        guard abs(scaleX - scaleY) < 0.05 * scaleX else { return nil }
         return CGSize(width: width, height: height)
     }
 

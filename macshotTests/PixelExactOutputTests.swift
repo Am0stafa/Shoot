@@ -145,6 +145,20 @@ final class PixelExactOutputTests: XCTestCase {
         try grid.assertCheckerboard(originX: 1, originY: 0)  // black and white swapped
     }
 
+    /// Every output with an effect on is filtered first, and the filter used
+    /// to start from AppKit's smaller copy, so the effect halved the export.
+    func testEffectsKeepEveryPixelOfAHighDpiImage() throws {
+        let image = highDpiEditedImage()
+        var config = ImageEffectsConfig()
+        config.saturation = 0  // black and white stay what they are
+        let result = ImageEffects.apply(to: image, config: config)
+        XCTAssertEqual(result.size, image.size)
+        let grid = try PixelGrid(result)
+        XCTAssertEqual(grid.width, 404)
+        XCTAssertEqual(grid.height, 60)
+        try grid.assertCheckerboard(originX: 0, originY: 0)
+    }
+
     func testTheBackingBitmapIsTheImagesOwnPixels() throws {
         let source = Checkerboard.cgImage(width: 404, height: 7)
         let image = NSImage(cgImage: source, size: NSSize(width: 96.96, height: 1.68))

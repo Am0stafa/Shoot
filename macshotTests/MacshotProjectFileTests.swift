@@ -153,6 +153,42 @@ final class MacshotProjectFileTests: XCTestCase {
         XCTAssertEqual(image.size, NSSize(width: 120, height: 80))
     }
 
+    /// A project keeps the editor's image at its own density, which is
+    /// whatever its file says. Above 576 dpi the project used to reopen at one
+    /// point per pixel, with every annotation shrunk into a corner, and saving
+    /// it again made that permanent.
+    func testAnnotationsStayInPlaceAtAnyDensity() throws {
+        let scans: [(dpi: Double, pixels: NSSize)] = [
+            (600, NSSize(width: 510, height: 660)),
+            (2400, NSSize(width: 510, height: 660)),
+            (10, NSSize(width: 51, height: 66)),
+        ]
+        for (dpi, pixels) in scans {
+            let points = NSSize(width: pixels.width * 72 / dpi, height: pixels.height * 72 / dpi)
+            func scan(_ width: CGFloat, _ height: CGFloat) -> NSImage {
+                NSImage(cgImage: Checkerboard.cgImage(width: Int(width), height: Int(height)),
+                        size: NSSize(width: width * 72 / dpi, height: height * 72 / dpi))
+            }
+            let arrow = Annotation(tool: .arrow, startPoint: NSPoint(x: points.width * 0.25, y: points.height * 0.25),
+                                   endPoint: NSPoint(x: points.width * 0.75, y: points.height * 0.5),
+                                   color: .red, strokeWidth: 1)
+            let snapshot = try MacshotProjectFile.Snapshot(
+                rawImage: scan(pixels.width, pixels.height),
+                flattenedImage: scan(pixels.width + 20, pixels.height + 20), annotations: [arrow], editState: nil)
+
+            let decoded = try MacshotProjectFile.decode(snapshot.encoded())
+            guard case .editable(let image, let annotations, _) = try MacshotProjectFile.contents(of: decoded) else {
+                return XCTFail("expected an editable project at \(dpi) dpi")
+            }
+            XCTAssertEqual(image.size.width, points.width, accuracy: 0.001, "\(dpi) dpi")
+            XCTAssertEqual(image.size.height, points.height, accuracy: 0.001, "\(dpi) dpi")
+            XCTAssertEqual(image.backingCGImage?.width, Int(pixels.width), "\(dpi) dpi")
+            XCTAssertEqual(annotations.first?.endPoint, arrow.endPoint, "\(dpi) dpi")
+            let flattened = try XCTUnwrap(decoded.flattenedPointSize)
+            XCTAssertEqual(flattened.width, (pixels.width + 20) * 72 / dpi, accuracy: 0.001, "\(dpi) dpi")
+        }
+    }
+
     func testWritingIsAtomicAndReadable() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("macshot-project-\(UUID().uuidString)", isDirectory: true)

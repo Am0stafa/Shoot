@@ -10,7 +10,7 @@ enum SavedCaptureValidation {
     static let maximumRTFBytes = 4 * 1024 * 1024
     // Far beyond the supported screen/editor sizes, while keeping distances,
     // tessellation counts and pixel conversions in the renderer representable.
-    static let maximumCoordinate: CGFloat = 1_000_000
+    nonisolated static let maximumCoordinate: CGFloat = 1_000_000
 
     static func bounded<T: BinaryFloatingPoint>(_ value: T, _ range: ClosedRange<T>, fallback: T) -> T {
         value.isFinite ? min(range.upperBound, max(range.lowerBound, value)) : fallback

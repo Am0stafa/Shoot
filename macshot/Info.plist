@@ -97,7 +97,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>macshot can show a webcam overlay during screen recordings.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>macshot transcribes your recordings on this Mac to create captions. Audio is not uploaded.</string>
+	<string>macshot transcribes your recordings on this Mac to create captions and remove pauses. Audio is not uploaded.</string>
 	<key>SUFeedURL</key>
 	<string>https://raw.githubusercontent.com/sw33tLie/macshot/main/appcast.xml</string>
 	<key>SUPublicEDKey</key>

@@ -2090,13 +2090,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     ///
     /// The overlay is a non-activating panel: it is the key window while
     /// another app stays active. ⌘-Tab (or anything else) activating a third
-    /// app hands that app the keyboard, though the overlay still covers every
+    /// app hands that app the keyboard, though the overlay still covers the
     /// screen and nothing seems to change — and Esc then went to the hidden
     /// app, leaving no way to cancel the capture. The overlay takes the key
     /// back. Not at once: taken inside the notification, it was lost again as
-    /// the other app finished activating; a moment later it holds. Scroll
-    /// capture works in the app beneath and keeps its own Esc monitor, and a
-    /// recording has no overlay left, so both are left alone. A text
+    /// the other app finished activating; a moment later it holds. With the
+    /// pointer on a display that has no overlay (`OverlayDisplayScope`) the
+    /// app isn't hidden: the user is working in it, and it keeps the keyboard.
+    /// Scroll capture works in the app beneath and keeps its own Esc monitor,
+    /// and a recording has no overlay left, so both are left alone. A text
     /// annotation being typed keeps the keys (`reclaimKeyboard`).
     @objc private func otherAppDidActivate(_ note: Notification) {
         guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
@@ -2115,12 +2117,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     /// The overlay that should have the keyboard: of those showing their
     /// capture, the one holding a selection, else the one under the pointer.
+    /// None while the pointer is on a display without an overlay.
     private func keyboardOverlayController() -> OverlayWindowController? {
         let candidates = overlayControllers.map {
             OverlayKeyboardFocus.Candidate(isPresented: $0.isPresented, hasSelection: $0.hasSelection,
                                            screenFrame: $0.screen.frame)
         }
-        return OverlayKeyboardFocus.target(among: candidates, pointer: NSEvent.mouseLocation)
+        return OverlayKeyboardFocus.target(among: candidates, displays: NSScreen.screens.map(\.frame),
+                                           pointer: NSEvent.mouseLocation)
             .map { overlayControllers[$0] }
     }
 

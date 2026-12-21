@@ -1,8 +1,17 @@
 import AppKit
 import XCTest
 
+private extension OverlayKeyboardFocus {
+    /// Every display has an overlay, as with
+    /// `OverlayDisplayScope.pointerDisplayOnly` off.
+    static func target(among candidates: [Candidate], pointer: NSPoint) -> Int? {
+        target(among: candidates, displays: candidates.map(\.screenFrame), pointer: pointer)
+    }
+}
+
 /// Command-Tab during a capture hands the keyboard to another app while the
 /// overlay still covers the screen; an overlay takes it back so Esc cancels.
+/// An app on a display without an overlay isn't covered, and keeps it.
 final class OverlayKeyboardFocusTests: XCTestCase {
 
     private let left = NSRect(x: 0, y: 0, width: 1512, height: 982)
@@ -38,6 +47,44 @@ final class OverlayKeyboardFocusTests: XCTestCase {
         let overlays = [candidate(left), candidate(right)]
         XCTAssertEqual(OverlayKeyboardFocus.target(among: overlays, pointer: NSPoint(x: -500, y: -500)), 0)
         XCTAssertNil(OverlayKeyboardFocus.target(among: [], pointer: onLeft))
+    }
+
+    // MARK: - One display covered
+
+    /// The overlay used to take the keyboard back from an app clicked on a
+    /// display it left usable: typing there selected the whole covered
+    /// display (F), restored Last Area (R) or, after a selection, picked tools.
+    func testAnAppOnADisplayWithoutAnOverlayKeepsTheKeyboard() {
+        for selection in [false, true] {
+            let overlay = [candidate(left, selection: selection)]
+            XCTAssertNil(OverlayKeyboardFocus.target(among: overlay, displays: [left, right], pointer: onRight),
+                         "selection: \(selection)")
+            XCTAssertEqual(OverlayKeyboardFocus.target(among: overlay, displays: [left, right], pointer: onLeft), 0,
+                           "Command-Tab over the overlay: Esc must still cancel (selection: \(selection))")
+        }
+    }
+
+    func testOnlyADisplayWithoutAnOverlayLeavesTheKeyboardWithTheApp() {
+        let displays = [left, right]
+        XCTAssertNil(OverlayKeyboardFocus.target(among: [candidate(left)], displays: displays, pointer: onRight))
+        // The same display with its overlay on the way: covered, as before.
+        let waiting = [candidate(left), candidate(right, presented: false)]
+        XCTAssertEqual(OverlayKeyboardFocus.target(among: waiting, displays: displays, pointer: onRight), 0)
+        // On no display at all, as when one was just unplugged.
+        XCTAssertEqual(OverlayKeyboardFocus.target(among: [candidate(left)], displays: displays,
+                                                   pointer: NSPoint(x: -500, y: -500)), 0)
+    }
+
+    /// Pushed against the top of a display, where the menu bar is, the
+    /// pointer's y is the frame's maxY, which `NSRect.contains` leaves out.
+    func testThePointerAtTheMenuBarIsOnThatDisplay() {
+        XCTAssertNil(OverlayKeyboardFocus.target(among: [candidate(left)], displays: [left, right],
+                                                 pointer: NSPoint(x: right.midX, y: right.maxY)))
+        // Displays one above the other share that y: it is the lower one's menu bar.
+        let above = NSRect(x: 0, y: left.maxY, width: 1920, height: 1080)
+        let menuBar = NSPoint(x: left.midX, y: left.maxY)
+        XCTAssertNil(OverlayKeyboardFocus.target(among: [candidate(above)], displays: [left, above], pointer: menuBar))
+        XCTAssertEqual(OverlayKeyboardFocus.target(among: [candidate(left)], displays: [left, above], pointer: menuBar), 0)
     }
 
     // MARK: - What gets the keys

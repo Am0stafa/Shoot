@@ -25,6 +25,10 @@ never go in `CHANGELOG.md`, which follows upstream.
   upstream, and that display is captured first. The fork's capture flow
   hid the request from upstream's check, so only the pointer's display
   dimmed, and an area on another display wasn't restored.
+- With that setting on, an app you click on another display keeps the
+  keyboard during a capture. The overlay used to take it back, so typing
+  there could select the whole dimmed display, pick tools or even upload
+  the capture.
 
 ## 2026-12-05
 

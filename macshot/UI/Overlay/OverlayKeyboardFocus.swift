@@ -1,8 +1,8 @@
 import AppKit
 
-/// Which overlay takes the keyboard back when another app activates under a
-/// capture (see `AppDelegate.otherAppDidActivate`), and what inside it gets
-/// the keys.
+/// Which overlay, if any, takes the keyboard back when another app activates
+/// during a capture (see `AppDelegate.otherAppDidActivate`), and what inside
+/// it gets the keys.
 enum OverlayKeyboardFocus {
 
     struct Candidate {
@@ -18,7 +18,19 @@ enum OverlayKeyboardFocus {
     /// the one holding a selection, else the one under the pointer, else the
     /// first, so Esc reaches a capture even with the pointer on a display
     /// whose capture is still on its way.
-    static func target(among candidates: [Candidate], pointer: NSPoint) -> Int? {
+    ///
+    /// nil when the pointer is on one of `displays`, the frames of every
+    /// connected display, that has no overlay (`OverlayDisplayScope`). That
+    /// display stays usable during the capture, so the app activated there
+    /// keeps the keyboard, whether or not an overlay holds a selection.
+    static func target(among candidates: [Candidate], displays: [NSRect], pointer: NSPoint) -> Int? {
+        // Not NSRect.contains: with the pointer pushed against a display's top
+        // edge, where the menu bar is, its y is the frame's maxY.
+        func isUnderPointer(_ frame: NSRect) -> Bool { NSMouseInRect(pointer, frame, false) }
+        if displays.contains(where: isUnderPointer),
+           !candidates.contains(where: { isUnderPointer($0.screenFrame) }) {
+            return nil
+        }
         let presented = candidates.indices.filter { candidates[$0].isPresented }
         return presented.first { candidates[$0].hasSelection }
             ?? presented.first { candidates[$0].screenFrame.contains(pointer) }

@@ -21,6 +21,10 @@ never go in `CHANGELOG.md`, which follows upstream.
 
 - Merged upstream's changes through 4.5.0-beta.4.
 - With upstream's new "Show capture overlay only on the display under the
+  pointer", an app you click on another display keeps the keyboard during a
+  capture. The overlay used to take it back, so typing there could select
+  the whole dimmed display, pick tools or even upload the capture.
+- With upstream's new "Show capture overlay only on the display under the
   pointer", Capture Last Area dims the display its area is on, as it does
   upstream, and that display is captured first. The fork's capture flow
   hid the request from upstream's check, so only the pointer's display

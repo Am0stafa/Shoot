@@ -108,7 +108,8 @@ display's overlay appears as soon as it is ready.
 To dim only the display under the pointer, turn on **Show capture overlay
 only on the display under the pointer** in Settings › Capture. The others stay
 usable, and an app you click there keeps the keyboard. Click the dimmed
-display to give the keys, **Esc** included, back to the capture.
+display to give the keys, **Esc** included, back to the capture. When the
+capture ends, the app you clicked is still the one in front.
 
 ## Annotating
 

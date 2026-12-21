@@ -87,6 +87,59 @@ final class OverlayKeyboardFocusTests: XCTestCase {
         XCTAssertEqual(OverlayKeyboardFocus.target(among: [candidate(left)], displays: [left, above], pointer: menuBar), 0)
     }
 
+    // MARK: - Focus after the capture
+
+    /// The app in front once a capture that started with "Start" in front has
+    /// ended, when each of `switches` activated during it with the pointer there.
+    private func appInFront(after switches: (app: String, pointer: NSPoint)..., overlays: [NSRect]) -> String? {
+        switches.reduce("Start") { current, activated in
+            OverlayKeyboardFocus.appToRefocus(after: activated.app, current: current, overlays: overlays,
+                                              displays: [left, right], pointer: activated.pointer)
+        }
+    }
+
+    /// The end of a capture used to bring back the app that was in front when
+    /// it started, over the one the user had since clicked on a display that
+    /// was left usable.
+    func testAnAppSwitchedToOnADisplayWithoutAnOverlayGetsTheFocusBack() {
+        XCTAssertEqual(appInFront(after: ("Notes", onRight), overlays: [left]), "Notes")
+        // The last one the user switched to there, the first app included.
+        XCTAssertEqual(appInFront(after: ("Notes", onRight), ("Mail", onRight), overlays: [left]), "Mail")
+        XCTAssertEqual(appInFront(after: ("Notes", onRight), ("Start", onRight), overlays: [left]), "Start")
+        // Pushed against the top of the display, where its menu bar is.
+        XCTAssertEqual(appInFront(after: ("Notes", NSPoint(x: right.midX, y: right.maxY)), overlays: [left]), "Notes")
+    }
+
+    func testAnAppActivatedUnderAnOverlayNeverGetsTheFocusBack() {
+        // Command-Tab with every display covered.
+        XCTAssertEqual(appInFront(after: ("Notes", onLeft), ("Mail", onRight), overlays: [left, right]), "Start")
+        // Over the only overlay: it doesn't replace the app switched to before it either.
+        XCTAssertEqual(appInFront(after: ("Mail", onLeft), overlays: [left]), "Start")
+        XCTAssertEqual(appInFront(after: ("Notes", onRight), ("Mail", onLeft), overlays: [left]), "Notes")
+        // On no display at all, as when one was just unplugged.
+        XCTAssertEqual(appInFront(after: ("Notes", NSPoint(x: -500, y: -500)), overlays: [left]), "Start")
+    }
+
+    /// Before the overlays are up (a capture delay counting down) and after
+    /// they are gone, no display counts as left usable by the capture.
+    func testWithoutAnyOverlayTheAppFromTheStartGetsTheFocusBack() {
+        XCTAssertEqual(appInFront(after: ("Notes", onRight), overlays: []), "Start")
+    }
+
+    /// One rule for both: the app that keeps the keyboard during the capture
+    /// is the one that has the focus after it.
+    func testTheAppThatKeepsTheKeyboardIsTheOneThatGetsTheFocusBack() {
+        let pointers = [onLeft, onRight, NSPoint(x: right.midX, y: right.maxY), NSPoint(x: -500, y: -500)]
+        for overlays in [[left], [right], [left, right]] {
+            for pointer in pointers {
+                let keepsTheKeyboard = OverlayKeyboardFocus.target(
+                    among: overlays.map { candidate($0) }, displays: [left, right], pointer: pointer) == nil
+                XCTAssertEqual(appInFront(after: ("Notes", pointer), overlays: overlays),
+                               keepsTheKeyboard ? "Notes" : "Start", "overlays: \(overlays), pointer: \(pointer)")
+            }
+        }
+    }
+
     // MARK: - What gets the keys
 
     /// Taking the keyboard back used to make the overlay view first responder

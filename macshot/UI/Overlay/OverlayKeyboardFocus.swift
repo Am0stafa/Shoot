@@ -1,8 +1,10 @@
 import AppKit
 
-/// Which overlay, if any, takes the keyboard back when another app activates
-/// during a capture (see `AppDelegate.otherAppDidActivate`), and what inside
-/// it gets the keys.
+/// Who has the keyboard while a capture's overlays are up, and who gets the
+/// focus after it, when other apps activate during the capture (see
+/// `AppDelegate.otherAppDidActivate`): which overlay, if any, takes the
+/// keyboard back, what inside it gets the keys, and which app is in front
+/// again once the overlays are gone.
 enum OverlayKeyboardFocus {
 
     struct Candidate {
@@ -24,17 +26,36 @@ enum OverlayKeyboardFocus {
     /// display stays usable during the capture, so the app activated there
     /// keeps the keyboard, whether or not an overlay holds a selection.
     static func target(among candidates: [Candidate], displays: [NSRect], pointer: NSPoint) -> Int? {
-        // Not NSRect.contains: with the pointer pushed against a display's top
-        // edge, where the menu bar is, its y is the frame's maxY.
-        func isUnderPointer(_ frame: NSRect) -> Bool { NSMouseInRect(pointer, frame, false) }
-        if displays.contains(where: isUnderPointer),
-           !candidates.contains(where: { isUnderPointer($0.screenFrame) }) {
+        if isOnDisplayWithoutOverlay(pointer, displays: displays, overlays: candidates.map(\.screenFrame)) {
             return nil
         }
         let presented = candidates.indices.filter { candidates[$0].isPresented }
         return presented.first { candidates[$0].hasSelection }
             ?? presented.first { candidates[$0].screenFrame.contains(pointer) }
             ?? presented.first
+    }
+
+    /// The app that gets the focus back when the capture ends, now that
+    /// `activated` has come to the front during it. `activated` itself with
+    /// the pointer on a display without an overlay: the user switched to it
+    /// there, and it kept the keyboard (`target`). Otherwise still `current`:
+    /// an app activated under an overlay, as by Command-Tab, stayed hidden
+    /// and lost the keyboard again. `overlays` are the frames of the displays
+    /// that have one.
+    static func appToRefocus<App>(after activated: App, current: App?, overlays: [NSRect],
+                                  displays: [NSRect], pointer: NSPoint) -> App? {
+        isOnDisplayWithoutOverlay(pointer, displays: displays, overlays: overlays) ? activated : current
+    }
+
+    /// Whether the capture left the display under `pointer` usable. No
+    /// display counts as left usable while there is no overlay at all: before
+    /// the first one is up, and after the last one is gone.
+    private static func isOnDisplayWithoutOverlay(_ pointer: NSPoint, displays: [NSRect], overlays: [NSRect]) -> Bool {
+        // Not NSRect.contains: with the pointer pushed against a display's top
+        // edge, where the menu bar is, its y is the frame's maxY.
+        func isUnderPointer(_ frame: NSRect) -> Bool { NSMouseInRect(pointer, frame, false) }
+        return !overlays.isEmpty && displays.contains(where: isUnderPointer)
+            && !overlays.contains(where: isUnderPointer)
     }
 
     /// Whether the overlay view must be made first responder when its window

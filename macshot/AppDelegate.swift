@@ -1268,8 +1268,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var pendingQuickCaptureMode: Bool = false
     private var pendingScrollCaptureMode: Bool = false
     private var capturedWindowTitle: String?
-    /// The app that was active before the overlay appeared — re-activated on dismiss.
-    /// The app that was active before macshot showed its overlay.
+    /// The app in front when the capture started, for the `{app}` filename token.
+    private var capturedAppName: String?
+    /// The app that gets the focus back when macshot is done: the one in front
+    /// before the overlay appeared, or the last one the user switched to since
+    /// on a display without an overlay (`otherAppDidActivate`). Whatever
+    /// describes the start of a capture reads it in `startCapture`, before any
+    /// overlay is up, and never later.
     private var previousApp: NSRunningApplication?
 
     /// Titled macshot windows (editors, preferences, Sparkle, etc.) that were
@@ -1592,6 +1597,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         previousApp = NSWorkspace.shared.frontmostApplication
         trace?.mark("frontmost application captured")
         capturedWindowTitle = nil
+        capturedAppName = FilenameFormatter.appNameForTemplate(previousApp?.localizedName)
         let focusedWindowPID = previousApp?.processIdentifier
         resolveFocusedWindowTitleAsync(for: focusedWindowPID, sessionID: sessionID)
 
@@ -1778,7 +1784,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 controller.timingMark = { label in trace.mark(label) }
             }
             controller.capturedWindowTitle = capturedWindowTitle
-            controller.capturedAppName = FilenameFormatter.appNameForTemplate(previousApp?.localizedName)
+            controller.capturedAppName = capturedAppName
             if pendingRecordMode { controller.setAutoRecordMode() }
             if pendingOCRMode { controller.setAutoOCRMode() }
             if pendingTranslateOverlayMode { controller.setAutoTranslateOverlayMode(targetLang: pendingTranslateOverlayLang) }
@@ -2100,10 +2106,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// Scroll capture works in the app beneath and keeps its own Esc monitor,
     /// and a recording has no overlay left, so both are left alone. A text
     /// annotation being typed keeps the keys (`reclaimKeyboard`).
+    ///
+    /// An app the user switches to on a display without an overlay, during a
+    /// scroll capture too, also becomes the `previousApp`, so it is still in
+    /// front when the capture ends. macOS reports no activation for an app that
+    /// is already active, so a click there into one that ⌘-Tab brought up under
+    /// the overlay goes unnoticed.
     @objc private func otherAppDidActivate(_ note: Notification) {
         guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-              app.bundleIdentifier != Bundle.main.bundleIdentifier,
-              overlaysHoldTheKeyboard else { return }
+              app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
+        previousApp = OverlayKeyboardFocus.appToRefocus(
+            after: app, current: previousApp, overlays: overlayControllers.map { $0.screen.frame },
+            displays: NSScreen.screens.map(\.frame), pointer: NSEvent.mouseLocation)
+        guard overlaysHoldTheKeyboard else { return }
         let session = captureSessionID
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             guard let self, self.captureSessionID == session, self.overlaysHoldTheKeyboard else { return }

@@ -17,6 +17,13 @@ How the fork is built, installed and kept in sync is in
 Add a dated line here when a change lands on `production-ready`. Fork notes
 never go in `CHANGELOG.md`, which follows upstream.
 
+## 2026-12-22
+
+- With "Show capture overlay only on the display under the pointer", an app
+  you switch to on another display during a capture is still in front when
+  the capture ends. macshot used to bring back the app that was in front when
+  the capture started.
+
 ## 2026-12-21
 
 - Merged upstream's changes through 4.5.0-beta.4.

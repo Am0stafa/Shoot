@@ -258,8 +258,9 @@ final class LocalizationTests: XCTestCase {
         case "pt", "pt-BR": validPlainWords = ["esta"]
         // "copia" (copy, verb) vs "còpia" (a copy).
         case "ca": validPlainWords = ["copia"]
-        // "enregistre" (records) vs "enregistré" (recorded).
-        case "fr": validPlainWords = ["enregistre"]
+        // "enregistre" (records) vs "enregistré" (recorded); "change"
+        // (changes) vs "changé" (changed).
+        case "fr": validPlainWords = ["enregistre", "change"]
         // "andra" (other) vs "ändra" (change); "fast" (fixed) vs "fäst" (attach).
         case "sv": validPlainWords = ["andra", "fast"]
         // "imleci" (the pointer, accusative) vs "imleç" (pointer).

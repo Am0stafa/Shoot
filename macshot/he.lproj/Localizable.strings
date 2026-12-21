@@ -959,3 +959,16 @@
 /* recording-start-flow */
 "Press Esc to cancel" = "לחץ על Esc לביטול";
 "Click to cancel" = "לחץ לביטול";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "מהירות הניגון של התצוגה המקדימה. אינה משפיעה על הייצוא.";
+"Finding pauses…" = "מחפש הפסקות…";
+"No pauses to remove" = "אין הפסקות להסרה";
+"Removed %d pauses (%d s shorter)" = "הוסרו %d הפסקות (קצר יותר ב-%d שנ׳)";
+"Pauses restored" = "ההפסקות שוחזרו";
+"Pauses" = "הפסקות";
+"Remove Pauses Again" = "הסר הפסקות שוב";
+"Remove Pauses & Filler Words" = "הסר הפסקות ומילות מילוי";
+"Restore Removed Pauses" = "שחזר הפסקות שהוסרו";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "חותך שתיקות ארוכות מ-0.7 שנ׳ והיסוסים כמו „אממ“, ומשאיר מעט מרווח נשימה. ביטול מחזיר אותם.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "רגעים שבהם משהו זז או משתנה על המסך נשמרים, וכך גם טקסטים, הגדלות ופריימים מוקפאים.";
+"%d kept for on-screen activity or your edits" = "%d נשמרו בגלל פעילות על המסך או העריכות שלך";

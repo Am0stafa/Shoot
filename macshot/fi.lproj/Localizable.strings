@@ -953,3 +953,16 @@
 /* recording-start-flow */
 "Press Esc to cancel" = "Peruuta painamalla Esc";
 "Click to cancel" = "Peruuta napsauttamalla";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Esikatselun toistonopeus. Ei vaikuta vientiin.";
+"Finding pauses…" = "Etsitään taukoja…";
+"No pauses to remove" = "Ei poistettavia taukoja";
+"Removed %d pauses (%d s shorter)" = "Poistettiin %d taukoa (%d s lyhyempi)";
+"Pauses restored" = "Tauot palautettu";
+"Pauses" = "Tauot";
+"Remove Pauses Again" = "Poista tauot uudelleen";
+"Remove Pauses & Filler Words" = "Poista tauot ja täytesanat";
+"Restore Removed Pauses" = "Palauta poistetut tauot";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Leikkaa yli 0,7 sekunnin hiljaisuudet ja epäröinnit, kuten ”öö”, jättäen hieman hengitystilaa. Kumoa palauttaa ne.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Hetket, joissa jokin liikkuu tai muuttuu näytöllä, säilytetään, samoin tekstit, zoomaukset ja pysäytyskuvat.";
+"%d kept for on-screen activity or your edits" = "%d säilytettiin näytön tapahtumien tai muokkaustesi vuoksi";

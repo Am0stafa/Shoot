@@ -959,3 +959,16 @@
 /* recording-start-flow */
 "Press Esc to cancel" = "Premeu Esc per cancel·lar";
 "Click to cancel" = "Feu clic per cancel·lar";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Velocitat de reproducció de la previsualització. No afecta les exportacions.";
+"Finding pauses…" = "S'estan cercant les pauses…";
+"No pauses to remove" = "No hi ha pauses per eliminar";
+"Removed %d pauses (%d s shorter)" = "S'han eliminat %d pauses (%d s més curt)";
+"Pauses restored" = "S'han restaurat les pauses";
+"Pauses" = "Pauses";
+"Remove Pauses Again" = "Torna a eliminar les pauses";
+"Remove Pauses & Filler Words" = "Elimina pauses i paraules de farciment";
+"Restore Removed Pauses" = "Restaura les pauses eliminades";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Retalla els silencis de més de 0,7 s i les vacil·lacions com ara «eh», deixant una mica d'espai per respirar. Desfer els recupera.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Es conserven els moments en què alguna cosa es mou o canvia a la pantalla, i també els textos, els zooms i els fotogrames congelats.";
+"%d kept for on-screen activity or your edits" = "%d conservades per activitat a la pantalla o per les teves edicions";

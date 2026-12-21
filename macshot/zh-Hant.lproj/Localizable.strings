@@ -957,3 +957,16 @@
 /* recording-start-flow */
 "Press Esc to cancel" = "按 Esc 鍵取消";
 "Click to cancel" = "點按以取消";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "預覽的播放速度。不影響輸出。";
+"Finding pauses…" = "正在尋找停頓…";
+"No pauses to remove" = "沒有可移除的停頓";
+"Removed %d pauses (%d s shorter)" = "已移除 %d 處停頓（縮短 %d 秒）";
+"Pauses restored" = "已恢復停頓";
+"Pauses" = "停頓";
+"Remove Pauses Again" = "再次移除停頓";
+"Remove Pauses & Filler Words" = "移除停頓和贅詞";
+"Restore Removed Pauses" = "恢復已移除的停頓";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "剪掉超過 0.7 秒的靜音和「嗯」之類的猶豫聲，並保留少許換氣空間。還原即可恢復。";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "螢幕上有內容移動或變化的片段會保留，文字、縮放和定格也會保留。";
+"%d kept for on-screen activity or your edits" = "因螢幕活動或你的編輯保留了 %d 處";

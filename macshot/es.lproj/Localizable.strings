@@ -957,3 +957,16 @@
 /* recording-start-flow */
 "Press Esc to cancel" = "Presiona Esc para cancelar";
 "Click to cancel" = "Haz clic para cancelar";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Velocidad de reproducción de la vista previa. No afecta a las exportaciones.";
+"Finding pauses…" = "Buscando pausas…";
+"No pauses to remove" = "No hay pausas que eliminar";
+"Removed %d pauses (%d s shorter)" = "%d pausas eliminadas (%d s más corto)";
+"Pauses restored" = "Pausas restauradas";
+"Pauses" = "Pausas";
+"Remove Pauses Again" = "Volver a eliminar pausas";
+"Remove Pauses & Filler Words" = "Eliminar pausas y muletillas";
+"Restore Removed Pauses" = "Restaurar pausas eliminadas";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Recorta silencios de más de 0,7 s y titubeos como «eh», dejando un pequeño margen para respirar. Deshacer los recupera.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Se conservan los momentos en que algo se mueve o cambia en la pantalla, y también los textos, los zooms y las imágenes congeladas.";
+"%d kept for on-screen activity or your edits" = "%d conservadas por actividad en pantalla o por tus ediciones";

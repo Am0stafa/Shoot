@@ -955,3 +955,16 @@
 /* recording-start-flow */
 "Press Esc to cancel" = "Tekan Esc untuk membatalkan";
 "Click to cancel" = "Klik untuk membatalkan";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Kecepatan putar pratinjau. Tidak memengaruhi ekspor.";
+"Finding pauses…" = "Mencari jeda…";
+"No pauses to remove" = "Tidak ada jeda untuk dihapus";
+"Removed %d pauses (%d s shorter)" = "%d jeda dihapus (%d dtk lebih pendek)";
+"Pauses restored" = "Jeda dipulihkan";
+"Pauses" = "Jeda";
+"Remove Pauses Again" = "Hapus Jeda Lagi";
+"Remove Pauses & Filler Words" = "Hapus Jeda & Kata Pengisi";
+"Restore Removed Pauses" = "Pulihkan Jeda yang Dihapus";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Memotong jeda hening lebih dari 0,7 dtk dan keraguan seperti “eh”, dengan sedikit ruang untuk bernapas. Urungkan akan mengembalikannya.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Momen saat sesuatu bergerak atau berubah di layar tetap dipertahankan, begitu juga teks, zoom, dan bingkai beku.";
+"%d kept for on-screen activity or your edits" = "%d dipertahankan karena aktivitas di layar atau hasil edit Anda";

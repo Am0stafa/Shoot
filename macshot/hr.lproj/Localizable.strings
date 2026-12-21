@@ -957,3 +957,16 @@
 /* recording-start-flow */
 "Press Esc to cancel" = "Pritisnite Esc za odustajanje";
 "Click to cancel" = "Kliknite za odustajanje";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Brzina reprodukcije pregleda. Ne utječe na izvoz.";
+"Finding pauses…" = "Traženje stanki…";
+"No pauses to remove" = "Nema stanki za uklanjanje";
+"Removed %d pauses (%d s shorter)" = "Uklonjeno stanki: %d (kraće za %d s)";
+"Pauses restored" = "Stanke vraćene";
+"Pauses" = "Stanke";
+"Remove Pauses Again" = "Ponovno ukloni stanke";
+"Remove Pauses & Filler Words" = "Ukloni stanke i poštapalice";
+"Restore Removed Pauses" = "Vrati uklonjene stanke";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Izrezuje tišine dulje od 0,7 s i oklijevanja poput „ehm“, ostavljajući malo prostora za dah. Poništi ih vraća.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Trenuci u kojima se nešto na zaslonu pomiče ili mijenja zadržavaju se, kao i tekstovi, zumiranja i zamrznuti kadrovi.";
+"%d kept for on-screen activity or your edits" = "Zadržano zbog aktivnosti na zaslonu ili vaših izmjena: %d";

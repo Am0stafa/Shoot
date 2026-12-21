@@ -938,3 +938,16 @@
 /* recording-start-flow */
 "Press Esc to cancel" = "Premi Esc per annullare";
 "Click to cancel" = "Clicca per annullare";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Velocità di riproduzione dell'anteprima. Non influisce sulle esportazioni.";
+"Finding pauses…" = "Ricerca delle pause…";
+"No pauses to remove" = "Nessuna pausa da rimuovere";
+"Removed %d pauses (%d s shorter)" = "%d pause rimosse (%d s in meno)";
+"Pauses restored" = "Pause ripristinate";
+"Pauses" = "Pause";
+"Remove Pauses Again" = "Rimuovi di nuovo le pause";
+"Remove Pauses & Filler Words" = "Rimuovi pause e intercalari";
+"Restore Removed Pauses" = "Ripristina le pause rimosse";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Taglia i silenzi più lunghi di 0,7 s e le esitazioni come «ehm», lasciando un po' di respiro. Annulla li ripristina.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "I momenti in cui qualcosa si muove o cambia sullo schermo vengono mantenuti, così come testi, zoom e fermi immagine.";
+"%d kept for on-screen activity or your edits" = "%d mantenute per attività sullo schermo o per le tue modifiche";

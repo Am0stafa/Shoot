@@ -953,3 +953,16 @@
 /* recording-start-flow */
 "Press Esc to cancel" = "Tryk på Esc for at annullere";
 "Click to cancel" = "Klik for at annullere";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Afspilningshastighed for forhåndsvisningen. Påvirker ikke eksporten.";
+"Finding pauses…" = "Finder pauser…";
+"No pauses to remove" = "Ingen pauser at fjerne";
+"Removed %d pauses (%d s shorter)" = "Fjernede %d pauser (%d s kortere)";
+"Pauses restored" = "Pauser gendannet";
+"Pauses" = "Pauser";
+"Remove Pauses Again" = "Fjern pauser igen";
+"Remove Pauses & Filler Words" = "Fjern pauser og fyldord";
+"Restore Removed Pauses" = "Gendan fjernede pauser";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Klipper stilhed over 0,7 s og tøven som “øh” væk, med lidt luft omkring. Fortryd bringer dem tilbage.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Øjeblikke, hvor noget bevæger sig eller ændrer sig på skærmen, bevares, og det samme gør tekster, zoom og stillbilleder.";
+"%d kept for on-screen activity or your edits" = "%d bevaret på grund af aktivitet på skærmen eller dine redigeringer";

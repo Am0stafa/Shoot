@@ -957,3 +957,16 @@
 /* recording-start-flow */
 "Press Esc to cancel" = "취소하려면 Esc 키를 누르세요";
 "Click to cancel" = "취소하려면 클릭하세요";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "미리보기 재생 속도입니다. 내보내기에는 영향을 주지 않습니다.";
+"Finding pauses…" = "무음 구간을 찾는 중…";
+"No pauses to remove" = "제거할 무음 구간이 없습니다";
+"Removed %d pauses (%d s shorter)" = "무음 구간 %d개 제거됨(%d초 단축)";
+"Pauses restored" = "무음 구간을 복원했습니다";
+"Pauses" = "무음 구간";
+"Remove Pauses Again" = "무음 구간 다시 제거";
+"Remove Pauses & Filler Words" = "무음 구간과 군말 제거";
+"Restore Removed Pauses" = "제거한 무음 구간 복원";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "0.7초보다 긴 무음과 ‘음’ 같은 군말을 잘라 내고, 숨 쉴 여유를 조금 남깁니다. 실행 취소하면 되돌아옵니다.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "화면에서 무언가 움직이거나 바뀌는 순간은 유지되며, 텍스트, 확대/축소, 정지 화면도 유지됩니다.";
+"%d kept for on-screen activity or your edits" = "화면 활동 또는 편집 내용 때문에 %d개 유지됨";

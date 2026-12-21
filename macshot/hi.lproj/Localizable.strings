@@ -959,3 +959,16 @@
 /* recording-start-flow */
 "Press Esc to cancel" = "रद्द करने के लिए Esc दबाएँ";
 "Click to cancel" = "रद्द करने के लिए क्लिक करें";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "पूर्वावलोकन चलाने की गति। निर्यात पर कोई असर नहीं पड़ता।";
+"Finding pauses…" = "विराम खोजे जा रहे हैं…";
+"No pauses to remove" = "हटाने के लिए कोई विराम नहीं";
+"Removed %d pauses (%d s shorter)" = "%d विराम हटाए गए (%d सेकंड छोटा)";
+"Pauses restored" = "विराम वापस लाए गए";
+"Pauses" = "विराम";
+"Remove Pauses Again" = "विराम फिर से हटाएँ";
+"Remove Pauses & Filler Words" = "विराम और भराव शब्द हटाएँ";
+"Restore Removed Pauses" = "हटाए गए विराम वापस लाएँ";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "0.7 सेकंड से लंबी चुप्पी और “अं” जैसी हिचकिचाहट को काट देता है, साँस लेने के लिए थोड़ी जगह छोड़कर। पूर्ववत करने से वे वापस आ जाते हैं।";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "जिन पलों में स्क्रीन पर कुछ हिलता या बदलता है, वे रखे जाते हैं, और पाठ, ज़ूम और फ़्रीज़ फ़्रेम भी।";
+"%d kept for on-screen activity or your edits" = "स्क्रीन पर गतिविधि या आपके संपादनों के कारण %d रखे गए";

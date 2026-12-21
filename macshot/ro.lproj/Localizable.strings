@@ -957,3 +957,16 @@
 /* recording-start-flow */
 "Press Esc to cancel" = "Apasă Esc pentru anulare";
 "Click to cancel" = "Clic pentru anulare";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Viteză de redare pentru previzualizare. Nu afectează exporturile.";
+"Finding pauses…" = "Se caută pauzele…";
+"No pauses to remove" = "Nu există pauze de eliminat";
+"Removed %d pauses (%d s shorter)" = "S-au eliminat %d pauze (cu %d s mai scurt)";
+"Pauses restored" = "Pauzele au fost restaurate";
+"Pauses" = "Pauze";
+"Remove Pauses Again" = "Elimină din nou pauzele";
+"Remove Pauses & Filler Words" = "Elimină pauzele și cuvintele de umplutură";
+"Restore Removed Pauses" = "Restaurează pauzele eliminate";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Taie liniștea mai lungă de 0,7 s și ezitările precum „ăă”, lăsând puțin loc de respirat. Anulează le readuce.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Momentele în care ceva se mișcă sau se schimbă pe ecran sunt păstrate, la fel ca textele, zoomurile și cadrele înghețate.";
+"%d kept for on-screen activity or your edits" = "%d păstrate din cauza activității pe ecran sau a modificărilor tale";

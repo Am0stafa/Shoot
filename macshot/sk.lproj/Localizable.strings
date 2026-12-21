@@ -957,3 +957,16 @@
 /* recording-start-flow */
 "Press Esc to cancel" = "Stlačte Esc na zrušenie";
 "Click to cancel" = "Kliknite na zrušenie";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Rýchlosť prehrávania náhľadu. Export to neovplyvní.";
+"Finding pauses…" = "Hľadanie páuz…";
+"No pauses to remove" = "Žiadne pauzy na odstránenie";
+"Removed %d pauses (%d s shorter)" = "Odstránené pauzy: %d (kratšie o %d s)";
+"Pauses restored" = "Pauzy obnovené";
+"Pauses" = "Pauzy";
+"Remove Pauses Again" = "Znova odstrániť pauzy";
+"Remove Pauses & Filler Words" = "Odstrániť pauzy a vatové slová";
+"Restore Removed Pauses" = "Obnoviť odstránené pauzy";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Vystrihne ticho dlhšie ako 0,7 s a zaváhania ako „ehm“ a ponechá trochu priestoru na nádych. Späť ich vráti.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Okamihy, keď sa na obrazovke niečo pohne alebo zmení, zostanú zachované, rovnako ako texty, priblíženia a zastavené snímky.";
+"%d kept for on-screen activity or your edits" = "Ponechané pre dianie na obrazovke alebo vaše úpravy: %d";

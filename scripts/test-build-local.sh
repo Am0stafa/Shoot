@@ -14,7 +14,27 @@ cd "$(dirname "$0")/.."
 source scripts/build-local.sh
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/macshot-build-local-tests.XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+passed=0
+failed=0
+
+# The EXIT trap: cleans up, and fails a run that stopped before its last
+# test. As in build-local.sh, the status alone can't tell after a `set -u`
+# error: such a run used to exit 0 with FAIL lines printed and most tests
+# never run. Only the runner, at the end of this file, sets $tests_finished.
+# The trap runs with the redirections of the command that stopped, so what
+# it says goes to this script's own stderr, kept open as 3.
+tests_finished=0
+exec 3>&2
+on_tests_exit() { # <scratch folder>
+  local status=$?
+  rm -rf "${1:?}"
+  if (( ! tests_finished )); then
+    echo "build-local.sh tests: stopped early in ${test_function:-the setup}, after $passed passed and $failed failed" >&3
+    if (( status == 0 )); then status=1; fi
+  fi
+  exit "$status"
+}
+trap 'on_tests_exit "$scratch"' EXIT
 
 # $scratch is in $TMPDIR, which build_product_roots counts as a build folder,
 # so every scratch install folder would read as a stale build and be
@@ -28,8 +48,6 @@ is_stale_build_product() { # <path> <roots>
   case $1 in "$scratch_root"/Applications/*|"$scratch_root"/main/Applications/*) return 1 ;; esac
   real_is_stale_build_product "$@"
 }
-passed=0
-failed=0
 
 # A stand-in lsregister: -dump prints $scratch/lsdump.txt, anything else is
 # recorded in $scratch/lsregister.calls and in the event log, $scratch/events.
@@ -1338,6 +1356,42 @@ test_main_setup_reports_an_xcode_that_does_not_run() {
   check "before building" test ! -e "$scratch/xcodebuild.args"
 }
 
+# Terminal and GitHub's runners use a UTF-8 locale, where bash 3.2 reads
+# "$archs…" as a variable whose name goes on into the first byte of the "…".
+# This run prints every message between building and reopening.
+test_main_in_a_utf8_locale() {
+  local ellipsis=…
+  # Without this locale the run below would prove nothing.
+  check_equal "en_US.UTF-8 is in effect" 1 "$(export LC_ALL=en_US.UTF-8; echo "${#ellipsis}")"
+  prepare_main
+  fake_app_state 0
+  main_status=$(export LC_ALL=en_US.UTF-8; run_main --quit; echo "$main_status")
+  check_equal "main --quit succeeds in a UTF-8 locale: $(tail -3 "$scratch/main.out")" 0 "$main_status"
+  check_contains "it says what it builds" " for $(lipo -archs /usr/bin/true)…" "$(main_output)"
+  check_contains "and what it quits" "Quitting macshot…" "$(main_output)"
+  check_contains "the new build is installed and opened" "(installed: build " "$(event_at "$(event_line "open ")")"
+}
+
+# After a `set -u` error bash 3.2 starts the EXIT trap with $? still 0, so a
+# run that had stopped before xcodebuild used to exit 0.
+test_main_fails_when_it_stops_early() {
+  prepare_main
+  fake_app_state stopped
+  # shellcheck disable=SC2154 # unset on purpose
+  main_status=$(describe_build() { : "$no_such_variable"; }; run_main --build-only; echo "$main_status")
+  check_equal "a run stopped by an unset variable fails" 1 "$main_status"
+  check_contains "bash names the variable" "no_such_variable: unbound variable" "$(main_output)"
+  check_contains "and the script says it wasn't done" "stopped before it was done" "$(main_output)"
+  check "nothing was built" test ! -e "$scratch/xcodebuild.args"
+  check_equal "no lock is left behind" "" "$(find "$scratch/main" -name '*.lock*')"
+
+  # Any other status is the run's own.
+  prepare_main
+  main_status=$(describe_build() { exit 3; }; run_main --build-only; echo "$main_status")
+  check_equal "a run that ends with a status keeps it" 3 "$main_status"
+  check_equal "and leaves no lock behind either" "" "$(find "$scratch/main" -name '*.lock*')"
+}
+
 # The build is copied into place before anything is quit: an install folder
 # that can't be written used to leave the user with macshot quit (and its
 # recording stopped) and nothing installed.
@@ -1379,9 +1433,29 @@ test_install_steps_around_a_previous_copy_it_cannot_remove() {
   rm -rf "$leftover"
 }
 
+# ── This script's own exit status ─────────────────────────────────────────────
+# Fork CI goes by it, so tests that stop early must fail, as main must.
+test_a_test_run_that_stops_early_fails() {
+  local status
+  mkdir "$scratch/stopped"
+  set +e
+  (
+    set -e
+    trap 'on_tests_exit "$scratch/stopped"' EXIT
+    stop_early() { : "$no_such_variable"; }
+    stop_early 2>/dev/null
+  ) 3> "$scratch/stopped.out"
+  status=$?
+  set -e
+  check_equal "a test run stopped by an unset variable fails" 1 "$status"
+  check_contains "and says where, even with stderr redirected" "stopped early in ${FUNCNAME[0]}," "$(cat "$scratch/stopped.out")"
+  check "its scratch folder is removed" test ! -e "$scratch/stopped"
+}
+
 # ── Runner ────────────────────────────────────────────────────────────────────
 for test_function in $(declare -F | awk '$3 ~ /^test_/ { print $3 }'); do
   "$test_function"
 done
 echo "build-local.sh tests: $passed passed, $failed failed"
+tests_finished=1
 (( failed == 0 ))

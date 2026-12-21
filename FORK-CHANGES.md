@@ -17,6 +17,15 @@ How the fork is built, installed and kept in sync is in
 Add a dated line here when a change lands on `production-ready`. Fork notes
 never go in `CHANGELOG.md`, which follows upstream.
 
+## 2026-12-21
+
+- Merged upstream's changes through 4.5.0-beta.4.
+- With upstream's new "Show capture overlay only on the display under the
+  pointer", Capture Last Area dims the display its area is on, as it does
+  upstream, and that display is captured first. The fork's capture flow
+  hid the request from upstream's check, so only the pointer's display
+  dimmed, and an area on another display wasn't restored.
+
 ## 2026-12-05
 
 - Recording: with Show Keystrokes set to Shortcuts Only, typed text is no

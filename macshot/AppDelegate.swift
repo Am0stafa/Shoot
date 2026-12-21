@@ -1754,11 +1754,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // Every display by default; only the pointer's display when the user
         // asked for that in Settings. "Capture last area" keeps the display the
         // area was on, so the restored selection still has an overlay to land in.
-        let restoreFrame = pendingRestoreLastArea
+        // startCapture bound that request to this capture: pendingRestoreLastArea
+        // is already cleared here, after a countdown too.
+        let restoreFrame = restoreLastAreaSession == sessionID
             ? UserDefaults.standard.string(forKey: "lastSelectionScreenFrame").map(NSRectFromString)
             : nil
         let overlayScreens = OverlayDisplayScope.screens(
             from: screens, pointer: mouseLocation, preferredFrame: restoreFrame)
+        // Displays are captured one at a time (`captureOrder`); start with one
+        // that gets an overlay. With only one display dimmed, Capture Last
+        // Area's display may not be the pointer's.
+        let firstCaptureScreen = overlayScreens.contains { $0 === mouseScreen } ? mouseScreen : overlayScreens.first
 
         var controllers: [OverlayWindowController] = []
         let presetSession = OverlayView.PresetSession()
@@ -1815,9 +1821,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             var permissionDenied = false
             if #available(macOS 14.0, *) {
                 // Install each display's overlay as soon as its own capture
-                // lands, cursor display first, instead of waiting for all of them.
+                // lands, `firstCaptureScreen` first, instead of waiting for all of them.
                 let batch = await ScreenCaptureManager.captureAllScreensImmediatelySCK(
-                    priorityScreen: mouseScreen,
+                    priorityScreen: firstCaptureScreen,
                     timing: { label in trace?.mark(label) },
                     onCapture: { capture in
                         guard let self = self, self.isCapturing,

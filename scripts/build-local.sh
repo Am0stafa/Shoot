@@ -73,6 +73,10 @@
 # (build/local-offline/dSYMs), one folder per build.
 set -euo pipefail
 
+# A variable right before a non-ASCII character needs braces ("${archs}…"):
+# in a UTF-8 locale macOS's bash 3.2 reads the character's first byte as part
+# of an unbraced name, and the run stops on an unbound variable.
+
 usage() {
   awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "${BASH_SOURCE[0]}"
 }
@@ -206,7 +210,7 @@ build_app() {
 
   mkdir -p "$derived"
   log="$derived/build.log"
-  echo "Building $app_name ${version:-?} (build $build_number, $revision) for $archs…"
+  echo "Building $app_name ${version:-?} (build $build_number, $revision) for ${archs}…"
   started=$SECONDS
   if ! xcodebuild "${args[@]}" build >"$log" 2>&1; then
     grep -E "error:" "$log" | sort -u | head -20 >&2 || true
@@ -662,7 +666,7 @@ confirm_quit_before_build() {
 # action, which skips all of that.
 quit_running_copies() {
   local timeout=${MACSHOT_QUIT_TIMEOUT:-120} waited=0
-  echo "Quitting $app_name…"
+  echo "Quitting ${app_name}…"
   while app_is_running; do
     if (( waited >= timeout )); then
       echo "$app_name is still running after $timeout s; nothing was installed. It may be finishing a" >&2
@@ -1000,7 +1004,8 @@ install_lock() { # one install at a time per bundle id, across checkouts
   printf '%s/macshot-install-%s.lock\n' "${tmp%/}" "$bundle_id"
 }
 
-main() {
+# Does what the options ask for.
+run() {
   variant=normal
   universal=0
   quit_consent=0
@@ -1024,9 +1029,6 @@ main() {
   install_dir=${MACSHOT_INSTALL_DIR:-/Applications}
   install_dir=${install_dir%/}
   installed="$install_dir/$app_name.app"
-  trap release_locks EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
 
   if (( uninstall )); then
     acquire_lock "$(install_lock)" "$installed"
@@ -1069,6 +1071,30 @@ main() {
   if (( setup )); then
     setup_checklist "$open_app"
   fi
+}
+
+# The EXIT trap: releases the locks, and fails a run that stopped before it
+# was done. The status alone can't tell: after a `set -u` error macOS's bash
+# 3.2 starts this trap with $? still 0, so a run that had built nothing used
+# to exit 0, and fork CI passed without building the app. Only a run that
+# got to its end sets $finished.
+finished=0
+on_exit() {
+  local status=$?
+  release_locks
+  if (( status == 0 && ! finished )); then
+    echo "scripts/build-local.sh stopped before it was done." >&2
+    status=1
+  fi
+  exit "$status"
+}
+
+main() {
+  trap on_exit EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  run "$@"
+  finished=1
 }
 
 # Sourcing the script (scripts/test-build-local.sh does) defines the functions

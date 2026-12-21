@@ -255,6 +255,7 @@
 "Enhance browser and Electron element snapping" = "Tingkatkan penjerapan elemen penyegerak dan Electron";
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Membina pokok aksesibilitas aplikasi sasaran dalam Mod Elemen. Lumpuhkan ini jika penyegerak atau aplikasi Electron menjadi perlahan atau mempunyai masukan input.";
 "Capture mouse cursor in screenshot" = "Tangkap kursor tetikus dalam tangkapan skrin";
+"Show capture overlay only on the display under the pointer" = "Tunjukkan tindanan tangkapan hanya pada paparan di bawah penuding";
 "Double-click selection to copy" = "Dwiklik pilihan untuk menyalin";
 "Hide capture instructions" = "Sembunyikan arahan tangkapan skrin";
 "Disable shadow outside selection" = "Lumpuhkan bayang di luar pilihan";
@@ -952,3 +953,20 @@
 "Recording finished with a problem: %@" = "Rakaman selesai dengan masalah: %@";
 "Recovered an unfinished recording from %@." = "Rakaman yang tidak selesai dari %@ telah dipulihkan.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Rakaman tidak selesai yang dipulihkan: %d. Yang terbaharu dari %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Tekan Esc untuk membatalkan";
+"Click to cancel" = "Klik untuk membatalkan";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Kelajuan main balik pratonton. Tidak menjejaskan eksport.";
+"Finding pauses…" = "Mencari jeda…";
+"No pauses to remove" = "Tiada jeda untuk dibuang";
+"Removed %d pauses (%d s shorter)" = "%d jeda dibuang (%d saat lebih pendek)";
+"Pauses restored" = "Jeda dipulihkan";
+"Pauses" = "Jeda";
+"Remove Pauses Again" = "Buang Jeda Sekali Lagi";
+"Remove Pauses & Filler Words" = "Buang Jeda & Kata Pengisi";
+"Restore Removed Pauses" = "Pulihkan Jeda yang Dibuang";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Memotong senyap lebih daripada 0.7 s dan teragak-agak seperti “err”, dengan sedikit ruang untuk bernafas. Buat Asal mengembalikannya.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Detik apabila sesuatu bergerak atau berubah pada skrin dikekalkan, begitu juga teks, zum dan bingkai beku.";
+"%d kept for on-screen activity or your edits" = "%d dikekalkan kerana aktiviti pada skrin atau suntingan anda";

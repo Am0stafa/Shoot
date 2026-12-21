@@ -260,6 +260,7 @@
 "Enhance browser and Electron element snapping" = "Zlepšit přichycování prvků v prohlížeči a Electron";
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Sestavuje strom usnadnění cílové aplikace v režimu prvků. Zakažte, pokud se prohlížeč nebo Electron aplikace stane pomalým nebo má problémy s vstupem.";
 "Capture mouse cursor in screenshot" = "Zachytit kurzor myši na snímku";
+"Show capture overlay only on the display under the pointer" = "Zobrazit vrstvu pro snímání jen na displeji pod ukazatelem";
 "Double-click selection to copy" = "Kopírovat dvojklikem na výběr";
 "Hide capture instructions" = "Skrýt pokyny při snímání";
 "Use window title in saved filename" = "Použít název okna v uloženém souboru";
@@ -952,3 +953,20 @@
 "Recording finished with a problem: %@" = "Nahrávání skončilo s problémem: %@";
 "Recovered an unfinished recording from %@." = "Byla obnovena nedokončená nahrávka z %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Obnovené nedokončené nahrávky: %d. Nejnovější je z %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Stiskněte Esc pro zrušení";
+"Click to cancel" = "Klikněte pro zrušení";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Rychlost přehrávání náhledu. Export to neovlivní.";
+"Finding pauses…" = "Hledání pauz…";
+"No pauses to remove" = "Žádné pauzy k odstranění";
+"Removed %d pauses (%d s shorter)" = "Odstraněné pauzy: %d (o %d s kratší)";
+"Pauses restored" = "Pauzy obnoveny";
+"Pauses" = "Pauzy";
+"Remove Pauses Again" = "Znovu odstranit pauzy";
+"Remove Pauses & Filler Words" = "Odstranit pauzy a vycpávková slova";
+"Restore Removed Pauses" = "Obnovit odstraněné pauzy";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Vystřihne ticho delší než 0,7 s a zaváhání jako „ehm“ a ponechá trochu prostoru na nádech. Zpět je vrátí.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Okamžiky, kdy se na obrazovce něco pohne nebo změní, zůstanou zachovány, stejně jako texty, přiblížení a zastavené snímky.";
+"%d kept for on-screen activity or your edits" = "Ponecháno kvůli dění na obrazovce nebo vašim úpravám: %d";

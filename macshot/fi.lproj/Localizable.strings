@@ -251,6 +251,7 @@
 "Enhance browser and Electron element snapping" = "Paranna selaimen ja Electronin elementtien tartuntaa";
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Rakentaa kohdeohjelman saavutettavuuspuun Element-tilassa. Poista tämä käytöstä, jos selain tai Electron-sovellus hidastuu tai sillä on input-ongelmia.";
 "Capture mouse cursor in screenshot" = "Kaappaa hiiren osoitin kuvakaappaukseen";
+"Show capture overlay only on the display under the pointer" = "Näytä kaappauspeite vain osoittimen alla olevalla näytöllä";
 "Double-click selection to copy" = "Kopioi kaksoisnapsauttamalla valintaa";
 "Hide capture instructions" = "Piilota kuvakaappausohjeet";
 "Use window title in saved filename" = "Käytä ikkunan otsikkoa tiedostonimessä";
@@ -948,3 +949,20 @@
 "Recording finished with a problem: %@" = "Nauhoitus valmistui, mutta siinä ilmeni ongelma: %@";
 "Recovered an unfinished recording from %@." = "Keskeneräinen nauhoitus ajalta %@ palautettiin.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Keskeneräisiä nauhoituksia palautettiin: %d. Uusin on ajalta %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Peruuta painamalla Esc";
+"Click to cancel" = "Peruuta napsauttamalla";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Esikatselun toistonopeus. Ei vaikuta vientiin.";
+"Finding pauses…" = "Etsitään taukoja…";
+"No pauses to remove" = "Ei poistettavia taukoja";
+"Removed %d pauses (%d s shorter)" = "Poistettiin %d taukoa (%d s lyhyempi)";
+"Pauses restored" = "Tauot palautettu";
+"Pauses" = "Tauot";
+"Remove Pauses Again" = "Poista tauot uudelleen";
+"Remove Pauses & Filler Words" = "Poista tauot ja täytesanat";
+"Restore Removed Pauses" = "Palauta poistetut tauot";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Leikkaa yli 0,7 sekunnin hiljaisuudet ja epäröinnit, kuten ”öö”, jättäen hieman hengitystilaa. Kumoa palauttaa ne.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Hetket, joissa jokin liikkuu tai muuttuu näytöllä, säilytetään, samoin tekstit, zoomaukset ja pysäytyskuvat.";
+"%d kept for on-screen activity or your edits" = "%d säilytettiin näytön tapahtumien tai muokkaustesi vuoksi";

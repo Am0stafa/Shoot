@@ -242,6 +242,7 @@
 "Enhance browser and Electron element snapping" = "Verbeter browser- en Electron-element-snap";
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Bouwt de toegankelijkheidsboom van de doel-app op in Element-modus. Schakel dit uit als een browser of Electron-app traag wordt of invoerproblemen heeft.";
 "Capture mouse cursor in screenshot" = "Muiscursor vastleggen in schermafbeelding";
+"Show capture overlay only on the display under the pointer" = "Opname-overlay alleen tonen op het scherm onder de aanwijzer";
 "Double-click selection to copy" = "Dubbelklik op selectie om te kopiëren";
 "Hide capture instructions" = "Opname-instructies verbergen";
 "Disable shadow outside selection" = "Schaduw buiten selectie uitschakelen";
@@ -952,3 +953,20 @@
 "Recording finished with a problem: %@" = "Opname voltooid met een probleem: %@";
 "Recovered an unfinished recording from %@." = "Een onvoltooide opname van %@ is hersteld.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Onvoltooide opnamen hersteld: %d. De nieuwste is van %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Druk op Esc om te annuleren";
+"Click to cancel" = "Klik om te annuleren";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Afspeelsnelheid van het voorbeeld. Heeft geen invloed op exports.";
+"Finding pauses…" = "Pauzes zoeken…";
+"No pauses to remove" = "Geen pauzes om te verwijderen";
+"Removed %d pauses (%d s shorter)" = "%d pauzes verwijderd (%d s korter)";
+"Pauses restored" = "Pauzes hersteld";
+"Pauses" = "Pauzes";
+"Remove Pauses Again" = "Pauzes opnieuw verwijderen";
+"Remove Pauses & Filler Words" = "Pauzes en stopwoorden verwijderen";
+"Restore Removed Pauses" = "Verwijderde pauzes herstellen";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Knipt stiltes langer dan 0,7 s en aarzelingen zoals ‘eh’ weg, met wat ademruimte. Ongedaan maken zet ze terug.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Momenten waarop iets beweegt of verandert op het scherm blijven behouden, net als teksten, zooms en stilstaande beelden.";
+"%d kept for on-screen activity or your edits" = "%d behouden vanwege activiteit op het scherm of je bewerkingen";

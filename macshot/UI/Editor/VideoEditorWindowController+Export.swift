@@ -280,7 +280,8 @@ extension VideoEditorWindowController {
             completion(result)
         })
         activeExportJob = job
-        MediaExportProgressController.show(for: job)
+        // Above the editor: its Cancel is the only way to stop the export.
+        MediaExportProgressController.show(for: job, above: window)
     }
 }
 

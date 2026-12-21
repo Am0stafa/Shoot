@@ -236,6 +236,7 @@
 "Enhance browser and Electron element snapping" = "Migliora lo scatto degli elementi di browser ed Electron";
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Costruisce l’albero di accessibilità dell’app target in modalità Elemento. Disabilita se un browser o un’app Electron diventa lento o ha problemi di input.";
 "Capture mouse cursor in screenshot" = "Cattura il cursore del mouse nello screenshot";
+"Show capture overlay only on the display under the pointer" = "Mostra la sovrapposizione di cattura solo sullo schermo sotto il puntatore";
 "Double-click selection to copy" = "Doppio clic sulla selezione per copiare";
 "Hide capture instructions" = "Nascondi istruzioni di cattura";
 "Disable shadow outside selection" = "Disattiva l'ombra fuori dalla selezione";
@@ -933,3 +934,20 @@
 "Recording finished with a problem: %@" = "Registrazione terminata con un problema: %@";
 "Recovered an unfinished recording from %@." = "Recuperata una registrazione incompleta del %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Registrazioni incomplete recuperate: %d. La più recente è del %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Premi Esc per annullare";
+"Click to cancel" = "Clicca per annullare";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Velocità di riproduzione dell'anteprima. Non influisce sulle esportazioni.";
+"Finding pauses…" = "Ricerca delle pause…";
+"No pauses to remove" = "Nessuna pausa da rimuovere";
+"Removed %d pauses (%d s shorter)" = "%d pause rimosse (%d s in meno)";
+"Pauses restored" = "Pause ripristinate";
+"Pauses" = "Pause";
+"Remove Pauses Again" = "Rimuovi di nuovo le pause";
+"Remove Pauses & Filler Words" = "Rimuovi pause e intercalari";
+"Restore Removed Pauses" = "Ripristina le pause rimosse";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Taglia i silenzi più lunghi di 0,7 s e le esitazioni come «ehm», lasciando un po' di respiro. Annulla li ripristina.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "I momenti in cui qualcosa si muove o cambia sullo schermo vengono mantenuti, così come testi, zoom e fermi immagine.";
+"%d kept for on-screen activity or your edits" = "%d mantenute per attività sullo schermo o per le tue modifiche";

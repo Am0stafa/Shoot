@@ -250,6 +250,7 @@
 "Show snap alignment guides" = "Εμφάνιση οδηγών ευθυγράμμισης κουμπώματος";
 "Snap selection edges to image boundaries" = "Κούμπωμα των άκρων επιλογής στα όρια της εικόνας";
 "Capture mouse cursor in screenshot" = "Λήψη δρομέα ποντικιού στο στιγμιότυπο";
+"Show capture overlay only on the display under the pointer" = "Εμφάνιση επικάλυψης λήψης μόνο στην οθόνη κάτω από τον δείκτη";
 "Double-click selection to copy" = "Διπλό κλικ στην επιλογή για αντιγραφή";
 "Hide capture instructions" = "Απόκρυψη οδηγιών λήψης";
 "Disable shadow outside selection" = "Απενεργοποίηση σκιάς εκτός επιλογής";
@@ -954,3 +955,20 @@
 "Recording finished with a problem: %@" = "Η εγγραφή ολοκληρώθηκε με πρόβλημα: %@";
 "Recovered an unfinished recording from %@." = "Ανακτήθηκε μια ημιτελής εγγραφή από %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Ανακτήθηκαν ημιτελείς εγγραφές: %d. Η πιο πρόσφατη είναι από %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Πατήστε Esc για ακύρωση";
+"Click to cancel" = "Κάντε κλικ για ακύρωση";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Ταχύτητα αναπαραγωγής της προεπισκόπησης. Δεν επηρεάζει τις εξαγωγές.";
+"Finding pauses…" = "Αναζήτηση παύσεων…";
+"No pauses to remove" = "Δεν υπάρχουν παύσεις για αφαίρεση";
+"Removed %d pauses (%d s shorter)" = "Αφαιρέθηκαν %d παύσεις (%d δευτ. συντομότερο)";
+"Pauses restored" = "Οι παύσεις επανήλθαν";
+"Pauses" = "Παύσεις";
+"Remove Pauses Again" = "Αφαίρεση παύσεων ξανά";
+"Remove Pauses & Filler Words" = "Αφαίρεση παύσεων και λέξεων-γεμισμάτων";
+"Restore Removed Pauses" = "Επαναφορά αφαιρεμένων παύσεων";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Αφαιρεί σιωπές μεγαλύτερες από 0,7 δ. και διστακτικούς ήχους όπως «εμ», αφήνοντας λίγο χώρο για ανάσα. Η αναίρεση τις επαναφέρει.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Οι στιγμές όπου κάτι κινείται ή αλλάζει στην οθόνη διατηρούνται, όπως και τα κείμενα, τα ζουμ και τα παγωμένα καρέ.";
+"%d kept for on-screen activity or your edits" = "Διατηρήθηκαν %d λόγω δραστηριότητας στην οθόνη ή των επεξεργασιών σας";

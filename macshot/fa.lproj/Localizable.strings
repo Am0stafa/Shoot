@@ -238,6 +238,7 @@
 "Show snap alignment guides" = "نمایش خطوط راهنمای تراز";
 "Snap selection edges to image boundaries" = "چسباندن لبه‌های انتخاب به مرزهای تصویر";
 "Capture mouse cursor in screenshot" = "ضبط نشانگر موس در تصویر صفحه";
+"Show capture overlay only on the display under the pointer" = "نمایش لایه ضبط فقط روی نمایشگر زیر نشانگر";
 "Double-click selection to copy" = "دوبار کلیک روی انتخاب برای کپی";
 "Hide capture instructions" = "پنهان کردن راهنمای تصویربرداری";
 "Disable shadow outside selection" = "غیرفعال کردن سایه خارج از انتخاب";
@@ -954,3 +955,20 @@
 "Recording finished with a problem: %@" = "ضبط ویدیو با یک مشکل به پایان رسید: %@";
 "Recovered an unfinished recording from %@." = "یک ضبط ناتمام از %@ بازیابی شد.";
 "Recovered %d unfinished recordings. The newest is from %@." = "ضبط‌های ناتمام بازیابی‌شده: %d. جدیدترین مربوط به %@ است.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "برای لغو، Esc را فشار دهید";
+"Click to cancel" = "برای لغو کلیک کنید";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "سرعت پخش پیش‌نمایش. روی خروجی‌ها اثری ندارد.";
+"Finding pauses…" = "در حال یافتن مکث‌ها…";
+"No pauses to remove" = "مکثی برای حذف وجود ندارد";
+"Removed %d pauses (%d s shorter)" = "%d مکث حذف شد (%d ثانیه کوتاه‌تر)";
+"Pauses restored" = "مکث‌ها بازگردانده شدند";
+"Pauses" = "مکث‌ها";
+"Remove Pauses Again" = "حذف دوبارهٔ مکث‌ها";
+"Remove Pauses & Filler Words" = "حذف مکث‌ها و کلمات پرکننده";
+"Restore Removed Pauses" = "بازگرداندن مکث‌های حذف‌شده";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "سکوت‌های بیش از ۰٫۷ ثانیه و مکث‌های تردیدآمیز مانند «اِم» را حذف می‌کند و کمی فضا برای نفس باقی می‌گذارد. «برگردان» آن‌ها را بازمی‌گرداند.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "لحظه‌هایی که چیزی روی صفحه حرکت می‌کند یا تغییر می‌کند حفظ می‌شوند، و همین‌طور متن‌ها، بزرگ‌نمایی‌ها و فریم‌های ثابت.";
+"%d kept for on-screen activity or your edits" = "%d مورد به‌خاطر فعالیت روی صفحه یا ویرایش‌های شما نگه داشته شد";

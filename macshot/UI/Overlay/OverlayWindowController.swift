@@ -55,9 +55,16 @@ private final class ScreenshotOverlayRootView: NSView {
     }
 
     func clearScreenshotPreview() {
+        // Instantly, like it was set: a fading frozen frame over the live
+        // screen would show both at once.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         previewLayer.contents = nil
+        CATransaction.commit()
         overlayView.usesExternalScreenshotPreview = false
     }
+
+    var hasScreenshotPreview: Bool { previewLayer.contents != nil }
 }
 
 @MainActor
@@ -152,6 +159,8 @@ class OverlayWindowController {
     private(set) var screen: NSScreen = NSScreen.main ?? NSScreen.screens.first ?? NSScreen()
     var screenshotImage: NSImage? { overlayView?.screenshotImage }
     var selectionRect: NSRect { overlayView?.selectionRect ?? .zero }
+    /// The selection on this display's pixel grid: the region outputs render.
+    var pixelSnappedSelectionRect: NSRect { overlayView?.pixelSnappedSelectionRect ?? .zero }
     var remoteSelectionRect: NSRect { overlayView?.remoteSelectionRect ?? .zero }
 
     // Session recording overrides (from toolbar popover, nil = use UserDefaults default)
@@ -271,6 +280,10 @@ class OverlayWindowController {
         if let view = overlayView {
             overlayWindow?.invalidateCursorRects(for: view)
         }
+    }
+
+    func usePresetSession(_ session: OverlayView.PresetSession) {
+        overlayView?.presetSession = session
     }
 
     /// Whether the user has started or finished a selection on this display.
@@ -399,16 +412,43 @@ class OverlayWindowController {
     }
 
     /// Enter recording mode — shows recording toolbar buttons in the normal toolbar.
+    /// The frozen screenshot goes away, as in scroll capture: the take is set
+    /// up on the live screen (a playing video keeps playing, #206), dimmed
+    /// outside the selection. Recording mode only ends with the session
+    /// (cancel, or the take starting), and `dismiss()` restores the window.
     func enterRecordingMode() {
+        rootView?.clearScreenshotPreview()
+        overlayWindow?.isOpaque = false
+        overlayWindow?.backgroundColor = .clear
         overlayView?.isRecording = true
+        // Entering checks microphone and camera access, and "Open Settings"
+        // in its alert ends the session there and then.
+        guard isInRecordingSetup else { return }
         overlayView?.rebuildToolbarLayout()
         overlayView?.needsDisplay = true
     }
 
+    /// Recording setup is on screen: the take hasn't started and the session
+    /// hasn't ended.
+    var isInRecordingSetup: Bool { overlayView?.isRecording == true }
+
+    /// True while the live screen shows through: no frozen screenshot behind
+    /// the overlay and a transparent window (recording setup, scroll capture).
+    var showsLiveScreen: Bool {
+        guard let window = overlayWindow, let rootView else { return false }
+        return !window.isOpaque && !rootView.hasScreenshotPreview
+            && overlayView?.usesExternalScreenshotPreview == false
+    }
+
     /// Auto-start recording immediately (used when timer + fullscreen record).
-    func autoStartRecording() {
-        overlayView?.overlayDelegate?.overlayViewDidRequestStartRecording(
-            rect: overlayView?.selectionRect ?? .zero)
+    /// Only from recording setup: if entering it ended the session (the
+    /// user chose "Open Settings" in a permission alert), no take starts.
+    /// Returns whether the take was requested.
+    @discardableResult
+    func autoStartRecording() -> Bool {
+        guard isInRecordingSetup, let view = overlayView else { return false }
+        view.overlayDelegate?.overlayViewDidRequestStartRecording(rect: view.selectionRect)
+        return true
     }
 
     func setScrollCaptureState(isActive: Bool, stripCount: Int = 0, pixelSize: CGSize = .zero,
@@ -459,7 +499,6 @@ class OverlayWindowController {
     /// composition cache survives `orderOut`).
     func dismiss() {
         sessionGeneration &+= 1
-        saveSelectionIfNeeded()
         overlayView?.reset()
         overlayView?.screenshotImage = nil
         overlayView?.captureSourceImage = nil
@@ -493,7 +532,14 @@ class OverlayWindowController {
         overlayWindow = nil
     }
 
-    private func saveSelectionIfNeeded() {
+    private func dismissConfirmedSelection() {
+        rememberSelection()
+        dismiss()
+    }
+
+    // A pooled overlay also gets dismissed on Escape, Space changes and
+    // sibling confirmations. Only the controller accepting the action owns Last Area.
+    func rememberSelection() {
         guard let view = overlayView, view.state == .selected,
             view.selectionRect.width > 1, view.selectionRect.height > 1
         else { return }
@@ -509,6 +555,9 @@ class OverlayWindowController {
     }
 
     private func captureRegion() -> NSImage? {
+        // Every output path renders through here; typing still in the text
+        // box belongs in the result.
+        overlayView?.commitTextFieldIfNeeded()
         return overlayDelegate?.overlayCrossScreenImage(self)
             ?? overlayView?.captureSelectedRegion()
     }
@@ -521,10 +570,12 @@ class OverlayWindowController {
         let editState = view.captureEditState()
         guard !annotations.isEmpty || editState.hasEditableState else { return nil }
 
-        let sel = view.selectionRect
+        // The raw image is the snapped selection, so annotations are placed
+        // relative to its origin, not the drag's sub-pixel one.
+        let origin = view.pixelSnappedSelectionRect.origin
         let shifted = annotations.map { ann -> Annotation in
             let c = ann.clone()
-            c.move(dx: -sel.origin.x, dy: -sel.origin.y)
+            c.moveWithImage(dx: -origin.x, dy: -origin.y)
             return c
         }
         return CaptureAnnotationData(
@@ -571,8 +622,8 @@ class OverlayWindowController {
     }
 
     /// Where a pin of the current selection came from. Read before dismiss()
-    /// resets the selection. A cross-screen capture is stitched from the
-    /// unsnapped rect, at most half a point from this one.
+    /// resets the selection. A cross-screen capture is stitched from this
+    /// same snapped rect.
     private func pinSource(capturedSize: NSSize) -> PinSource? {
         guard let view = overlayView else { return nil }
         let rect = view.pixelSnappedSelectionRect.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
@@ -666,7 +717,7 @@ extension OverlayWindowController: OverlayViewDelegate {
 
         // Dismiss immediately — user is free to continue working
         playCopySound()
-        dismiss()
+        dismissConfirmedSelection()
 
         // Apply post-processing if needed
         var finalImage = compositedImage
@@ -700,7 +751,7 @@ extension OverlayWindowController: OverlayViewDelegate {
         let source = pinSource(capturedSize: image.size)
         image = applyBeautifyIfNeeded(image) ?? image
         playCopySound()
-        dismiss()
+        dismissConfirmedSelection()
         overlayDelegate?.overlayDidRequestPin(self, image: image, annotationData: annotationData, source: source)
     }
 
@@ -718,7 +769,7 @@ extension OverlayWindowController: OverlayViewDelegate {
                 // newer capture: the result must not dismiss it or open a window.
                 guard let self = self, self.sessionGeneration == generation else { return }
                 self.playCopySound()
-                self.dismiss()
+                self.dismissConfirmedSelection()
                 self.overlayDelegate?.overlayDidRequestOCR(self, result: result, image: image)
             }
         }
@@ -730,7 +781,7 @@ extension OverlayWindowController: OverlayViewDelegate {
         let annotationData = currentAnnotationDataForHistory()
         image = applyBeautifyIfNeeded(image) ?? image
         playCopySound()
-        dismiss()
+        dismissConfirmedSelection()
         overlayDelegate?.overlayDidRequestUpload(self, image: image, annotationData: annotationData)
         #endif
     }
@@ -773,7 +824,7 @@ extension OverlayWindowController: OverlayViewDelegate {
                 self.shareDelegate = nil
                 self.playCopySound()
                 let img = image
-                self.dismiss()
+                self.dismissConfirmedSelection()
                 self.overlayDelegate?.overlayDidConfirm(self, capturedImage: img, annotationData: annotationData)
             },
             onDismiss: { [weak self] in
@@ -881,56 +932,37 @@ extension OverlayWindowController: OverlayViewDelegate {
         overlayDelegate?.overlayDidFinishRemoteResize(self, globalRect: globalRect)
     }
 
+    /// What Open in Editor hands over: the stitched cross-display image, or
+    /// exactly the pixels Copy renders without annotations (the snapped
+    /// selection, 8-bit, never resampled: #525), plus the annotations moved
+    /// into that image's coordinates. Both images start at the snapped origin.
+    static func editorHandoff(from view: OverlayView, crossScreenImage: NSImage?)
+        -> (image: NSImage, annotations: [Annotation])? {
+        guard let image = crossScreenImage ?? view.captureSelectedRegionRaw() else { return nil }
+        let origin = view.pixelSnappedSelectionRect.origin
+        let annotations = view.annotations.map { annotation -> Annotation in
+            let copy = annotation.clone()
+            copy.moveWithImage(dx: -origin.x, dy: -origin.y)
+            return copy
+        }
+        return (image, annotations)
+    }
+
     func overlayViewDidRequestDetach() {
         guard let view = overlayView else { return }
-        let sel = view.selectionRect
-
-        // Use stitched cross-screen image if available, otherwise crop from single screen.
-        let croppedImage: NSImage? =
-            overlayDelegate?.overlayCrossScreenImage(self)
-            ?? {
-                guard let src = view.screenshotImage else { return nil }
-                // Render the crop into a concrete 8-bit bitmap now, so the editor
-                // doesn't hit a 16-bit float conversion on first draw.
-                let scale = view.window?.backingScaleFactor ?? 2.0
-                let pxW = Int(sel.width * scale)
-                let pxH = Int(sel.height * scale)
-                // Preserve the source image's color space so the editor and saved
-                // files render correct colors on every display.
-                let srcCG = src.cgImage(forProposedRect: nil, context: nil, hints: nil)
-                let cs = srcCG?.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
-                let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-                guard let ctx = CGContext(
-                    data: nil, width: pxW, height: pxH,
-                    bitsPerComponent: 8, bytesPerRow: pxW * 4,
-                    space: cs, bitmapInfo: bitmapInfo
-                ) else { return nil }
-                let gctx = NSGraphicsContext(cgContext: ctx, flipped: false)
-                NSGraphicsContext.saveGraphicsState()
-                NSGraphicsContext.current = gctx
-                src.draw(
-                    in: NSRect(origin: .zero, size: NSSize(width: pxW, height: pxH)),
-                    from: sel, operation: .copy, fraction: 1.0)
-                NSGraphicsContext.restoreGraphicsState()
-                guard let cgImage = ctx.makeImage() else { return nil }
-                return NSImage(cgImage: cgImage, size: sel.size)
-            }()
-        guard let image = croppedImage else { return }
-
-        // Clone annotations and shift them from overlay coords to image-relative (0,0) origin.
-        let state = view.snapshotEditorState()
-        let shiftedAnnotations = state.annotations.map { ann -> Annotation in
-            let c = ann.clone()
-            c.move(dx: -sel.origin.x, dy: -sel.origin.y)
-            return c
-        }
+        // The editor gets the annotations as they are now, typing included.
+        view.commitTextFieldIfNeeded()
+        guard let handoff = Self.editorHandoff(
+            from: view, crossScreenImage: overlayDelegate?.overlayCrossScreenImage(self)) else { return }
+        let image = handoff.image
+        let shiftedAnnotations = handoff.annotations
 
         let tool = view.currentTool
         let color = view.currentColor
         let stroke = view.currentStrokeWidth
         let editState = view.captureEditState()
 
-        dismiss()
+        dismissConfirmedSelection()
         overlayDelegate?.overlayDidCancel(self)
         DetachedEditorWindowController.open(
             image: image, tool: tool, color: color, strokeWidth: stroke,
@@ -999,7 +1031,7 @@ extension OverlayWindowController: OverlayViewDelegate {
                             copyPathToClipboard: mode.copyPathOverride)
                     }
                     self.playCopySound()
-                    self.dismiss()
+                    self.dismissConfirmedSelection()
                     self.overlayDelegate?.overlayDidConfirm(self, capturedImage: finalNSImage, annotationData: nil)
                 }
             } catch {
@@ -1048,7 +1080,7 @@ extension OverlayWindowController: OverlayViewDelegate {
             annotationData = nil
         }
 
-        dismiss()
+        dismissConfirmedSelection()
 
         // Apply post-processing
         var image = compositedImage
@@ -1091,7 +1123,7 @@ extension OverlayWindowController: OverlayViewDelegate {
         }
         let annotationData = currentAnnotationDataForHistory()
 
-        dismiss()
+        dismissConfirmedSelection()
         overlayDelegate?.overlayDidConfirm(self, capturedImage: image, annotationData: annotationData)
         ImageSaveService.saveToConfiguredFolder(
             image,
@@ -1126,7 +1158,7 @@ extension OverlayWindowController: OverlayViewDelegate {
             guard let self = self else { return }
             if success {
                 self.playCopySound()
-                self.dismiss()
+                self.dismissConfirmedSelection()
                 self.overlayDelegate?.overlayDidConfirm(self, capturedImage: nil, annotationData: nil)
             } else {
                 // Save cancelled — return to the active capture, mouse-interactive.
@@ -1140,6 +1172,9 @@ extension OverlayWindowController: OverlayViewDelegate {
     }
 
     private func captureImageForSave() -> NSImage? {
+        // Before the annotation snapshot below, not only in captureRegion():
+        // the window-snap Beautify composite draws from that snapshot.
+        overlayView?.commitTextFieldIfNeeded()
         let hasEffects = overlayView?.effectsActive ?? false
         let effectsCfg = overlayView?.effectsConfig ?? ImageEffectsConfig()
         let hasBeautify = overlayView?.beautifyEnabled ?? false

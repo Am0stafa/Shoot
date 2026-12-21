@@ -57,7 +57,35 @@ class TextEditingController {
     var isEditing: Bool { textView != nil }
 
     /// The annotation being re-edited (removed from canvas, restored on cancel).
-    var editingAnnotation: Annotation?
+    private(set) var editingAnnotation: Annotation?
+    /// Where `editingAnnotation` sat in the canvas's list, so it goes back at
+    /// the same depth instead of jumping above everything drawn after it.
+    private(set) var editingAnnotationIndex: Int?
+    /// The open box holds an existing label, which is off the canvas until
+    /// the box closes. A new label's box is in neither the annotations nor
+    /// the undo history yet.
+    var isReEditing: Bool { isEditing && editingAnnotation != nil }
+
+    /// Lift an existing text annotation off the canvas for editing, with its
+    /// formatting loaded. Every way into a re-edit (double-click, the
+    /// label's edit button) goes through here, so cancel and commit always
+    /// know what to put back.
+    func beginEditing(_ annotation: Annotation, canvas: TextEditingCanvas) {
+        // Only one label is ever off the canvas: finish an open box first,
+        // in its own formatting, rather than lose whatever it was holding.
+        if isEditing { commit(canvas: canvas) }
+        restoreState(from: annotation)
+        editingAnnotation = annotation
+        editingAnnotationIndex = canvas.annotations.firstIndex { $0 === annotation }
+        if let index = editingAnnotationIndex {
+            canvas.annotations.remove(at: index)
+        }
+    }
+
+    private func restoreEditedAnnotation(_ annotation: Annotation, canvas: TextEditingCanvas) {
+        let index = min(editingAnnotationIndex ?? canvas.annotations.count, canvas.annotations.count)
+        canvas.annotations.insert(annotation, at: index)
+    }
 
     // MARK: - Font construction
 
@@ -256,7 +284,8 @@ class TextEditingController {
     func show(in parentView: NSView, at canvasPoint: NSPoint, color: NSColor,
               existingText: NSAttributedString? = nil, existingFrame: NSRect = .zero,
               canvas: TextEditingCanvas) {
-        dismiss()
+        // Keep `editingAnnotation`: a re-edit sets it just before showing.
+        removeTextView()
 
         let viewPt = canvas.canvasToView(canvasPoint)
         let viewFrame: NSRect
@@ -352,8 +381,12 @@ class TextEditingController {
     // MARK: - Commit / Cancel
 
     /// Commit the current text editing to an annotation on the canvas.
-    func commit(canvas: TextEditingCanvas) {
-        guard let tv = textView, let sv = scrollView else { return }
+    /// Returns the label now on the canvas (the re-edited one, or the new
+    /// one), or nil when the box was empty.
+    @discardableResult
+    func commit(canvas: TextEditingCanvas) -> Annotation? {
+        guard let tv = textView, let sv = scrollView else { return nil }
+        var committed: Annotation?
         let text = tv.string
         if !text.isEmpty {
             // Ensure scrollView frame matches actual text height before snapshotting
@@ -394,46 +427,99 @@ class TextEditingController {
                 width: canvasEnd.x - canvasOrigin.x,
                 height: canvasEnd.y - canvasOrigin.y)
 
-            let annotation = Annotation(
-                tool: .text,
-                startPoint: canvasFrame.origin,
-                endPoint: NSPoint(x: canvasFrame.maxX, y: canvasFrame.maxY),
-                color: canvas.opacityAppliedColor(for: .text),
-                strokeWidth: canvas.currentStrokeWidth)
-            annotation.attributedText = attrStr
-            annotation.text = text
-            annotation.fontSize = fontSize
-            annotation.isBold = bold
-            annotation.isItalic = italic
-            annotation.isUnderline = underline
-            annotation.isStrikethrough = strikethrough
-            annotation.fontFamilyName = fontFamily == "System" ? nil : fontFamily
-            annotation.textBgColor = bgEnabled ? bgColor : nil
-            annotation.textOutlineColor = outlineEnabled ? outlineColor : nil
-            annotation.textGlyphStrokeColor = glyphStrokeEnabled ? glyphStrokeColor : nil
-            annotation.textAlignment = alignment
-            annotation.textImage = img
-            annotation.textDrawRect = canvasFrame
-            canvas.annotations.append(annotation)
-            canvas.undoStack.append(.added(annotation))
+            if let original = editingAnnotation {
+                // Re-editing keeps the same annotation, so one undo returns the
+                // previous text. Committing a replacement object instead made
+                // undo remove the text outright, and redo then stacked the old
+                // and new versions on top of each other.
+                let before = original.clone()
+                apply(attrStr, text: text, image: img, frame: canvasFrame, canvas: canvas, to: original)
+                restoreEditedAnnotation(original, canvas: canvas)
+                if !Self.textMatches(original, before) {
+                    canvas.undoStack.append(.propertyChange(annotation: original, snapshot: before))
+                    canvas.redoStack.removeAll()
+                }
+                committed = original
+            } else {
+                let annotation = Annotation(
+                    tool: .text,
+                    startPoint: canvasFrame.origin,
+                    endPoint: NSPoint(x: canvasFrame.maxX, y: canvasFrame.maxY),
+                    color: canvas.opacityAppliedColor(for: .text),
+                    strokeWidth: canvas.currentStrokeWidth)
+                apply(attrStr, text: text, image: img, frame: canvasFrame, canvas: canvas, to: annotation)
+                canvas.annotations.append(annotation)
+                canvas.undoStack.append(.added(annotation))
+                canvas.redoStack.removeAll()
+                committed = annotation
+            }
+        } else if let original = editingAnnotation {
+            // Emptying a label deletes it — as an undoable deletion, not by
+            // silently dropping the annotation that was lifted off the canvas.
+            let index = min(editingAnnotationIndex ?? canvas.annotations.count, canvas.annotations.count)
+            canvas.undoStack.append(.deleted(original, index))
             canvas.redoStack.removeAll()
         }
-        editingAnnotation = nil
         sv.removeFromSuperview()
         dismiss()
+        return committed
+    }
+
+    private func apply(_ attrStr: NSAttributedString, text: String, image: NSImage, frame canvasFrame: NSRect,
+                       canvas: TextEditingCanvas, to annotation: Annotation) {
+        annotation.startPoint = canvasFrame.origin
+        annotation.endPoint = NSPoint(x: canvasFrame.maxX, y: canvasFrame.maxY)
+        annotation.color = canvas.opacityAppliedColor(for: .text)
+        annotation.strokeWidth = canvas.currentStrokeWidth
+        annotation.attributedText = attrStr
+        annotation.text = text
+        annotation.fontSize = fontSize
+        annotation.isBold = bold
+        annotation.isItalic = italic
+        annotation.isUnderline = underline
+        annotation.isStrikethrough = strikethrough
+        annotation.fontFamilyName = fontFamily == "System" ? nil : fontFamily
+        annotation.textBgColor = bgEnabled ? bgColor : nil
+        annotation.textOutlineColor = outlineEnabled ? outlineColor : nil
+        annotation.textGlyphStrokeColor = glyphStrokeEnabled ? glyphStrokeColor : nil
+        annotation.textAlignment = alignment
+        annotation.textImage = image
+        annotation.textDrawRect = canvasFrame
+    }
+
+    /// Whether re-editing left the label as it was — opening and leaving a
+    /// label untouched should not add an undo step or mark the editor dirty.
+    private static func textMatches(_ a: Annotation, _ b: Annotation) -> Bool {
+        a.text == b.text
+            && (a.attributedText?.isEqual(to: b.attributedText ?? NSAttributedString()) ?? (b.attributedText == nil))
+            && a.textDrawRect == b.textDrawRect
+            && a.fontSize == b.fontSize && a.fontFamilyName == b.fontFamilyName
+            && a.isBold == b.isBold && a.isItalic == b.isItalic
+            && a.isUnderline == b.isUnderline && a.isStrikethrough == b.isStrikethrough
+            && a.color == b.color && a.textBgColor == b.textBgColor
+            && a.textOutlineColor == b.textOutlineColor && a.textGlyphStrokeColor == b.textGlyphStrokeColor
+            && a.textAlignment == b.textAlignment
     }
 
     /// Cancel editing, restoring the original annotation if re-editing.
     func cancel(canvas: TextEditingCanvas) {
         if let ann = editingAnnotation {
-            canvas.annotations.append(ann)
-            editingAnnotation = nil
+            restoreEditedAnnotation(ann, canvas: canvas)
         }
-        scrollView?.removeFromSuperview()
         dismiss()
     }
 
+    /// Close the box without touching the canvas, and forget any re-edit.
+    /// The canvas is being thrown away (a pooled overlay resetting for the
+    /// next capture, an editor closing): a label kept here would otherwise
+    /// be put back into the NEXT capture by its first Escape.
     func dismiss() {
+        removeTextView()
+        editingAnnotation = nil
+        editingAnnotationIndex = nil
+    }
+
+    private func removeTextView() {
         // Do not leave text operations pointing at a view that is about to be
         // removed. The scoped manager normally dies with the view; clearing it
         // explicitly also makes repeated show/dismiss calls safe.

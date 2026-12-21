@@ -8,22 +8,18 @@ itself and isn't affiliated with upstream. What it changes is listed in
 
 ## Branches
 
-- **`main`** mirrors upstream's `main` exactly. It only ever fast-forwards to
-  `upstream/main` (`scripts/sync-upstream.sh` does that); never commit to it.
-- **`production-ready`** is the fork's default branch: upstream plus the
+- **`production-ready`** is where the fork's work lands: upstream plus the
   fork's commits. It changes only by merging pull requests, and is never
   rebased or force-pushed.
+- **`main`** is the default branch on GitHub. It has held the fork's code
+  since [pull request #1](https://github.com/Am0stafa/Shoot/pull/1), so it no
+  longer mirrors upstream's `main`. It changes only by merging pull requests
+  from `production-ready`, with **Create a merge commit**.
 - Work happens on branches from `production-ready`, merged back through a
   pull request so fork CI runs first.
 
-One-time GitHub setup, done by the repository owner:
-
-```bash
-git push -u origin production-ready
-gh repo edit Am0stafa/Shoot --default-branch production-ready
-```
-
-Then enable Actions in the repository's **Actions** tab, so fork CI runs.
+One-time GitHub setup, done by the repository owner: enable Actions in the
+repository's **Actions** tab, so fork CI runs.
 
 ## Install on a Mac
 
@@ -168,7 +164,7 @@ need "Open Anyway"). Builds are for the Mac that made them.
 ## Syncing with upstream
 
 ```bash
-scripts/sync-upstream.sh
+scripts/sync-upstream.sh --no-push
 ```
 
 The script does these steps in order:
@@ -177,8 +173,9 @@ The script does these steps in order:
 2. Makes the `upstream` remote fetch-only, with no tags, so upstream's
    release tags never reach the fork.
 3. Lists the upstream commits that `production-ready` doesn't have.
-4. Fast-forwards the fork's `main` to `upstream/main`. A `main` that has
-   diverged makes the script stop. `--no-push` skips this step.
+4. With `--no-push`, leaves the fork's `main` on GitHub alone. Without it,
+   the script still tries to fast-forward `main` to `upstream/main`, as when
+   `main` was a mirror, and stops here because `main` has the fork's commits.
 5. Previews conflicts.
 6. Merges `upstream/main` into a new `sync/upstream-<DD-MM-YY>` branch, in a
    worktree under `~/Developer/worktrees/<checkout folder>/`
@@ -200,7 +197,7 @@ Rules:
   script warns about this, and `BuildConfigurationTests` and fork CI fail
   until it's fixed.
 - Upstream changes `.github/workflows` often. Pushing those commits to the
-  fork's `main` needs the `workflow` scope: `gh auth refresh -s workflow`.
+  fork needs the `workflow` scope: `gh auth refresh -s workflow`.
 - Fork notes go in `FORK-CHANGES.md`, never in `CHANGELOG.md`. Upstream
   edits the changelog constantly, and `build-local.sh` reads the version
   from its first heading.
@@ -212,7 +209,8 @@ Rules:
   - the unit tests for both variants on Xcode 27.2 and macOS 27 (the
     `xcode-27` image);
   - the `build-local.sh` script tests;
-  - `build-local.sh --build-only` for both variants, with the bundle checks;
+  - `build-local.sh --build-only` for both variants, with the bundle checks.
+    The job fails unless each build leaves its signed app;
   - shellcheck and actionlint;
   - a check that no target pins a development team.
 - **`tests.yml`** (upstream's) checks Xcode 26, which upstream releases use.

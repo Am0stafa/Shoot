@@ -155,6 +155,45 @@ final class RecordingSetupTests: XCTestCase {
             XCTAssertEqual(delegate.cancellations, 1)
         }
     }
+
+    // MARK: - Leaving for System Settings
+
+    private func drainMainQueue() {
+        let drained = expectation(description: "main queue drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 10)
+    }
+
+    /// "Open Settings" in the microphone or camera alert used to leave
+    /// recording setup up: the transparent overlay covered System Settings
+    /// and took every click, and Record Screen with a delay started its take
+    /// in front of it.
+    func testOpenSettingsInAPermissionAlertEndsRecordingSetupFirst() throws {
+        let url = try XCTUnwrap(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera"))
+        withOverlay { view, delegate in
+            view.isRecording = true
+            var opened: [URL] = []
+            view.handleRecordingPermissionAlert(.alertFirstButtonReturn, settingsURL: url) { opened.append($0) }
+            XCTAssertFalse(view.isRecording)
+            XCTAssertEqual(delegate.cancellations, 1, "the session ends, so nothing covers System Settings")
+            XCTAssertTrue(opened.isEmpty, "Settings opens once the overlay has handed focus back")
+            drainMainQueue()
+            XCTAssertEqual(opened, [url])
+        }
+    }
+
+    func testCancelInAPermissionAlertKeepsRecordingSetup() throws {
+        let url = try XCTUnwrap(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"))
+        withOverlay { view, delegate in
+            view.isRecording = true
+            var opened: [URL] = []
+            view.handleRecordingPermissionAlert(.alertSecondButtonReturn, settingsURL: url) { opened.append($0) }
+            XCTAssertTrue(view.isRecording)
+            XCTAssertEqual(delegate.cancellations, 0)
+            drainMainQueue()
+            XCTAssertTrue(opened.isEmpty)
+        }
+    }
 }
 
 @MainActor

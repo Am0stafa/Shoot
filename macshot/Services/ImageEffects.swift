@@ -60,9 +60,10 @@ enum ImageEffects {
     static func apply(to image: NSImage, config: ImageEffectsConfig) -> NSImage {
         guard !config.isIdentity else { return image }
 
-        // The rendered capture already has native-resolution pixels. Encoding
-        // and decoding TIFF here adds a full-image round trip before filtering.
-        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return image }
+        // The image's own pixels, without a TIFF round trip. AppKit's
+        // screen-matched copy of an image that isn't 1x or 2x (a 300 dpi
+        // file) is smaller, and the effect would halve the export.
+        guard let cgImage = image.backingCGImage else { return image }
 
         var ciImage = CIImage(cgImage: cgImage)
 

@@ -32,6 +32,12 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     var savedRevision: UInt64?
     private var statusTimer: Timer?
     private var captionTask: Task<Void, Never>?
+    /// The Remove Pauses run in progress; one at a time.
+    private var pauseTask: Task<Void, Never>?
+    private var pauseRun: UUID?
+    /// The take's transcript, kept for this window so removing pauses again
+    /// (after an undo or a new trim) doesn't transcribe again.
+    private var transcript: VideoCaptionTranscriber.Transcript?
 
     /// Opens a video in the editor.
     /// - Parameter deleteOnClose: Temporary input is removed after the editor
@@ -147,6 +153,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         stage = VideoStageView(document: editorDocument, playback: playback)
         stage.translatesAutoresizingMaskIntoConstraints = false
         transport = VideoTransportBar(target: self)
+        transport.setPreviewRate(playback.previewRate)
 
         timeline = VideoTimelineView(document: editorDocument)
         timeline.delegate = self
@@ -279,10 +286,29 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if playback.isPlaying { timeline.revealPlayhead(time: t) }
     }
 
+    /// Play from a user action: the timeline follows the playhead again.
+    /// (Playback resuming after an item swap is not a user action.)
+    private func startPlayback() {
+        playback.play()
+        timeline.followPlayhead(time: playback.currentSourceTime)
+    }
+
+    private func togglePlayback() {
+        if playback.isPlaying { playback.pause() } else { startPlayback() }
+    }
+
+    /// Seek for a user action (keys, buttons, menus): the timeline follows
+    /// the playhead again and shows it, in either direction.
+    private func seekAndReveal(_ time: Double) {
+        playback.seek(toSource: time)
+        timeline.followPlayhead(time: playback.currentSourceTime)
+    }
+
     // MARK: Window lifecycle
 
     func windowWillClose(_ notification: Notification) {
         captionTask?.cancel()
+        cancelPauseRun()
         // Commit an in-progress inline text edit before the final save.
         stage?.tearDown()
         editorDocument?.saveNow(synchronously: true)
@@ -299,7 +325,27 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     @objc func undoAction() { stage.overlay.endTextEditing(commit: true); editorDocument.undo() }
     @objc func redoAction() { stage.overlay.endTextEditing(commit: true); editorDocument.redo() }
-    @objc func togglePlayAction() { playback.togglePlay() }
+    @objc func togglePlayAction() { togglePlayback() }
+
+    @objc func showPreviewSpeedMenu(_ sender: NSView) {
+        let menu = NSMenu()
+        let rates: [Float] = [1, 1.5, 2]
+        for rate in rates {
+            let item = NSMenuItem(title: VideoTimelineView.speedLabel(Double(rate)),
+                                  action: #selector(changePreviewRate(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = rate
+            item.state = rate == playback.previewRate ? .on : .off
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 4), in: sender)
+    }
+
+    @objc private func changePreviewRate(_ sender: NSMenuItem) {
+        guard let rate = sender.representedObject as? Float else { return }
+        playback.previewRate = rate
+        transport.setPreviewRate(rate)
+    }
 
     @objc func toggleMuteAction() {
         editorDocument.edit([.render]) { $0.muted.toggle() }
@@ -321,19 +367,23 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     @objc func previousEditAction() {
         let now = playback.currentSourceTime
         playback.pause()
-        playback.seek(toSource: editBoundaries.last { $0 < now - 0.02 } ?? editorDocument.project.trimStart)
+        seekAndReveal(editBoundaries.last { $0 < now - 0.02 } ?? editorDocument.project.trimStart)
     }
 
     @objc func nextEditAction() {
         let now = playback.currentSourceTime
         playback.pause()
-        playback.seek(toSource: editBoundaries.first { $0 > now + 0.02 } ?? editorDocument.project.trimEnd)
+        seekAndReveal(editBoundaries.first { $0 > now + 0.02 } ?? editorDocument.project.trimEnd)
     }
 
-    @objc func timelineZoomIn() { timeline.zoom(by: 1.6, around: playheadAnchor) }
-    @objc func timelineZoomOut() { timeline.zoom(by: 1 / 1.6, around: playheadAnchor) }
+    @objc func timelineZoomIn() { timeline.zoom(by: 1.6, around: zoomAnchor) }
+    @objc func timelineZoomOut() { timeline.zoom(by: 1 / 1.6, around: zoomAnchor) }
     @objc func timelineFit() { timeline.pointsPerSecond = 0; layoutTimeline(); timelineScroll.contentView.scroll(to: .zero) }
-    private var playheadAnchor: CGFloat { timeline.x(for: playback.currentSourceTime) }
+    /// The playhead while it is on screen, else the middle of the view.
+    private var zoomAnchor: CGFloat {
+        PlayheadFollowPolicy.zoomAnchor(visible: timelineScroll.contentView.bounds,
+                                        playheadX: timeline.x(for: playback.currentSourceTime))
+    }
 
     @objc func aspectChanged(_ sender: NSPopUpButton) {
         guard let raw = sender.selectedItem?.representedObject as? String, let aspect = VideoAspectRatio(rawValue: raw) else { return }
@@ -470,7 +520,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         editorDocument.edit([.segments, .render]) { $0.texts.append(text) }
         editorDocument.select(.text(text.id))
         playback.pause()
-        playback.seek(toSource: start + 0.3)
+        seekAndReveal(start + 0.3)
     }
 
     private func addCensor(at t: Double) {
@@ -479,7 +529,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         editorDocument.edit([.segments, .render]) { $0.censors.append(censor) }
         editorDocument.select(.censor(censor.id))
         playback.pause()
-        playback.seek(toSource: start + 0.3)
+        seekAndReveal(start + 0.3)
     }
 
     func autoZoom() {
@@ -569,30 +619,42 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         editorDocument.select(.text(id))
         playback.pause()
         if playback.currentSourceTime < text.startTime || playback.currentSourceTime > text.endTime {
-            playback.seek(toSource: (text.startTime + text.endTime) / 2)
+            seekAndReveal((text.startTime + text.endTime) / 2)
         }
         DispatchQueue.main.async { [weak self] in self?.stage.overlay.beginTextEditing(id: id) }
     }
 
     // MARK: Keyboard
 
+    enum EscapeAction: Equatable { case exitCrop, deselect, passThrough }
+
+    /// What Esc does in the editor. It is the reflex for leaving Crop or
+    /// deselecting, so it never cancels a running export: only the progress
+    /// panel's Cancel button does.
+    static func escapeAction(isCropping: Bool, hasSelection: Bool) -> EscapeAction {
+        if isCropping { return .exitCrop }
+        if hasSelection { return .deselect }
+        return .passThrough
+    }
+
     /// Handles editor shortcuts; returns false to let the event continue.
     func handleKeyDown(_ event: NSEvent) -> Bool {
         if let responder = window?.firstResponder as? NSTextView, responder.isEditable { return false }
         let mods = KeyboardShortcutMatcher.modifiers(in: event)
         switch event.keyCode {
-        case 49 where mods.isEmpty: playback.togglePlay(); return true
-        case 123: mods.contains(.shift) ? seekBy(-1) : playback.step(frames: -1); return true
-        case 124: mods.contains(.shift) ? seekBy(1) : playback.step(frames: 1); return true
-        case 115: playback.seek(toSource: editorDocument.project.trimStart); return true
-        case 119: playback.seek(toSource: editorDocument.project.trimEnd); return true
+        case 49 where mods.isEmpty: togglePlayback(); return true
+        case 123: mods.contains(.shift) ? seekBy(-1) : step(frames: -1); return true
+        case 124: mods.contains(.shift) ? seekBy(1) : step(frames: 1); return true
+        case 115: seekAndReveal(editorDocument.project.trimStart); return true
+        case 119: seekAndReveal(editorDocument.project.trimEnd); return true
         case 51 where editorDocument.selection != nil, 117 where editorDocument.selection != nil:
             editorDocument.deleteSelection(); return true
         case 53:
-            if let job = activeExportJob { job.cancel(); return true }
-            if stage.isCropping { toggleCrop(); return true }
-            if editorDocument.selection != nil { editorDocument.select(nil); return true }
-            return false
+            switch Self.escapeAction(isCropping: stage.isCropping, hasSelection: editorDocument.selection != nil) {
+            case .exitCrop: toggleCrop(); return true
+            case .deselect: editorDocument.select(nil); return true
+            case .passThrough: return false
+            }
         default: break
         }
         guard mods.isEmpty else { return false }
@@ -603,8 +665,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if characters.contains("c") { addCut(at: playback.currentSourceTime); return true }
         if characters.contains("t") { addText(at: playback.currentSourceTime); return true }
         if characters.contains("k") { playback.pause(); return true }
-        if characters.contains("l") { playback.play(); return true }
-        if characters.contains("j") { playback.step(frames: -Int(max(1, 1 / editorDocument.frameDuration.seconds))); return true }
+        if characters.contains("l") { startPlayback(); return true }
+        if characters.contains("j") { step(frames: -Int(max(1, 1 / editorDocument.frameDuration.seconds))); return true }
         if characters.contains("=") || characters.contains("+") { timelineZoomIn(); return true }
         if characters.contains("-") { timelineZoomOut(); return true }
         return false
@@ -631,7 +693,12 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     private func seekBy(_ seconds: Double) {
         playback.pause()
-        playback.seek(toSource: min(editorDocument.project.trimEnd, max(editorDocument.project.trimStart, playback.currentSourceTime + seconds)))
+        seekAndReveal(min(editorDocument.project.trimEnd, max(editorDocument.project.trimStart, playback.currentSourceTime + seconds)))
+    }
+
+    private func step(frames: Int) {
+        playback.step(frames: frames)
+        timeline.followPlayhead(time: playback.currentSourceTime)
     }
 
     private func setTrim(start: Bool) {
@@ -662,21 +729,158 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         captionTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let words = try await VideoCaptionTranscriber.transcribe(asset: self.editorDocument.asset,
-                                                                        lease: self.editorDocument.source.lease)
+                let transcript = try await VideoCaptionTranscriber.transcribe(asset: self.editorDocument.asset,
+                                                                             lease: self.editorDocument.source.lease)
                 guard !Task.isCancelled else { return }
-                let captions = CaptionTimeline.segments(from: words, maxWords: maxWords)
+                self.transcript = transcript
+                let captions = CaptionTimeline.segments(from: transcript.words, maxWords: maxWords)
                 guard !captions.isEmpty else {
                     self.showStatus(L("No speech was recognized"), isError: true)
                     return
                 }
                 self.editorDocument.edit([.render, .segments]) { $0.captions = captions; $0.look.captions.show = true }
+                // The panel's buttons and caption settings depend on the result.
+                self.inspector.rebuild()
                 self.showStatus(String(format: L("Added %d captions"), captions.count))
             } catch {
-                guard !(error is CancellationError) else { return }
+                // A cancelled recognition can fail with Speech's own error.
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
                 self.showStatus(error.localizedDescription, isError: true)
             }
         }
+    }
+
+    // MARK: Pauses
+
+    /// A Remove Pauses run is transcribing or reading frames.
+    var isRemovingPauses: Bool { pauseTask != nil }
+
+    /// Transcribes on this Mac (once per window), then cuts pauses and
+    /// hesitations. Silence in a screen demo often means the presenter is
+    /// clicking, typing or waiting for a result, so every moment where
+    /// something happens on screen stays: recorded pointer, click and
+    /// keystroke activity, frames that visibly change, and the user's own
+    /// texts, zooms and freezes. Replaces any earlier automatic cuts; one
+    /// Undo restores everything.
+    func removePauses() {
+        guard pauseTask == nil else { return }
+        showStatus(L("Finding pauses…"), persist: true)
+        let run = UUID()
+        pauseRun = run
+        let recording = editorDocument.recording
+        pauseTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.finishPauseRun(run) }
+            do {
+                let transcript: VideoCaptionTranscriber.Transcript
+                if let cached = self.transcript {
+                    transcript = cached
+                } else {
+                    transcript = try await VideoCaptionTranscriber.transcribe(asset: self.editorDocument.asset,
+                                                                             lease: self.editorDocument.source.lease)
+                }
+                guard !Task.isCancelled else { return }
+                self.transcript = transcript
+                let fillers = PauseTrimmer.fillers(forLanguage: transcript.language)
+                guard transcript.words.contains(where: { !PauseTrimmer.isFiller($0.text, fillers: fillers) }) else {
+                    self.showStatus(L("No speech was recognized"), isError: true)
+                    return
+                }
+                let project = self.editorDocument.project
+                let planned = PauseTrimmer.cutRanges(words: transcript.words, trimStart: project.trimStart,
+                                                     trimEnd: project.trimEnd, fillers: fillers)
+                let activity = await Task.detached(priority: .userInitiated) {
+                    recording.map { PauseTrimmer.activityRanges(in: $0) } ?? []
+                }.value
+                guard !Task.isCancelled else { return }
+                // A chunk the recognizer gave up on may hold speech.
+                var protected = activity + transcript.unrecognized + Self.editRanges(in: self.editorDocument.project)
+                // Frames are read only where a cut is still planned.
+                let candidates = PauseTrimmer.excluding(protected, from: planned).cuts
+                let changes = try await self.screenChanges(in: candidates)
+                guard !Task.isCancelled else { return }
+                protected += PauseTrimmer.ranges(around: changes)
+                self.applyPauseCuts(planned, protecting: protected)
+            } catch {
+                // A cancelled recognition can fail with Speech's own error.
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                self.showStatus(error.localizedDescription, isError: true)
+            }
+        }
+        inspector.rebuild()
+    }
+
+    private func finishPauseRun(_ run: UUID) {
+        guard pauseRun == run else { return }
+        pauseRun = nil
+        pauseTask = nil
+        inspector.rebuild()
+    }
+
+    /// Stops a run in progress without applying anything.
+    private func cancelPauseRun() {
+        pauseTask?.cancel()
+        pauseTask = nil
+        pauseRun = nil
+    }
+
+    /// Texts and zooms stay whole, and so does the moment of each freeze.
+    private static func editRanges(in project: VideoProject) -> [(Double, Double)] {
+        PauseTrimmer.editRanges(texts: project.texts.map { ($0.startTime, $0.endTime) },
+                                zooms: project.zooms.map { ($0.startTime, $0.endTime) },
+                                freezes: project.freezes.map(\.atTime))
+    }
+
+    /// Times in `spans` where the recording visibly changes, within the
+    /// crop the edit shows.
+    private func screenChanges(in spans: [(Double, Double)]) async throws -> [Double] {
+        guard !spans.isEmpty else { return [] }
+        // A reader of its own, so the scan never shares a track with playback.
+        let asset = AVURLAsset(url: editorDocument.source.mediaURL,
+                               options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+            throw ScreenChangeDetector.ScanError.unreadable
+        }
+        // The crop is relative to the upright video; a rotated track's frames aren't.
+        let upright = try await track.load(.preferredTransform).isIdentity
+        let crop = upright ? VideoProjectLimits.normalizedRect(editorDocument.project.crop)
+                           : CGRect(x: 0, y: 0, width: 1, height: 1)
+        return try await ScreenChangeDetector.changeTimes(.init(asset: asset, track: track, spans: spans, crop: crop,
+                                                                lease: editorDocument.source.lease))
+    }
+
+    /// Replaces earlier automatic cuts with the planned pauses minus the
+    /// protected moments, as one undo step.
+    private func applyPauseCuts(_ planned: [(Double, Double)], protecting protected: [(Double, Double)]) {
+        // Edits made while the run was working are kept as well.
+        let (ranges, kept) = PauseTrimmer.excluding(protected + Self.editRanges(in: editorDocument.project), from: planned)
+        var added = 0
+        var saved = 0.0
+        editorDocument.edit([.segments, .render, .timing]) { project in
+            project.cuts.removeAll { $0.isAutomatic }
+            // A pause inside a cut made by hand is already gone.
+            let manual = project.cuts.map { ($0.startTime, $0.endTime) }
+            let fresh = ranges.filter { range in !manual.contains { $0.0 <= range.0 && $0.1 >= range.1 } }
+            let before = VideoRenderPlanner.outputDuration(project: project)
+            project.cuts.append(contentsOf: fresh.map { VideoCutSegment(startTime: $0.0, endTime: $0.1, isAutomatic: true) })
+            saved = before - VideoRenderPlanner.outputDuration(project: project)
+            added = fresh.count
+        }
+        // A replaced automatic cut can't stay selected.
+        editorDocument.select(editorDocument.selection)
+        inspector.rebuild()
+        var message = added == 0 ? L("No pauses to remove")
+            : String(format: L("Removed %d pauses (%d s shorter)"), added, Int(saved.rounded()))
+        if kept > 0 { message += " · " + String(format: L("%d kept for on-screen activity or your edits"), kept) }
+        showStatus(message)
+    }
+
+    func restorePauses() {
+        // A run still working would bring the cuts back when it finishes.
+        cancelPauseRun()
+        editorDocument.edit([.segments, .render, .timing]) { $0.cuts.removeAll { $0.isAutomatic } }
+        editorDocument.select(editorDocument.selection)
+        showStatus(L("Pauses restored"))
     }
 
     func exportSubtitles() {
@@ -711,7 +915,8 @@ extension VideoEditorWindowController: VideoTimelineDelegate {
     }
 
     func timelineDidEndScrub(_ timeline: VideoTimelineView) {
-        if wasPlayingBeforeScrub { playback.play() }
+        // A click or drag on the ruler is an explicit seek: follow again.
+        if wasPlayingBeforeScrub { startPlayback() } else { timeline.followPlayhead(time: playback.currentSourceTime) }
     }
 
     func timeline(_ timeline: VideoTimelineView, add kind: VideoTimelineView.Lane, at time: Double) {
@@ -760,8 +965,8 @@ extension VideoEditorWindowController {
             let dir = ProcessInfo.processInfo.environment["PROBE_OUT"] ?? NSTemporaryDirectory()
             let url = URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")
             return probeSnapshot(to: url) ? "snapshot \(url.path)" : "snapshot failed"
-        case "seek": playback.pause(); playback.seek(toSource: number(0))
-        case "play": playback.play()
+        case "seek": playback.pause(); seekAndReveal(number(0))
+        case "play": startPlayback()
         case "pause": playback.pause()
         case "section":
             let map: [String: VideoInspectorView.Section] = ["background": .background, "cursor": .cursor, "zoom": .zoom,
@@ -830,6 +1035,31 @@ extension VideoEditorWindowController {
         case "undo": undoAction()
         case "redo": redoAction()
         case "timeline-zoom": timeline.zoom(by: CGFloat(number(0)), around: timeline.x(for: playback.currentSourceTime))
+        case "timeline":
+            return "timeline \(timeline.probeFollowDescription) t=\(String(format: "%.2f", playback.currentSourceTime)) "
+                + "playing=\(playback.isPlaying) items=\(playback.itemGeneration)"
+        case "scroll":
+            // scroll <dx> [dy]: a live scroll of the timeline, the way a trackpad
+            // gesture or a scroller drag delivers one (positive moves later / lower).
+            let clip = timelineScroll.contentView
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: timelineScroll)
+            clip.scroll(to: NSPoint(x: clip.bounds.minX + CGFloat(number(0)), y: clip.bounds.minY + CGFloat(number(1))))
+            timelineScroll.reflectScrolledClipView(clip)
+            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: timelineScroll)
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: timelineScroll)
+            return "scroll \(timeline.probeFollowDescription) scrollY=\(String(format: "%.1f", clip.bounds.minY))"
+        case "windows":
+            // Child windows of the editor (an export's progress panel) and the app's visible panels.
+            let children = window?.childWindows?.map { "\($0.title)@\($0.isVisible)" } ?? []
+            let panels = NSApp.windows.filter { $0 is NSPanel && $0.isVisible }.map(\.title)
+            return "windows children=\(children) visible-panels=\(panels)"
+        case "wheel":
+            // wheel <points>: a sideways scroll-wheel event handed to the timeline.
+            guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0,
+                                   wheel2: -Int32(number(0)), wheel3: 0),
+                  let event = NSEvent(cgEvent: cg) else { return "no scroll event" }
+            timeline.scrollWheel(with: event)
+            return "wheel \(timeline.probeFollowDescription)"
         case "export":
             var settings = exportSettings
             settings.format = args.first == "gif" ? .gif : .mp4
@@ -845,7 +1075,7 @@ extension VideoEditorWindowController {
                 + "texts=\(p.texts.count) censors=\(p.censors.count) speeds=\(p.speeds.count) freezes=\(p.freezes.count) "
                 + "trim=\(r(p.trimStart, p.trimEnd)) t=\(String(format: "%.2f", playback.currentSourceTime)) "
                 + "sel=\(String(describing: doc.selection)) muted=\(p.muted) canvas=\(exporter.nativeCanvasSize ?? .zero) "
-                + "undo=\(doc.canUndo) redo=\(doc.canRedo)"
+                + "undo=\(doc.canUndo) redo=\(doc.canRedo) \(timeline.probeFollowDescription)"
         case "camera-state":
             let p = doc.project
             guard let layout = playback.planner.layout(for: p) else { return "no layout" }

@@ -265,10 +265,7 @@ class EditorTopBarView: NSView {
     @objc private func doneClicked() { onDone?() }
 
     @objc private func cropClicked() {
-        guard let ov = overlayView else { return }
-        ov.currentTool = ov.currentTool == .crop ? .arrow : .crop
-        ov.rebuildToolbarLayout()
-        ov.needsDisplay = true
+        overlayView?.handleToolbarAction(.tool(.crop))
     }
 
     @objc private func flipHClicked() { overlayView?.flipImageHorizontally() }
@@ -278,7 +275,30 @@ class EditorTopBarView: NSView {
         onSaveProject?()
     }
 
-    @objc private func addCaptureClicked() { overlayView?.overlayDelegate?.overlayViewDidRequestAddCapture() }
+    // Through the toolbar path, so a label still being typed is committed
+    // before the editor hides for the new capture.
+    @objc private func addCaptureClicked() { overlayView?.handleToolbarAction(.addCapture) }
+
+    private var barTracking: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let ta = barTracking { removeTrackingArea(ta) }
+        let ta = NSTrackingArea(rect: bounds,
+                                options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeAlways],
+                                owner: self, userInfo: nil)
+        addTrackingArea(ta)
+        barTracking = ta
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        overlayView?.clearDrawingCursorPreview()
+        NSCursor.arrow.set()
+    }
+    override func mouseMoved(with event: NSEvent) {
+        overlayView?.clearDrawingCursorPreview()
+        NSCursor.arrow.set()
+    }
+    override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .arrow)

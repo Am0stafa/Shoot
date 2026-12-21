@@ -254,6 +254,7 @@
 "Enhance browser and Electron element snapping" = "增強瀏覽器與 Electron 元素吸附";
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "在元素模式下建立目標應用程式的輔助使用樹狀結構。如果瀏覽器或 Electron 應用程式變慢或出現輸入問題，請關閉此選項。";
 "Capture mouse cursor in screenshot" = "在螢幕截圖中擷取滑鼠游標";
+"Show capture overlay only on the display under the pointer" = "僅在指標所在的顯示器上顯示截圖遮罩";
 "Double-click selection to copy" = "雙擊選取範圍以複製";
 "Hide capture instructions" = "隱藏截圖操作提示";
 "Disable shadow outside selection" = "停用選取範圍外的陰影";
@@ -952,3 +953,20 @@
 "Recording finished with a problem: %@" = "錄製已完成，但發生問題：%@";
 "Recovered an unfinished recording from %@." = "已復原一段未完成的錄製（%@）。";
 "Recovered %d unfinished recordings. The newest is from %@." = "已復原 %d 段未完成的錄製。最新的一段來自 %@。";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "按 Esc 鍵取消";
+"Click to cancel" = "點按以取消";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "預覽的播放速度。不影響輸出。";
+"Finding pauses…" = "正在尋找停頓…";
+"No pauses to remove" = "沒有可移除的停頓";
+"Removed %d pauses (%d s shorter)" = "已移除 %d 處停頓（縮短 %d 秒）";
+"Pauses restored" = "已恢復停頓";
+"Pauses" = "停頓";
+"Remove Pauses Again" = "再次移除停頓";
+"Remove Pauses & Filler Words" = "移除停頓和贅詞";
+"Restore Removed Pauses" = "恢復已移除的停頓";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "剪掉超過 0.7 秒的靜音和「嗯」之類的猶豫聲，並保留少許換氣空間。還原即可恢復。";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "螢幕上有內容移動或變化的片段會保留，文字、縮放和定格也會保留。";
+"%d kept for on-screen activity or your edits" = "因螢幕活動或你的編輯保留了 %d 處";

@@ -1,8 +1,11 @@
 import AVFoundation
 
-/// Drives preview playback. Timing edits (cuts, speed, freezes) swap in a
-/// new player item; visual edits only replace the item's composition, which
-/// is flicker-free. All times exposed to the UI are source-asset seconds.
+/// Drives preview playback. Only a change to the timeline's structure (cuts,
+/// speed, freezes) swaps in a new player item; every other edit, trim
+/// included, only replaces the item's composition, which is flicker-free.
+/// While a gesture drags a cut, speed or freeze, swaps are spaced out and
+/// the last one lands when the gesture ends. All times exposed to the UI
+/// are source-asset seconds.
 @MainActor
 final class VideoEditorPlayback {
     let player = AVPlayer()
@@ -11,10 +14,24 @@ final class VideoEditorPlayback {
 
     /// Preview render scale relative to the native canvas.
     var previewScale: CGFloat = 0.5 {
-        didSet { if abs(previewScale - oldValue) > 0.001 { scheduleRebuild(item: false) } }
+        didSet { if abs(previewScale - oldValue) > 0.001 { scheduleRebuild() } }
     }
     var options = VideoRenderPlanner.Options() {
-        didSet { scheduleRebuild(item: false) }
+        didSet { scheduleRebuild() }
+    }
+    /// Shortest time between two item swaps while a gesture is changing the
+    /// timeline's structure. Each swap rebuilds the compositor and seeks.
+    var gestureSwapInterval: TimeInterval = 0.15
+    /// Bumped by every player item swap (tests watch it).
+    private(set) var itemGeneration = 0
+    /// Rate of the preview player, independent of timeline speed edits.
+    var previewRate: Float = 1 {
+        didSet {
+            // AVPlayer resumes at defaultRate (after a stall, or a later
+            // play()), so keep it in step with a rate changed while playing.
+            if #available(macOS 13.0, *) { player.defaultRate = previewRate }
+            if player.rate != 0 { player.rate = previewRate }
+        }
     }
 
     /// Called about 60 times a second while playing, and after every seek.
@@ -30,14 +47,23 @@ final class VideoEditorPlayback {
     private var timeObserver: Any?
     private var rateObservation: NSKeyValueObservation?
     private var rebuildScheduled = false
-    private var rebuildItem = false
-    private var seekInFlight = false
+    /// Uptime of the last item swap; spaces out swaps during gestures.
+    private var lastItemSwap: TimeInterval = -.infinity
+    /// A swap held back by `gestureSwapInterval`.
+    private var deferredItemSwap: DispatchWorkItem?
+    private var isTornDown = false
+    private var seekTarget: CMTime?
     private var pendingSeek: CMTime?
     private var requestedSourceTime: Double?
+    private var playAfterSeek = false {
+        didSet {
+            if oldValue != playAfterSeek, player.rate == 0 { onPlayStateChange?(isPlaying) }
+        }
+    }
     private(set) var currentSourceTime: Double = 0
     private var observerID: UUID?
 
-    var isPlaying: Bool { player.rate != 0 }
+    var isPlaying: Bool { playAfterSeek || player.rate != 0 }
 
     init(document: VideoEditorDocument) {
         self.document = document
@@ -55,35 +81,54 @@ final class VideoEditorPlayback {
         }
         observerID = document.observe { [weak self] change in
             guard let self else { return }
-            if change.contains(.timing) { self.scheduleRebuild(item: true) }
-            else if change.contains(.render) || change.contains(.segments) { self.scheduleRebuild(item: false) }
+            // rebuild() compares the structure itself, so no edit forces a
+            // swap: trim and visual edits keep the current item.
+            if change.contains(.timing) || change.contains(.render) || change.contains(.segments) {
+                self.scheduleRebuild()
+            } else if change.contains(.history), self.deferredItemSwap != nil, !self.document.isInGesture {
+                // The gesture that held a swap back ended: show its result now.
+                self.scheduleRebuild()
+            }
             if change.contains(.render) { self.player.isMuted = self.document.project.muted }
         }
         rebuild(forceItem: true)
     }
 
     func tearDown() {
+        isTornDown = true
+        deferredItemSwap?.cancel()
+        deferredItemSwap = nil
         if let observerID { document.removeObserver(observerID) }
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
         rateObservation = nil
-        player.pause()
+        pause()
         player.replaceCurrentItem(with: nil)
     }
 
     // MARK: Composition
 
-    private func scheduleRebuild(item: Bool) {
-        rebuildItem = rebuildItem || item
+    private func scheduleRebuild() {
         guard !rebuildScheduled else { return }
         rebuildScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.rebuildScheduled = false
-            let forceItem = self.rebuildItem
-            self.rebuildItem = false
-            self.rebuild(forceItem: forceItem)
+            self.rebuild()
         }
+    }
+
+    /// Holds a structural change back until `gestureSwapInterval` has passed
+    /// since the last swap. Edits in between are picked up by that rebuild.
+    private func deferItemSwap(by delay: TimeInterval) {
+        guard deferredItemSwap == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.deferredItemSwap = nil
+            self.rebuild()
+        }
+        deferredItemSwap = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func topologyKey() -> String {
@@ -95,19 +140,33 @@ final class VideoEditorPlayback {
     }
 
     /// Rebuilds the preview. Keeps the current item unless the timeline's
-    /// structure changed.
+    /// structure changed; during a gesture, swaps at most every
+    /// `gestureSwapInterval` and keeps showing the current item meanwhile
+    /// (its composition can't describe the new structure).
     func rebuild(forceItem: Bool = false) {
+        guard !isTornDown else { return }
         let project = document.project
         let key = topologyKey()
         let needsComposition = !project.cuts.isEmpty || !project.speeds.isEmpty || !project.freezes.isEmpty
             || planner.hasCamera
+        let needsItem = forceItem || player.currentItem == nil || needsComposition != usesComposition || key != topology
+        if needsItem, !forceItem, player.currentItem != nil, document.isInGesture {
+            let wait = lastItemSwap + gestureSwapInterval - ProcessInfo.processInfo.systemUptime
+            if wait > 0 {
+                deferItemSwap(by: wait)
+                return
+            }
+        }
+        // A swap held back earlier happens now, or is no longer needed.
+        deferredItemSwap?.cancel()
+        deferredItemSwap = nil
         let resumeTime = requestedSourceTime ?? currentSourceTime
         do {
             if needsComposition {
                 let processed = try planner.processed(project: project, from: 0, to: document.duration, includeAudio: true)
                 let composition = try planner.videoComposition(project: project, processed: processed,
-                    options: previewOptions, onTrackReady: { [weak self] in self?.scheduleRebuild(item: false) })
-                if key != topology || !usesComposition || forceItem || player.currentItem == nil {
+                    options: previewOptions, onTrackReady: { [weak self] in self?.scheduleRebuild() })
+                if needsItem {
                     replaceItem(asset: processed.composition, composition: composition,
                                 mapping: VideoTimelineMapping(entries: processed.timeMap), resumeAt: resumeTime)
                     usesComposition = true
@@ -121,8 +180,8 @@ final class VideoEditorPlayback {
                 let identity = [EffectsCompositionInstruction.TimeMapEntry(compStart: 0, compEnd: document.duration,
                                                                            sourceStart: 0, factor: 1)]
                 let composition = try planner.sourceComposition(project: project, track: track, timeMap: identity,
-                    options: previewOptions, onTrackReady: { [weak self] in self?.scheduleRebuild(item: false) })
-                if usesComposition || forceItem || player.currentItem == nil {
+                    options: previewOptions, onTrackReady: { [weak self] in self?.scheduleRebuild() })
+                if needsItem {
                     replaceItem(asset: document.asset, composition: composition,
                                 mapping: VideoTimelineMapping(entries: identity), resumeAt: resumeTime)
                     usesComposition = false
@@ -145,29 +204,32 @@ final class VideoEditorPlayback {
 
     private func replaceItem(asset: AVAsset, composition: AVVideoComposition, mapping: VideoTimelineMapping,
                              resumeAt sourceTime: Double) {
+        itemGeneration += 1
+        lastItemSwap = ProcessInfo.processInfo.systemUptime
         let wasPlaying = isPlaying
         let item = AVPlayerItem(asset: asset)
         item.videoComposition = composition
         // Decode ahead generously: the compositor, not decoding, is the cost.
         item.preferredForwardBufferDuration = 2
+        player.pause()
         player.replaceCurrentItem(with: item)
         self.mapping = mapping
-        seekInFlight = false
+        seekTarget = nil
         pendingSeek = nil
-        let target = CMTime(seconds: mapping.compositionTime(at: sourceTime), preferredTimescale: 600_000)
-        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
-        if wasPlaying { player.play() }
+        seekRetries = 0
+        // Apply the selected rate after the replacement item reaches the seek target.
+        playAfterSeek = wasPlaying
+        seek(toSource: sourceTime)
     }
 
     /// AVPlayer does not re-render a paused frame when only the composition
     /// changes; an exact seek to the same time does.
     private func refreshPausedFrame() {
         guard !isPlaying, let item = player.currentItem else { return }
-        let time = item.currentTime()
-        guard !seekInFlight else { pendingSeek = pendingSeek ?? time; return }
-        seekInFlight = true
-        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            DispatchQueue.main.async { self?.seekFinished() }
+        if let seekTarget {
+            pendingSeek = pendingSeek ?? seekTarget
+        } else {
+            seek(to: item.currentTime())
         }
     }
 
@@ -179,7 +241,7 @@ final class VideoEditorPlayback {
         currentSourceTime = source
         let project = document.project
         if isPlaying, source >= project.trimEnd - 0.0005 {
-            player.pause()
+            pause()
             currentSourceTime = project.trimEnd
         }
         onTime?(currentSourceTime)
@@ -188,55 +250,86 @@ final class VideoEditorPlayback {
     func togglePlay() { isPlaying ? pause() : play() }
 
     func play() {
+        guard player.currentItem != nil else { return }
         let project = document.project
         if currentSourceTime >= project.trimEnd - 0.05 || currentSourceTime < project.trimStart - 0.001 {
-            seek(toSource: project.trimStart) { [weak self] in self?.player.play() }
-            return
+            playAfterSeek = true
+            seek(toSource: project.trimStart)
+        } else if seekTarget != nil {
+            playAfterSeek = true
+        } else {
+            startPlayback()
         }
-        player.play()
     }
 
-    func pause() { player.pause() }
+    private func startPlayback() {
+        if #available(macOS 13.0, *) {
+            player.defaultRate = previewRate
+            player.play()
+        } else if previewRate == 1 {
+            player.play()
+        } else {
+            player.rate = previewRate
+        }
+    }
+
+    func pause() {
+        playAfterSeek = false
+        player.pause()
+    }
 
     /// Seeks exactly; rapid calls (scrubbing) coalesce to the latest target.
-    func seek(toSource time: Double, completion: (() -> Void)? = nil) {
+    func seek(toSource time: Double) {
+        guard player.currentItem != nil else { return }
         let clamped = min(max(0, time), document.duration)
         requestedSourceTime = clamped
         currentSourceTime = clamped
         onTime?(clamped)
         let target = CMTime(seconds: mapping.compositionTime(at: clamped), preferredTimescale: 600_000)
-        if seekInFlight {
+        if seekTarget != nil {
             pendingSeek = target
-            pendingCompletion = completion ?? pendingCompletion
             return
         }
-        seekInFlight = true
-        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+        seek(to: target)
+    }
+
+    private func seek(to target: CMTime) {
+        guard let item = player.currentItem else { return }
+        seekTarget = target
+        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak item] finished in
             DispatchQueue.main.async {
-                completion?()
-                self?.seekFinished()
+                guard let self, let item, self.player.currentItem === item else { return }
+                self.seekFinished(finished, target: target)
             }
         }
     }
 
-    private var pendingCompletion: (() -> Void)?
+    /// Seeks interrupted by something other than a newer seek (a composition
+    /// change can cancel one) are retried this many times.
+    private static let maxSeekRetries = 2
+    private var seekRetries = 0
 
-    private func seekFinished() {
-        seekInFlight = false
+    private func seekFinished(_ finished: Bool, target: CMTime) {
+        seekTarget = nil
         if let next = pendingSeek {
             pendingSeek = nil
-            let completion = pendingCompletion
-            pendingCompletion = nil
-            seekInFlight = true
-            player.seek(to: next, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-                DispatchQueue.main.async {
-                    completion?()
-                    self?.seekFinished()
-                }
-            }
+            seekRetries = 0
+            seek(to: next)
             return
         }
+        if !finished, seekRetries < Self.maxSeekRetries {
+            // Nothing newer replaced this target, so it still matters, and so
+            // does a play that was waiting for it.
+            seekRetries += 1
+            seek(to: target)
+            return
+        }
+        seekRetries = 0
         requestedSourceTime = nil
+        // A play that was asked for starts even if the seek never landed,
+        // rather than silently not starting.
+        if playAfterSeek { startPlayback() }
+        playAfterSeek = false
     }
 
     func step(frames: Int) {

@@ -107,6 +107,8 @@ final class VideoTimelineView: NSView {
 
     func tearDown() {
         if let observerID { document.removeObserver(observerID) }
+        liveScrollObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        liveScrollObservers = []
         thumbnailGenerator?.cancelAllCGImageGeneration()
         waveformTask?.cancel()
     }
@@ -188,7 +190,8 @@ final class VideoTimelineView: NSView {
         }
         for c in p.cuts {
             result.append(Item(selection: .cut(c.id), lane: .edits, row: 0, start: c.startTime, end: c.endTime,
-                               title: L("Cut"), color: VideoEditorStyle.cut, symbol: "scissors"))
+                               title: L("Cut"), subtitle: c.isAutomatic ? L("Auto") : nil, color: VideoEditorStyle.cut,
+                               symbol: "scissors"))
         }
         for s in p.speeds {
             result.append(Item(selection: .speed(s.id), lane: .edits, row: 0, start: s.startTime, end: s.endTime,
@@ -687,7 +690,12 @@ final class VideoTimelineView: NSView {
         drag = newDrag
         switch newDrag {
         case .scrub: delegate?.timelineDidBeginScrub(self)
-        default: document.beginGesture()
+        default:
+            // Playback keeps running, but its ticks leave the view alone
+            // while `drag` is set. A drag that autoscrolls the view stops
+            // following when it ends; a click or a drag in place does not.
+            dragStartOriginX = visibleOriginX
+            document.beginGesture()
         }
     }
 
@@ -738,7 +746,12 @@ final class VideoTimelineView: NSView {
         self.drag = nil
         switch drag {
         case .scrub: delegate?.timelineDidEndScrub(self)
-        default: document.endGesture()
+        default:
+            if let start = dragStartOriginX, abs(visibleOriginX - start) > Self.userScrollTolerance {
+                suspendFollowing()
+            }
+            dragStartOriginX = nil
+            document.endGesture()
         }
         updateCursor(at: convert(event.locationInWindow, from: nil))
     }
@@ -763,10 +776,19 @@ final class VideoTimelineView: NSView {
         return best
     }
 
+    /// What dragging an item changes: only cuts, speed and freezes reshape
+    /// the edited timeline; zooms, text, blurs and captions just move.
+    static func dragChange(for selection: VideoSelection) -> VideoEditChange {
+        switch selection {
+        case .cut, .speed, .freeze: return [.segments, .render, .timing]
+        case .zoom, .censor, .text, .caption: return [.segments, .render]
+        }
+    }
+
     /// Writes a dragged range back to the model, preventing overlaps where
     /// the renderer requires exclusivity (zooms, speeds).
     private func apply(selection: VideoSelection, start: Double, end: Double, edge: Edge) {
-        document.edit([.segments, .render, .timing]) { project in
+        document.edit(Self.dragChange(for: selection)) { project in
             switch selection {
             case .zoom(let id):
                 guard let z = project.zooms.first(where: { $0.id == id }) else { return }
@@ -860,16 +882,24 @@ final class VideoTimelineView: NSView {
     }
 
     override func magnify(with event: NSEvent) {
+        // Pinching zooms around the pointer, away from the playhead.
+        suspendFollowing()
         zoom(by: 1 + event.magnification, around: convert(event.locationInWindow, from: nil).x)
     }
 
     override func scrollWheel(with event: NSEvent) {
         if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.option) {
+            suspendFollowing()
             let factor = 1 + event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.01 : 0.1)
             zoom(by: factor, around: convert(event.locationInWindow, from: nil).x)
             return
         }
+        // Scrolling sideways moves away from the playhead; scrolling only
+        // vertically just shows other lanes. Judge by where the view went:
+        // trackpad deltas carry sideways noise even on a vertical swipe.
+        let before = visibleOriginX
         super.scrollWheel(with: event)
+        if abs(visibleOriginX - before) > Self.userScrollTolerance { suspendFollowing() }
     }
 
     /// Changes horizontal zoom, keeping the time under `anchorX` in place.
@@ -886,21 +916,187 @@ final class VideoTimelineView: NSView {
         let newX = x(for: anchorTime) - visibleOffset
         scroll.contentView.scroll(to: NSPoint(x: max(0, newX), y: scroll.contentView.bounds.minY))
         scroll.reflectScrolledClipView(scroll.contentView)
+        // The last playhead position was measured at the old scale, and so
+        // was the start of a live scroll in progress.
+        lastPlayheadX = nil
+        if isLiveScrolling { liveScrollOriginX = visibleOriginX }
         requestThumbnailsIfNeeded()
     }
 
     var onZoomChange: (() -> Void)?
 
-    /// Keeps the playhead visible while playing.
-    func revealPlayhead(time: Double) {
-        guard let scroll = enclosingScrollView, pointsPerSecond > 0 else { return }
-        let x = x(for: time)
-        let visible = scroll.contentView.bounds
-        if x > visible.maxX - 40 || x < visible.minX {
-            scroll.contentView.scroll(to: NSPoint(x: max(0, x - 60), y: visible.minY))
-            scroll.reflectScrolledClipView(scroll.contentView)
-        }
+    // MARK: Following the playhead
+
+    /// Playback scrolls the zoomed timeline only while this is true (#506).
+    /// Moving the view sideways (a scroll, a scroller drag, a drag that
+    /// autoscrolls) or zooming around the pointer turns it off; scrolling
+    /// only vertically, to see other lanes, or clicking an item does not.
+    /// Play, an explicit seek, or the playhead coming back into view turns
+    /// it on again.
+    private(set) var followsPlayhead = true
+    private var lastPlayheadX: CGFloat?
+    /// The view's x origin when the current live scroll began, moved along
+    /// with any page playback made meanwhile; nil outside a live scroll.
+    private var liveScrollOriginX: CGFloat?
+    /// The view's x origin when an item or trim drag began.
+    private var dragStartOriginX: CGFloat?
+    private var lastUserScroll: TimeInterval = -.infinity
+    private var liveScrollObservers: [NSObjectProtocol] = []
+    /// After the user scrolls, playback waits this long before following a
+    /// playhead that is back in view, so a page never lands mid-gesture.
+    static let followResumeDelay: TimeInterval = 0.6
+    /// Sideways movement up to this (points) is not a user scroll.
+    static let userScrollTolerance: CGFloat = 0.5
+
+    private var isLiveScrolling: Bool { liveScrollOriginX != nil }
+    private var visibleOriginX: CGFloat { enclosingScrollView?.contentView.bounds.minX ?? 0 }
+
+    /// The user took over the view: stop following until they ask again.
+    private func suspendFollowing() {
+        followsPlayhead = false
+        lastUserScroll = ProcessInfo.processInfo.systemUptime
     }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        observeLiveScrolling()
+    }
+
+    /// Live scrolls cover trackpad gestures, momentum and scroller drags,
+    /// none of which pass through `scrollWheel(with:)` reliably.
+    private func observeLiveScrolling() {
+        liveScrollObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        liveScrollObservers = []
+        guard let scroll = enclosingScrollView else { return }
+        let center = NotificationCenter.default
+        liveScrollObservers.append(center.addObserver(forName: NSScrollView.willStartLiveScrollNotification,
+                                                      object: scroll, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.liveScrollWillStart() }
+        })
+        liveScrollObservers.append(center.addObserver(forName: NSScrollView.didLiveScrollNotification,
+                                                      object: scroll, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.liveScrollDidMove() }
+        })
+        liveScrollObservers.append(center.addObserver(forName: NSScrollView.didEndLiveScrollNotification,
+                                                      object: scroll, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.liveScrollDidEnd() }
+        })
+    }
+
+    private func liveScrollWillStart() {
+        liveScrollOriginX = visibleOriginX
+    }
+
+    /// A live scroll that moved the view sideways is the user taking over;
+    /// a vertical one keeps following.
+    private func liveScrollDidMove() {
+        guard let start = liveScrollOriginX, abs(visibleOriginX - start) > Self.userScrollTolerance else { return }
+        suspendFollowing()
+    }
+
+    private func liveScrollDidEnd() {
+        // Restarts the resume delay at the end of a sideways scroll.
+        liveScrollDidMove()
+        liveScrollOriginX = nil
+    }
+
+    /// Playback tick: pages forward while following, never backward, and
+    /// follows again once the playhead is back in view.
+    func revealPlayhead(time: Double) {
+        let x = x(for: time)
+        defer { lastPlayheadX = x }
+        guard drag == nil, pointsPerSecond > 0, let scroll = enclosingScrollView else { return }
+        let visible = scroll.contentView.bounds
+        if !followsPlayhead, !isLiveScrolling,
+           ProcessInfo.processInfo.systemUptime - lastUserScroll >= Self.followResumeDelay,
+           PlayheadFollowPolicy.isInView(visible: visible, playheadX: x) {
+            followsPlayhead = true
+        }
+        guard let origin = PlayheadFollowPolicy.newOrigin(visible: visible, playheadX: x, previousX: lastPlayheadX,
+                                                          follows: followsPlayhead) else { return }
+        scrollTimeline(toX: origin)
+    }
+
+    /// Play or an explicit seek (keys, buttons, a click on the ruler): follow
+    /// the playhead again and bring it into view once, in either direction.
+    func followPlayhead(time: Double) {
+        guard drag == nil else { return }
+        followsPlayhead = true
+        let x = x(for: time)
+        lastPlayheadX = x
+        guard pointsPerSecond > 0, let scroll = enclosingScrollView,
+              let origin = PlayheadFollowPolicy.revealOrigin(visible: scroll.contentView.bounds, playheadX: x) else { return }
+        scrollTimeline(toX: origin)
+    }
+
+    private func scrollTimeline(toX originX: CGFloat) {
+        guard let scroll = enclosingScrollView else { return }
+        let clip = scroll.contentView
+        let x = min(max(0, originX), max(0, frame.width - clip.bounds.width))
+        // At the end of the take the view can't move further: don't keep trying.
+        let before = clip.bounds.minX
+        guard abs(x - before) > 0.5 else { return }
+        clip.scroll(to: NSPoint(x: x, y: clip.bounds.minY))
+        scroll.reflectScrolledClipView(clip)
+        // A page during a vertical live scroll is not the user's movement.
+        if let start = liveScrollOriginX { liveScrollOriginX = start + (clip.bounds.minX - before) }
+    }
+
+    #if VIDEO_EDITOR_PROBE
+    var probeFollowDescription: String {
+        let visible = enclosingScrollView?.contentView.bounds ?? .zero
+        return String(format: "scrollX=%.1f visibleWidth=%.1f width=%.1f pps=%.1f follows=%@", visible.minX,
+                      visible.width, frame.width, pointsPerSecond, followsPlayhead ? "true" : "false")
+    }
+    #endif
+}
+
+// MARK: - Playhead following
+
+/// Where the zoomed timeline scrolls to keep the playhead in view during
+/// playback (#506). Pure, so the rules are testable without a window.
+nonisolated enum PlayheadFollowPolicy {
+    /// Playback pages forward once the playhead is this close to the right edge.
+    static let edgeMargin: CGFloat = 40
+    /// A page moves the view by about this fraction of its width, the way
+    /// Final Cut pages: the playhead lands near the left edge.
+    static let pageFraction: CGFloat = 0.8
+
+    /// Scroll origin for a playback tick, or nil to stay put. Ticks scroll
+    /// only while following and only forward: when the playhead, moving
+    /// forward, is past the right margin, so they never undo a user's scroll.
+    /// A playhead already past it (the window narrowed, or it got there
+    /// during a drag) is paged to as well; at the end of the take the view
+    /// can't move, which the caller detects.
+    static func newOrigin(visible: CGRect, playheadX: CGFloat, previousX: CGFloat?, follows: Bool) -> CGFloat? {
+        guard follows, visible.width > edgeMargin else { return nil }
+        let edge = visible.maxX - edgeMargin
+        guard playheadX > edge else { return nil }
+        if let previousX, previousX > playheadX { return nil }
+        return max(visible.minX, playheadX - lead(visible.width))
+    }
+
+    /// Scroll origin for play or an explicit seek: a playhead outside the
+    /// view (or under the right margin) is revealed once, in either direction.
+    static func revealOrigin(visible: CGRect, playheadX: CGFloat) -> CGFloat? {
+        guard visible.width > edgeMargin, !isInView(visible: visible, playheadX: playheadX) else { return nil }
+        return max(0, playheadX - lead(visible.width))
+    }
+
+    /// Inside the view and clear of the right margin: following can resume
+    /// there without an immediate page.
+    static func isInView(visible: CGRect, playheadX: CGFloat) -> Bool {
+        playheadX >= visible.minX && playheadX <= visible.maxX - edgeMargin
+    }
+
+    /// Where the zoom keys and buttons zoom around: the playhead while it is
+    /// on screen, else the middle of what the user scrolled to, which an
+    /// off-screen anchor would drag somewhere neither of them is.
+    static func zoomAnchor(visible: CGRect, playheadX: CGFloat) -> CGFloat {
+        playheadX >= visible.minX && playheadX <= visible.maxX ? playheadX : visible.midX
+    }
+
+    private static func lead(_ width: CGFloat) -> CGFloat { width * (1 - pageFraction) }
 }
 
 // MARK: - Lane gutter

@@ -207,9 +207,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var historyMenu: NSMenu?
     private var historyOverlayController: HistoryOverlayController?
     private var isCapturing = false
-    private var delayCountdownWindow: NSWindow?
-    private var delayTimer: Timer?
-    private var delayEscMonitor: Any?
+    /// The pending delay countdown, screenshot or recording, and what can end
+    /// it. There is at most one, and no capture starts while it exists.
+    private let countdowns = CaptureCountdownCoordinator()
     #if !OFFLINE
     private var uploadToastController: UploadToastController?
     #endif
@@ -711,8 +711,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MP4WriterSession.parkedWritersHoldUpQuit
-                                           || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites,
+        // Quit may wait for background work in the normal event loop, where a
+        // pending countdown would still run out and start a capture or a take
+        // after the user quit.
+        countdowns.cancelForQuit()
+        return terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MP4WriterSession.parkedWritersHoldUpQuit
+                                                  || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites,
             drain: { [weak self] in
                 if let self, let engine = self.recordingEngine {
                     self.terminatingAfterRecording = true
@@ -736,6 +740,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         os_log(.fault, log: timingLog, "macshot terminating — thermalState=%d", ProcessInfo.processInfo.thermalState.rawValue)
         // Normal quit drains the recording writer and coordinated exports.
         // A force quit leaves the durable take in place.
+        // A pending countdown gives its Escape binding back before the hotkeys
+        // go (a backstop: Quit already called it off in applicationShouldTerminate).
+        countdowns.cancelForQuit()
         for (_, controller) in overlayControllerPool {
             controller.tearDown()
         }
@@ -1268,8 +1275,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var pendingQuickCaptureMode: Bool = false
     private var pendingScrollCaptureMode: Bool = false
     private var capturedWindowTitle: String?
-    /// The app that was active before the overlay appeared — re-activated on dismiss.
-    /// The app that was active before macshot showed its overlay.
+    /// The app in front when the capture started, for the `{app}` filename token.
+    private var capturedAppName: String?
+    /// The app that gets the focus back when macshot is done: the one in front
+    /// before the overlay appeared, or the last one the user switched to since
+    /// on a display without an overlay (`otherAppDidActivate`). Whatever
+    /// describes the start of a capture reads it in `startCapture`, before any
+    /// overlay is up, and never later.
     private var previousApp: NSRunningApplication?
 
     /// Titled macshot windows (editors, preferences, Sparkle, etc.) that were
@@ -1488,9 +1500,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     @objc private func recordAreaFromHotkey() {
-        // Pressing the record hotkey again stops the take.
-        if recordingEngine != nil { stopRecording(); return }
+        if recordHotkeyEndedATake() { return }
         beginRecordArea(fromMenu: false)
+    }
+
+    /// The record hotkeys toggle: pressed again they stop the take, or call
+    /// off its countdown. True when the press did one of those.
+    private func recordHotkeyEndedATake() -> Bool {
+        countdowns.recordHotkeyPressed(takeRunning: recordingEngine != nil) {
+            recordingEngine?.stopRecording()
+        }
     }
 
     private func beginRecordArea(fromMenu: Bool, asGIF: Bool = false) {
@@ -1504,7 +1523,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     @objc private func recordGIFFromHotkey() {
-        if recordingEngine != nil { stopRecording(); return }
+        if recordHotkeyEndedATake() { return }
         beginRecordArea(fromMenu: false, asGIF: true)
     }
 
@@ -1513,13 +1532,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     @objc private func recordFullScreenFromHotkey() {
+        if recordHotkeyEndedATake() { return }
         beginRecordFullScreen(fromMenu: false)
     }
 
     private func beginRecordFullScreen(fromMenu: Bool) {
         guard prepareToStartCapture() else { return }
         pendingFullScreenRecord = true
-        if UserDefaults.standard.integer(forKey: "captureDelaySeconds") > 0 {
+        // With a delay the whole-screen selection starts the take by itself,
+        // into the take's one countdown.
+        if CountdownPlan.recordScreenStartsByItself(configured: UserDefaults.standard.integer(forKey: "captureDelaySeconds")) {
             pendingFullScreenRecordAutoStart = true
         }
         startCapture(fromMenu: fromMenu)
@@ -1545,9 +1567,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// actually run. We must not clear the flags inside `startCapture`'s
     /// `!isCapturing` guard, because during a delay-capture countdown
     /// `isCapturing` is already true and the pending mode belongs to that
-    /// accepted (not-yet-consumed) capture.
+    /// accepted (not-yet-consumed) capture. A take's countdown runs after its
+    /// overlay is gone (`isCapturing` false), so it is checked on its own.
     private var canStartCapture: Bool {
-        !isCapturing && recordingEngine == nil
+        countdowns.allowsNewCapture(capturing: isCapturing, takeRunning: recordingEngine != nil)
     }
 
     /// `canStartCapture`, plus the permission gate. While access is missing,
@@ -1589,11 +1612,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         restoreLastAreaSession = pendingRestoreLastArea ? sessionID : nil
         pendingRestoreLastArea = false
         trace?.mark("capture session created id=\(sessionID)")
-        previousApp = NSWorkspace.shared.frontmostApplication
+        setCaptureTarget(NSWorkspace.shared.frontmostApplication)
         trace?.mark("frontmost application captured")
-        capturedWindowTitle = nil
-        let focusedWindowPID = previousApp?.processIdentifier
-        resolveFocusedWindowTitleAsync(for: focusedWindowPID, sessionID: sessionID)
 
         // When "remember last tool" is off, clear persisted effects/beautify
         // so new OverlayView instances start clean.
@@ -1626,7 +1646,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         updateToastVisibility()
 
-        let delay = UserDefaults.standard.integer(forKey: "captureDelaySeconds")
+        // Capture Delay waits before the freeze for screenshots only: a take
+        // counts down once, right before it starts.
+        let delay = CountdownPlan.secondsBeforeFreeze(
+            configured: UserDefaults.standard.integer(forKey: "captureDelaySeconds"),
+            startsRecording: pendingRecordMode || pendingFullScreenRecord)
         trace?.mark("capture delay read delay=\(delay)")
 
         if delay > 0 {
@@ -1638,76 +1662,61 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         performCapture(fromMenu: fromMenu)
     }
 
+    /// Capture Delay. The countdown never activates macshot, so the app being
+    /// captured keeps its hover states, open menus and active window chrome
+    /// until the screen freezes.
     private func showPreCaptureCountdown(seconds: Int) {
         // No display to show a countdown on (all asleep, or headless): the
-        // capture ends here, or `isCapturing` would refuse every later one.
-        guard let screen = NSScreen.preferred else {
-            cancelPreCaptureCountdown()
-            return
+        // coordinator calls the capture off at once, or `isCapturing` would
+        // refuse every later one.
+        let panel = NSScreen.preferred.map {
+            CountdownPanel(centeredAt: NSPoint(x: $0.frame.midX, y: $0.frame.midY), on: $0)
         }
-        let size = NSSize(width: 140, height: 140)
-        let origin = NSPoint(
-            x: screen.frame.midX - size.width / 2,
-            y: screen.frame.midY - size.height / 2
-        )
-
-        let window = NSWindow(
-            contentRect: NSRect(origin: origin, size: size),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.level = .floating
-        window.hasShadow = false
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-
-        let countdownView = CountdownView(frame: NSRect(origin: .zero, size: size))
-        countdownView.remaining = seconds
-        window.contentView = countdownView
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-        delayCountdownWindow = window
-
-        // Listen for Escape to cancel countdown — use both local and global monitors
-        // Local catches keys when macshot is active; global catches when another app has focus
-        delayEscMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 {
-                self?.cancelPreCaptureCountdown()
-                return nil
-            }
-            return event
-        }
-
-        var remaining = seconds
-        delayTimer?.invalidate()
-        delayTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] timer in
-            remaining -= 1
-            if remaining <= 0 {
-                timer.invalidate()
-                self?.delayTimer = nil
-                self?.delayCountdownWindow?.orderOut(nil)
-                self?.delayCountdownWindow = nil
-                self?.removeDelayEscMonitors()
-                self?.performCapture(fromMenu: false)
-            } else {
-                countdownView.remaining = remaining
-                countdownView.needsDisplay = true
-            }
-        }
+        countdowns.startScreenshotCountdown(
+            seconds: seconds, display: panel,
+            capture: { [weak self] in
+                guard let self else { return }
+                self.retargetDelayedCapture()
+                self.performCapture(fromMenu: false)
+            },
+            restore: { [weak self] in self?.abandonPendingCapture() })
     }
 
-    private func removeDelayEscMonitors() {
-        if let m = delayEscMonitor { NSEvent.removeMonitor(m); delayEscMonitor = nil }
+    /// The app a capture is taken of: it gets the focus back afterwards, and
+    /// the `{app}` and `{window}` filename tokens name it.
+    private func setCaptureTarget(_ app: NSRunningApplication?) {
+        previousApp = app
+        capturedAppName = FilenameFormatter.appNameForTemplate(app?.localizedName)
+        capturedWindowTitle = nil
+        resolveFocusedWindowTitleAsync(for: app?.processIdentifier, sessionID: captureSessionID)
     }
 
-    private func cancelPreCaptureCountdown() {
-        delayTimer?.invalidate()
-        delayTimer = nil
-        delayCountdownWindow?.orderOut(nil)
-        delayCountdownWindow = nil
-        removeDelayEscMonitors()
+    /// The app a delayed screenshot is taken of, and the one that gets focus
+    /// back after it: whichever app is frontmost when the screen freezes. The
+    /// countdown never activates macshot, so the user may have switched apps
+    /// while it ran. If macshot itself (`ownProcess`) is frontmost then, the
+    /// app from the start stays the target.
+    static func delayedCaptureTarget(startedWith start: NSRunningApplication?,
+                                     frontmostAtFreeze frontmost: NSRunningApplication?,
+                                     ownProcess: pid_t = ProcessInfo.processInfo.processIdentifier)
+        -> NSRunningApplication? {
+        guard let frontmost, frontmost.processIdentifier != ownProcess else { return start }
+        return frontmost
+    }
+
+    /// The screen is about to freeze for a delayed screenshot: its target is
+    /// the app the user is in now, not the one active when the countdown began.
+    private func retargetDelayedCapture() {
+        setCaptureTarget(Self.delayedCaptureTarget(startedWith: previousApp,
+                                                   frontmostAtFreeze: NSWorkspace.shared.frontmostApplication))
+    }
+
+    /// Ends a capture that was accepted but never reached its overlay (its
+    /// countdown was called off, or there was no display for it) and puts
+    /// back what `startCapture` hid. Focus goes back to the previous app only
+    /// if macshot took it meanwhile: the countdown never activates macshot,
+    /// and the user may have moved on to another app while it ran.
+    private func abandonPendingCapture() {
         pendingRecordMode = false
         pendingFullScreen = false
         pendingFullScreenRecord = false
@@ -1718,10 +1727,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         pendingQuickCaptureMode = false
         pendingScrollCaptureMode = false
         restoreLastAreaSession = nil
-        // Ends the capture like any other: startCapture took the editor
-        // windows and thumbnails off screen and made macshot active before
-        // the countdown, and nothing else brings them back.
-        dismissOverlays()
+        nextRecordingIsGIF = false
+        captureTimingTrace = nil
+        let refocus = NSApp.isActive
+        dismissOverlays(refocusPreviousApp: refocus)
+        if !refocus { previousApp = nil }
     }
 
     private func performCapture(fromMenu: Bool) {
@@ -1747,17 +1757,34 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // Pull (don't construct) overlay controllers from the persistent pool.
         // Each controller's NSPanel was created and warmed at launch / pool
         // rebuild, so WindowServer's per-window cache is already hot.
+        // Every display by default; only the pointer's display when the user
+        // asked for that in Settings. "Capture last area" keeps the display the
+        // area was on, so the restored selection still has an overlay to land in.
+        // startCapture bound that request to this capture: pendingRestoreLastArea
+        // is already cleared here, after a countdown too.
+        let restoreFrame = restoreLastAreaSession == sessionID
+            ? UserDefaults.standard.string(forKey: "lastSelectionScreenFrame").map(NSRectFromString)
+            : nil
+        let overlayScreens = OverlayDisplayScope.screens(
+            from: screens, pointer: mouseLocation, preferredFrame: restoreFrame)
+        // Displays are captured one at a time (`captureOrder`); start with one
+        // that gets an overlay. With only one display dimmed, Capture Last
+        // Area's display may not be the pointer's.
+        let firstCaptureScreen = overlayScreens.contains { $0 === mouseScreen } ? mouseScreen : overlayScreens.first
+
         var controllers: [OverlayWindowController] = []
-        for screen in screens {
+        let presetSession = OverlayView.PresetSession()
+        for screen in overlayScreens {
             let controller = measureCaptureTiming("acquire pooled overlay") {
                 pooledController(for: screen)
             }
+            controller.usePresetSession(presetSession)
             controller.overlayDelegate = self
             if let trace = captureTimingTrace {
                 controller.timingMark = { label in trace.mark(label) }
             }
             controller.capturedWindowTitle = capturedWindowTitle
-            controller.capturedAppName = FilenameFormatter.appNameForTemplate(previousApp?.localizedName)
+            controller.capturedAppName = capturedAppName
             if pendingRecordMode { controller.setAutoRecordMode() }
             if pendingOCRMode { controller.setAutoOCRMode() }
             if pendingTranslateOverlayMode { controller.setAutoTranslateOverlayMode(targetLang: pendingTranslateOverlayLang) }
@@ -1800,9 +1827,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             var permissionDenied = false
             if #available(macOS 14.0, *) {
                 // Install each display's overlay as soon as its own capture
-                // lands, cursor display first, instead of waiting for all of them.
+                // lands, `firstCaptureScreen` first, instead of waiting for all of them.
                 let batch = await ScreenCaptureManager.captureAllScreensImmediatelySCK(
-                    priorityScreen: mouseScreen,
+                    priorityScreen: firstCaptureScreen,
                     timing: { label in trace?.mark(label) },
                     onCapture: { capture in
                         guard let self = self, self.isCapturing,
@@ -1929,6 +1956,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         let capturesByScreen = Dictionary(uniqueKeysWithValues: captures.map { ($0.screen, $0.image) })
 
         for controller in controllers {
+            // A display handled earlier in this loop can end the session: its
+            // take started by itself, or "Open Settings" in a recording
+            // permission alert. Nothing more is shown for it then.
+            guard isCapturing else { return }
             if let image = capturesByScreen[controller.screen] {
                 measureCaptureTiming("set screenshot") {
                     controller.setScreenshot(image)
@@ -2069,18 +2100,29 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     ///
     /// The overlay is a non-activating panel: it is the key window while
     /// another app stays active. ⌘-Tab (or anything else) activating a third
-    /// app hands that app the keyboard, though the overlay still covers every
+    /// app hands that app the keyboard, though the overlay still covers the
     /// screen and nothing seems to change — and Esc then went to the hidden
     /// app, leaving no way to cancel the capture. The overlay takes the key
     /// back. Not at once: taken inside the notification, it was lost again as
-    /// the other app finished activating; a moment later it holds. Scroll
-    /// capture works in the app beneath and keeps its own Esc monitor, and a
-    /// recording has no overlay left, so both are left alone. A text
+    /// the other app finished activating; a moment later it holds. With the
+    /// pointer on a display that has no overlay (`OverlayDisplayScope`) the
+    /// app isn't hidden: the user is working in it, and it keeps the keyboard.
+    /// Scroll capture works in the app beneath and keeps its own Esc monitor,
+    /// and a recording has no overlay left, so both are left alone. A text
     /// annotation being typed keeps the keys (`reclaimKeyboard`).
+    ///
+    /// An app the user switches to on a display without an overlay, during a
+    /// scroll capture too, also becomes the `previousApp`, so it is still in
+    /// front when the capture ends. macOS reports no activation for an app that
+    /// is already active, so a click there into one that ⌘-Tab brought up under
+    /// the overlay goes unnoticed.
     @objc private func otherAppDidActivate(_ note: Notification) {
         guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-              app.bundleIdentifier != Bundle.main.bundleIdentifier,
-              overlaysHoldTheKeyboard else { return }
+              app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
+        previousApp = OverlayKeyboardFocus.appToRefocus(
+            after: app, current: previousApp, overlays: overlayControllers.map { $0.screen.frame },
+            displays: NSScreen.screens.map(\.frame), pointer: NSEvent.mouseLocation)
+        guard overlaysHoldTheKeyboard else { return }
         let session = captureSessionID
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             guard let self, self.captureSessionID == session, self.overlaysHoldTheKeyboard else { return }
@@ -2094,12 +2136,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     /// The overlay that should have the keyboard: of those showing their
     /// capture, the one holding a selection, else the one under the pointer.
+    /// None while the pointer is on a display without an overlay.
     private func keyboardOverlayController() -> OverlayWindowController? {
         let candidates = overlayControllers.map {
             OverlayKeyboardFocus.Candidate(isPresented: $0.isPresented, hasSelection: $0.hasSelection,
                                            screenFrame: $0.screen.frame)
         }
-        return OverlayKeyboardFocus.target(among: candidates, pointer: NSEvent.mouseLocation)
+        return OverlayKeyboardFocus.target(among: candidates, displays: NSScreen.screens.map(\.frame),
+                                           pointer: NSEvent.mouseLocation)
             .map { overlayControllers[$0] }
     }
 
@@ -2108,7 +2152,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         dismissOverlays()
     }
 
-    private func dismissOverlays(refocusPreviousApp: Bool = true) {
+    /// `restoreThumbnails: false` keeps the floating previews hidden: a take
+    /// is about to start, and anything macshot shows would be recorded.
+    private func dismissOverlays(refocusPreviousApp: Bool = true, restoreThumbnails: Bool = true) {
         captureTimingTrace?.mark("dismissOverlays entered refocus=\(refocusPreviousApp)")
         autoreleasepool {
             for controller in overlayControllers {
@@ -2119,8 +2165,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         captureTimingTrace?.mark("overlay controllers dismissed")
         isCapturing = false
         // Restore hidden thumbnails
-        measureCaptureTiming("restore thumbnails") {
-            for tc in thumbnailControllers { tc.showWindow() }
+        if restoreThumbnails {
+            measureCaptureTiming("restore thumbnails") {
+                for tc in thumbnailControllers { tc.showWindow() }
+            }
         }
         // Stays hidden when the capture continues as a recording.
         updateToastVisibility()
@@ -2190,9 +2238,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private func stashBackgroundWindows() {
         clearBackgroundRestoreObservers()
         let macshotWasFrontmost = previousApp?.bundleIdentifier == Bundle.main.bundleIdentifier
-        let additions = macshotWasFrontmost ? [] : NSApp.windows.filter {
-            $0.isVisible && $0.styleMask.contains(.titled)
-        }
+        let additions = macshotWasFrontmost ? [] : Self.windowsToStash(from: NSApp.windows)
         // Keep windows hidden by the preceding capture until this one can
         // restore them. Clearing the list here loses those windows permanently.
         backgroundWindowRestoration.begin(adding: additions)
@@ -2206,6 +2252,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                     if self.stashedBackgroundWindows.isEmpty { self.clearBackgroundRestoreObservers() }
                 }
             }
+    }
+
+    /// The titled windows on screen, without those attached to another one of
+    /// them: a child (an export's progress panel) leaves and returns with its
+    /// parent. Ordering the child out itself would detach it for good, and it
+    /// would come back behind its editor, with the export's only Cancel.
+    static func windowsToStash(from windows: [NSWindow]) -> [NSWindow] {
+        let titled = windows.filter { $0.isVisible && $0.styleMask.contains(.titled) }
+        return titled.filter { window in !titled.contains { $0 === window.parent } }
     }
 
     /// Restore only after another app regains focus, with a short fallback.
@@ -3162,65 +3217,6 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
     }
 
-    private func stitchCrossScreenCapture(primary: OverlayWindowController, others: [OverlayWindowController]) -> NSImage? {
-        let primaryOrigin = primary.screen.frame.origin
-        let primarySelRect = primary.selectionRect
-        // Global selection rect
-        let globalRect = NSRect(x: primarySelRect.origin.x + primaryOrigin.x,
-                                y: primarySelRect.origin.y + primaryOrigin.y,
-                                width: primarySelRect.width, height: primarySelRect.height)
-
-        // Determine scale from primary screen
-        let scale: CGFloat
-        if let screenshot = primary.screenshotImage,
-           let cg = screenshot.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-            scale = CGFloat(cg.width) / screenshot.size.width
-        } else {
-            scale = primary.screen.backingScaleFactor
-        }
-
-        let pixelW = Int(globalRect.width * scale)
-        let pixelH = Int(globalRect.height * scale)
-        // Use the source image's color space to avoid expensive conversion
-        let cs: CGColorSpace
-        if let screenshot = primary.screenshotImage,
-           let cg = screenshot.cgImage(forProposedRect: nil, context: nil, hints: nil),
-           let srcCS = cg.colorSpace {
-            cs = srcCS
-        } else {
-            cs = CGColorSpace(name: CGColorSpace.sRGB)!
-        }
-        guard let cgCtx = CGContext(data: nil, width: pixelW, height: pixelH,
-                                     bitsPerComponent: 8, bytesPerRow: pixelW * 4,
-                                     space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-
-        cgCtx.scaleBy(x: scale, y: scale)
-
-        // Draw each screen's contribution
-        let allControllers = [primary] + others
-        for controller in allControllers {
-            guard let screenshot = controller.screenshotImage else { continue }
-            let screenFrame = controller.screen.frame
-            // Where this screen sits relative to the global selection rect
-            let drawX = screenFrame.origin.x - globalRect.origin.x
-            let drawY = screenFrame.origin.y - globalRect.origin.y
-            let drawRect = NSRect(x: drawX, y: drawY, width: screenFrame.width, height: screenFrame.height)
-
-            cgCtx.saveGState()
-            // Clip to only the portion within our output bounds
-            cgCtx.clip(to: CGRect(x: 0, y: 0, width: globalRect.width, height: globalRect.height))
-            let nsContext = NSGraphicsContext(cgContext: cgCtx, flipped: false)
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = nsContext
-            screenshot.draw(in: drawRect, from: .zero, operation: .copy, fraction: 1.0)
-            NSGraphicsContext.restoreGraphicsState()
-            cgCtx.restoreGState()
-        }
-
-        guard let cgImage = cgCtx.makeImage() else { return nil }
-        return NSImage(cgImage: cgImage, size: globalRect.size)
-    }
-
     func overlayDidRequestPin(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?, source: PinSource?) {
         ScreenshotHistory.shared.add(
             image: image,
@@ -3282,122 +3278,90 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     }
 
     func overlayDidRequestStartRecording(_ controller: OverlayWindowController, rect: NSRect, screen: NSScreen) {
+        // A take or its countdown already owns the recording UI.
+        guard recordingEngine == nil, countdowns.pendingKind == nil else {
+            dismissOverlays()
+            return
+        }
+        controller.rememberSelection()
         recordingScreenRect = rect
         recordingScreen = screen
 
         // Capture session overrides before dismissing overlays (which destroys the overlay view)
-        let fpsOverride = controller.sessionRecordingFPS
-        let onStopOverride = controller.sessionRecordingOnStop
         let delayOverride = controller.sessionRecordingDelay
-        let hideHUD = controller.sessionHideRecordingHUD ?? UserDefaults.standard.bool(forKey: "hideRecordingHUD")
         pendingRecordingOutput = RecordingOutput(isGIF: nextRecordingIsGIF, appName: controller.resolvedAppName(),
                                                  startDate: Date(), backingScale: screen.backingScaleFactor)
         nextRecordingIsGIF = false
+        // One request for the immediate and the delayed start alike. The
+        // webcam preview is detached before the overlays go, so the take
+        // reuses the live session.
+        let take = TakeRequest(
+            rect: rect, screen: screen,
+            fpsOverride: controller.sessionRecordingFPS,
+            onStopOverride: controller.sessionRecordingOnStop,
+            existingWebcam: controller.detachWebcamPreview(),
+            hideHUD: controller.sessionHideRecordingHUD ?? UserDefaults.standard.bool(forKey: "hideRecordingHUD"))
 
-        // Detach webcam preview before dismissing overlays so we can reuse the live session
-        let existingWebcam = controller.detachWebcamPreview()
+        // Put the recorded area's marker up BEFORE the overlay comes down.
+        // Both draw the same scrim outside the selection; building the marker
+        // a run loop later left a frame with no scrim, a flash right as the
+        // take starts. It is a non-titled panel with hidesOnDeactivate off,
+        // so handing focus back below doesn't disturb it. The countdown and
+        // the take reuse it.
+        showSelectionBorder(rect: rect, screen: screen)
 
         // Use the same focus return path as normal screenshot confirm:
-        // dismissOverlays with refocus → returnFocusIfNeeded → NSApp.hide(nil).
-        // This reliably transfers focus AND mouse event routing.
-        // Then create recording UI on the next run loop — all non-activating
-        // panels, so they appear without stealing focus back.
-        dismissOverlays()  // refocusPreviousApp: true (default) — handles focus
+        // dismissOverlays with refocus → returnFocusIfNeeded, which activates
+        // the previous app. This reliably transfers focus AND mouse event
+        // routing. The recording UI is all non-activating panels, so it
+        // appears without stealing focus back. Floating previews stay hidden
+        // until the take ends: they would be recorded.
+        dismissOverlays(restoreThumbnails: false)
+        for tc in thumbnailControllers { tc.holdOffScreen() }
         previousApp = nil
 
-        let delay = delayOverride ?? UserDefaults.standard.integer(forKey: "captureDelaySeconds")
+        let delay = CountdownPlan.secondsBeforeTake(
+            sessionOverride: delayOverride,
+            configured: UserDefaults.standard.integer(forKey: "captureDelaySeconds"))
+        if delay > 0 {
+            // The take's one countdown, over the live screen with the recorded
+            // area marked. Started right away: a capture must not slip in
+            // before it exists.
+            countdowns.startTakeCountdown(
+                take, seconds: delay,
+                display: CountdownPanel(centeredAt: NSPoint(x: rect.midX, y: rect.midY), on: screen),
+                begin: { [weak self] in self?.beginRecording($0) },
+                abandon: { [weak self] in self?.abandonPendingTake($0) })
+            return
+        }
         DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
-            if delay > 0 {
-                existingWebcam?.stopPreview()
-                existingWebcam?.close()
-                self.startRecordingCountdown(seconds: delay, rect: rect, screen: screen,
-                                        fpsOverride: fpsOverride,
-                                        onStopOverride: onStopOverride)
-            } else {
-                self.beginRecording(rect: rect, screen: screen,
-                               fpsOverride: fpsOverride,
-                               onStopOverride: onStopOverride,
-                               existingWebcam: existingWebcam,
-                               hideHUD: hideHUD)
-            }
+            self?.beginRecording(take)
         }
     }
 
-    private func startRecordingCountdown(seconds: Int, rect: NSRect, screen: NSScreen,
-                                          fpsOverride: Int?,
-                                          onStopOverride: String?) {
-        let size = NSSize(width: 140, height: 140)
-        let origin = NSPoint(
-            x: rect.midX - size.width / 2,
-            y: rect.midY - size.height / 2
-        )
-
-        let window = NSWindow(
-            contentRect: NSRect(origin: origin, size: size),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.level = .floating
-        window.hasShadow = false
-        window.ignoresMouseEvents = true
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-
-        let countdownView = CountdownView(frame: NSRect(origin: .zero, size: size))
-        countdownView.remaining = seconds
-        window.contentView = countdownView
-        window.makeKeyAndOrderFront(nil)
-        delayCountdownWindow = window
-
-        // Show selection border during countdown so user sees what area will be recorded
-        let border = SelectionBorderOverlay(screen: screen)
-        border.setSelectionRect(rect)
-        border.orderFrontRegardless()
-        selectionBorderOverlay = border
-
-        // Escape to cancel
-        delayEscMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 {
-                self?.cancelRecordingCountdown()
-                return nil
-            }
-            return event
-        }
-
-        var remaining = seconds
-        delayTimer?.invalidate()
-        delayTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] timer in
-            remaining -= 1
-            if remaining <= 0 {
-                timer.invalidate()
-                self?.delayTimer = nil
-                self?.delayCountdownWindow?.orderOut(nil)
-                self?.delayCountdownWindow = nil
-                self?.removeDelayEscMonitors()
-                self?.beginRecording(rect: rect, screen: screen,
-                                     fpsOverride: fpsOverride,
-                                     onStopOverride: onStopOverride)
-            } else {
-                countdownView.remaining = remaining
-                countdownView.needsDisplay = true
-            }
-        }
+    /// Starts the take a request describes, right away or once its countdown
+    /// is over.
+    private func beginRecording(_ take: TakeRequest) {
+        beginRecording(rect: take.rect, screen: take.screen,
+                       fpsOverride: take.fpsOverride,
+                       onStopOverride: take.onStopOverride,
+                       existingWebcam: take.existingWebcam,
+                       hideHUD: take.hideHUD)
     }
 
-    private func cancelRecordingCountdown() {
-        delayTimer?.invalidate()
-        delayTimer = nil
-        delayCountdownWindow?.orderOut(nil)
-        delayCountdownWindow = nil
+    /// The take was called off before it started: take down what was put up
+    /// for it, including its webcam preview, and bring the floating previews
+    /// back.
+    private func abandonPendingTake(_ take: TakeRequest) {
+        take.existingWebcam?.stopPreview()
+        take.existingWebcam?.close()
         selectionBorderOverlay?.close()
         selectionBorderOverlay = nil
-        removeDelayEscMonitors()
+        pendingRecordingOutput = RecordingOutput()
         // No recording follows.
         recordingScreenRect = .zero
         recordingScreen = nil
+        for tc in thumbnailControllers { tc.releaseOffScreenHold() }
         updateToastVisibility()
     }
 
@@ -3406,6 +3370,24 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     static func recordingProblemMessage(_ error: Error, delivered: Bool) -> String {
         String(format: delivered ? L("Recording finished with a problem: %@") : L("Recording failed: %@"),
                error.localizedDescription)
+    }
+
+    /// Marks the recorded area: a scrim outside it (unless `dimsSurroundings`
+    /// is off) and a border on its edge. The marker already up for this
+    /// screen is moved rather than rebuilt, which would blink the scrim off
+    /// for a frame.
+    private func showSelectionBorder(rect: NSRect, screen: NSScreen, dimsSurroundings: Bool = true) {
+        let border: SelectionBorderOverlay
+        if let existing = selectionBorderOverlay, existing.frame == screen.frame {
+            border = existing
+        } else {
+            selectionBorderOverlay?.close()
+            border = SelectionBorderOverlay(screen: screen)
+            selectionBorderOverlay = border
+        }
+        border.dimsSurroundings = dimsSurroundings
+        border.setSelectionRect(rect)
+        border.orderFrontRegardless()
     }
 
     /// Recordings that open in the video editor keep the pointer, clicks and
@@ -3492,13 +3474,12 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         recordingEngine = engine
         updateToastVisibility()
 
-        // Always show selection border so user knows what area is being recorded
-        // (may already exist from countdown — recreate to be safe)
-        selectionBorderOverlay?.close()
-        let border = SelectionBorderOverlay(screen: screen)
-        border.setSelectionRect(rect)
-        border.orderFrontRegardless()
-        selectionBorderOverlay = border
+        // Always show the selection border so the user knows what area is
+        // being recorded. The one put up when the take was requested is
+        // reused, now on the snapped area. With the controls hidden, only the
+        // border stays for the take: whoever watches a shared screen should
+        // not see the rest of it darkened.
+        showSelectionBorder(rect: rect, screen: screen, dimsSurroundings: !hideHUD)
 
         if !hideHUD {
             // Show the floating timer HUD
@@ -3627,9 +3608,14 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
     // MARK: - Recording UI
 
+    /// Stops the take. Before it has started (macshot://stop-recording),
+    /// this calls off its countdown instead.
     @objc private func stopRecording() {
-        guard let engine = recordingEngine else { return }
-        engine.stopRecording()
+        if let engine = recordingEngine {
+            engine.stopRecording()
+        } else {
+            countdowns.stopRequestedBeforeTake()
+        }
     }
 
     private func updateRecordingHUD(seconds: Int) {
@@ -3881,6 +3867,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         recordingScreenRect = .zero
         recordingScreen = nil
         exitRecordingMenuBarMode()
+        // The floating previews held off screen for the take come back.
+        for tc in thumbnailControllers { tc.releaseOffScreenHold() }
         updateToastVisibility()
     }
 
@@ -4125,7 +4113,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     func overlayCrossScreenImage(_ controller: OverlayWindowController) -> NSImage? {
         let others = overlayControllers.filter { $0 !== controller && $0.remoteSelectionRect.width >= 1 && $0.remoteSelectionRect.height >= 1 }
         guard !others.isEmpty else { return nil }
-        return stitchCrossScreenCapture(primary: controller, others: others)
+        return controller.crossScreenImage(with: others)
     }
 
     func overlayDidChangeSnapMode(_ controller: OverlayWindowController) {
@@ -4137,6 +4125,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     }
 
     private func handleScrollCaptureCompleted(finalImage: NSImage?) {
+        if finalImage != nil { scrollCaptureOverlayController?.rememberSelection() }
         scrollCapturePreviewPanel?.close()
         scrollCapturePreviewPanel = nil
         scrollCaptureOverlayController?.setScrollCaptureState(isActive: false)

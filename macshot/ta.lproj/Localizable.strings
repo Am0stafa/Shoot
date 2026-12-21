@@ -242,6 +242,7 @@
 "Show snap alignment guides" = "ஒட்டு சீரமைப்பு வழிகாட்டிகளைக் காட்டு";
 "Snap selection edges to image boundaries" = "தேர்வின் விளிம்புகளைப் படத்தின் எல்லைகளுக்கு ஒட்டவை";
 "Capture mouse cursor in screenshot" = "திரைப்பிடிப்பில் சுட்டியைப் பிடி";
+"Show capture overlay only on the display under the pointer" = "சுட்டிக்குக் கீழுள்ள காட்சியில் மட்டும் பிடிப்பு மேலடுக்கைக் காட்டு";
 "Double-click selection to copy" = "நகலெடுக்க தேர்வில் இருமுறை கிளிக் செய்க";
 "Hide capture instructions" = "பிடிப்பு வழிமுறைகளை மறை";
 "Use window title in saved filename" = "சேமிக்கும் கோப்புப் பெயரில் சாளரத் தலைப்பைப் பயன்படுத்து";
@@ -954,3 +955,20 @@
 "Recording finished with a problem: %@" = "பதிவு ஒரு சிக்கலுடன் முடிந்தது: %@";
 "Recovered an unfinished recording from %@." = "%@ அன்று தொடங்கிய முடிக்கப்படாத பதிவு மீட்டெடுக்கப்பட்டது.";
 "Recovered %d unfinished recordings. The newest is from %@." = "மீட்டெடுக்கப்பட்ட முடிக்கப்படாத பதிவுகள்: %d. சமீபத்தியது %@ அன்று தொடங்கியது.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "ரத்துசெய்ய Esc ஐ அழுத்தவும்";
+"Click to cancel" = "ரத்துசெய்ய கிளிக் செய்யவும்";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "முன்னோட்டத்தின் இயக்க வேகம். ஏற்றுமதியைப் பாதிக்காது.";
+"Finding pauses…" = "இடைநிறுத்தங்களைத் தேடுகிறது…";
+"No pauses to remove" = "அகற்ற இடைநிறுத்தங்கள் இல்லை";
+"Removed %d pauses (%d s shorter)" = "%d இடைநிறுத்தங்கள் அகற்றப்பட்டன (%d வி குறைவு)";
+"Pauses restored" = "இடைநிறுத்தங்கள் மீட்டமைக்கப்பட்டன";
+"Pauses" = "இடைநிறுத்தங்கள்";
+"Remove Pauses Again" = "இடைநிறுத்தங்களை மீண்டும் அகற்று";
+"Remove Pauses & Filler Words" = "இடைநிறுத்தங்களையும் நிரப்புச் சொற்களையும் அகற்று";
+"Restore Removed Pauses" = "அகற்றிய இடைநிறுத்தங்களை மீட்டமை";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "0.7 வினாடிக்கு மேலான அமைதியையும் “உம்” போன்ற தயக்க ஒலிகளையும் வெட்டுகிறது, மூச்சுவிட சிறிது இடம் விட்டு. செயல்தவிர் அவற்றை மீட்டுத் தரும்.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "திரையில் ஏதாவது நகரும் அல்லது மாறும் தருணங்கள் வைக்கப்படும்; உரைகள், பெரிதாக்கங்கள், உறைந்த பிரேம்களும் வைக்கப்படும்.";
+"%d kept for on-screen activity or your edits" = "திரைச் செயல்பாடு அல்லது உங்கள் திருத்தங்களால் %d வைக்கப்பட்டன";

@@ -250,6 +250,7 @@
 "Show snap alignment guides" = "Illesztési segédvonalak megjelenítése";
 "Snap selection edges to image boundaries" = "Kijelölés széleinek illesztése a kép határaihoz";
 "Capture mouse cursor in screenshot" = "Egérmutató rögzítése a képernyőképen";
+"Show capture overlay only on the display under the pointer" = "A rögzítési réteg megjelenítése csak a mutató alatti kijelzőn";
 "Double-click selection to copy" = "Dupla kattintás a kijelölésre a másoláshoz";
 "Hide capture instructions" = "Rögzítési útmutató elrejtése";
 "Disable shadow outside selection" = "Árnyék letiltása a kijelölésen kívül";
@@ -952,3 +953,20 @@
 "Recording finished with a problem: %@" = "A felvétel egy problémával fejeződött be: %@";
 "Recovered an unfinished recording from %@." = "Egy befejezetlen felvétel helyreállítva (%@).";
 "Recovered %d unfinished recordings. The newest is from %@." = "Helyreállított befejezetlen felvételek: %d. A legújabb: %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "A megszakításhoz nyomd meg az Esc billentyűt";
+"Click to cancel" = "Kattints a megszakításhoz";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Az előnézet lejátszási sebessége. Az exportálást nem befolyásolja.";
+"Finding pauses…" = "Szünetek keresése…";
+"No pauses to remove" = "Nincs eltávolítható szünet";
+"Removed %d pauses (%d s shorter)" = "%d szünet eltávolítva (%d mp-cel rövidebb)";
+"Pauses restored" = "Szünetek visszaállítva";
+"Pauses" = "Szünetek";
+"Remove Pauses Again" = "Szünetek újbóli eltávolítása";
+"Remove Pauses & Filler Words" = "Szünetek és töltelékszavak eltávolítása";
+"Restore Removed Pauses" = "Eltávolított szünetek visszaállítása";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Kivágja a 0,7 mp-nél hosszabb csendeket és az olyan habozásokat, mint az „ööö”, egy kis levegőt hagyva. A visszavonás visszahozza őket.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Azok a pillanatok, amikor valami mozog vagy változik a képernyőn, megmaradnak, ahogy a szövegek, a nagyítások és a kimerevített képek is.";
+"%d kept for on-screen activity or your edits" = "%d megtartva a képernyőn történtek vagy a szerkesztéseid miatt";

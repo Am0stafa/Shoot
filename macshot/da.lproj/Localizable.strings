@@ -251,6 +251,7 @@
 "Enhance browser and Electron element snapping" = "Forbedr browser- og Electron-elementfangst";
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Opbygger m\U00E5lappens tilg\U00E6ngelighedstr\U00E6 i Element-tilstand. Deaktiv\U00E9r dette, hvis en browser- eller Electron-app bliver langsom eller har input-problemer.";
 "Capture mouse cursor in screenshot" = "Inkluder musemark\U00F8r i sk\U00E6rmbillede";
+"Show capture overlay only on the display under the pointer" = "Vis optagelsesoverlay kun på skærmen under markøren";
 "Double-click selection to copy" = "Dobbeltklik p\U00E5 markeringen for at kopiere";
 "Hide capture instructions" = "Skjul vejledning ved optagelse";
 "Use window title in saved filename" = "Brug vinduets titel i gemt filnavn";
@@ -948,3 +949,20 @@
 "Recording finished with a problem: %@" = "Optagelsen blev afsluttet med et problem: %@";
 "Recovered an unfinished recording from %@." = "En ufærdig optagelse fra %@ blev gendannet.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Ufærdige optagelser gendannet: %d. Den nyeste er fra %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Tryk på Esc for at annullere";
+"Click to cancel" = "Klik for at annullere";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Afspilningshastighed for forhåndsvisningen. Påvirker ikke eksporten.";
+"Finding pauses…" = "Finder pauser…";
+"No pauses to remove" = "Ingen pauser at fjerne";
+"Removed %d pauses (%d s shorter)" = "Fjernede %d pauser (%d s kortere)";
+"Pauses restored" = "Pauser gendannet";
+"Pauses" = "Pauser";
+"Remove Pauses Again" = "Fjern pauser igen";
+"Remove Pauses & Filler Words" = "Fjern pauser og fyldord";
+"Restore Removed Pauses" = "Gendan fjernede pauser";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Klipper stilhed over 0,7 s og tøven som “øh” væk, med lidt luft omkring. Fortryd bringer dem tilbage.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Øjeblikke, hvor noget bevæger sig eller ændrer sig på skærmen, bevares, og det samme gør tekster, zoom og stillbilleder.";
+"%d kept for on-screen activity or your edits" = "%d bevaret på grund af aktivitet på skærmen eller dine redigeringer";

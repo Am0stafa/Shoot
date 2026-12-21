@@ -17,6 +17,62 @@ How the fork is built, installed and kept in sync is in
 Add a dated line here when a change lands on `production-ready`. Fork notes
 never go in `CHANGELOG.md`, which follows upstream.
 
+## 2026-12-22
+
+- The three branches the first round left out are finished and merged. They
+  cover screenshot output, starting a recording, and the Studio timeline.
+- Screenshots keep the text you are still typing: Copy, Save, Pin, Upload,
+  OCR and Done include it, and closing the editor asks about it. Editing a
+  label again can't lose it any more, and one undo brings back its old
+  wording (partly ported from lifedever/macshot).
+- Screenshots keep every pixel: Copy, Save, Open in Editor, crops, flips,
+  effects, `.macshot` projects and selections across displays no longer
+  resample the capture, also when an image is neither 1x nor 2x. Plain
+  captures of most of a screen are ready faster (ported from
+  dr-baker/macshot).
+- Recording setup shows the live screen instead of a frozen picture, and
+  what surrounds the area stays dimmed until the take ends (ported in part
+  from lifedever/macshot). With "Hide recording controls" on, only the border
+  stays once the take starts.
+- A capture delay counts down once and leaves your app in front, so its menus
+  and hover states stay open. Esc calls it off from any app, and so does the
+  record shortcut for a recording. The countdown follows the toolbar's Dark
+  or Light look.
+- Previews of earlier screenshots no longer end up in a recording.
+  Double-clicking or pressing Command-C during recording setup no longer
+  takes a screenshot instead. The microphone and camera alerts show above
+  the overlay, and opening System Settings from one ends the setup.
+- Studio plays its preview at 1x, 1.5x or 2x (ported from Matthew Feroz's
+  upstream PR #545), and dragging on the timeline no longer makes the
+  preview flash.
+- Studio can remove pauses and filler words, using speech recognition on
+  this Mac (ported from mrimpossible1/macshot-fork). It keeps what moves or
+  changes on screen and your own texts, zooms and freeze frames, and one
+  undo or Restore Removed Pauses brings everything back.
+- Studio's zoomed timeline stays where you scroll it. Esc never cancels an
+  export; its progress panel stays above the editor, also after a capture.
+- With "Show capture overlay only on the display under the pointer", an app
+  you switch to on another display during a capture is still in front when
+  the capture ends. macshot used to bring back the app that was in front when
+  the capture started.
+
+## 2026-12-21
+
+- Merged upstream's changes through 4.5.0-beta.4.
+- With upstream's new "Show capture overlay only on the display under the
+  pointer", an app you click on another display keeps the keyboard during a
+  capture. The overlay used to take it back, so typing there could select
+  the whole dimmed display, pick tools or even upload the capture.
+- With upstream's new "Show capture overlay only on the display under the
+  pointer", Capture Last Area dims the display its area is on, as it does
+  upstream, and that display is captured first. The fork's capture flow
+  hid the request from upstream's check, so only the pointer's display
+  dimmed, and an area on another display wasn't restored.
+- `scripts/build-local.sh` builds in a terminal with a UTF-8 locale, where it
+  used to stop before building anything and still exit 0. A run that stops
+  early now fails, `scripts/test-build-local.sh` included, and fork CI's
+  build job, which passed without building, now needs both apps.
+
 ## 2026-12-05
 
 - Recording: with Show Keystrokes set to Shortcuts Only, typed text is no

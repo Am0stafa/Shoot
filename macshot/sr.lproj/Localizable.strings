@@ -260,6 +260,7 @@
 "Enhance browser and Electron element snapping" = "Побољшај лепљење елемената у прегледачу и Electron-у";
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Гради стабло доступности циљне апликације у режиму елемената. Онемогућите ако прегледач или Electron апликација постане спора или има проблема са уносом.";
 "Capture mouse cursor in screenshot" = "Сними курсор миша на снимку екрана";
+"Show capture overlay only on the display under the pointer" = "Прикажи слој за снимање само на екрану испод показивача";
 "Double-click selection to copy" = "Копирај двокликом на селекцију";
 "Hide capture instructions" = "Сакриј упутства при снимању";
 "Use window title in saved filename" = "Користи наслов прозора у имену датотеке";
@@ -954,3 +955,20 @@
 "Recording finished with a problem: %@" = "Снимање је завршено са проблемом: %@";
 "Recovered an unfinished recording from %@." = "Враћен је недовршени снимак од %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Враћени недовршени снимци: %d. Најновији је од %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Притисните Esc за отказивање";
+"Click to cancel" = "Кликните за отказивање";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Брзина репродукције прегледа. Не утиче на извоз.";
+"Finding pauses…" = "Тражење пауза…";
+"No pauses to remove" = "Нема пауза за уклањање";
+"Removed %d pauses (%d s shorter)" = "Уклоњено пауза: %d (краће за %d с)";
+"Pauses restored" = "Паузе враћене";
+"Pauses" = "Паузе";
+"Remove Pauses Again" = "Поново уклони паузе";
+"Remove Pauses & Filler Words" = "Уклони паузе и поштапалице";
+"Restore Removed Pauses" = "Врати уклоњене паузе";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Изрезује тишину дужу од 0,7 с и оклевања попут „ммм“, остављајући мало простора за дах. Опозови их враћа.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Тренуци у којима се нешто на екрану помера или мења се задржавају, као и текстови, увеличања и замрзнути кадрови.";
+"%d kept for on-screen activity or your edits" = "Задржано због активности на екрану или ваших измена: %d";

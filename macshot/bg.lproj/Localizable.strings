@@ -260,6 +260,7 @@
 "Enhance browser and Electron element snapping" = "Подобряване на прилепването на елементи в браузър и Electron";
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Изгражда дървото на достъпност на целевото приложение в режим на елементи. Деактивирайте, ако браузър или Electron приложение се забави или има проблеми с въвеждането.";
 "Capture mouse cursor in screenshot" = "Заснемане на курсора в екранната снимка";
+"Show capture overlay only on the display under the pointer" = "Показване на слоя за заснемане само на дисплея под показалеца";
 "Double-click selection to copy" = "Копиране с двойно щракване върху селекцията";
 "Hide capture instructions" = "Скриване на указанията при заснемане";
 "Use window title in saved filename" = "Използване на заглавието на прозореца в името на файла";
@@ -952,3 +953,20 @@
 "Recording finished with a problem: %@" = "Записването завърши с проблем: %@";
 "Recovered an unfinished recording from %@." = "Възстановен е незавършен запис от %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Възстановени незавършени записи: %d. Най-новият е от %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Натиснете Esc за отказ";
+"Click to cancel" = "Щракнете за отказ";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Скорост на възпроизвеждане на прегледа. Експортирането не се засяга.";
+"Finding pauses…" = "Търсене на паузи…";
+"No pauses to remove" = "Няма паузи за премахване";
+"Removed %d pauses (%d s shorter)" = "Премахнати паузи: %d (с %d с по-кратко)";
+"Pauses restored" = "Паузите са възстановени";
+"Pauses" = "Паузи";
+"Remove Pauses Again" = "Премахване на паузите отново";
+"Remove Pauses & Filler Words" = "Премахване на паузи и думи паразити";
+"Restore Removed Pauses" = "Възстановяване на премахнатите паузи";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Изрязва паузи, по-дълги от 0,7 с, и колебания като „ъъъ“, като оставя малко място за дишане. „Отмяна“ ги връща.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Моментите, в които нещо се движи или променя на екрана, се запазват, както и текстовете, мащабиранията и замразените кадри.";
+"%d kept for on-screen activity or your edits" = "Запазени заради действия на екрана или ваши редакции: %d";

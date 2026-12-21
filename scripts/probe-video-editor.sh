@@ -48,10 +48,12 @@ sources=(
   macshot/Capture/GIFExporter.swift
   macshot/Capture/KeystrokeTimeline.swift
   macshot/Capture/MediaExportPump.swift
+  macshot/Capture/PauseTrimmer.swift
   macshot/Capture/PreparedVideoSource.swift
   macshot/Capture/RecordingSessionStore.swift
   macshot/Capture/SafeNumerics.swift
   macshot/Capture/SampleBufferTiming.swift
+  macshot/Capture/ScreenChangeDetector.swift
   macshot/Capture/VideoCameraRecorder.swift
   macshot/Capture/VideoCaptionTranscriber.swift
   macshot/Capture/VideoCompositionBuilder.swift

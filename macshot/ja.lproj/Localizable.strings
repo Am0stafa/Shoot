@@ -237,6 +237,7 @@
 "Enhance browser and Electron element snapping" = "ブラウザと Electron の要素スナップを強化";
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "要素モードで対象アプリのアクセシビリティツリーを構築します。ブラウザまたは Electron アプリが動作中に遅くなる場合や入力に問題がある場合は無効にしてください。";
 "Capture mouse cursor in screenshot" = "スクリーンショットにマウスカーソルを含める";
+"Show capture overlay only on the display under the pointer" = "キャプチャオーバーレイをポインタのあるディスプレイにのみ表示";
 "Double-click selection to copy" = "選択範囲をダブルクリックでコピー";
 "Hide capture instructions" = "撮影時の操作説明を非表示";
 "Use window title in saved filename" = "保存ファイル名にウインドウタイトルを使用";
@@ -950,3 +951,20 @@
 "Recording finished with a problem: %@" = "録画は完了しましたが、問題がありました: %@";
 "Recovered an unfinished recording from %@." = "%@ の未完了の録画を復元しました。";
 "Recovered %d unfinished recordings. The newest is from %@." = "未完了の録画を復元しました: %d 件。最新は %@ のものです。";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Esc キーでキャンセル";
+"Click to cancel" = "クリックでキャンセル";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "プレビューの再生速度です。書き出しには影響しません。";
+"Finding pauses…" = "無音区間を検出中…";
+"No pauses to remove" = "削除する無音区間はありません";
+"Removed %d pauses (%d s shorter)" = "%d 件の無音区間を削除しました（%d 秒短縮）";
+"Pauses restored" = "無音区間を元に戻しました";
+"Pauses" = "無音区間";
+"Remove Pauses Again" = "無音区間をもう一度削除";
+"Remove Pauses & Filler Words" = "無音区間とフィラーを削除";
+"Restore Removed Pauses" = "削除した無音区間を元に戻す";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "0.7 秒を超える無音と「えー」などの言いよどみをカットし、息継ぎの余白を少し残します。取り消すと元に戻ります。";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "画面上で何かが動いたり変わったりする部分は残ります。テキスト、ズーム、フリーズフレームも残ります。";
+"%d kept for on-screen activity or your edits" = "画面上の動きや編集内容があるため %d 件を残しました";

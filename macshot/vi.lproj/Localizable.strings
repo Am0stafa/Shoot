@@ -254,6 +254,7 @@
 "Enhance browser and Electron element snapping" = "Nâng cao bắt dính phần tử trình duyệt và Electron";
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Xây dựng cây khả năng truy cập của ứng dụng đích trong Chế độ phần tử. Tắt tính năng này nếu trình duyệt hoặc ứng dụng Electron trở nên chậm hoặc gặp sự cố nhập liệu.";
 "Capture mouse cursor in screenshot" = "Chụp con trỏ chuột trong ảnh";
+"Show capture overlay only on the display under the pointer" = "Chỉ hiển thị lớp chụp trên màn hình có con trỏ";
 "Double-click selection to copy" = "Nhấp đúp vào vùng chọn để sao chép";
 "Hide capture instructions" = "Ẩn hướng dẫn chụp màn hình";
 "Disable shadow outside selection" = "Tắt bóng tối bên ngoài vùng chọn";
@@ -950,3 +951,20 @@
 "Recording finished with a problem: %@" = "Quay màn hình đã hoàn tất nhưng có sự cố: %@";
 "Recovered an unfinished recording from %@." = "Đã khôi phục một bản ghi chưa hoàn tất từ %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Đã khôi phục bản ghi chưa hoàn tất: %d. Bản mới nhất từ %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Nhấn Esc để hủy";
+"Click to cancel" = "Nhấp để hủy";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Tốc độ phát bản xem trước. Không ảnh hưởng đến việc xuất.";
+"Finding pauses…" = "Đang tìm khoảng lặng…";
+"No pauses to remove" = "Không có khoảng lặng nào để xóa";
+"Removed %d pauses (%d s shorter)" = "Đã xóa %d khoảng lặng (ngắn hơn %d giây)";
+"Pauses restored" = "Đã khôi phục khoảng lặng";
+"Pauses" = "Khoảng lặng";
+"Remove Pauses Again" = "Xóa khoảng lặng lần nữa";
+"Remove Pauses & Filler Words" = "Xóa khoảng lặng và từ đệm";
+"Restore Removed Pauses" = "Khôi phục khoảng lặng đã xóa";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Cắt các khoảng lặng dài hơn 0,7 giây và những tiếng ngập ngừng như “ờ”, chừa lại một chút khoảng thở. Hoàn tác sẽ khôi phục chúng.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Những khoảnh khắc có thứ gì đó chuyển động hoặc thay đổi trên màn hình sẽ được giữ lại, cùng với văn bản, thu phóng và khung hình dừng.";
+"%d kept for on-screen activity or your edits" = "Giữ lại %d khoảng do có hoạt động trên màn hình hoặc chỉnh sửa của bạn";

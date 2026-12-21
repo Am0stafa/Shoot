@@ -243,6 +243,7 @@
 "Enhance browser and Electron element snapping" = "Mejorar el ajuste de elementos de navegador y Electron";
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Construye el árbol de accesibilidad de la app objetivo en modo Elemento. Desactívalo si un navegador o app de Electron se vuelve lento o tiene problemas de entrada.";
 "Capture mouse cursor in screenshot" = "Capturar cursor del mouse en la captura";
+"Show capture overlay only on the display under the pointer" = "Mostrar la capa de captura solo en la pantalla bajo el puntero";
 "Double-click selection to copy" = "Doble clic en la selección para copiar";
 "Hide capture instructions" = "Ocultar instrucciones de captura";
 "Disable shadow outside selection" = "Desactivar la sombra fuera de la selección";
@@ -952,3 +953,20 @@
 "Recording finished with a problem: %@" = "Grabación finalizada con un problema: %@";
 "Recovered an unfinished recording from %@." = "Se ha recuperado una grabación sin terminar del %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Grabaciones sin terminar recuperadas: %d. La más reciente es del %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Presiona Esc para cancelar";
+"Click to cancel" = "Haz clic para cancelar";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Velocidad de reproducción de la vista previa. No afecta a las exportaciones.";
+"Finding pauses…" = "Buscando pausas…";
+"No pauses to remove" = "No hay pausas que eliminar";
+"Removed %d pauses (%d s shorter)" = "%d pausas eliminadas (%d s más corto)";
+"Pauses restored" = "Pausas restauradas";
+"Pauses" = "Pausas";
+"Remove Pauses Again" = "Volver a eliminar pausas";
+"Remove Pauses & Filler Words" = "Eliminar pausas y muletillas";
+"Restore Removed Pauses" = "Restaurar pausas eliminadas";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Recorta silencios de más de 0,7 s y titubeos como «eh», dejando un pequeño margen para respirar. Deshacer los recupera.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Se conservan los momentos en que algo se mueve o cambia en la pantalla, y también los textos, los zooms y las imágenes congeladas.";
+"%d kept for on-screen activity or your edits" = "%d conservadas por actividad en pantalla o por tus ediciones";

@@ -225,6 +225,7 @@
 "Enhance browser and Electron element snapping" = "Enhance browser and Electron element snapping";
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues.";
 "Capture mouse cursor in screenshot" = "Capture mouse cursor in screenshot";
+"Show capture overlay only on the display under the pointer" = "Show capture overlay only on the display under the pointer";
 "Double-click selection to copy" = "Double-click selection to copy";
 "Hide capture instructions" = "Hide capture instructions";
 "Disable shadow outside selection" = "Disable shadow outside selection";
@@ -951,3 +952,20 @@
 "Recording finished with a problem: %@" = "Recording finished with a problem: %@";
 "Recovered an unfinished recording from %@." = "Recovered an unfinished recording from %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Recovered %d unfinished recordings. The newest is from %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Press Esc to cancel";
+"Click to cancel" = "Click to cancel";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Preview playback speed. Exports are not affected.";
+"Finding pauses…" = "Finding pauses…";
+"No pauses to remove" = "No pauses to remove";
+"Removed %d pauses (%d s shorter)" = "Removed %d pauses (%d s shorter)";
+"Pauses restored" = "Pauses restored";
+"Pauses" = "Pauses";
+"Remove Pauses Again" = "Remove Pauses Again";
+"Remove Pauses & Filler Words" = "Remove Pauses & Filler Words";
+"Restore Removed Pauses" = "Restore Removed Pauses";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames.";
+"%d kept for on-screen activity or your edits" = "%d kept for on-screen activity or your edits";

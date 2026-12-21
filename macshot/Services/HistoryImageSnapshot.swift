@@ -25,10 +25,13 @@ struct HistoryImageSnapshot: Sendable {
         nonisolated let pixels: CGImage
         let pointSize: CGSize
 
+        /// Every copy, save, upload, project and history write goes through
+        /// here, so it reads the image's own bitmap: AppKit's screen-matched
+        /// copy of an image that isn't 1x or 2x (a 300 dpi file) is smaller.
         @MainActor init(_ image: NSImage) throws {
             let size = image.size
             guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
-                  let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                  let source = image.backingCGImage else {
                 throw CocoaError(.fileWriteUnknown)
             }
             pixels = try Self.render(source, width: source.width, height: source.height)

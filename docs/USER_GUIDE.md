@@ -59,6 +59,7 @@ an editor window is open, minimized ones included.
 | Microphone | narration in recordings | first recording with the microphone on |
 | Camera | the webcam bubble | first recording with the camera on |
 | Input Monitoring | click highlights and keystroke overlays while recording | first recording that uses them |
+| Speech Recognition | captions and removing pauses in Studio, on this Mac only | the first time you use either |
 
 If a capture would only show a gray screen or your wallpaper, macshot
 stops and opens a window that explains how to turn Screen Recording back on:
@@ -101,8 +102,11 @@ something else, pick a different one.
    for your default action. **Esc** cancels, even after you have switched apps
    with ⌘Tab in the middle of a capture.
 
-A capture delay (3, 5, 10 or 30 seconds) is in the menu bar menu. With
-several displays, the one under the pointer is captured first and each
+A capture delay (3, 5, 10 or 30 seconds) is in the menu bar menu. Your app
+stays in front while it counts down, so you can open a menu or hover over
+something for the screenshot. **Esc** calls it off from any app.
+
+With several displays, the one under the pointer is captured first and each
 display's overlay appears as soon as it is ready.
 
 To dim only the display under the pointer, turn on **Show capture overlay
@@ -146,6 +150,8 @@ Shortcuts. Useful habits:
 - **Copy** puts image data on the clipboard (PNG and TIFF, plus your chosen
   format if you turn that on). Retina captures are tagged 144 DPI, so they
   paste into Keynote, Pages, Word and Mail at their on-screen size.
+- Text you are still typing is part of whatever you copy, save, pin or
+  upload; there is no need to click away first.
 - **Save** writes PNG, JPEG, HEIC, WebP or AVIF to your save folder. The
   file name template accepts tokens such as `{date}` and `{window}`, and a
   `/` creates subfolders inside the save folder.
@@ -180,15 +186,19 @@ ordinary images or videos.
 
 ## Recording the screen
 
-1. Press ⌃⇧⌘R (or use the menu bar), then select an area or a window.
+1. Press ⌃⇧⌘R (or use the menu bar), then select an area or a window. The
+   screen stays live meanwhile, so you can frame a video while it plays.
 2. In the recording popover choose the frame rate, system audio, microphone,
    camera, click highlights and Show Keystrokes, and what happens after
    recording.
-3. Start. A border shows the recorded area; the border, the control HUD and
-   the click and keystroke overlays are kept out of the video when Studio
-   redraws them (see below).
-4. Pause and resume from the controls; stop from the controls or the menu bar
-   icon.
+3. Start. A border shows the recorded area and the rest of the screen is
+   dimmed. Neither is in the video, nor are the control HUD and, when Studio
+   redraws them (see below), the click and keystroke overlays. With **Hide
+   recording controls** on, only the border stays.
+4. With a capture delay set, the take counts down first. **Esc** from any
+   app, a click on the countdown or ⌃⇧⌘R again calls it off.
+5. Pause and resume from the controls; stop from the controls, the menu bar
+   icon or with ⌃⇧⌘R.
 
 What this fork guarantees while recording:
 
@@ -202,6 +212,8 @@ What this fork guarantees while recording:
   key combinations and special keys are. Choose **All Keystrokes** before
   recording if you want typing shown.
 - Microphone narration has no clicks or buzzing.
+- Preview cards from earlier screenshots stay hidden until the take ends, so
+  they are never in the video.
 - Every take is kept in its own folder (menu bar › **Show Recordings in
   Finder**). A take that ends with a problem but still plays is kept and
   opened as usual. If macshot or the Mac crashes during a take, the next launch
@@ -217,6 +229,9 @@ them baked into the pixels.
 In Studio you can:
 
 - trim, cut, speed up or freeze parts of the timeline;
+- remove pauses and filler words in one click (below);
+- play the preview at 1×, 1.5× or 2× to review a long take. Exports keep
+  their own speed;
 - add zooms by hand or let auto zoom follow your clicks;
 - smooth the pointer, change its size and click ripple. The smoothed pointer
   still lands exactly on each clicked control;
@@ -225,6 +240,19 @@ In Studio you can:
   on-device from your narration;
 - export from the **Export** panel: MP4 at High, Medium or Low quality
   (Medium and Low show a size estimate), or GIF.
+
+**Captions › Remove Pauses & Filler Words** cuts silences longer than 0.7 s
+and hesitations such as "um", using speech recognition on this Mac:
+
+- It keeps every moment where something moves or changes on screen, and your
+  texts, zooms and freeze frames stay whole.
+- "Silence" means no speech. A sound the app plays over a still screen can be
+  cut, so listen to the result.
+- The cuts are marked **Auto** on the timeline. One undo or **Restore Removed
+  Pauses** brings everything back.
+
+When the timeline is zoomed in, it follows the playhead until you scroll it
+sideways. Play, or a click on the ruler, makes it follow again.
 
 Export notes:
 
@@ -239,6 +267,8 @@ Export notes:
 - You can close Studio during an export. The result still arrives: "Saved
   to …" with **Show in Finder**, the clipboard for Copy, or the link for
   Upload. Failures show an error.
+- **Esc** in Studio never cancels an export. Use **Cancel** in the progress
+  panel, which stays in front of the editor.
 - Edits are saved automatically next to the recording.
 
 ## Recording a product demo, step by step
@@ -254,9 +284,10 @@ Export notes:
 4. **Record.** ⌃⇧⌘R, click the window to snap to it, start. Move the pointer
    deliberately and pause before each click. Use pause rather than stopping
    between sections.
-5. **Edit in Studio.** Cut the dead time, let auto zoom follow the clicks and
-   adjust the zooms that matter, add a background and padding, and generate
-   captions if the video will play muted.
+5. **Edit in Studio.** Cut the dead time (**Remove Pauses & Filler Words**
+   does most of it), let auto zoom follow the clicks and adjust the zooms that
+   matter, add a background and padding, and generate captions if the video
+   will play muted.
 6. **Export.** MP4 at 1920 for Slack, docs and presentations; GIF (1280 or
    smaller) for READMEs and pull requests. **Copy** pastes the file into
    Slack or Mail directly.

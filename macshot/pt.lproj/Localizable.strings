@@ -953,3 +953,20 @@
 "Recording finished with a problem: %@" = "A gravação terminou com um problema: %@";
 "Recovered an unfinished recording from %@." = "Foi recuperada uma gravação inacabada de %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Gravações inacabadas recuperadas: %d. A mais recente é de %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Prima Esc para cancelar";
+"Click to cancel" = "Clique para cancelar";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Velocidade de reprodução da pré-visualização. Não afeta as exportações.";
+"Finding pauses…" = "A procurar pausas…";
+"No pauses to remove" = "Nenhuma pausa para remover";
+"Removed %d pauses (%d s shorter)" = "%d pausas removidas (%d s mais curto)";
+"Pauses restored" = "Pausas restauradas";
+"Pauses" = "Pausas";
+"Remove Pauses Again" = "Remover Pausas Novamente";
+"Remove Pauses & Filler Words" = "Remover Pausas e Palavras de Enchimento";
+"Restore Removed Pauses" = "Restaurar Pausas Removidas";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Corta silêncios com mais de 0,7 s e hesitações como «hã», deixando um pouco de respiração. Desfazer repõe-nos.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Os momentos em que algo se move ou muda no ecrã são mantidos, tal como os textos, os zooms e as imagens congeladas.";
+"%d kept for on-screen activity or your edits" = "%d mantidas por atividade no ecrã ou pelas suas edições";

@@ -951,3 +951,20 @@
 "Recording finished with a problem: %@" = "การอัดเสร็จสิ้นแต่มีปัญหา: %@";
 "Recovered an unfinished recording from %@." = "กู้คืนการอัดที่ยังไม่เสร็จจาก %@ แล้ว";
 "Recovered %d unfinished recordings. The newest is from %@." = "กู้คืนการอัดที่ยังไม่เสร็จแล้ว: %d รายการ ล่าสุดจาก %@";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "กด Esc เพื่อยกเลิก";
+"Click to cancel" = "คลิกเพื่อยกเลิก";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "ความเร็วในการเล่นภาพตัวอย่าง ไม่มีผลต่อการส่งออก";
+"Finding pauses…" = "กำลังค้นหาช่วงเงียบ…";
+"No pauses to remove" = "ไม่มีช่วงเงียบให้ลบ";
+"Removed %d pauses (%d s shorter)" = "ลบช่วงเงียบ %d ช่วงแล้ว (สั้นลง %d วินาที)";
+"Pauses restored" = "คืนช่วงเงียบแล้ว";
+"Pauses" = "ช่วงเงียบ";
+"Remove Pauses Again" = "ลบช่วงเงียบอีกครั้ง";
+"Remove Pauses & Filler Words" = "ลบช่วงเงียบและคำเติม";
+"Restore Removed Pauses" = "คืนช่วงเงียบที่ลบไป";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "ตัดช่วงเงียบที่นานกว่า 0.7 วินาทีและเสียงลังเลอย่าง “เอ่อ” โดยเว้นช่วงหายใจไว้เล็กน้อย เลิกทำจะนำกลับมา";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "ช่วงที่มีบางอย่างขยับหรือเปลี่ยนบนหน้าจอจะถูกเก็บไว้ รวมถึงข้อความ การซูม และเฟรมค้าง";
+"%d kept for on-screen activity or your edits" = "เก็บไว้ %d ช่วงเพราะมีความเคลื่อนไหวบนหน้าจอหรือการแก้ไขของคุณ";

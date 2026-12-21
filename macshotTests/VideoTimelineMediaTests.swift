@@ -326,4 +326,114 @@ final class VideoTimelineMediaTests: XCTestCase {
         XCTAssertEqual(output.duration.seconds, 28_800, accuracy: 0.001)
         XCTAssertEqual(try XCTUnwrap(frames.last).0, 28_800 - 1.0 / 30, accuracy: 0.001)
     }
+
+    // MARK: Preview item swaps
+
+    /// Lets everything already queued on the main queue (scheduled rebuilds)
+    /// run before the test continues.
+    private func drainMainQueue() async {
+        await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+    }
+
+    func testDraggingVisualItemsIsNotATimingChange() {
+        for selection: VideoSelection in [.zoom(UUID()), .censor(UUID()), .text(UUID()), .caption(UUID())] {
+            XCTAssertFalse(VideoTimelineView.dragChange(for: selection).contains(.timing), "\(selection)")
+            XCTAssertTrue(VideoTimelineView.dragChange(for: selection).contains(.render), "\(selection)")
+        }
+        for selection: VideoSelection in [.cut(UUID()), .speed(UUID()), .freeze(UUID())] {
+            XCTAssertTrue(VideoTimelineView.dragChange(for: selection).contains(.timing), "\(selection)")
+        }
+    }
+
+    /// A new AVPlayerItem (and compositor) per drag event made the stage
+    /// stutter and blank: only a change to the timeline's structure swaps the
+    /// item, and a gesture's swaps are spaced out with the final one at its end.
+    func testPreviewSwapsItsPlayerItemOnlyForStructuralChanges() async throws {
+        let url = try await RecordingMediaFixture.mixedMovie(in: directory)
+        let snapshot = try VideoSourceSnapshot.prepare(url: url, deleteOnClose: false,
+            workspaceRoot: directory.appendingPathComponent("working"),
+            cleanupQueue: DispatchQueue(label: "macshot.tests.preview-swaps"))
+        let prepared = try await PreparedVideoSource.load(snapshot)
+        let document = VideoEditorDocument(prepared: prepared, asset: try XCTUnwrap(prepared.asset),
+                                           externalProjectsRoot: directory.appendingPathComponent("projects"))
+        let playback = VideoEditorPlayback(document: document)
+        XCTAssertEqual(playback.itemGeneration, 1)
+        let firstItem = try XCTUnwrap(playback.player.currentItem)
+
+        // Visual edits, a zoom drag and a trim keep the item; only its
+        // composition is replaced.
+        let zoom = VideoZoomSegment(startTime: 0.2, endTime: 1.2)
+        let composition = firstItem.videoComposition
+        document.edit([.segments, .render]) { $0.zooms.append(zoom) }
+        await drainMainQueue()
+        XCTAssertFalse(firstItem.videoComposition === composition, "the zoom must reach the preview")
+        document.beginGesture()
+        for step in 1...5 {
+            document.edit(VideoTimelineView.dragChange(for: .zoom(zoom.id))) { project in
+                project.zooms[0].startTime = 0.2 + Double(step) * 0.05
+                project.zooms[0].endTime = 1.2 + Double(step) * 0.05
+            }
+            await drainMainQueue()
+        }
+        document.endGesture()
+        document.edit([.timing, .render]) { $0.trimStart = 0.25 }
+        await drainMainQueue()
+        document.edit([.timing, .render]) { $0.trimEnd = 1.9 }
+        await drainMainQueue()
+        XCTAssertEqual(playback.itemGeneration, 1)
+        XCTAssertTrue(playback.player.currentItem === firstItem)
+
+        // A cut changes the structure: exactly one swap, to the edited timeline.
+        let cut = VideoCutSegment(startTime: 0.5, endTime: 0.8)
+        document.edit([.segments, .render, .timing]) { $0.cuts.append(cut) }
+        await drainMainQueue()
+        XCTAssertEqual(playback.itemGeneration, 2)
+        let cutItem = try XCTUnwrap(playback.player.currentItem)
+        let cutDuration = try await cutItem.asset.load(.duration).seconds
+        XCTAssertEqual(cutDuration, 2 - 0.3, accuracy: 0.02)
+
+        // With the cut in place, moving the zoom still keeps the item.
+        document.edit(VideoTimelineView.dragChange(for: .zoom(zoom.id))) { $0.zooms[0].endTime = 1.6 }
+        await drainMainQueue()
+        XCTAssertEqual(playback.itemGeneration, 2)
+
+        // Dragging the cut: within the swap interval nothing is swapped mid-
+        // gesture, and the gesture's end swaps once to its final position.
+        playback.gestureSwapInterval = 60
+        document.beginGesture()
+        for step in 1...6 {
+            document.edit(VideoTimelineView.dragChange(for: .cut(cut.id))) { project in
+                project.cuts[0].endTime = 0.8 + Double(step) * 0.05
+            }
+            await drainMainQueue()
+        }
+        XCTAssertEqual(playback.itemGeneration, 2, "no swap per drag event")
+        XCTAssertTrue(playback.player.currentItem === cutItem)
+        document.endGesture()
+        await drainMainQueue()
+        XCTAssertEqual(playback.itemGeneration, 3)
+        let draggedItem = try XCTUnwrap(playback.player.currentItem)
+
+        // A long drag still updates the preview every interval while it lasts.
+        // Nothing slow runs between that swap and this edit, so the interval
+        // has not passed yet and the swap is held back.
+        playback.gestureSwapInterval = 1
+        document.beginGesture()
+        document.edit(VideoTimelineView.dragChange(for: .cut(cut.id))) { $0.cuts[0].endTime = 1.0 }
+        await drainMainQueue()
+        XCTAssertEqual(playback.itemGeneration, 3, "held back: the last swap was just now")
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        XCTAssertEqual(playback.itemGeneration, 4, "the held-back swap lands while the drag continues")
+        document.endGesture()
+        await drainMainQueue()
+        XCTAssertEqual(playback.itemGeneration, 4, "nothing left to swap at the end")
+        let draggedDuration = try await draggedItem.asset.load(.duration).seconds
+        XCTAssertEqual(draggedDuration, 2 - 0.6, accuracy: 0.02, "the gesture's end swapped to its final cut")
+
+        // Removing the last cut returns to the plain source: one swap.
+        document.edit([.segments, .render, .timing]) { $0.cuts.removeAll() }
+        await drainMainQueue()
+        XCTAssertEqual(playback.itemGeneration, 5)
+        playback.tearDown()
+    }
 }

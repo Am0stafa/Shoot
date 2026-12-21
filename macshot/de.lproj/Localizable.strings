@@ -953,3 +953,20 @@
 "Recording finished with a problem: %@" = "Aufzeichnung mit einem Problem beendet: %@";
 "Recovered an unfinished recording from %@." = "Eine unvollständige Aufnahme vom %@ wurde wiederhergestellt.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Unvollständige Aufnahmen wiederhergestellt: %d. Die neueste ist vom %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Zum Abbrechen Esc drücken";
+"Click to cancel" = "Zum Abbrechen klicken";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Wiedergabegeschwindigkeit der Vorschau. Exporte bleiben unverändert.";
+"Finding pauses…" = "Pausen werden gesucht…";
+"No pauses to remove" = "Keine Pausen zum Entfernen";
+"Removed %d pauses (%d s shorter)" = "%d Pausen entfernt (%d s kürzer)";
+"Pauses restored" = "Pausen wiederhergestellt";
+"Pauses" = "Pausen";
+"Remove Pauses Again" = "Pausen erneut entfernen";
+"Remove Pauses & Filler Words" = "Pausen und Füllwörter entfernen";
+"Restore Removed Pauses" = "Entfernte Pausen wiederherstellen";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Schneidet Stille über 0,7 s und Zögerlaute wie „äh“ heraus und lässt etwas Luft zum Atmen. Widerrufen holt sie zurück.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Momente, in denen sich auf dem Bildschirm etwas bewegt oder ändert, bleiben erhalten, ebenso Texte, Zooms und Standbilder.";
+"%d kept for on-screen activity or your edits" = "%d wegen Bildschirmaktivität oder deiner Bearbeitungen behalten";

@@ -955,3 +955,20 @@
 "Recording finished with a problem: %@" = "রেকর্ডিং একটি সমস্যা নিয়ে শেষ হয়েছে: %@";
 "Recovered an unfinished recording from %@." = "%@ তারিখের একটি অসম্পূর্ণ রেকর্ডিং পুনরুদ্ধার করা হয়েছে।";
 "Recovered %d unfinished recordings. The newest is from %@." = "পুনরুদ্ধার করা অসম্পূর্ণ রেকর্ডিং: %d। সর্বশেষটি %@ তারিখের।";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "বাতিল করতে Esc চাপুন";
+"Click to cancel" = "বাতিল করতে ক্লিক করুন";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "প্রিভিউ চালানোর গতি। এক্সপোর্টে কোনো প্রভাব পড়ে না।";
+"Finding pauses…" = "বিরতি খোঁজা হচ্ছে…";
+"No pauses to remove" = "সরানোর মতো কোনো বিরতি নেই";
+"Removed %d pauses (%d s shorter)" = "%dটি বিরতি সরানো হয়েছে (%d সেকেন্ড ছোট)";
+"Pauses restored" = "বিরতিগুলো ফিরিয়ে আনা হয়েছে";
+"Pauses" = "বিরতি";
+"Remove Pauses Again" = "আবার বিরতি সরান";
+"Remove Pauses & Filler Words" = "বিরতি ও অপ্রয়োজনীয় শব্দ সরান";
+"Restore Removed Pauses" = "সরানো বিরতি ফিরিয়ে আনুন";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "0.7 সেকেন্ডের বেশি নীরবতা এবং “উম”-এর মতো দ্বিধার শব্দ কেটে দেয়, শ্বাস নেওয়ার জন্য একটু জায়গা রেখে। পূর্বাবস্থায় ফেরালে সেগুলো ফিরে আসে।";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "স্ক্রিনে কিছু নড়াচড়া বা বদল হলে সেই মুহূর্তগুলো রাখা হয়, আর টেক্সট, জুম ও ফ্রিজ ফ্রেমও রাখা হয়।";
+"%d kept for on-screen activity or your edits" = "স্ক্রিনের কাজ বা আপনার সম্পাদনার জন্য %dটি রাখা হয়েছে";

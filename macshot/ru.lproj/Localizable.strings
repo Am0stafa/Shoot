@@ -953,3 +953,20 @@
 "Recording finished with a problem: %@" = "Запись завершена с проблемой: %@";
 "Recovered an unfinished recording from %@." = "Восстановлена незавершённая запись от %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Восстановлено незавершённых записей: %d. Самая новая — от %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Нажмите Esc для отмены";
+"Click to cancel" = "Щёлкните, чтобы отменить";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Скорость воспроизведения превью. На экспорт не влияет.";
+"Finding pauses…" = "Поиск пауз…";
+"No pauses to remove" = "Нет пауз для удаления";
+"Removed %d pauses (%d s shorter)" = "Удалено пауз: %d (короче на %d с)";
+"Pauses restored" = "Паузы восстановлены";
+"Pauses" = "Паузы";
+"Remove Pauses Again" = "Удалить паузы снова";
+"Remove Pauses & Filler Words" = "Удалить паузы и слова-паразиты";
+"Restore Removed Pauses" = "Вернуть удалённые паузы";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Вырезает паузы длиннее 0,7 с и запинки вроде «э-э», оставляя немного воздуха. «Отменить» вернёт их.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Моменты, когда на экране что-то движется или меняется, сохраняются, как и тексты, масштабирование и стоп-кадры.";
+"%d kept for on-screen activity or your edits" = "Сохранено из-за действий на экране или ваших правок: %d";

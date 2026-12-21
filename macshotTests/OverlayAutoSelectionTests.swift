@@ -240,9 +240,19 @@ final class OverlayAutoSelectionTests: XCTestCase {
     private func pooledController() throws -> OverlayWindowController {
         let screen = try XCTUnwrap(NSScreen.main, "no main screen in this environment")
         let controller = OverlayWindowController(screen: screen)
-        let image = ImageProbe.quadrantImage(width: 64, height: 48)
-        controller.setScreenshot(try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil)))
+        controller.setScreenshot(try screenshot(of: screen))
         return controller
+    }
+
+    /// A screenshot of `screen` at 1 px per point, so the selections below
+    /// are many pixels on any display. A fixed 64x48 fixture stretched over
+    /// the display left a 30-pt selection under half a pixel tall on one
+    /// wider than 3840 pt: nothing rendered and OCR never ran. The rounding
+    /// that made it 0 px at 1496 pt is covered by PixelExactOutputTests.
+    private func screenshot(of screen: NSScreen) throws -> CGImage {
+        let image = ImageProbe.quadrantImage(width: max(1, Int(screen.frame.width.rounded())),
+                                             height: max(1, Int(screen.frame.height.rounded())))
+        return try XCTUnwrap(image.backingCGImage)
     }
 
     private func drainMainQueue() {
@@ -277,16 +287,70 @@ final class OverlayAutoSelectionTests: XCTestCase {
 
         controller.applySelection(NSRect(x: 10, y: 10, width: 40, height: 30))
         controller.overlayViewDidRequestOCR()
+        // Without a recognizer call there is no late result to deliver, and
+        // the assertion below would pass without testing anything.
+        XCTAssertNotNil(finish, "the recognizer must have been asked")
         controller.dismiss()  // Escape while Vision is still working
 
         let next = NSRect(x: 5, y: 5, width: 20, height: 20)
-        let image = ImageProbe.quadrantImage(width: 64, height: 48)
-        controller.setScreenshot(try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil)))
+        controller.setScreenshot(try screenshot(of: controller.screen))
         controller.applySelection(next)
 
         finish?(OCRScanResult(text: "late", qrCodes: []))
         drainMainQueue()
         XCTAssertEqual(controller.selectionRect, next, "a stale result must not dismiss the next capture")
+    }
+
+    // MARK: - Recording setup on the live screen (#206)
+
+    /// Setting up a take used to keep the frozen capture on screen, so a
+    /// playing video looked paused until the recording started.
+    func testRecordingSetupShowsTheLiveScreenNotTheFrozenCapture() throws {
+        try XCTSkipIf(NSScreen.main == nil, "no main screen in this environment")
+        try withDefaults(["recordMicAudio": false, "recordWebcam": false,
+                          "recordMouseHighlight": false, "recordKeystroke": false]) {
+            let controller = try pooledController()
+            defer { controller.tearDown() }
+            XCTAssertFalse(controller.showsLiveScreen, "a screenshot session shows the frozen capture")
+
+            controller.applySelection(NSRect(x: 10, y: 10, width: 40, height: 30))
+            controller.enterRecordingMode()
+            XCTAssertTrue(controller.showsLiveScreen,
+                          "recording setup must clear the frozen capture and let the live screen through")
+
+            // The pooled panel serves the next capture with its screenshot again.
+            controller.dismiss()
+            let image = ImageProbe.quadrantImage(width: 64, height: 48)
+            controller.setScreenshot(try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil)))
+            XCTAssertFalse(controller.showsLiveScreen)
+        }
+    }
+
+    /// Record Screen with a delay starts its take right after entering
+    /// recording setup. Entering it can end the session ("Open Settings" in
+    /// the microphone or camera alert); the take must not start then, in
+    /// front of the System Settings pane the user went to.
+    func testATakeStartsByItselfOnlyFromRecordingSetup() throws {
+        try XCTSkipIf(NSScreen.main == nil, "no main screen in this environment")
+        try withDefaults(["recordMicAudio": false, "recordWebcam": false,
+                          "recordMouseHighlight": false, "recordKeystroke": false]) {
+            let controller = try pooledController()
+            defer { controller.tearDown() }
+            controller.applyFullScreenSelection()
+            XCTAssertFalse(controller.autoStartRecording(), "a screenshot session never starts a take")
+
+            controller.enterRecordingMode()
+            XCTAssertTrue(controller.isInRecordingSetup)
+            controller.dismiss()   // what "Open Settings" does to the session
+            XCTAssertFalse(controller.isInRecordingSetup)
+            XCTAssertFalse(controller.autoStartRecording())
+
+            let image = ImageProbe.quadrantImage(width: 64, height: 48)
+            controller.setScreenshot(try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil)))
+            controller.applyFullScreenSelection()
+            controller.enterRecordingMode()
+            XCTAssertTrue(controller.autoStartRecording(), "the delayed Record Screen still starts by itself")
+        }
     }
 }
 
@@ -299,12 +363,17 @@ final class RecordingOverlayDelegate: OverlayViewDelegate {
     var cancels = 0
     var enterRecordingRequests = 0
     var scrollCaptureRects: [NSRect] = []
+    /// Stands in for the window controller, which puts the view in recording setup.
+    var onEnterRecordingMode: (() -> Void)?
 
     func overlayViewDidRequestOCR() { ocrRequests += 1 }
     func overlayViewDidRequestQuickSave() { quickSaveRequests += 1 }
     func overlayViewDidConfirm() { confirms += 1 }
     func overlayViewDidCancel() { cancels += 1 }
-    func overlayViewDidRequestEnterRecordingMode() { enterRecordingRequests += 1 }
+    func overlayViewDidRequestEnterRecordingMode() {
+        enterRecordingRequests += 1
+        onEnterRecordingMode?()
+    }
     func overlayViewDidRequestScrollCapture(rect: NSRect) { scrollCaptureRects.append(rect) }
 
     func overlayViewDidFinishSelection(_ rect: NSRect) {}

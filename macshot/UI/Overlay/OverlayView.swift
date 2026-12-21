@@ -98,6 +98,11 @@ struct OverlayEditorState {
 
 class OverlayView: NSView {
 
+    /// Dimming applied outside the selection. Shared so the capture overlay,
+    /// the recording-mode overlay and the recording border panel all match —
+    /// they are the same visual idea at three points in one flow.
+    static let selectionScrimAlpha: CGFloat = 0.45
+
     // MARK: - Properties
 
     weak var overlayDelegate: OverlayViewDelegate?
@@ -768,7 +773,8 @@ class OverlayView: NSView {
     private var annotationResizeOrigControlPoint: NSPoint = .zero
     private var annotationResizeMouseStart: NSPoint = .zero
     private var annotationDeleteButtonRect: NSRect = .zero
-    private var annotationEditButtonRect: NSRect = .zero
+    /// The selected label's edit (pencil) button, where the last draw put it.
+    private(set) var annotationEditButtonRect: NSRect = .zero
     /// Resize handle on a two-circle loupe's SOURCE circle (.zero when none).
     private var loupeSourceHandleRect: NSRect = .zero
     private var annotationResizeHandleRects: [(ResizeHandle, NSRect)] = []
@@ -810,6 +816,10 @@ class OverlayView: NSView {
                 autoMeasurePreview = nil
                 hoveredAnnotation = nil
                 selectedAnnotation = nil
+                // A double-click under way can no longer copy (#375).
+                pendingDoubleClickCopy = nil
+                doubleClickUndoBaseline = nil
+                textToolDoubleClickCopyDeadline = 0
                 needsDisplay = true
                 // Unavailable optional overlays stay off. Ask for Input
                 // Monitoring only when the user explicitly enables one, not
@@ -1815,7 +1825,7 @@ class OverlayView: NSView {
         setBoundsOrigin(NSPoint(x: -m, y: -m))
         // Every canvas size change (crop, growth, undo, redo) goes through
         // here, so the top bar's pixel size can't go stale.
-        if let cg = screenshotImage?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+        if let cg = screenshotImage?.backingCGImage,
            let topBar = chromeParentView?.subviews.compactMap({ $0 as? EditorTopBarView }).first {
             topBar.updateSizeLabel(width: cg.width, height: cg.height)
         }
@@ -1945,13 +1955,32 @@ class OverlayView: NSView {
                     image.draw(in: bounds, from: .zero, operation: .copy, fraction: 1.0)
                 }
                 if !selectionOutsideShadowDisabled {
-                    NSColor.black.withAlphaComponent(0.45).setFill()
+                    NSColor.black.withAlphaComponent(Self.selectionScrimAlpha).setFill()
                     NSBezierPath(rect: bounds).fill()
                 }
             } else {
                 // No screenshot yet — fully transparent. User sees live desktop
                 // through the overlay and can start selecting immediately.
                 context.cgContext.clear(bounds)
+            }
+        } else {
+            // Recording mode, before the recording actually starts. The region
+            // stays clear so the user can see (and arrange) the live screen they
+            // are about to record, while everything outside it keeps the same
+            // scrim the selection had a moment ago.
+            //
+            // Once recording begins this view is torn down and
+            // `SelectionBorderOverlay` draws the same scrim, so the dimming is
+            // continuous across the whole flow.
+            context.cgContext.clear(bounds)
+            if !selectionOutsideShadowDisabled, selectionRect.width > 0, selectionRect.height > 0 {
+                let outside = NSBezierPath(rect: bounds)
+                outside.append(NSBezierPath(rect: selectionRect))
+                // Even-odd leaves the region untouched; a full-screen recording
+                // therefore dims nothing, which is what it should do.
+                outside.windingRule = .evenOdd
+                NSColor.black.withAlphaComponent(Self.selectionScrimAlpha).setFill()
+                outside.fill()
             }
         }
 
@@ -3821,20 +3850,18 @@ class OverlayView: NSView {
     // MARK: - Editor Image Transforms
 
     func flipImageHorizontally() {
+        // A label still being typed (or lifted out for re-editing) has to be
+        // on the canvas to move with it and be part of the undo snapshot.
+        commitTextFieldIfNeeded()
         guard let original = screenshotImage,
-            let cgImage = original.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            let cgImage = original.backingCGImage
         else { return }
-
-        // Save state for undo
-        let prevImage = original.copy() as! NSImage
-        undoStack.append(.imageTransform(previousImage: prevImage, previousSnappedWindowImage: nil,
-                                         annotationSnapshots: annotations.map { ($0, $0.clone()) }))
-        redoStack.removeAll()
 
         let w = cgImage.width
         let h = cgImage.height
-        // Preserve the source image's color space so colors stay correct.
-        let cs = cgImage.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        // Preserve the source image's color space so colors stay correct
+        // (sRGB for a gray or CMYK file, which has no RGBA context).
+        let cs = cgImage.rgbaContextColorSpace
         let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         guard
             let ctx = CGContext(
@@ -3847,6 +3874,13 @@ class OverlayView: NSView {
         ctx.scaleBy(x: -1, y: 1)
         ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
         guard let flipped = ctx.makeImage() else { return }
+
+        // Save state for undo, only once the flip exists: a failed one must
+        // not leave a step that changes nothing and clears redo.
+        let prevImage = original.copy() as! NSImage
+        undoStack.append(.imageTransform(previousImage: prevImage, previousSnappedWindowImage: nil,
+                                         annotationSnapshots: annotations.map { ($0, $0.clone()) }))
+        redoStack.removeAll()
 
         screenshotImage = NSImage(cgImage: flipped, size: original.size)
 
@@ -3877,18 +3911,14 @@ class OverlayView: NSView {
     }
 
     func flipImageVertically() {
+        commitTextFieldIfNeeded()
         guard let original = screenshotImage,
-            let cgImage = original.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            let cgImage = original.backingCGImage
         else { return }
-
-        let prevImage = original.copy() as! NSImage
-        undoStack.append(.imageTransform(previousImage: prevImage, previousSnappedWindowImage: nil,
-                                         annotationSnapshots: annotations.map { ($0, $0.clone()) }))
-        redoStack.removeAll()
 
         let w = cgImage.width
         let h = cgImage.height
-        let cs = cgImage.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        let cs = cgImage.rgbaContextColorSpace
         let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         guard
             let ctx = CGContext(
@@ -3901,6 +3931,11 @@ class OverlayView: NSView {
         ctx.scaleBy(x: 1, y: -1)
         ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
         guard let flipped = ctx.makeImage() else { return }
+
+        let prevImage = original.copy() as! NSImage
+        undoStack.append(.imageTransform(previousImage: prevImage, previousSnappedWindowImage: nil,
+                                         annotationSnapshots: annotations.map { ($0, $0.clone()) }))
+        redoStack.removeAll()
 
         screenshotImage = NSImage(cgImage: flipped, size: original.size)
 
@@ -3960,7 +3995,7 @@ class OverlayView: NSView {
         rebuildToolbarLayout()
 
         // Keep the editor top-bar size label in sync (the canvas may have grown).
-        if let cg = screenshotImage?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+        if let cg = screenshotImage?.backingCGImage,
            let topBar = chromeParentView?.subviews.compactMap({ $0 as? EditorTopBarView }).first {
             topBar.updateSizeLabel(width: cg.width, height: cg.height)
         }
@@ -3973,7 +4008,7 @@ class OverlayView: NSView {
     /// Only runs the expensive pixel scan when add-capture stamps are present.
     func expandCanvasToFitAnnotations() {
         guard isEditorMode, let original = screenshotImage,
-              let oldCG = original.cgImage(forProposedRect: nil, context: nil, hints: nil)
+              let oldCG = original.backingCGImage
         else { return }
 
         // Only resize canvas when there are add-capture image stamps that might be outside bounds.
@@ -4007,30 +4042,39 @@ class OverlayView: NSView {
             maxY = max(maxY, r.maxY)
         }
 
-        let targetRect = NSRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
-
         // If canvas already matches, nothing to do
         if abs(minX) < 1 && abs(minY) < 1
             && abs(maxX - selectionRect.width) < 1 && abs(maxY - selectionRect.height) < 1 {
             return
         }
 
-        let newPtW = targetRect.width
-        let newPtH = targetRect.height
-        let newPxW = max(1, Int(newPtW * scale))
-        let newPxH = max(1, Int(newPtH * scale))
+        // Grow (or shrink) by whole pixels. Annotation bounds are fractional:
+        // an edge between pixels shifted the old image by part of a pixel,
+        // resampling every pixel of it, and truncating the size dropped a
+        // column. The tolerance keeps float noise on edges already on the
+        // grid from adding an empty one.
+        let tolerance: CGFloat = 1e-6
+        let pxMinX = (minX * scale + tolerance).rounded(.down)
+        let pxMinY = (minY * scale + tolerance).rounded(.down)
+        let pxMaxX = (maxX * scale - tolerance).rounded(.up)
+        let pxMaxY = (maxY * scale - tolerance).rounded(.up)
+        let newPxW = max(1, Int(pxMaxX - pxMinX))
+        let newPxH = max(1, Int(pxMaxY - pxMinY))
+        let newPtW = CGFloat(newPxW) / scale
+        let newPtH = CGFloat(newPxH) / scale
+        let targetRect = NSRect(x: pxMinX / scale, y: pxMinY / scale, width: newPtW, height: newPtH)
 
-        let cs = oldCG.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        let cs = oldCG.rgbaContextColorSpace
         guard let ctx = CGContext(
             data: nil, width: newPxW, height: newPxH,
             bitsPerComponent: 8, bytesPerRow: 0, space: cs,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return }
 
-        // Draw old image offset so that targetRect.origin maps to (0,0)
-        let drawX = -targetRect.origin.x * scale
-        let drawY = -targetRect.origin.y * scale
-        ctx.draw(oldCG, in: CGRect(x: drawX, y: drawY, width: CGFloat(oldCG.width), height: CGFloat(oldCG.height)))
+        // Draw old image offset so that targetRect.origin maps to (0,0): a
+        // whole-pixel offset, so its pixels are copied as they are.
+        ctx.interpolationQuality = .none
+        ctx.draw(oldCG, in: CGRect(x: -pxMinX, y: -pxMinY, width: CGFloat(oldCG.width), height: CGFloat(oldCG.height)))
 
         guard let newCG = ctx.makeImage() else { return }
         let prevImage = original.copy() as! NSImage
@@ -4060,10 +4104,7 @@ class OverlayView: NSView {
     private func translateAnnotationsWithCanvas(dx: CGFloat, dy: CGFloat) {
         for ann in annotations {
             let bake = ann.bakedBlurNSImage
-            ann.move(dx: dx, dy: dy)
-            if ann.tool == .loupe, let source = ann.loupeSourceRect {
-                ann.loupeSourceRect = source.offsetBy(dx: dx, dy: dy)
-            }
+            ann.moveWithImage(dx: dx, dy: dy)
             // Loupes always keep a source and are re-baked by
             // `rebindEffectSourcesToCanvas`, so a crop can't leave one showing
             // pixels that were cut away.
@@ -4100,18 +4141,23 @@ class OverlayView: NSView {
 
         let bytesPerRow = cgImage.bytesPerRow
         let bytesPerPixel = cgImage.bitsPerPixel / 8
-        guard bytesPerPixel >= 4 else {
+        // Only 8-bit pixels with alpha can be scanned byte by byte. Anything
+        // else (no alpha at all, gray, 16-bit or float) counts as opaque:
+        // reading some other byte as alpha made the canvas shrink around
+        // content that byte happened to be 0 for.
+        let alphaInfo = CGImageAlphaInfo(rawValue: cgImage.bitmapInfo.rawValue & CGBitmapInfo.alphaInfoMask.rawValue)
+        let hasAlpha = alphaInfo == .premultipliedFirst || alphaInfo == .first
+            || alphaInfo == .premultipliedLast || alphaInfo == .last
+        guard hasAlpha, bytesPerPixel == 4, cgImage.bitsPerComponent == 8 else {
             return NSRect(x: 0, y: 0, width: CGFloat(w) / scale, height: CGFloat(h) / scale)
         }
 
-        // Alpha channel offset depends on bitmap info
-        let alphaInfo = CGImageAlphaInfo(rawValue: cgImage.bitmapInfo.rawValue & CGBitmapInfo.alphaInfoMask.rawValue)
-        let alphaOffset: Int
-        switch alphaInfo {
-        case .premultipliedFirst, .first, .noneSkipFirst: alphaOffset = 0
-        case .premultipliedLast, .last, .noneSkipLast: alphaOffset = 3
-        default: alphaOffset = 3
-        }
+        // Where alpha sits in memory: "first" and "last" name its place in a
+        // 32-bit word, and a little-endian word stores its bytes reversed
+        // (screen captures are BGRA: premultiplied first, 32-bit little).
+        let alphaFirstInWord = alphaInfo == .premultipliedFirst || alphaInfo == .first
+        let littleEndian = cgImage.byteOrderInfo == .order32Little
+        let alphaOffset = alphaFirstInWord != littleEndian ? 0 : 3
 
         var minRow = h, maxRow = 0, minCol = w, maxCol = 0
 
@@ -4179,9 +4225,10 @@ class OverlayView: NSView {
         needsDisplay = true
     }
 
-    /// Colour-inverted copy of an image, or nil when it can't be read.
+    /// Colour-inverted copy of an image, or nil when it can't be read. From
+    /// its own pixels, so inverting in the editor keeps every one of them.
     static func invertedCopy(of image: NSImage) -> NSImage? {
-        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+        guard let cgImage = image.backingCGImage,
               let filter = CIFilter(name: "CIColorInvert") else { return nil }
         filter.setValue(CIImage(cgImage: cgImage), forKey: kCIInputImageKey)
         guard let output = filter.outputImage,
@@ -4573,7 +4620,7 @@ class OverlayView: NSView {
     /// Image pixels per canvas point, for the "1 mm = N px" summary.
     var imagePixelsPerPoint: CGFloat {
         guard let image = screenshotImage, image.size.width > 0,
-              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+              let cg = image.backingCGImage else {
             return window?.backingScaleFactor ?? 2
         }
         return CGFloat(cg.width) / image.size.width
@@ -4868,8 +4915,10 @@ class OverlayView: NSView {
     /// Crop the screenshot to `viewRect` (view-space, within selectionRect),
     /// translate all annotations accordingly, and reset zoom.
     private func commitCrop(viewRect: NSRect) {
+        // The image's own pixels: AppKit's screen-matched copy of a 300 dpi
+        // file is smaller, and cropping it would keep the smaller copy.
         guard let originalImage = screenshotImage,
-            let cgOriginal = originalImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            let cgOriginal = originalImage.backingCGImage
         else { return }
 
         // viewRect is already in canvas space (cropDragRect uses canvas coords).
@@ -4878,7 +4927,6 @@ class OverlayView: NSView {
         // Map canvas rect → CGImage pixel rect.
         // CGImage uses top-left origin; canvas uses bottom-left.
         let pointsW = originalImage.size.width
-        let pointsH = originalImage.size.height
         let pixScale = CGFloat(cgOriginal.width) / pointsW
 
         let normX = (canvasRect.minX - selectionRect.minX) / selectionRect.width
@@ -4886,16 +4934,18 @@ class OverlayView: NSView {
         let normW = canvasRect.width / selectionRect.width
         let normH = canvasRect.height / selectionRect.height
 
+        // Crop along pixel edges. A drag ends between pixels; cropping takes
+        // whole ones, so annotations moved by the drag's fractional corner
+        // ended up to a pixel off the content they were drawn on.
         let cgW = CGFloat(cgOriginal.width)
         let cgH = CGFloat(cgOriginal.height)
-        let cgPixelRect = CGRect(
-            x: max(0, normX * cgW),
-            y: max(0, (1.0 - normY - normH) * cgH),  // flip Y for CGImage top-left origin
-            width: min(normW * cgW, cgW - max(0, normX * cgW)),
-            height: min(normH * cgH, cgH - max(0, (1.0 - normY - normH) * cgH))
-        )
+        let left = max(0, (normX * cgW).rounded())
+        let right = min(cgW, ((normX + normW) * cgW).rounded())
+        let top = max(0, ((1.0 - normY - normH) * cgH).rounded())  // flip Y for CGImage top-left origin
+        let bottom = min(cgH, ((1.0 - normY) * cgH).rounded())
+        let cgPixelRect = CGRect(x: left, y: top, width: right - left, height: bottom - top)
 
-        guard cgPixelRect.width > 0, cgPixelRect.height > 0,
+        guard cgPixelRect.width >= 1, cgPixelRect.height >= 1,
             let croppedCG = cgOriginal.cropping(to: cgPixelRect)
         else { return }
 
@@ -4905,8 +4955,9 @@ class OverlayView: NSView {
                                          annotationSnapshots: annotations.map { ($0, $0.clone()) }))
         redoStack.removeAll()
 
-        let dx = selectionRect.minX - canvasRect.minX
-        let dy = selectionRect.minY - canvasRect.minY
+        // Move everything by the corner of the pixels kept.
+        let dx = -left / cgW * selectionRect.width
+        let dy = -(cgH - bottom) / cgH * selectionRect.height
         translateAnnotationsWithCanvas(dx: dx, dy: dy)
 
         // Set NSImage size in points (not pixels) to preserve Retina scale
@@ -6353,7 +6404,7 @@ class OverlayView: NSView {
             // Color sampler works anywhere on the screenshot, not just inside selection
             if currentTool == .colorSampler {
                 let canvasPoint = viewToCanvas(point)
-                startAnnotation(at: canvasPoint)
+                startAnnotation(at: canvasPoint, modifiers: event.modifierFlags)
                 return
             }
 
@@ -6361,7 +6412,7 @@ class OverlayView: NSView {
             // Require the click to be inside the selection rectangle.
             if currentTool != .crop && pointIsInSelection(point) {
                 let canvasPoint = viewToCanvas(point)
-                startAnnotation(at: canvasPoint)
+                startAnnotation(at: canvasPoint, modifiers: event.modifierFlags)
                 return
             }
 
@@ -6369,9 +6420,9 @@ class OverlayView: NSView {
             // (their handles, buttons and bodies) gets through. Without this, a
             // pasted image at the edge of the canvas could not be resized,
             // rotated or deleted from the controls that stick out.
-            if currentTool != .crop && !NSEvent.modifierFlags.contains(.option)
+            if currentTool != .crop && !event.modifierFlags.contains(.option)
                 && pointHitsAnnotationInteraction(viewToCanvas(point)) {
-                startAnnotation(at: viewToCanvas(point))
+                startAnnotation(at: viewToCanvas(point), modifiers: event.modifierFlags)
                 return
             }
 
@@ -7059,7 +7110,14 @@ class OverlayView: NSView {
         lastMouseUpAt = event.timestamp
         if pendingDoubleClickCopy != nil {
             pendingDoubleClickCopy = nil
-            completeDoubleClickCopy()
+            if isDoubleClickToCopyEnabled {
+                completeDoubleClickCopy()
+            } else {
+                // Recording setup began between the press and the release:
+                // the gesture no longer means "copy this screenshot".
+                doubleClickUndoBaseline = nil
+                textToolDoubleClickCopyDeadline = 0
+            }
             return
         }
         spaceRepositioning = false
@@ -7311,8 +7369,15 @@ class OverlayView: NSView {
         mouseDown(with: single)
     }
 
+    /// A screenshot-overlay gesture only. In the editor a double-click selects
+    /// or edits what is under it, as in any document editor; treating it as
+    /// "copy" there copied the whole image and closed the window. In recording
+    /// setup the second click of a double-click that snapped a window turned
+    /// the take into a screenshot (#375), and scroll capture is already past
+    /// that choice.
     private var isDoubleClickToCopyEnabled: Bool {
-        UserDefaults.standard.object(forKey: "doubleClickToCopy") as? Bool ?? true
+        guard !isEditorMode, !isRecording, !isScrollCapturing else { return false }
+        return UserDefaults.standard.object(forKey: "doubleClickToCopy") as? Bool ?? true
     }
 
     private func hasPendingTextToolDoubleClickCopy(for event: NSEvent) -> Bool {
@@ -8565,7 +8630,11 @@ class OverlayView: NSView {
     /// Sequentially request mic and camera permissions so system dialogs don't overlap behind the overlay.
     private func preCheckRecordingPermissions() {
         checkMicPermission { [weak self] in
-            self?.checkCameraPermission()
+            // The microphone check can end recording setup ("Open Settings",
+            // or Escape while the system prompt was up): no camera preview
+            // for a session that is gone.
+            guard let self, self.isRecording else { return }
+            self.checkCameraPermission()
         }
     }
 
@@ -8620,6 +8689,8 @@ class OverlayView: NSView {
         } else {
             UserDefaults.standard.set(false, forKey: "recordWebcam")
             rebuildToolbarLayout()
+            // Say why the camera just went off, as the microphone check does.
+            showCameraPermissionAlert()
         }
     }
 
@@ -8716,12 +8787,9 @@ class OverlayView: NSView {
         alert.alertStyle = .warning
         alert.addButton(withTitle: L("Open Settings"))
         alert.addButton(withTitle: L("Cancel"))
-        let response = alert.runModal()
-        if response == .alertFirstButtonReturn {
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {
-                NSWorkspace.shared.open(url)
-            }
-        }
+        handleRecordingPermissionAlert(
+            runAlertAboveOverlay(alert),
+            settingsURL: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera"))
     }
 
     private func showWebcamDeviceMenu(anchorView: NSView) {
@@ -8779,6 +8847,13 @@ class OverlayView: NSView {
     }
 
     func handleToolbarAction(_ action: ToolbarButtonAction, mousePoint: NSPoint = .zero) {
+        // A text box still being typed in is not an annotation yet. Toolbar
+        // buttons are their own views, so clicking one never reaches the
+        // canvas's mouseDown, which is where typing used to get committed:
+        // Copy/Save/Pin/… produced the image without the text, and a
+        // re-edited label — already lifted out of `annotations` — vanished
+        // from history for good.
+        if Self.actionNeedsCommittedText(action) { commitTextFieldIfNeeded() }
         switch action {
         case .tool(.crop):
             guard isEditorMode else { return }
@@ -8875,8 +8950,10 @@ class OverlayView: NSView {
                 self.isToolbarMoveDragActive = false
             }
         case .undo:
+            commitReEditBeforeReplayingHistory()
             undo()
         case .redo:
+            commitReEditBeforeReplayingHistory()
             redo()
         case .copy:
             overlayDelegate?.overlayViewDidConfirm()
@@ -9093,7 +9170,10 @@ class OverlayView: NSView {
 
     // MARK: - Annotation Creation
 
-    private func startAnnotation(at point: NSPoint) {
+    /// `modifiers` are the click's own flags: the keyboard's state when the
+    /// event is handled can differ from the click (another app holding a
+    /// key down, a synthesized click).
+    private func startAnnotation(at point: NSPoint, modifiers: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
         // No drawing in recording setup mode
         guard !isRecording else { return }
 
@@ -9106,7 +9186,7 @@ class OverlayView: NSView {
         // (and their controls) under the cursor so the tool draws/places over
         // them instead of selecting/moving them. The select tool keeps its
         // normal behavior — its whole job is annotation interaction.
-        let drawThrough = currentTool != .select && NSEvent.modifierFlags.contains(.option)
+        let drawThrough = currentTool != .select && modifiers.contains(.option)
 
         // Multi-select delete button — check before single-select controls
         if !drawThrough && selectedAnnotations.count > 1 && multiSelectDeleteButtonRect.contains(point) {
@@ -9137,7 +9217,7 @@ class OverlayView: NSView {
         // already exists (so the user can drag the group without a modifier).
         // Text tool: allow selecting annotations on click; only skip instant-select
         // when clicking empty space (where a new text box should be created).
-        let ctrlHeld = NSEvent.modifierFlags.contains(.control)
+        let ctrlHeld = modifiers.contains(.control)
         // Past the image edge nothing new is drawn; a click there can only pick
         // up an annotation whose controls or body stick out (see mouseDown).
         let outsideCanvas = currentTool != .colorSampler && !selectionRect.contains(point)
@@ -9296,17 +9376,7 @@ class OverlayView: NSView {
                 needsDisplay = true
                 // If double-click, immediately enter edit mode
                 if let event = NSApp.currentEvent, event.clickCount >= 2 {
-                    textEditor.editingAnnotation = existingAnn
-                    textEditor.restoreState(from: existingAnn)
-                    if let idx = annotations.firstIndex(where: { $0 === existingAnn }) {
-                        annotations.remove(at: idx)
-                        selectedAnnotation = nil
-                    }
-                    showTextField(
-                        at: existingAnn.textDrawRect.origin,
-                        existingText: existingAnn.attributedText,
-                        existingFrame: existingAnn.textDrawRect)
-                    cachedCompositedImage = nil
+                    editTextAnnotation(existingAnn)
                 }
             } else if !justDismissedTextEditor {
                 // Click on empty space → new text annotation, immediately enter
@@ -9412,17 +9482,10 @@ class OverlayView: NSView {
             needsDisplay = true
             return true
         }
-        // Check edit button (text annotations only)
+        // Check edit button (text annotations only). Same re-edit as a
+        // double-click: Escape puts the label back, committing is one undo step.
         if selected.tool == .text && annotationEditButtonRect != .zero && annotationEditButtonRect.contains(point) {
-            textEditor.restoreState(from: selected)
-            if let idx = annotations.firstIndex(where: { $0 === selected }) {
-                annotations.remove(at: idx)
-                selectedAnnotation = nil
-            }
-            showTextField(
-                at: selected.textDrawRect.origin, existingText: selected.attributedText,
-                existingFrame: selected.textDrawRect)
-            needsDisplay = true
+            editTextAnnotation(selected)
             return true
         }
         // Check delete button
@@ -9439,16 +9502,7 @@ class OverlayView: NSView {
         // Double-click on text annotation — enter edit mode
         if selected.tool == .text && selected.hitTest(point: point) {
             if let event = NSApp.currentEvent, event.clickCount >= 2 {
-                textEditor.editingAnnotation = selected
-                textEditor.restoreState(from: selected)
-                if let idx = annotations.firstIndex(where: { $0 === selected }) {
-                    annotations.remove(at: idx)
-                    selectedAnnotation = nil
-                }
-                showTextField(
-                    at: selected.textDrawRect.origin, existingText: selected.attributedText,
-                    existingFrame: selected.textDrawRect)
-                cachedCompositedImage = nil
+                editTextAnnotation(selected)
                 return true
             }
         }
@@ -9498,6 +9552,22 @@ class OverlayView: NSView {
         needsDisplay = true
     }
 
+    /// Re-edit an existing label in place (double-click or its edit button).
+    /// It leaves the canvas while the box is open; Escape puts it back where
+    /// it was, and committing changes the same label as one undo step.
+    func editTextAnnotation(_ annotation: Annotation) {
+        guard annotation.tool == .text else { return }
+        commitTextFieldIfNeeded()
+        // Cancel puts the label back, so it must be one of this canvas's.
+        guard annotations.contains(where: { $0 === annotation }) else { return }
+        textEditor.beginEditing(annotation, canvas: self)
+        selectedAnnotation = nil
+        showTextField(
+            at: annotation.textDrawRect.origin, existingText: annotation.attributedText,
+            existingFrame: annotation.textDrawRect)
+        cachedCompositedImage = nil
+    }
+
     func cancelTextEditing() {
         textToolDoubleClickCopyDeadline = 0
         textEditor.cancel(canvas: self)
@@ -9517,13 +9587,39 @@ class OverlayView: NSView {
         rebuildToolbarLayout()
     }
 
-    func commitTextFieldIfNeeded() {
-        guard textEditor.isEditing else { return }
+    /// Actions that render the canvas or hand it somewhere else.
+    private static func actionNeedsCommittedText(_ action: ToolbarButtonAction) -> Bool {
+        switch action {
+        case .copy, .save, .upload, .share, .pin, .ocr, .autoRedact, .removeBackground,
+             .invertColors, .translate, .detach, .scrollCapture, .addCapture, .record, .startRecord:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Toolbar Undo/Redo replay the annotation list. A label lifted out for
+    /// re-editing is missing from it: undo would skip it, and the commit
+    /// would later put it back out of step with the stacks. So a re-edit is
+    /// finished first, and undo then reverts it. A new label's box is in
+    /// neither the list nor the stacks, so it stays open while the step
+    /// before it is undone or redone; committing it would clear the redo
+    /// history and make Undo remove the text just typed.
+    private func commitReEditBeforeReplayingHistory() {
+        if textEditor.isReEditing { commitTextFieldIfNeeded() }
+    }
+
+    /// Turn the open text box into a label. Returns the label it committed
+    /// (nil when nothing was being typed or the box was empty).
+    @discardableResult
+    func commitTextFieldIfNeeded() -> Annotation? {
+        guard textEditor.isEditing else { return nil }
         textToolDoubleClickCopyDeadline = 0
-        textEditor.commit(canvas: self)
+        let committed = textEditor.commit(canvas: self)
         window?.makeFirstResponder(self)
         rebuildToolbarLayout()
         needsDisplay = true
+        return committed
     }
 
     // MARK: - Mic Permission & Toggle
@@ -9572,14 +9668,37 @@ class OverlayView: NSView {
         alert.alertStyle = .warning
         alert.addButton(withTitle: L("Open Settings"))
         alert.addButton(withTitle: L("Cancel"))
-        let response = alert.runModal()
-        if response == .alertFirstButtonReturn {
-            if let url = URL(
-                string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
-            ) {
-                NSWorkspace.shared.open(url)
-            }
+        handleRecordingPermissionAlert(
+            runAlertAboveOverlay(alert),
+            settingsURL: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"))
+    }
+
+    /// Runs an alert where the user can see and answer it. The overlay sits
+    /// at level 257, above an alert's modal-panel level: left there, the alert
+    /// opens behind it and its modal session blocks every click on the
+    /// overlay, which looks like a hung recording setup.
+    func runAlertAboveOverlay(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        let savedLevel = window?.level
+        window?.level = .normal
+        defer { if let savedLevel { window?.level = savedLevel } }
+        return alert.runModal()
+    }
+
+    /// Acts on the answer to a recording permission alert. "Open Settings"
+    /// ends recording setup first: its overlay sits above System Settings and
+    /// takes every click, and Record Screen with a delay would start its take
+    /// right after the alert, in front of the pane where access is granted.
+    func handleRecordingPermissionAlert(_ response: NSApplication.ModalResponse, settingsURL: URL?,
+                                        open: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) }) {
+        guard response == .alertFirstButtonReturn else { return }
+        if isRecording {
+            isRecording = false
+            overlayDelegate?.overlayViewDidCancel()
         }
+        guard let settingsURL else { return }
+        // After the overlay has handed focus back, so System Settings ends up
+        // in front of the app it activates.
+        DispatchQueue.main.async { open(settingsURL) }
     }
 
     // MARK: - Mic Level Monitor
@@ -9705,11 +9824,15 @@ class OverlayView: NSView {
         return hypot(point.x - proj.x, point.y - proj.y)
     }
 
+    // The Save button's right-click menu skips handleToolbarAction, so these
+    // commit typing themselves, like every other output.
     @objc private func saveAsMenuAction() {
+        commitTextFieldIfNeeded()
         overlayDelegate?.overlayViewDidRequestSaveAs()
     }
 
     @objc private func saveToFolderMenuAction() {
+        commitTextFieldIfNeeded()
         overlayDelegate?.overlayViewDidRequestFileSave()
     }
 
@@ -9745,6 +9868,11 @@ class OverlayView: NSView {
             overlayDelegate?.overlayViewDidRequestCopyScrollCapture()
             return true
         }
+        // Recording setup frames a take on the live screen. ⌘C would turn it
+        // into a screenshot of the frame frozen before setup (#375, by
+        // keyboard), and paste, duplicate and undo would edit a capture nobody
+        // sees. Other key equivalents (⌘Q) still go through.
+        if isRecording, Self.isCaptureEditingCommand(event) { return true }
         // Text editing: forward standard commands to the active text view.
         if let tv = textEditView {
             if let action = EditorCommandShortcutManager.action(for: event) {
@@ -9756,10 +9884,11 @@ class OverlayView: NSView {
                     tv.copy(nil)
                 } else {
                     // No text selected — commit, copy annotation, then deselect
-                    // so the purple selection chrome doesn't flash.
-                    commitTextFieldIfNeeded()
-                    if selectedAnnotations.isEmpty, let last = annotations.last, last.tool == .text {
-                        selectedAnnotation = last
+                    // so the purple selection chrome doesn't flash. A re-edited
+                    // label goes back at its old depth, not at the end.
+                    let committed = commitTextFieldIfNeeded()
+                    if selectedAnnotations.isEmpty, let committed {
+                        selectedAnnotation = committed
                     }
                     copySelectedAnnotations()
                     selectedAnnotations = []
@@ -9823,6 +9952,12 @@ class OverlayView: NSView {
             }
         }
         return super.performKeyEquivalent(with: event)
+    }
+
+    /// The capture's own copy, paste, duplicate, undo and redo chords.
+    private static func isCaptureEditingCommand(_ event: NSEvent) -> Bool {
+        ["c", "v", "d"].contains { KeyboardShortcutMatcher.matches(event, character: $0, modifiers: .command) }
+            || EditorCommandShortcutManager.action(for: event) != nil
     }
 
     override func keyDown(with event: NSEvent) {
@@ -10555,10 +10690,12 @@ class OverlayView: NSView {
     /// native resolution instead of relying on lockFocus() which always
     /// picks the highest backing scale of any connected display.  This
     /// prevents interpolation-upscaling when a 1x external monitor is
-    /// captured while a Retina display is also connected.
+    /// captured while a Retina display is also connected. Read from the
+    /// image's own bitmap: AppKit's screen-matched copy of an image that
+    /// isn't 1x or 2x (a 300 dpi file) would halve the export.
     private var captureRenderScale: CGFloat {
-        if let screenshot = captureSourceImage ?? screenshotImage,
-            let cg = screenshot.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        if let screenshot = captureSourceImage ?? screenshotImage, screenshot.size.width > 0,
+            let cg = screenshot.backingCGImage
         {
             return CGFloat(cg.width) / screenshot.size.width
         }
@@ -10569,13 +10706,13 @@ class OverlayView: NSView {
     /// `captureSelectedRegion()` renders. Overlay coordinates only: in the
     /// editor the selection is the document, not a place on screen.
     var pixelSnappedSelectionRect: NSRect {
-        pixelSnapped(selectionRect, scale: captureRenderScale)
+        Self.pixelSnapped(selectionRect, scale: captureRenderScale)
     }
 
     // Snap selection rect to pixel boundaries to prevent sub-pixel
     // interpolation blur (especially visible on 1x non-Retina displays
     // where fractional mouse coordinates aren't absorbed by 2x scaling).
-    private func pixelSnapped(_ rect: NSRect, scale: CGFloat) -> NSRect {
+    nonisolated static func pixelSnapped(_ rect: NSRect, scale: CGFloat) -> NSRect {
         NSRect(
             x: round(rect.origin.x * scale) / scale,
             y: round(rect.origin.y * scale) / scale,
@@ -10584,25 +10721,54 @@ class OverlayView: NSView {
         )
     }
 
+    /// Pixels in `length` points of a pixel-snapped rect at `scale`.
+    nonisolated static func pixelCount(_ length: CGFloat, scale: CGFloat) -> Int {
+        let pixels = (length * scale).rounded()
+        guard pixels.isFinite, pixels > 0, pixels < CGFloat(Int32.max) else { return 0 }
+        return Int(pixels)
+    }
+
     private func renderSelectedRegion(includeAnnotations: Bool) -> NSImage? {
         guard selectionRect.width > 0, selectionRect.height > 0 else { return nil }
 
         let scale = captureRenderScale
-        let snappedRect = pixelSnapped(selectionRect, scale: scale)
+        let snappedRect = Self.pixelSnapped(selectionRect, scale: scale)
 
-        let pixelW = Int(snappedRect.width * scale)
-        let pixelH = Int(snappedRect.height * scale)
+        // The snapped rect spans whole pixels, so its pixel size is a whole
+        // number up to float error. Round it: truncating turns 0.99999… into
+        // 0 (no image at all at some scales) and drops a column or row from
+        // editor exports of images that aren't 72 or 144 dpi.
+        let pixelW = Self.pixelCount(snappedRect.width, scale: scale)
+        let pixelH = Self.pixelCount(snappedRect.height, scale: scale)
         guard pixelW > 0, pixelH > 0 else { return nil }
-        // Use the source image's color space to avoid expensive color conversion on render.
-        // Fall back to sRGB if unavailable.
-        let cs: CGColorSpace
-        if let screenshot = captureSourceImage ?? screenshotImage,
-           let cg = screenshot.cgImage(forProposedRect: nil, context: nil, hints: nil),
-           let srcCS = cg.colorSpace {
-            cs = srcCS
-        } else {
-            cs = CGColorSpace(name: CGColorSpace.sRGB)!
+        // A plain capture and the raw editable-history image need only a crop.
+        // Keep the compositor for annotations, scaled drawing, and transparent
+        // padding outside the source. CGImage crops use a top-left pixel origin.
+        // A crop is a view into its source and keeps all of it alive while a
+        // pin, preview or editor holds the result, so only a crop of most of
+        // the source (where compositing costs most) skips the copy.
+        if (!includeAnnotations || annotations.isEmpty),
+           let screenshot = captureSourceImage ?? screenshotImage,
+           captureDrawRect.size == screenshot.size,
+           captureDrawRect.contains(snappedRect),
+           let pixels = screenshot.backingCGImage,
+           pixels.bitsPerComponent == 8,
+           CGFloat(pixels.height) / screenshot.size.height == scale,
+           Double(pixelW) * Double(pixelH) * 2 >= Double(pixels.width) * Double(pixels.height) {
+            let cropX = (snappedRect.minX - captureDrawRect.minX) * scale
+            let cropY = (captureDrawRect.maxY - snappedRect.maxY) * scale
+            let crop = CGRect(x: cropX, y: cropY, width: CGFloat(pixelW), height: CGFloat(pixelH))
+            if cropX == cropX.rounded(), cropY == cropY.rounded(),
+               let cropped = pixels.cropping(to: crop), cropped.width == pixelW, cropped.height == pixelH {
+                return NSImage(cgImage: cropped, size: snappedRect.size)
+            }
         }
+
+        // Use the source image's color space to avoid expensive color conversion on render.
+        // Fall back to sRGB if unavailable, or if it has no RGBA format (a
+        // grayscale or CMYK file in the editor: the context would be nil).
+        let cs = (captureSourceImage ?? screenshotImage)?.backingCGImage?.rgbaContextColorSpace
+            ?? CGColorSpace(name: CGColorSpace.sRGB)!
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
         guard
             let cgCtx = CGContext(

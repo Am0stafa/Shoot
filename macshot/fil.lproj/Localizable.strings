@@ -953,3 +953,20 @@
 "Recording finished with a problem: %@" = "Natapos ang pag-record nang may problema: %@";
 "Recovered an unfinished recording from %@." = "Na-recover ang isang hindi natapos na recording mula %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Mga na-recover na hindi natapos na recording: %d. Ang pinakabago ay mula %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Pindutin ang Esc para kanselahin";
+"Click to cancel" = "I-click para kanselahin";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Bilis ng pag-play ng preview. Hindi nito binabago ang mga export.";
+"Finding pauses…" = "Hinahanap ang mga paghinto…";
+"No pauses to remove" = "Walang paghintong aalisin";
+"Removed %d pauses (%d s shorter)" = "Inalis ang %d paghinto (mas maikli nang %d s)";
+"Pauses restored" = "Naibalik ang mga paghinto";
+"Pauses" = "Mga Paghinto";
+"Remove Pauses Again" = "Alisin Muli ang mga Paghinto";
+"Remove Pauses & Filler Words" = "Alisin ang mga Paghinto at Filler na Salita";
+"Restore Removed Pauses" = "Ibalik ang mga Inalis na Paghinto";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Pinuputol ang mga katahimikang mas mahaba sa 0.7 s at mga pag-aalangan gaya ng “uhm”, na nag-iiwan ng kaunting puwang para huminga. Ibinabalik ito ng I-undo.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Pinapanatili ang mga sandaling may gumagalaw o nagbabago sa screen, pati na ang mga teksto, zoom at freeze frame.";
+"%d kept for on-screen activity or your edits" = "%d ang pinanatili dahil sa galaw sa screen o sa iyong mga edit";

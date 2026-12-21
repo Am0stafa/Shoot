@@ -5,8 +5,9 @@ import UniformTypeIdentifiers
 /// Drives the real editor with synthesized mouse events and renders its own
 /// windows (never the screen) to PNGs in the probe's output folder:
 ///   Select tool + marquee, editing a pasted image past the canvas edge,
-///   measure scale (draw reference, enter "90 mm", undo/redo), and a
-///   .macshot project round trip (save, reopen, save in place).
+///   measure scale (draw reference, enter "90 mm", undo/redo), a .macshot
+///   project round trip (save, reopen, save in place), and text still being
+///   typed (re-edit undo, close prompt).
 @MainActor
 final class AnnotationWorkflowsProbe: NSObject, NSApplicationDelegate {
     /// Inside the sandbox container, so the probe runs with the shipping entitlements.
@@ -266,6 +267,70 @@ final class AnnotationWorkflowsProbe: NSObject, NSApplicationDelegate {
         reopened.close()
         await pause(0.3)
         await runOverlayScenario()
+        await runTypedTextScenario()
+    }
+
+    /// Text still in the box is an edit: the close check commits it, and a
+    /// re-edited label stays one object that a single undo returns.
+    private func runTypedTextScenario() async {
+        UserDefaults.standard.set(false, forKey: "doubleClickToCopy")
+        UserDefaults.standard.set(false, forKey: "playCopySound")
+        DetachedEditorWindowController.open(image: makeImage(width: 700, height: 420, hue: 0.33))
+        await pause(0.8)
+        guard let (window, editor) = findEditor() else { return fail("text editor did not open") }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        await pause(0.3)
+
+        editor.handleToolbarAction(.tool(.text))
+        await mouse(.leftMouseDown, editor, NSPoint(x: 150, y: 300))
+        await mouse(.leftMouseUp, editor, NSPoint(x: 150, y: 300))
+        guard let box = editor.textEditView else { return fail("a click with the Text tool opens a box") }
+        box.insertText("First label", replacementRange: NSRange(location: 0, length: 0))
+        await pause(0.2)
+        snap(window, "21-text-being-typed")
+        window.performClose(nil)  // uncommitted typing: still asks
+        await pause(0.6)
+        check(window.attachedSheet != nil, "closing with text still in the box asks to save")
+        snapSheet(window, "22-close-prompt-for-typing")
+        sheetButton(window, L("Cancel"))?.performClick(nil)
+        await pause(0.4)
+        guard let label = editor.annotations.first(where: { $0.tool == .text }) else { return fail("typing became a label") }
+        check(label.text == "First label", "the label kept what was typed")
+
+        // Re-edit with a double-click, change the wording, close again.
+        let inside = NSPoint(x: label.textDrawRect.midX, y: label.textDrawRect.midY)
+        await mouse(.leftMouseDown, editor, inside)
+        await mouse(.leftMouseUp, editor, inside)
+        await mouse(.leftMouseDown, editor, inside, clickCount: 2)
+        await mouse(.leftMouseUp, editor, inside, clickCount: 2)
+        await pause(0.2)
+        guard let reEdit = editor.textEditView else { return fail("double-click re-edits the label") }
+        check(!editor.annotations.contains { $0 === label }, "the label leaves the canvas while it is edited")
+        reEdit.insertText("Edited label", replacementRange: NSRange(location: 0, length: (reEdit.string as NSString).length))
+        snap(window, "23-label-being-re-edited")
+        window.performClose(nil)
+        await pause(0.6)
+        check(window.attachedSheet != nil, "closing during a re-edit asks to save")
+        sheetButton(window, L("Cancel"))?.performClick(nil)
+        await pause(0.4)
+        check(editor.annotations.filter { $0.tool == .text }.count == 1, "one label, not old and new stacked")
+        check(label.text == "Edited label", "the same label holds the new wording")
+        editor.undo()
+        check(label.text == "First label" && editor.annotations.contains { $0 === label },
+              "one undo returns the previous wording (\(label.text ?? "nil"))")
+        snap(window, "24-re-edit-undone")
+
+        window.performClose(nil)
+        await pause(0.6)
+        sheetButton(window, L("Discard"))?.performClick(nil)
+        await pause(0.6)
+        check(!window.isVisible, "Discard closes the editor")
+    }
+
+    private func sheetButton(_ window: NSWindow, _ title: String) -> NSButton? {
+        guard let sheet = window.attachedSheet, let content = sheet.contentView else { return nil }
+        return find(NSButton.self, in: content, where: { $0.title == title })
     }
 
     /// The capture overlay hosts the same canvas without a scroll view:
@@ -354,14 +419,20 @@ final class AnnotationWorkflowsProbe: NSObject, NSApplicationDelegate {
         popoverView(NSButton.self, where: { $0.title == title })
     }
 
-    private func mouse(_ type: NSEvent.EventType, _ view: NSView, _ canvasPoint: NSPoint) async {
+    private func mouse(_ type: NSEvent.EventType, _ view: NSView, _ canvasPoint: NSPoint, clickCount: Int = 1) async {
         guard let window = view.window else { return }
         let point = view.convert(canvasPoint, to: nil)
         guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
                                              timestamp: ProcessInfo.processInfo.systemUptime,
                                              windowNumber: window.windowNumber, context: nil,
-                                             eventNumber: 0, clickCount: 1, pressure: 1) else { return }
-        NSApp.sendEvent(event)
+                                             eventNumber: 0, clickCount: clickCount, pressure: 1) else { return }
+        if clickCount > 1 {
+            // Through the queue: double-click handling reads NSApp.currentEvent,
+            // which sendEvent doesn't set.
+            NSApp.postEvent(event, atStart: false)
+        } else {
+            NSApp.sendEvent(event)
+        }
         await pause(0.03)
     }
 

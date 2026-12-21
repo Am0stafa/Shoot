@@ -953,3 +953,20 @@
 "Recording finished with a problem: %@" = "Запис завершено з проблемою: %@";
 "Recovered an unfinished recording from %@." = "Відновлено незавершений запис від %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Відновлено незавершених записів: %d. Найновіший — від %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Натисніть Esc, щоб скасувати";
+"Click to cancel" = "Клацніть, щоб скасувати";
+/* studio-timeline-and-cleanup */
+"Preview playback speed. Exports are not affected." = "Швидкість відтворення попереднього перегляду. Не впливає на експорт.";
+"Finding pauses…" = "Пошук пауз…";
+"No pauses to remove" = "Немає пауз для вилучення";
+"Removed %d pauses (%d s shorter)" = "Вилучено пауз: %d (коротше на %d с)";
+"Pauses restored" = "Паузи відновлено";
+"Pauses" = "Паузи";
+"Remove Pauses Again" = "Вилучити паузи знову";
+"Remove Pauses & Filler Words" = "Вилучити паузи та слова-паразити";
+"Restore Removed Pauses" = "Відновити вилучені паузи";
+"Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Вирізає тишу, довшу за 0,7 с, і запинки на кшталт «е-е», залишаючи трохи простору для вдиху. «Скасувати» поверне їх.";
+"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Моменти, коли на екрані щось рухається або змінюється, зберігаються, як і тексти, масштабування та стоп-кадри.";
+"%d kept for on-screen activity or your edits" = "Збережено через дії на екрані чи ваші правки: %d";

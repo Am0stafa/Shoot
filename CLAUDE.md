@@ -49,11 +49,13 @@ macshot/
 │
 ├── Capture/
 │   ├── ScreenCaptureManager.swift      # Multi-screen capture via ScreenCaptureKit (async/await); ScreenRecordingPermission refusal classifier
+│   ├── OverlayDisplayScope.swift       # Which displays get an overlay: all, or only the pointer's (Capture Last Area: its area's)
 │   ├── RecordingEngine.swift           # Screen recording to durable MP4 originals
 │   ├── RecordingConfiguration.swift    # A take's fixed settings; area snapped to whole pixels (capturedRect)
 │   ├── RecordingPowerActivity.swift    # Display kept awake while recording, system sleep only held off while paused
 │   ├── RecordingRecovery.swift         # Launch scan: takes cut off by a crash or never delivered (Quit, failed finalization)
 │   ├── ScrollCaptureController.swift   # Scroll capture session: frame grabs, manual/auto scroll, HUD callbacks
+│   ├── ScrollCaptureStitcher.swift     # Pure: picks the axis; horizontal scrolls go through a transposed ScrollStitcher
 │   ├── ScrollFrameMatcher.swift        # Pure: exact scroll shift, ignoring navbars, sidebars, fixed backgrounds, pinned boxes
 │   ├── ScrollStitcher.swift            # Pure: appends new rows; sticky content appears once (tested pixel-exact)
 │   ├── ScrollFrameAnalyzer.swift       # Pure pixel access + frozen header / scrollbar helpers
@@ -310,8 +312,8 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 - Hotkey: `hotkeyKeyCode`, `hotkeyModifiers` (per slot: `HotkeySlot.keyCodeKey`/`modifiersKey`/`disabledKey`; nothing stored means the slot's default)
 - URL scheme: `urlSchemeEnabled` (missing = off; read through `URLSchemeAccess.isEnabled`)
 - Login: `launchAtLogin` is what the user wants, and the Settings checkbox shows it, so a click always turns it on or off; a note with "Open Login Items" says when `SMAppService.mainApp.status` disagrees (waiting for approval, or not in Login Items). `launchAtLoginRegisteredCopy` (machine-specific, never exported) records the copy last seen registered: bundle path plus team ID for Developer ID builds, else the code hash. At launch an installed copy (in an Applications folder) re-registers itself only when wanted, unregistered and not that copy, i.e. after a reinstall or a differently signed rebuild. The recorded copy found unregistered means the user removed it in System Settings: the preference turns off and nothing re-adds it; an item that opens at login turns it on. That reconciliation also runs when macshot quits (`reconcileBeforeQuit`, skipped within 10 s of the user's own click), so a removal made while a build from source ran is recorded before the next build, signed differently, looks like a reinstall. A DerivedData or worktree build never registers at launch or records itself. Only turning the setting off (checkbox or import) unregisters, and register/unregister errors go to `showFailureToast` (`LoginItemPolicy`).
-- Output: `saveDirectory`, `quickCaptureMode`, `copyPathAfterSave`, `playCopySound`, `pinPlacement` (0 = screen center, 1 = original capture position; only overlay pins have a capture position)
-- Selection: `lastSelectionRect`, `lastSelectionScreenFrame`, `rememberLastSelection`
+- Output: `saveDirectory`, `quickCaptureMode`, `copyPathAfterSave`, `playCopySound` + `captureSoundVolume` (0–1, missing = full volume; read through `CaptureSound.volume`), `pinPlacement` (0 = screen center, 1 = original capture position; only overlay pins have a capture position)
+- Selection: `lastSelectionRect`, `lastSelectionScreenFrame` (written only when a capture is accepted: `OverlayWindowController.rememberSelection`), `rememberLastSelection`, `overlayOnPointerDisplayOnly` (missing = off: every display gets an overlay; read through `OverlayDisplayScope.pointerDisplayOnly`)
 - Thumbnails: `showFloatingThumbnail`, `thumbnailStacking`, `thumbnailAutoDismissSeconds`
 - Image: `imageFormat` (png/jpeg/heic/webp/avif), `imageQuality` (0.0–1.0), `downscaleRetina` (bool), `clipboardIncludesImageFormat` (bool, opt-in: adds the configured format ahead of PNG/TIFF on the clipboard)
 - Recording: `recordingFPS`, `recordingOnStop` (editor/finder/clipboard/save), `recordMicAudio` + `selectedMicDeviceUID`, `recordSystemAudio`, `recordWebcam` + `selectedCameraDeviceUID`, `webcamPosition`, `webcamShape`, `webcamSize`, `recordKeystroke` + `keystrokeShowAll`, `recordMouseHighlight`, `hideRecordingHUD`, `recordEditablePointer` (missing = on). `captureDelaySeconds` is also the recording countdown. There is no format key: Record GIF is chosen per take and converts the finished MP4.
@@ -336,7 +338,7 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 ## Features
 
 ### Core
-- Multi-screen capture (one overlay per screen, pointer display first, each shown as it lands)
+- Multi-screen capture (one overlay per screen, pointer display first, each shown as it lands; optionally only the pointer's display dims)
 - Rubber-band selection with 8-point resize handles
 - Full-screen capture (single click without drag)
 - Remember last selection rectangle
@@ -357,7 +359,7 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 - **Editor Window:** Standalone resizable window for post-capture editing, full annotation tools, zoom 0.1x–8x via NSScrollView
 - **Video Editor:** Standalone video editor window for trimming, exporting, and uploading recorded videos
 - **Screen Recording:** MP4 takes (Record GIF converts the finished take), configurable FPS (up to 120fps), system audio + microphone, webcam bubble, click highlights and keystroke overlays (redrawn and restyleable in Studio with "Editable pointer"), a selection border and control HUD kept out of the capture, display kept awake while recording (not while paused)
-- **Scroll Capture:** Automatic scroll detection + stitching. `ScrollFrameMatcher` matches only the columns that scroll, cancels fixed backgrounds and leaves out navbars (translucent too) and pinned boxes; `ScrollStitcher` shows headers, sidebars and bottom banners once
+- **Scroll Capture:** Automatic scroll detection + stitching, vertical or horizontal (`ScrollCaptureStitcher` locks to the axis of the first strip it appends; Auto Scroll follows it). `ScrollFrameMatcher` matches only the columns that scroll, cancels fixed backgrounds and leaves out navbars (translucent too) and pinned boxes; `ScrollStitcher` shows headers, sidebars and bottom banners once
 - **Auto-Redact:** Right-click filled rect → regex patterns (emails, phones, SSN, credit cards, IPs, AWS keys, bearer tokens)
 - **Barcode/QR Detection:** Live Vision detection with decoded payload, open/copy actions
 - **Floating Thumbnail:** Stackable, draggable, auto-dismiss, quick actions

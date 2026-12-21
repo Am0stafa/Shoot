@@ -206,6 +206,19 @@ final class PauseTrimmerTests: XCTestCase {
                        rounded([(2.0 - lead, 2.4 + tail), (5.0 - lead, 5.0 + tail)]))
     }
 
+    /// Slow typing shows as a change every key or two: the still moments
+    /// between two changes close together are part of what is going on.
+    func testScreenChangesCloseTogetherAreOneStretch() {
+        let lead = PauseTrimmer.activityLead, tail = PauseTrimmer.activityTail
+        // Changes this far apart leave exactly `changeBridge` between their ranges.
+        let apart = PauseTrimmer.changeBridge + lead + tail
+        XCTAssertEqual(rounded(PauseTrimmer.ranges(around: [2.0, 2.0 + apart - 0.05])),
+                       rounded([(2.0 - lead, 2.0 + apart - 0.05 + tail)]))
+        XCTAssertEqual(PauseTrimmer.ranges(around: [2.0, 2.0 + apart + 0.05]).count, 2, "a real pause between them goes")
+        // A joined stretch is joined on to the next one as well.
+        XCTAssertEqual(PauseTrimmer.ranges(around: (0...5).map { Double($0) * 2 }).count, 1)
+    }
+
     func testTextsZoomsAndFreezeFramesAreLeftWhole() {
         // A title over the silent opening, a zoom, and a freeze at 12 s.
         let edits = PauseTrimmer.editRanges(texts: [(0, 3)], zooms: [(20, 23.5)], freezes: [12])

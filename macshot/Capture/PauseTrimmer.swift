@@ -160,6 +160,10 @@ nonisolated enum PauseTrimmer {
     static let visibleMargin: Float = 0.02
     /// The shortest piece of a pause still cut after activity splits it.
     static let minSplitCut: Double = 0.4
+    /// Screen changes this close together (between their widened ranges)
+    /// are one stretch of activity: slow typing shows up as a change every
+    /// keystroke or two, and the still moments between them are part of it.
+    static let changeBridge: Double = 1.2
 
     /// Source-time ranges, sorted and merged, where something visible happens:
     /// the pointer moves inside the recorded area, a button is pressed, or a
@@ -207,11 +211,20 @@ nonisolated enum PauseTrimmer {
     }
 
     /// Source-time ranges around frames where the screen visibly changes
-    /// (`ScreenChangeDetector`), widened like recorded activity: whatever a
-    /// click or a keystroke set off (a page loading, a log scrolling) is
-    /// kept, however long after the action it appears.
+    /// (`ScreenChangeDetector`), widened like recorded activity and joined
+    /// across gaps up to `changeBridge`: whatever a click or a keystroke set
+    /// off (a page loading, a log scrolling, unrecorded typing) is kept,
+    /// however long after the action it appears.
     static func ranges(around changes: [Double]) -> [(Double, Double)] {
-        merged(changes.filter(\.isFinite).map { ($0 - activityLead, $0 + activityTail) })
+        var result: [(Double, Double)] = []
+        for range in merged(changes.filter(\.isFinite).map { ($0 - activityLead, $0 + activityTail) }) {
+            if let last = result.last, range.0 - last.1 <= changeBridge {
+                result[result.count - 1].1 = max(last.1, range.1)
+            } else {
+                result.append(range)
+            }
+        }
+        return result
     }
 
     /// The user's own edits a pause cut must leave whole: texts and zooms

@@ -22,9 +22,11 @@ nonisolated enum ScreenChangeDetector {
     /// A thumbnail pixel changed when its luma moved by more than this; video
     /// compression noise stays well below it after averaging.
     static let lumaThreshold = 16
-    /// Two thumbnails differ when at least this many pixels changed: a word
-    /// or two of typing, a pointer moving a few points, a small control.
-    static let minChangedPixels = 6
+    /// Two thumbnails differ when at least this many pixels changed. One
+    /// character of 13-point text on a full laptop screen changes 2 to 4,
+    /// so slow typing counts every keystroke or two; a pointer moving a few
+    /// points or a small control flipping counts too.
+    static let minChangedPixels = 4
     /// Thumbnails are at most this wide (about 5 points of a laptop screen per pixel).
     static let maxThumbnailWidth = 320
     /// A state not seen for this long is forgotten. Frames this far before

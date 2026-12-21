@@ -1,4 +1,5 @@
 import AVFoundation
+import Cocoa
 import XCTest
 
 /// Remove Pauses keeps what visibly happens on screen even without recorded
@@ -51,11 +52,47 @@ final class ScreenChangeDetectorTests: XCTestCase {
 
     func testSlowProgressAddsUpUntilItCounts() {
         // A bar grows a pixel a frame: no frame differs much from the last,
-        // but against the state as it first appeared the growth counts.
+        // but the growth counts each time it has added up since the state
+        // that counted before.
         let frames = (0...10).map { step in (Double(step) / 10, screen([(2, 20, step, 1, 250)])) }
-        let found = changes(frames)
-        XCTAssertEqual(found.count, 1)
-        XCTAssertEqual(found.first ?? -1, Double(ScreenChangeDetector.minChangedPixels) / 10, accuracy: 1e-9)
+        let enough = ScreenChangeDetector.minChangedPixels
+        XCTAssertEqual(changes(frames), stride(from: enough, through: 10, by: enough).map { Double($0) / 10 })
+    }
+
+    /// A strip of a 14-inch laptop's screen (3024 pixels wide) with a line of
+    /// 13-point text on it.
+    private func screen(showing text: String) throws -> Thumbnail {
+        let width = 3024, height = 60
+        var plane = [UInt8](repeating: 255, count: width * height)
+        try plane.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            context.scaleBy(x: 2, y: 2)
+            context.textPosition = CGPoint(x: 100, y: 10)
+            CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: text,
+                attributes: [.font: NSFont.systemFont(ofSize: 13)])), context)
+        }
+        return try thumbnail(plane, width: width, height: height, bytesPerRow: width)
+    }
+
+    /// With keystroke display off, or in a video from elsewhere, typing shows
+    /// only as characters appearing. Someone typing slowly while not speaking
+    /// must not lose the moments between keystrokes: the text would jump.
+    func testSlowTypingWithoutKeystrokeDataIsKeptWhole() throws {
+        let text = "git commit -m \"Fix the login form\""
+        let states = try (0...text.count).map { try screen(showing: String(text.prefix($0))) }
+        // From a practised typist to two keys a second.
+        for interval in [0.2, 0.35, 0.5] {
+            let found = changes(states.enumerated().map { (Double($0.offset) * interval, $0.element) })
+            let end = Double(text.count) * interval
+            // The whole time is one planned pause: nobody speaks.
+            let cuts = PauseTrimmer.excluding(PauseTrimmer.ranges(around: found), from: [(0, end)]).cuts
+            // The first character alone can be too small to notice.
+            let typing = (interval * 2, end)
+            XCTAssertFalse(cuts.contains { $0.1 > typing.0 && $0.0 < typing.1 },
+                           "a key every \(interval) s lost \(cuts), changes seen at \(found)")
+        }
     }
 
     func testABlinkingCaretStopsCountingAfterOneCycle() {

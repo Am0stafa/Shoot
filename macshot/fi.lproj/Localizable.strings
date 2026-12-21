@@ -949,3 +949,7 @@
 "Recording finished with a problem: %@" = "Nauhoitus valmistui, mutta siinä ilmeni ongelma: %@";
 "Recovered an unfinished recording from %@." = "Keskeneräinen nauhoitus ajalta %@ palautettiin.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Keskeneräisiä nauhoituksia palautettiin: %d. Uusin on ajalta %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Peruuta painamalla Esc";
+"Click to cancel" = "Peruuta napsauttamalla";

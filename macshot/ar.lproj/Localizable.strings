@@ -955,3 +955,7 @@
 "Recording finished with a problem: %@" = "انتهى التسجيل مع وجود مشكلة: %@";
 "Recovered an unfinished recording from %@." = "تم استرداد تسجيل غير مكتمل من %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "تم استرداد تسجيلات غير مكتملة: %d. أحدثها من %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "اضغط على Esc للإلغاء";
+"Click to cancel" = "انقر للإلغاء";

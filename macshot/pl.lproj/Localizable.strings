@@ -951,3 +951,7 @@
 "Recording finished with a problem: %@" = "Nagrywanie zakończyło się z problemem: %@";
 "Recovered an unfinished recording from %@." = "Odzyskano niedokończone nagranie z %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Odzyskane niedokończone nagrania: %d. Najnowsze pochodzi z %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Naciśnij Esc, aby anulować";
+"Click to cancel" = "Kliknij, aby anulować";

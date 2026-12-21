@@ -955,3 +955,7 @@
 "Recording finished with a problem: %@" = "Η εγγραφή ολοκληρώθηκε με πρόβλημα: %@";
 "Recovered an unfinished recording from %@." = "Ανακτήθηκε μια ημιτελής εγγραφή από %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Ανακτήθηκαν ημιτελείς εγγραφές: %d. Η πιο πρόσφατη είναι από %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Πατήστε Esc για ακύρωση";
+"Click to cancel" = "Κάντε κλικ για ακύρωση";

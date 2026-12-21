@@ -953,3 +953,7 @@
 "Recording finished with a problem: %@" = "Записването завърши с проблем: %@";
 "Recovered an unfinished recording from %@." = "Възстановен е незавършен запис от %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Възстановени незавършени записи: %d. Най-новият е от %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Натиснете Esc за отказ";
+"Click to cancel" = "Щракнете за отказ";

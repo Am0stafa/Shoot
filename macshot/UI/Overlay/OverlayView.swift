@@ -98,6 +98,11 @@ struct OverlayEditorState {
 
 class OverlayView: NSView {
 
+    /// Dimming applied outside the selection. Shared so the capture overlay,
+    /// the recording-mode overlay and the recording border panel all match —
+    /// they are the same visual idea at three points in one flow.
+    static let selectionScrimAlpha: CGFloat = 0.45
+
     // MARK: - Properties
 
     weak var overlayDelegate: OverlayViewDelegate?
@@ -811,6 +816,10 @@ class OverlayView: NSView {
                 autoMeasurePreview = nil
                 hoveredAnnotation = nil
                 selectedAnnotation = nil
+                // A double-click under way can no longer copy (#375).
+                pendingDoubleClickCopy = nil
+                doubleClickUndoBaseline = nil
+                textToolDoubleClickCopyDeadline = 0
                 needsDisplay = true
                 // Unavailable optional overlays stay off. Ask for Input
                 // Monitoring only when the user explicitly enables one, not
@@ -1946,13 +1955,32 @@ class OverlayView: NSView {
                     image.draw(in: bounds, from: .zero, operation: .copy, fraction: 1.0)
                 }
                 if !selectionOutsideShadowDisabled {
-                    NSColor.black.withAlphaComponent(0.45).setFill()
+                    NSColor.black.withAlphaComponent(Self.selectionScrimAlpha).setFill()
                     NSBezierPath(rect: bounds).fill()
                 }
             } else {
                 // No screenshot yet — fully transparent. User sees live desktop
                 // through the overlay and can start selecting immediately.
                 context.cgContext.clear(bounds)
+            }
+        } else {
+            // Recording mode, before the recording actually starts. The region
+            // stays clear so the user can see (and arrange) the live screen they
+            // are about to record, while everything outside it keeps the same
+            // scrim the selection had a moment ago.
+            //
+            // Once recording begins this view is torn down and
+            // `SelectionBorderOverlay` draws the same scrim, so the dimming is
+            // continuous across the whole flow.
+            context.cgContext.clear(bounds)
+            if !selectionOutsideShadowDisabled, selectionRect.width > 0, selectionRect.height > 0 {
+                let outside = NSBezierPath(rect: bounds)
+                outside.append(NSBezierPath(rect: selectionRect))
+                // Even-odd leaves the region untouched; a full-screen recording
+                // therefore dims nothing, which is what it should do.
+                outside.windingRule = .evenOdd
+                NSColor.black.withAlphaComponent(Self.selectionScrimAlpha).setFill()
+                outside.fill()
             }
         }
 
@@ -7082,7 +7110,14 @@ class OverlayView: NSView {
         lastMouseUpAt = event.timestamp
         if pendingDoubleClickCopy != nil {
             pendingDoubleClickCopy = nil
-            completeDoubleClickCopy()
+            if isDoubleClickToCopyEnabled {
+                completeDoubleClickCopy()
+            } else {
+                // Recording setup began between the press and the release:
+                // the gesture no longer means "copy this screenshot".
+                doubleClickUndoBaseline = nil
+                textToolDoubleClickCopyDeadline = 0
+            }
             return
         }
         spaceRepositioning = false
@@ -7334,8 +7369,15 @@ class OverlayView: NSView {
         mouseDown(with: single)
     }
 
+    /// A screenshot-overlay gesture only. In the editor a double-click selects
+    /// or edits what is under it, as in any document editor; treating it as
+    /// "copy" there copied the whole image and closed the window. In recording
+    /// setup the second click of a double-click that snapped a window turned
+    /// the take into a screenshot (#375), and scroll capture is already past
+    /// that choice.
     private var isDoubleClickToCopyEnabled: Bool {
-        UserDefaults.standard.object(forKey: "doubleClickToCopy") as? Bool ?? true
+        guard !isEditorMode, !isRecording, !isScrollCapturing else { return false }
+        return UserDefaults.standard.object(forKey: "doubleClickToCopy") as? Bool ?? true
     }
 
     private func hasPendingTextToolDoubleClickCopy(for event: NSEvent) -> Bool {
@@ -8643,6 +8685,8 @@ class OverlayView: NSView {
         } else {
             UserDefaults.standard.set(false, forKey: "recordWebcam")
             rebuildToolbarLayout()
+            // Say why the camera just went off, as the microphone check does.
+            showCameraPermissionAlert()
         }
     }
 
@@ -8739,7 +8783,7 @@ class OverlayView: NSView {
         alert.alertStyle = .warning
         alert.addButton(withTitle: L("Open Settings"))
         alert.addButton(withTitle: L("Cancel"))
-        let response = alert.runModal()
+        let response = runAlertAboveOverlay(alert)
         if response == .alertFirstButtonReturn {
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {
                 NSWorkspace.shared.open(url)
@@ -9623,7 +9667,7 @@ class OverlayView: NSView {
         alert.alertStyle = .warning
         alert.addButton(withTitle: L("Open Settings"))
         alert.addButton(withTitle: L("Cancel"))
-        let response = alert.runModal()
+        let response = runAlertAboveOverlay(alert)
         if response == .alertFirstButtonReturn {
             if let url = URL(
                 string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
@@ -9631,6 +9675,17 @@ class OverlayView: NSView {
                 NSWorkspace.shared.open(url)
             }
         }
+    }
+
+    /// Runs an alert where the user can see and answer it. The overlay sits
+    /// at level 257, above an alert's modal-panel level: left there, the alert
+    /// opens behind it and its modal session blocks every click on the
+    /// overlay, which looks like a hung recording setup.
+    func runAlertAboveOverlay(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        let savedLevel = window?.level
+        window?.level = .normal
+        defer { if let savedLevel { window?.level = savedLevel } }
+        return alert.runModal()
     }
 
     // MARK: - Mic Level Monitor
@@ -9800,6 +9855,11 @@ class OverlayView: NSView {
             overlayDelegate?.overlayViewDidRequestCopyScrollCapture()
             return true
         }
+        // Recording setup frames a take on the live screen. ⌘C would turn it
+        // into a screenshot of the frame frozen before setup (#375, by
+        // keyboard), and paste, duplicate and undo would edit a capture nobody
+        // sees. Other key equivalents (⌘Q) still go through.
+        if isRecording, Self.isCaptureEditingCommand(event) { return true }
         // Text editing: forward standard commands to the active text view.
         if let tv = textEditView {
             if let action = EditorCommandShortcutManager.action(for: event) {
@@ -9879,6 +9939,12 @@ class OverlayView: NSView {
             }
         }
         return super.performKeyEquivalent(with: event)
+    }
+
+    /// The capture's own copy, paste, duplicate, undo and redo chords.
+    private static func isCaptureEditingCommand(_ event: NSEvent) -> Bool {
+        ["c", "v", "d"].contains { KeyboardShortcutMatcher.matches(event, character: $0, modifiers: .command) }
+            || EditorCommandShortcutManager.action(for: event) != nil
     }
 
     override func keyDown(with event: NSEvent) {

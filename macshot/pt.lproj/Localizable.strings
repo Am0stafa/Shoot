@@ -953,3 +953,7 @@
 "Recording finished with a problem: %@" = "A gravação terminou com um problema: %@";
 "Recovered an unfinished recording from %@." = "Foi recuperada uma gravação inacabada de %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Gravações inacabadas recuperadas: %d. A mais recente é de %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Prima Esc para cancelar";
+"Click to cancel" = "Clique para cancelar";

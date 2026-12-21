@@ -953,3 +953,7 @@
 "Recording finished with a problem: %@" = "Opname voltooid met een probleem: %@";
 "Recovered an unfinished recording from %@." = "Een onvoltooide opname van %@ is hersteld.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Onvoltooide opnamen hersteld: %d. De nieuwste is van %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Druk op Esc om te annuleren";
+"Click to cancel" = "Klik om te annuleren";

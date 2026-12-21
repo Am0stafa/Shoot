@@ -951,3 +951,7 @@
 "Recording finished with a problem: %@" = "録画は完了しましたが、問題がありました: %@";
 "Recovered an unfinished recording from %@." = "%@ の未完了の録画を復元しました。";
 "Recovered %d unfinished recordings. The newest is from %@." = "未完了の録画を復元しました: %d 件。最新は %@ のものです。";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Esc キーでキャンセル";
+"Click to cancel" = "クリックでキャンセル";

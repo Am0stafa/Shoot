@@ -55,9 +55,16 @@ private final class ScreenshotOverlayRootView: NSView {
     }
 
     func clearScreenshotPreview() {
+        // Instantly, like it was set: a fading frozen frame over the live
+        // screen would show both at once.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         previewLayer.contents = nil
+        CATransaction.commit()
         overlayView.usesExternalScreenshotPreview = false
     }
+
+    var hasScreenshotPreview: Bool { previewLayer.contents != nil }
 }
 
 @MainActor
@@ -405,10 +412,25 @@ class OverlayWindowController {
     }
 
     /// Enter recording mode — shows recording toolbar buttons in the normal toolbar.
+    /// The frozen screenshot goes away, as in scroll capture: the take is set
+    /// up on the live screen (a playing video keeps playing, #206), dimmed
+    /// outside the selection. Recording mode only ends with the session
+    /// (cancel, or the take starting), and `dismiss()` restores the window.
     func enterRecordingMode() {
+        rootView?.clearScreenshotPreview()
+        overlayWindow?.isOpaque = false
+        overlayWindow?.backgroundColor = .clear
         overlayView?.isRecording = true
         overlayView?.rebuildToolbarLayout()
         overlayView?.needsDisplay = true
+    }
+
+    /// True while the live screen shows through: no frozen screenshot behind
+    /// the overlay and a transparent window (recording setup, scroll capture).
+    var showsLiveScreen: Bool {
+        guard let window = overlayWindow, let rootView else { return false }
+        return !window.isOpaque && !rootView.hasScreenshotPreview
+            && overlayView?.usesExternalScreenshotPreview == false
     }
 
     /// Auto-start recording immediately (used when timer + fullscreen record).

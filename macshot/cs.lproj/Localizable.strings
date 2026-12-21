@@ -953,3 +953,7 @@
 "Recording finished with a problem: %@" = "Nahrávání skončilo s problémem: %@";
 "Recovered an unfinished recording from %@." = "Byla obnovena nedokončená nahrávka z %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Obnovené nedokončené nahrávky: %d. Nejnovější je z %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Stiskněte Esc pro zrušení";
+"Click to cancel" = "Klikněte pro zrušení";

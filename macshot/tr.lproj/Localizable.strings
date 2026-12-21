@@ -955,3 +955,7 @@
 "Recording finished with a problem: %@" = "Kayıt bir sorunla tamamlandı: %@";
 "Recovered an unfinished recording from %@." = "%@ tarihli tamamlanmamış bir kayıt kurtarıldı.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Kurtarılan tamamlanmamış kayıtlar: %d. En yenisi %@ tarihli.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "İptal etmek için Esc tuşuna basın";
+"Click to cancel" = "İptal etmek için tıklayın";

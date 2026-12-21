@@ -953,3 +953,7 @@
 "Recording finished with a problem: %@" = "录制已完成，但出现问题: %@";
 "Recovered an unfinished recording from %@." = "已恢复一段未完成的录制（%@）。";
 "Recovered %d unfinished recordings. The newest is from %@." = "已恢复 %d 段未完成的录制。最新的一段来自 %@。";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "按 Esc 键取消";
+"Click to cancel" = "点按以取消";

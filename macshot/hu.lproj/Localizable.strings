@@ -953,3 +953,7 @@
 "Recording finished with a problem: %@" = "A felvétel egy problémával fejeződött be: %@";
 "Recovered an unfinished recording from %@." = "Egy befejezetlen felvétel helyreállítva (%@).";
 "Recovered %d unfinished recordings. The newest is from %@." = "Helyreállított befejezetlen felvételek: %d. A legújabb: %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "A megszakításhoz nyomd meg az Esc billentyűt";
+"Click to cancel" = "Kattints a megszakításhoz";

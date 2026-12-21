@@ -955,3 +955,7 @@
 "Recording finished with a problem: %@" = "La gravació ha acabat amb un problema: %@";
 "Recovered an unfinished recording from %@." = "S'ha recuperat una gravació inacabada del %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "S'han recuperat gravacions inacabades: %d. La més recent és del %@.";
+
+/* recording-start-flow */
+"Press Esc to cancel" = "Premeu Esc per cancel·lar";
+"Click to cancel" = "Feu clic per cancel·lar";

@@ -212,7 +212,8 @@ Rules:
   - the unit tests for both variants on Xcode 27.2 and macOS 27 (the
     `xcode-27` image);
   - the `build-local.sh` script tests;
-  - `build-local.sh --build-only` for both variants, with the bundle checks;
+  - `build-local.sh --build-only` for both variants, with the bundle checks.
+    The job fails unless each build leaves its signed app;
   - shellcheck and actionlint;
   - a check that no target pins a development team.
 - **`tests.yml`** (upstream's) checks Xcode 26, which upstream releases use.

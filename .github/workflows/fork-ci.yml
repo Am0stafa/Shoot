@@ -126,16 +126,24 @@ jobs:
 
       # Ad hoc signed like a first build on a new Mac; the script verifies the
       # bundle (OCR service identity, sandbox, no update feed, revision).
+      # Neither step takes the script's word for it: it once stopped before
+      # building anything and still exited 0, and this job passed in seconds.
       - name: Build, sign and verify (normal)
         env:
           MACSHOT_SIGN_IDENTITY: "-"
-        run: scripts/build-local.sh --build-only
+        run: |
+          scripts/build-local.sh --build-only
+          app="build/local/Build/Products/Release/macshot.app"
+          codesign --verify --deep --strict "$app" || { echo "::error::The build left no signed app at $app"; exit 1; }
 
       - name: Build, sign and verify (offline)
         if: success() || failure()
         env:
           MACSHOT_SIGN_IDENTITY: "-"
-        run: scripts/build-local.sh --offline --build-only
+        run: |
+          scripts/build-local.sh --offline --build-only
+          app="build/local-offline/Build/Products/Release/macshot Offline.app"
+          codesign --verify --deep --strict "$app" || { echo "::error::The build left no signed app at $app"; exit 1; }
 
       - name: Keep build logs
         if: failure()

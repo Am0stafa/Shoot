@@ -2238,9 +2238,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private func stashBackgroundWindows() {
         clearBackgroundRestoreObservers()
         let macshotWasFrontmost = previousApp?.bundleIdentifier == Bundle.main.bundleIdentifier
-        let additions = macshotWasFrontmost ? [] : NSApp.windows.filter {
-            $0.isVisible && $0.styleMask.contains(.titled)
-        }
+        let additions = macshotWasFrontmost ? [] : Self.windowsToStash(from: NSApp.windows)
         // Keep windows hidden by the preceding capture until this one can
         // restore them. Clearing the list here loses those windows permanently.
         backgroundWindowRestoration.begin(adding: additions)
@@ -2254,6 +2252,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                     if self.stashedBackgroundWindows.isEmpty { self.clearBackgroundRestoreObservers() }
                 }
             }
+    }
+
+    /// The titled windows on screen, without those attached to another one of
+    /// them: a child (an export's progress panel) leaves and returns with its
+    /// parent. Ordering the child out itself would detach it for good, and it
+    /// would come back behind its editor, with the export's only Cancel.
+    static func windowsToStash(from windows: [NSWindow]) -> [NSWindow] {
+        let titled = windows.filter { $0.isVisible && $0.styleMask.contains(.titled) }
+        return titled.filter { window in !titled.contains { $0 === window.parent } }
     }
 
     /// Restore only after another app regains focus, with a short fallback.

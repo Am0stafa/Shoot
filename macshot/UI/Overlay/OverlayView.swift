@@ -1745,7 +1745,7 @@ class OverlayView: NSView {
 
     /// Re-evaluate the cursor for the current tool (e.g. after toggling smart marker).
     /// Find the EditorTopBarView in the chrome parent (for updating zoom label from keyboard shortcuts).
-    private func findTopBar() -> EditorTopBarView? {
+    func findTopBar() -> EditorTopBarView? {
         chromeParentView?.subviews.compactMap { $0 as? EditorTopBarView }.first
     }
 
@@ -4044,7 +4044,7 @@ class OverlayView: NSView {
         selectionRect = NSRect(origin: .zero, size: turned.size)
         rebindEffectSourcesToCanvas()
         layoutEditorDocument(forImageSize: turned.size)
-        keepImageInView(afterTurnFrom: oldSize)
+        keepImageInView(afterChangeFrom: oldSize)
 
         cachedCompositedImage = nil
         needsDisplay = true
@@ -5068,13 +5068,8 @@ class OverlayView: NSView {
         // Resize view frame to match new image size (scroll view re-centers automatically)
         if isInsideScrollView {
             layoutEditorDocument(forImageSize: croppedPointSize)
-            enclosingScrollView?.magnification = 1.0
-            // Update top bar size label
-            if let topBar = chromeParentView?.subviews.compactMap({ $0 as? EditorTopBarView }).first
-            {
-                topBar.updateSizeLabel(width: croppedCG.width, height: croppedCG.height)
-                topBar.updateZoom(1.0)
-            }
+            // What is left is what is edited now. A detail isn't blown up to fill the window.
+            fitEditorCanvasToWindow(maxMagnification: max(1, enclosingScrollView?.magnification ?? 1))
         } else {
             resetZoom()
         }
@@ -10285,16 +10280,7 @@ class OverlayView: NSView {
                         return
                     }
                     if isCommandCharacter && commandCharacter == "1" {
-                        if let sv = enclosingScrollView, let doc = sv.documentView {
-                            let unscaledW = doc.frame.width / sv.magnification
-                            let unscaledH = doc.frame.height / sv.magnification
-                            guard unscaledW > 0, unscaledH > 0 else { return }
-                            let clipSize = sv.contentView.bounds.size
-                            let fitMag = min(clipSize.width / unscaledW, clipSize.height / unscaledH)
-                            let clamped = max(sv.minMagnification, min(sv.maxMagnification, fitMag))
-                            sv.magnification = clamped
-                            findTopBar()?.updateZoom(clamped)
-                        }
+                        fitEditorCanvasToWindow()
                         return
                     }
                 }
@@ -10497,8 +10483,10 @@ class OverlayView: NSView {
             if previousSnapped != nil { snappedWindowImage = previousSnapped }
             // Update selectionRect to match restored image size
             if isEditorMode {
+                let oldSize = selectionRect.size
                 selectionRect = NSRect(origin: .zero, size: previousImage.size)
                 layoutEditorDocument(forImageSize: previousImage.size)
+                keepImageInView(afterChangeFrom: oldSize)
             }
             rebindEffectSourcesToCanvas()
             if snapshots.isEmpty { remakeCovers() }
@@ -10589,8 +10577,10 @@ class OverlayView: NSView {
             screenshotImage = redoImage
             if redoSnapped != nil { snappedWindowImage = redoSnapped }
             if isEditorMode {
+                let oldSize = selectionRect.size
                 selectionRect = NSRect(origin: .zero, size: redoImage.size)
                 layoutEditorDocument(forImageSize: redoImage.size)
+                keepImageInView(afterChangeFrom: oldSize)
             }
             rebindEffectSourcesToCanvas()
             if snapshots.isEmpty { remakeCovers() }

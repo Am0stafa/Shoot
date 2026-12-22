@@ -136,28 +136,3 @@ extension Array where Element == Annotation {
     }
 }
 
-// MARK: - The view
-
-extension OverlayView {
-    /// Keep a picture that fits the window fitting once it is turned: its long
-    /// side may not fit where its short side did. Zooms out only.
-    func keepImageInView(afterTurnFrom oldSize: NSSize) {
-        guard let scrollView = enclosingScrollView else { return }
-        let window = scrollView.contentView.frame.size
-        let toolbars = scrollView.contentInsets
-        let free = NSSize(width: window.width - toolbars.left - toolbars.right,
-                          height: window.height - toolbars.top - toolbars.bottom)
-        let zoom = scrollView.magnification
-        func fits(_ size: NSSize) -> Bool {
-            size.width * zoom <= free.width && size.height * zoom <= free.height
-        }
-        let newSize = selectionRect.size
-        guard fits(oldSize), !fits(newSize) else { return }
-        let margins = 2 * Self.editorDocumentMargin
-        scrollView.magnification = max(scrollView.minMagnification,
-                                       min(free.width / (newSize.width + margins),
-                                           free.height / (newSize.height + margins)))
-        chromeParentView?.subviews.compactMap { $0 as? EditorTopBarView }.first?
-            .updateZoom(scrollView.magnification)
-    }
-}

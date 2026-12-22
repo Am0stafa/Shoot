@@ -294,51 +294,9 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         win.bringEditorForward()
         win.makeFirstResponder(view)
 
-        // Fit-to-window for large images: compute the magnification that makes
-        // the image just fit the visible scroll viewport, capped at 1.0 so we
-        // never zoom small images up. Without this, opening (e.g.) a 4284x5712
-        // photo on a typical screen shows only the top-left corner at 1x (#161).
-        // The scrollView's contentView bounds are valid after layout, which
-        // happens during makeKeyAndOrderFront. clipView.bounds reflects the
-        // inset-aware visible area.
-        scrollView.layoutSubtreeIfNeeded()
-        let visible = scrollView.contentView.bounds.size
-        let insets = scrollView.contentInsets
-        // The part of the viewport the toolbars don't cover.
-        let usable = NSSize(width: visible.width - insets.left - insets.right,
-                            height: visible.height - insets.top - insets.bottom)
-        // The document is the image plus its margin on every side.
-        let margin = 2 * OverlayView.editorDocumentMargin
-        let docSize = NSSize(width: imgSize.width + margin, height: imgSize.height + margin)
-        if imgSize.width > 0, imgSize.height > 0, usable.width > 0, usable.height > 0 {
-            // An image that fits stays sharp at 1x (its margin just scrolls);
-            // a larger one is fitted with its margin so none of it is hidden.
-            let imageFits = usable.width >= imgSize.width && usable.height >= imgSize.height
-            let fitMag = imageFits ? 1 : min(usable.width / docSize.width, usable.height / docSize.height)
-            // Only scale down — leave small images at 1x.
-            let initialMag = min(1.0, fitMag)
-            // Clamp into the scroll view's allowed range.
-            let clamped = max(scrollView.minMagnification, min(scrollView.maxMagnification, initialMag))
-            if clamped < 0.999 {
-                scrollView.magnification = clamped
-                topBar.updateZoom(clamped)
-            }
-        }
-
-        // Scroll to top so tall images start at the top, not the bottom.
-        // Skipped when we fit-to-window because the centering clip view
-        // already presents the whole image in view.
-        if let docView = scrollView.documentView, scrollView.magnification >= 0.999 {
-            // Frame the image, not the margin: centered when it fits, else
-            // its top-left corner, within the area the toolbars leave free.
-            let usableW = usable.width
-            let usableH = usable.height
-            let x = imgSize.width <= usableW ? (imgSize.width - usableW) / 2 - insets.left : -insets.left
-            let y = imgSize.height <= usableH
-                ? (imgSize.height - usableH) / 2 - insets.bottom
-                : imgSize.height - usableH - insets.bottom
-            docView.scroll(NSPoint(x: x, y: y))
-        }
+        // A large image opens fitted to the window (#161), a small one at its own size.
+        // Its place in the window is known by now: ordering the window in lays it out.
+        view.fitEditorCanvasToWindow(maxMagnification: 1)
 
         self.window = win
         self.overlayView = view

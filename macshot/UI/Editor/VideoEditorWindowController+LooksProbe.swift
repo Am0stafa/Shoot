@@ -20,7 +20,8 @@ extension VideoEditorWindowController {
             return probePicture(of: content, named: args.first ?? "panel")
         case "panel-scroll":
             guard let scroll = inspector.subviews.lazy.compactMap({ $0 as? NSScrollView }).first else { return "no panel" }
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: number(0)))
+            // Without a number it only says where the panel is.
+            if !args.isEmpty { scroll.contentView.scroll(to: NSPoint(x: 0, y: number(0))) }
             scroll.reflectScrolledClipView(scroll.contentView)
             return "panel-scroll \(scroll.contentView.bounds.minY)"
         case "sheet-snapshot":
@@ -66,6 +67,10 @@ extension VideoEditorWindowController {
             return "looks=\(library.all().map(\.name)) applied=\(applied?.name ?? "none") changed=\(applied.map(doc.hasChangedLook(from:)) ?? false) "
                 + "starting=\(library.starting?.name ?? "last") autozoom=\(VideoEditorDocument.autoZoomsNewRecordings) placed=\(doc.project.placedZoomsOnOpen) "
                 + "zooms=\(doc.project.zooms.count) undo=\(doc.canUndo) status=\(topBar.statusLabel.stringValue)"
+        case "open-take":
+            // As after the next recording: this editor closes and another take opens.
+            window?.close()
+            VideoEditorWindowController.open(url: URL(fileURLWithPath: args.joined(separator: " ")), deleteOnClose: false)
         case "auto-zoom-new": VideoEditorDocument.autoZoomsNewRecordings = on
         case "sides":
             return look { $0.frame.paddingSides = args.count < 4 ? nil : VideoFramePadding(top: number(0), left: number(1), bottom: number(2), right: number(3)) }
@@ -114,12 +119,14 @@ extension VideoEditorWindowController {
         view.cacheDisplay(in: view.bounds, to: rep)
         let folder = ProcessInfo.processInfo.environment["PROBE_OUT"] ?? NSTemporaryDirectory()
         let url = URL(fileURLWithPath: folder).appendingPathComponent(name + ".png")
-        // Panels are drawn over the window's own background.
+        // Panels have no background of their own. Drawing a bitmap rep replaces
+        // what is there, transparent parts included, unless told otherwise.
         let picture = NSImage(size: view.bounds.size)
         picture.lockFocus()
         VideoEditorStyle.panel.setFill()
         NSRect(origin: .zero, size: view.bounds.size).fill()
-        rep.draw(in: NSRect(origin: .zero, size: view.bounds.size))
+        rep.draw(in: NSRect(origin: .zero, size: view.bounds.size), from: .zero, operation: .sourceOver, fraction: 1,
+                 respectFlipped: false, hints: nil)
         picture.unlockFocus()
         guard let tiff = picture.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return "no picture" }
         return (try? png.write(to: url)) == nil ? "not written" : "picture \(url.path) \(view.bounds.size)"

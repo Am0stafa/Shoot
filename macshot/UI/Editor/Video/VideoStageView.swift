@@ -644,7 +644,7 @@ final class VideoStageOverlay: NSView {
                     let t = overlayLocalTime(seg)
                     seg.keyframes = VideoKeyframeEditing.autoKeyed(seg.keyframes, at: t) { $0.scale = newScale }
                 } else {
-                    seg.rect = VideoOverlaySegment.clampedRect(VideoOverlayEditing.scaledRect(rd.overlayStartRect, by: CGFloat(factor)))
+                    seg.rect = document.scaled(rd.overlayStartRect, by: CGFloat(factor))
                 }
             }
         case .annotation(let id)?:

@@ -49,6 +49,8 @@ final class VideoExportJob {
         guard !FileManager.default.fileExists(atPath: outputURL.path) else {
             throw CocoaError(.fileWriteFileExists)
         }
+        // Before anything is read: a reader that waits looks stuck.
+        try await CameraMatte.needed(by: videoComposition)?.warmUp()
         switch backend {
         case .transcode(let request):
             try await VideoTranscoder.export(request.writing(to: outputURL)) { fraction in
@@ -60,6 +62,14 @@ final class VideoExportJob {
             try await Self.run(timeline, to: outputURL, progress: progress)
         }
         progress(1)
+    }
+
+    private var videoComposition: AVVideoComposition? {
+        switch backend {
+        case .session(let session): return session.videoComposition
+        case .timeline(let timeline): return timeline.videoComposition
+        case .transcode(let request): return request.composition
+        }
     }
 
     // MARK: Best-quality preset

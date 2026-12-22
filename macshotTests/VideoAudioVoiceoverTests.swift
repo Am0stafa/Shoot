@@ -78,7 +78,8 @@ final class VideoAudioVoiceoverTests: XCTestCase {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let place = try XCTUnwrap(document.sounds.clock.place(from: time))
         let session = try VoiceoverSession(playback: playback, place: place, url: url, name: "Voiceover 1", microphone: microphone.microphone)
-        session.pace = .init(beat: 0.05, patience: 1.5, longestPause: 0.4, longestSilence: 0.5)
+        // Otherwise as patient as the app: a busy Mac takes its time too.
+        session.pace.beat = 0.05
         let result = Result()
         session.onEnd = { result.ending = $0; result.clip = $1 }
         return (session, result)
@@ -123,12 +124,13 @@ final class VideoAudioVoiceoverTests: XCTestCase {
         session.start()
         try await wait(8, "it starts") { session.state == .recording }
         try await wait(8, "it runs") { session.elapsed > 1.6 }
+        let elapsed = session.elapsed
         session.stop()
         try await wait(3, "it ends") { result.ending != nil }
         XCTAssertEqual(result.ending, .finished)
         let clip = try XCTUnwrap(result.clip)
         XCTAssertEqual(clip.startTime, 2.2, accuracy: 0.001)
-        XCTAssertEqual(clip.duration, 1.6 - VoiceoverTiming.stopNoise, accuracy: 0.15)
+        XCTAssertEqual(clip.duration, elapsed - VoiceoverTiming.stopNoise, accuracy: 0.15)
 
         document.edit(.all) { $0.muted = true; $0.audioClips = [clip] }
         let samples = try Fixture.samples(of: try await Fixture.export(document, in: directory))
@@ -212,10 +214,11 @@ final class VideoAudioVoiceoverTests: XCTestCase {
         let (session, result) = try session(document, from: 0.5, microphone)
         session.start()
         try await wait(8, "it runs") { session.elapsed > 1 }
+        let elapsed = session.elapsed
         microphone.disconnect()
         try await wait { result.ending != nil }
         XCTAssertEqual(result.ending, .microphoneLost)
-        XCTAssertEqual(try XCTUnwrap(result.clip).duration, 1, accuracy: 0.15)
+        XCTAssertEqual(try XCTUnwrap(result.clip).duration, elapsed, accuracy: 0.15)
         XCTAssertFalse(playback.isPlaying)
     }
 
@@ -230,6 +233,7 @@ final class VideoAudioVoiceoverTests: XCTestCase {
         // It sends again once the preview is paused, before the recording is put
         // away. Too late: that would only add the pause.
         session.onChange = { if session.state == .finishing { Thread.sleep(forTimeInterval: 0.05) } }
+        session.pace.longestPause = 0.8
         session.start()
         try await wait(8) { result.ending != nil }
         XCTAssertEqual(result.ending, .microphoneLost)
@@ -239,6 +243,7 @@ final class VideoAudioVoiceoverTests: XCTestCase {
     func testAMutedMicrophoneRecordsNothing() async throws {
         let document = try await open()
         let (session, result) = try session(document, from: 0.5, FakeMicrophone { _ in 0 })
+        session.pace.longestSilence = 0.5
         session.start()
         try await wait { session.state == .recording }
         XCTAssertTrue(session.isSilent, "the window says so")
@@ -251,6 +256,7 @@ final class VideoAudioVoiceoverTests: XCTestCase {
     func testAMicrophoneThatNeverStarts() async throws {
         let document = try await open()
         let (dead, deadResult) = try session(document, from: 0.5, FakeMicrophone { _ in nil })
+        dead.pace.patience = 0.5
         dead.start()
         try await wait { deadResult.ending != nil }
         XCTAssertEqual(deadResult.ending, .noMicrophone)
@@ -270,9 +276,10 @@ final class VideoAudioVoiceoverTests: XCTestCase {
         let (session, result) = try session(document, from: 0.5, FakeMicrophone { _ in 0.1 })
         session.start()
         try await wait(8, "it runs") { session.elapsed > 0.8 }
+        let elapsed = session.elapsed
         session.finishNow()
         XCTAssertEqual(result.ending, .finished, "at once: the window is about to be gone")
-        XCTAssertEqual(try XCTUnwrap(result.clip).duration, 0.75, accuracy: 0.15)
+        XCTAssertEqual(try XCTUnwrap(result.clip).duration, elapsed - VoiceoverTiming.stopNoise, accuracy: 0.15)
     }
 
     func testACrashKeepsWhatWasSaid() async throws {
@@ -283,6 +290,7 @@ final class VideoAudioVoiceoverTests: XCTestCase {
         XCTAssertTrue(VoiceoverNote.unfinished(in: try XCTUnwrap(document.projectDirectory), known: []).isEmpty, "it is still running")
         // The folder as a crash leaves it behind.
         let crashed = directory.appendingPathComponent("crashed")
+        let elapsed = session.elapsed
         try FileManager.default.copyItem(at: try XCTUnwrap(document.projectDirectory), to: crashed)
         session.discard()
         try await wait { result.ending != nil }
@@ -293,7 +301,7 @@ final class VideoAudioVoiceoverTests: XCTestCase {
         XCTAssertEqual(clip.kind, .voiceover)
         XCTAssertEqual(clip.displayName, "Voiceover 1")
         XCTAssertEqual(clip.startTime, 1.5, accuracy: 0.001)
-        XCTAssertEqual(clip.duration, 2, accuracy: 0.2)
+        XCTAssertEqual(clip.duration, elapsed, accuracy: 0.2)
         XCTAssertTrue(FileManager.default.fileExists(atPath: crashed.appendingPathComponent(clip.fileName).path))
         XCTAssertTrue(VoiceoverNote.unfinished(in: crashed, known: [clip.fileName]).isEmpty, "the project has it already")
         XCTAssertTrue(VoiceoverNote.unfinished(in: crashed, known: []).isEmpty, "and only once")

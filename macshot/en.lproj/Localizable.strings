@@ -1320,3 +1320,23 @@
 "The recordings were not joined: the result was not complete. Nothing was changed." = "The recordings were not joined: the result was not complete. Nothing was changed.";
 /* %@ is a whole sentence from macOS. */
 "The recordings were not joined: %@ Nothing was changed." = "The recordings were not joined: %@ Nothing was changed.";
+/* Settings › Recording, below the button "Recordings...". */
+"Every recording is kept here, also after you save or copy it." = "Every recording is kept here, also after you save or copy it.";
+/* Checkbox in Settings › Recording: an automatic clean-up, off by default. */
+"Move old recordings to the Trash" = "Move old recordings to the Trash";
+/* Settings › Recording: the recordings the clean-up moves. Followed by "30 days". */
+"Older than:" = "Older than:";
+"%d days" = "%d days";
+"Also move recordings with edits" = "Also move recordings with edits";
+"macshot looks once a day. Old recordings only go to the Trash, nothing is deleted. Recordings you named, recordings that were cut off and recordings in use always stay. The days count from the last edit." = "macshot looks once a day. Old recordings only go to the Trash, nothing is deleted. Recordings you named, recordings that were cut off and recordings in use always stay. The days count from the last edit.";
+"No recording is old enough to be moved now." = "No recording is old enough to be moved now.";
+/* Followed by "3 recordings" and their size: "1.2 GB". */
+"Old enough to be moved now: %1$@, %2$@" = "Old enough to be moved now: %1$@, %2$@";
+/* %@ is "3 recordings". */
+"Move %@ to the Trash now?" = "Move %@ to the Trash now?";
+/* %1$@ is "30 days", %2$@ a size: "1.2 GB". */
+"Older than %1$@, %2$@. macshot will also move other recordings once they are that old. You can put them back from the Trash." = "Older than %1$@, %2$@. macshot will also move other recordings once they are that old. You can put them back from the Trash.";
+/* Notice after the automatic clean-up: how many recordings, and their size. */
+"Old recordings moved to the Trash: %1$d (%2$@)" = "Old recordings moved to the Trash: %1$d (%2$@)";
+/* %2$@ is the reason macOS gives. */
+"Old recordings that could not be moved to the Trash: %1$d. %2$@" = "Old recordings that could not be moved to the Trash: %1$d. %2$@";

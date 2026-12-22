@@ -245,8 +245,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         timeChanged(0)
         DispatchQueue.main.async { [weak self] in self?.layoutTimeline() }
         // Like Screen Studio: a fresh recording opens with zooms already placed.
-        if editorDocument.isNewProject, editorDocument.hasPointerData, editorDocument.project.zooms.isEmpty,
-           Self.autoZoomNewRecordings {
+        if editorDocument.takesFirstAutoZoom() {
             DispatchQueue.main.async { [weak self] in self?.autoZoom(quiet: true) }
         }
     }
@@ -413,11 +412,6 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         guard let raw = sender.selectedItem?.representedObject as? String, let aspect = VideoAspectRatio(rawValue: raw) else { return }
         editorDocument.edit([.render]) { $0.look.frame.aspect = aspect }
         editorDocument.rememberLook()
-        stage.needsLayout = true
-    }
-
-    /// A saved look preset replaced the whole look, aspect ratio included.
-    func lookPresetApplied() {
         stage.needsLayout = true
     }
 
@@ -773,11 +767,6 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if kind == .video, !info.hasAlpha {
             showStatus(L("This video has no transparency — it will cover the picture"))
         }
-    }
-
-    static let autoZoomNewRecordingsKey = "videoAutoZoomNewRecordings"
-    static var autoZoomNewRecordings: Bool {
-        UserDefaults.standard.object(forKey: autoZoomNewRecordingsKey) as? Bool ?? false
     }
 
     func autoZoom(quiet: Bool = false) {

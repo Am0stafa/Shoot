@@ -108,9 +108,13 @@ final class VideoEditorDocument {
     var isInGesture: Bool { gestureDepth > 0 }
     var isDirty: Bool { project.encoded() != savedState }
 
-    /// - Parameter externalProjectsRoot: Where projects for files outside the
-    ///   recording library are kept; tests pass a temporary folder.
-    init(prepared: PreparedVideoSource, asset: AVAsset, externalProjectsRoot: URL? = nil) {
+    /// - Parameters:
+    ///   - externalProjectsRoot: Where projects for files outside the
+    ///     recording library are kept; tests pass a temporary folder.
+    ///   - recordingsRoot: The recording library, whose takes bring their
+    ///     pointer data and webcam; tests pass a temporary folder.
+    init(prepared: PreparedVideoSource, asset: AVAsset, externalProjectsRoot: URL? = nil,
+         recordingsRoot: URL = RecordingSessionStore.rootURL) {
         source = prepared.snapshot
         self.asset = asset
         duration = prepared.duration
@@ -123,7 +127,7 @@ final class VideoEditorDocument {
         fileSize = prepared.fileSize
 
         let original = prepared.snapshot.originalURL
-        let sessionOwned = RecordingSessionStore.owns(original)
+        let sessionOwned = RecordingSessionStore.owns(original, root: recordingsRoot)
         let directory: URL?
         if sessionOwned {
             directory = original.resolvingSymlinksInPath().deletingLastPathComponent()
@@ -151,7 +155,10 @@ final class VideoEditorDocument {
                                         remembered: sessionOwned ? VideoLook.remembered() : nil,
                                         keystrokeMode: recording?.header.keystrokeMode,
                                         hasCameraPlacement: cameraPlacement != nil)
-            project = VideoProject(sourceDuration: prepared.duration, look: look)
+            let start = sessionOwned ? Self.startingLook(over: look, directory: directory, hasCameraPlacement: cameraPlacement != nil)
+                : (look: look, preset: nil)
+            project = VideoProject(sourceDuration: prepared.duration, look: start.look)
+            project.lookPresetID = start.preset
             isNewProject = true
         }
         savedState = project.encoded()
@@ -327,6 +334,7 @@ final class VideoEditorDocument {
                             keepsRememberedShortcutsOnly: recording?.header.keystrokeMode == .shortcutsOnly
                                 && !choseShortcutsOnly,
                             remembered: VideoLook.remembered()).remember()
+        VideoLookPresets.standard.keepLast(backgroundPictureURL)
     }
 
     /// The look to remember from a project. "Shortcuts only" turned on by a

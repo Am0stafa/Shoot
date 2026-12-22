@@ -481,6 +481,12 @@ final class VideoProject: Codable {
     var fadeOut: Double = 0
     /// Correction of the recording's own picture.
     var color = VideoColorAdjustment()
+    /// The look preset this project was given last, by hand or as the
+    /// default for new recordings.
+    var lookPresetID: UUID?
+    /// Zooms were placed automatically when the take first opened. Stays
+    /// true when they are undone or deleted, so it happens only once.
+    var placedZoomsOnOpen = false
 
     static let maxFade: Double = 5
 
@@ -495,7 +501,7 @@ final class VideoProject: Codable {
         case version, sourceDuration, trimStart, trimEnd, muted, crop, look
         case zooms, censors, texts, cuts, speeds, freezes, captions, annotations, overlays
         case inserts, audioClips, cameraLayouts, markers, audio, fadeIn, fadeOut
-        case color
+        case color, lookPresetID, placedZoomsOnOpen
     }
 
     required init(from decoder: Decoder) throws {
@@ -527,6 +533,8 @@ final class VideoProject: Codable {
         fadeIn = VideoProjectLimits.clamp(c.decode(.fadeIn, or: 0), 0...Self.maxFade, 0)
         fadeOut = VideoProjectLimits.clamp(c.decode(.fadeOut, or: 0), 0...Self.maxFade, 0)
         color = c.decode(.color, or: VideoColorAdjustment())
+        lookPresetID = c.decodeOptional(.lookPresetID)
+        placedZoomsOnOpen = c.decode(.placedZoomsOnOpen, or: false)
         sanitizeSegments()
     }
 
@@ -556,6 +564,8 @@ final class VideoProject: Codable {
         try c.encode(fadeIn, forKey: .fadeIn)
         try c.encode(fadeOut, forKey: .fadeOut)
         try c.encode(color, forKey: .color)
+        try c.encodeIfPresent(lookPresetID, forKey: .lookPresetID)
+        try c.encode(placedZoomsOnOpen, forKey: .placedZoomsOnOpen)
     }
 
     /// One corrupt segment costs that segment, not the project.

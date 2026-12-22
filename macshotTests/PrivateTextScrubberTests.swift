@@ -66,7 +66,8 @@ final class PrivateTextScrubberTests: XCTestCase {
         check("User: arn:aws:iam::123456789012:user/anna may not write", "User: <id> may not write")
         check("Key c2c63d156c6baa11136a464dcd22a404 is invalid", "Key <id> is invalid")
         check("Key AKIAIOSFODNNEXAMPLE is unknown", "Key <id> is unknown")
-        check("Bad token ya29.a0AfH6SMBx-1234567890abcdefghij", "Bad token ya29.<id>")
+        check("Bad token ya29.a0AfH6SMBx-1234567890abcdefghij", "Bad token <id>")
+        check("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbm5hIn0.SflKx is not valid", "<id> is not valid")
         check("Secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "Secret <path>")
         check("File not found: 1a2B3c4D5e6F7g8H9i0JkLmNoPqRsTuVw", "File not found: <id>")
     }

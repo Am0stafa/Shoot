@@ -29,7 +29,7 @@ final class PermissionSettingsView: NSStackView {
         super.init(frame: .zero)
         orientation = .vertical
         alignment = .leading
-        spacing = 12
+        spacing = 7
 
         add(note(L("macshot only needs Screen Recording. macOS asks for the others when you first use something that needs them.")))
         for permission in AppPermission.allCases {
@@ -97,19 +97,19 @@ final class PermissionSettingsView: NSStackView {
                 })
             }
         }
-        update()
+        // Also in a window that is still on its way up, or it would come up empty.
+        update(evenHidden: window != nil)
     }
 
-    private func update() {
-        guard let window, isOnScreen(window) else {
-            timer?.invalidate()
-            timer = nil
-            return
+    private func update(evenHidden: Bool = false) {
+        let isVisible = window.map(isOnScreen) ?? false
+        if isVisible || evenHidden {
+            let states = read()
+            for row in rows { row.show(states[row.permission] ?? .off) }
         }
-        let states = read()
-        for row in rows { row.show(states[row.permission] ?? .off) }
-        guard timer == nil else { return }
-        timer = .scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+        guard isVisible != isLive else { return }
+        timer?.invalidate()
+        timer = !isVisible ? nil : .scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.update() }
         }
     }

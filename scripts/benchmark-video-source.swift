@@ -3,6 +3,7 @@ import Foundation
 // Build from the repository root:
 // swiftc -O -swift-version 5 -parse-as-library \
 //   macshot/Services/AtomicMediaSave.swift macshot/Services/MediaExportCoordinator.swift \
+//   macshot/Services/Log.swift macshot/Services/PrivateTextScrubber.swift \
 //   macshot/Services/VideoSourceSnapshot.swift macshot/Capture/RecordingSessionStore.swift \
 //   macshot/Services/FilenameSanitizer.swift macshot/Capture/CursorTelemetry.swift macshot/Capture/RecordingMarkers.swift \
 //   macshot/Model/LenientDecoding.swift \

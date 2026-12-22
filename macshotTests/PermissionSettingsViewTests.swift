@@ -102,6 +102,16 @@ final class PermissionSettingsViewTests: XCTestCase {
         XCTAssertTrue(view.isLive, "back again")
     }
 
+    /// Settings comes up with the tab that was open last.
+    func testAPageInAWindowThatIsStillHiddenIsFilledOnce() {
+        isOnScreen = false
+        let view = makeView()
+        window.contentView = view
+        XCTAssertEqual(reads, 1)
+        XCTAssertFalse(view.isLive)
+        XCTAssertTrue(all(NSButton.self, in: view).allSatisfy { !$0.title.isEmpty })
+    }
+
     func testAClosedPageGoesAway() {
         weak var gone: PermissionSettingsView?
         autoreleasepool {

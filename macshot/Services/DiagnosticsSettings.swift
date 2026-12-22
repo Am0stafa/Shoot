@@ -52,15 +52,24 @@ enum DiagnosticsSettings {
         number("recordingFPS"), choice("recordingOnStop", among: ["editor", "finder", "clipboard", "save"]),
         flag("recordMicAudio"), presence("selectedMicDeviceUID"), flag("recordSystemAudio"),
         choice("recordingAudioMergeMode", RecordingAudioMergeMode.self),
+        number("recordingAudioMergeMicVolume"), number("recordingAudioMergeSystemVolume"),
         flag("recordWebcam"), presence("selectedCameraDeviceUID"), choice("webcamShape", WebcamShape.self),
         choice("webcamPosition", WebcamPosition.self),
         flag("recordMouseHighlight"), flag("recordKeystroke"), flag("keystrokeShowAll"), flag("recordEditablePointer"),
         flag("hideRecordingHUD"), presence("recordingSaveDirectory"), presence("recordingFilenameTemplate"),
+        choice("recordingVideoCodec", among: ["h264", "hevc"]), flag("recordRetinaAt1x"),
+        flag("recordingHideDesktopItems"), flag("recordingHideNotifications"), flag("recordingHideMacshotWindows"),
+        presence("recordingExcludedBundleIDs"),
     ]
 
     private static let studio: [Setting] = [
         choice("videoEditorExportFormat", VideoExportSettings.Format.self), choice("lastExportQuality", VideoQuality.self),
-        number("gifExportFPS"),
+        choice("videoExportResolution") { VideoExportResolution(storedValue: $0)?.storedValue },
+        choice("gifExportResolution") { VideoExportResolution(storedValue: $0)?.storedValue },
+        choice("videoExportFrameRate") { VideoExportFrameRate(storedValue: $0)?.storedValue },
+        number("videoExportSizeLimit"), flag("videoExportTransparentBackground"),
+        number("gifExportFPS"), choice("gifExportLoop", GIFLoop.self),
+        flag("videoAutoZoomNewRecordings"), presence("videoDefaultLookPreset"),
     ]
 
     private static let looks: [Setting] = [
@@ -94,7 +103,12 @@ enum DiagnosticsSettings {
     }
 
     private static func choice(_ key: String, among known: [String]) -> Setting {
-        Setting(key: key) { ($0 as? String).flatMap { known.contains($0) ? $0 : nil } }
+        choice(key) { known.contains($0) ? $0 : nil }
+    }
+
+    /// `known` returns the choice a stored text stands for, never the text.
+    private static func choice(_ key: String, known: @escaping (String) -> String?) -> Setting {
+        Setting(key: key) { ($0 as? String).flatMap(known) }
     }
 
     /// The name of the case, which also tells what a stored number means.

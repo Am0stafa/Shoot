@@ -54,6 +54,7 @@ final class VideoTimelineView: NSView {
     weak var delegate: VideoTimelineDelegate?
     let document: VideoEditorDocument
     let inserts = VideoTimelineInserts()
+    let lookup = VideoTimelineLookup()
 
     // Geometry
     static let leadingInset: CGFloat = 14
@@ -66,7 +67,7 @@ final class VideoTimelineView: NSView {
     var pointsPerSecond: CGFloat = 0 { didSet { layoutInserts(); invalidateIntrinsicContentSize(); needsLayout = true; needsDisplay = true } }
     var fitWidth: CGFloat = 800 { didSet { if pointsPerSecond == 0 { layoutInserts(); invalidateIntrinsicContentSize(); needsDisplay = true } } }
 
-    private(set) var items: [Item] = []
+    private(set) var items: [Item] = [] { didSet { itemsMoved() } }
     /// Lanes shown below the clip, top to bottom, with their row counts.
     /// Layout, hints and the gutter all read this one list.
     private(set) var visibleLanes: [(lane: Lane, rows: Int)] = [(.zoom, 1), (.edits, 1), (.overlays, 1)]
@@ -147,6 +148,7 @@ final class VideoTimelineView: NSView {
         liveScrollObservers.forEach { NotificationCenter.default.removeObserver($0) }
         liveScrollObservers = []
         thumbnails.cancel()
+        removeToolTips()
         waveformTask?.cancel()
     }
 
@@ -378,18 +380,8 @@ final class VideoTimelineView: NSView {
             : String(format: "%.2g×", factor)
     }
 
-    /// Longest a marker's flag gets on the ruler.
-    static let maxMarkerWidth: CGFloat = 120
-
     func itemRect(_ item: Item) -> NSRect {
-        if case .marker = item.selection {
-            let title = item.title.isEmpty ? 0
-                : ceil((item.title as NSString).size(withAttributes: [.font: VideoEditorStyle.font(9.5, .semibold)]).width) + 10
-            // Never covers the next marker's flag.
-            let next = items.filter { if case .marker = $0.selection { return $0.start > item.start }; return false }.map(\.start).min()
-            let room = next.map { max(11, x(for: $0) - x(for: item.start) - 2) } ?? Self.maxMarkerWidth
-            return NSRect(x: x(for: item.start) - 1, y: 2, width: min(max(11, title), Self.maxMarkerWidth, room), height: 14)
-        }
+        if case .marker(let id) = item.selection { return flagRect(of: id, at: item.start) }
         let lane = laneRect(item.lane, row: item.row)
         if let block = insertBlock(item.selection, in: lane) { return block }
         if item.isPoint {
@@ -432,8 +424,8 @@ final class VideoTimelineView: NSView {
         drawClip(dirtyRect)
         drawInsertPoles(dirtyRect)
         let selection = document.selection
-        for item in items {
-            let rect = itemRect(item)
+        for index in itemIndices(from: dirtyRect.minX - 8, to: dirtyRect.maxX + 8) {
+            let item = items[index], rect = itemRect(item)
             guard rect.intersects(dirtyRect.insetBy(dx: -8, dy: -2)) else { continue }
             drawItem(item, rect: rect, selected: item.selection == selection)
         }
@@ -466,7 +458,8 @@ final class VideoTimelineView: NSView {
                 let width = label.size(withAttributes: attrs).width
                 // The end label would clip past the view edge; put it left of its tick.
                 let labelX = x + 4 + width > bounds.maxX - 2 ? x - 4 - width : x + 4
-                label.draw(at: NSPoint(x: labelX, y: 4), withAttributes: attrs)
+                // Above the markers' flags (`flagTop`).
+                label.draw(at: NSPoint(x: labelX, y: 0), withAttributes: attrs)
             }
         }
         NSColor(white: 1, alpha: 0.18).setStroke()
@@ -521,12 +514,14 @@ final class VideoTimelineView: NSView {
         // Speed regions and cuts over the thumbnails.
         for s in p.speeds {
             let r = NSRect(x: x(for: s.startTime), y: clip.minY, width: x(for: s.endTime) - x(for: s.startTime), height: clip.height)
+            guard r.intersects(dirty) else { continue }
             VideoEditorStyle.speed.withAlphaComponent(0.22).setFill()
             r.fill(using: .sourceOver)
         }
         for c in p.cuts {
             let r = NSRect(x: x(for: c.startTime), y: clip.minY, width: max(1, x(for: c.endTime) - x(for: c.startTime)),
                            height: clip.height)
+            guard r.intersects(dirty) else { continue }
             NSColor(white: 0, alpha: 0.62).setFill()
             r.fill(using: .sourceOver)
             Self.hatch(r, color: VideoEditorStyle.cut.withAlphaComponent(0.55))
@@ -642,21 +637,6 @@ final class VideoTimelineView: NSView {
         path.stroke()
     }
 
-    /// A flag on the ruler, its pole at the marked moment.
-    private func drawMarker(_ item: Item, rect: NSRect, selected: Bool) {
-        let color = selected ? NSColor.white : item.color
-        color.withAlphaComponent(selected ? 0.9 : 0.75).setFill()
-        NSRect(x: rect.minX, y: rect.minY, width: 1.5, height: Self.rulerHeight - rect.minY).fill(using: .sourceOver)
-        color.withAlphaComponent(selected ? 1 : 0.9).setFill()
-        NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).fill()
-        guard rect.width > 16 else { return }
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byTruncatingTail
-        (item.title as NSString).draw(in: rect.insetBy(dx: 5, dy: 1), withAttributes: [
-            .font: VideoEditorStyle.font(9.5, .semibold), .foregroundColor: NSColor.black, .paragraphStyle: paragraph,
-        ])
-    }
-
     private func drawItem(_ item: Item, rect: NSRect, selected: Bool) {
         if case .marker = item.selection {
             drawMarker(item, rect: rect, selected: selected)
@@ -689,36 +669,7 @@ final class VideoTimelineView: NSView {
             }
         }
 
-        // Label.
-        let textColor = selected ? NSColor.white : NSColor.white.withAlphaComponent(0.9)
-        // Keep the label visible when the chip starts left of the viewport.
-        var x = max(rect.minX, min(visibleRect.minX, rect.maxX - 60)) + 7
-        if let symbol = item.symbol, rect.width > 30, let image = VideoEditorStyle.symbol(symbol, size: 10, weight: .semibold) {
-            let tinted = image.tinted(textColor)
-            let size = tinted.size
-            tinted.draw(in: NSRect(x: x, y: rect.midY - size.height / 2, width: size.width, height: size.height))
-            x += size.width + 4
-        }
-        let available = rect.maxX - x - 6
-        guard available > 12 else { return }
-        let title = NSMutableAttributedString(string: item.title, attributes: [
-            .font: VideoEditorStyle.font(11, .semibold), .foregroundColor: textColor,
-        ])
-        if let subtitle = item.subtitle {
-            title.append(NSAttributedString(string: "  " + subtitle, attributes: [
-                .font: VideoEditorStyle.font(10, .medium), .foregroundColor: textColor.withAlphaComponent(0.7),
-            ]))
-        }
-        let size = title.size()
-        title.draw(with: NSRect(x: x, y: rect.midY - size.height / 2, width: available, height: size.height),
-                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-
-        if selected && !item.isPoint {
-            for edgeX in [rect.minX + 3, rect.maxX - 5] {
-                NSColor.white.setFill()
-                NSBezierPath(roundedRect: NSRect(x: edgeX, y: rect.midY - 6, width: 2, height: 12), xRadius: 1, yRadius: 1).fill()
-            }
-        }
+        drawLabel(of: item, in: rect, selected: selected)
     }
 
     // MARK: Thumbnails and waveform
@@ -729,6 +680,7 @@ final class VideoTimelineView: NSView {
         let width = thumbnailWidth, scale = window?.backingScaleFactor ?? 2
         thumbnails.load(thumbnailTiles(in: visibleRect).map(\.time), spacing: Double(width / effectivePointsPerSecond),
                         size: CGSize(width: width * scale, height: Self.clipHeight * scale))
+        toolTipsChanged()
     }
 
     private func loadWaveform() {
@@ -749,11 +701,8 @@ final class VideoTimelineView: NSView {
 
     // MARK: Hit testing
 
-    private func hitItem(at p: NSPoint) -> (Int, Edge)? {
-        let selection = document.selection
-        // Selected item first so its handles win over neighbors.
-        let order = items.indices.sorted { a, b in (items[a].selection == selection ? 0 : 1) < (items[b].selection == selection ? 0 : 1) }
-        for i in order {
+    func hitItem(at p: NSPoint) -> (Int, Edge)? {
+        for i in itemIndices(near: p.x) {
             let rect = itemRect(items[i])
             guard rect.insetBy(dx: -4, dy: 0).contains(p) else { continue }
             if items[i].isPoint { return (i, items[i].resizesEnd && abs(p.x - rect.maxX) <= 6 ? .end : .body) }
@@ -767,9 +716,7 @@ final class VideoTimelineView: NSView {
     /// A keyframe diamond, checked before `hitItem` so it wins over the
     /// pill's own body/edge hit-testing at the same point.
     private func hitKeyframe(at p: NSPoint) -> (item: Int, keyframeID: UUID)? {
-        let selection = document.selection
-        let order = items.indices.sorted { a, b in (items[a].selection == selection ? 0 : 1) < (items[b].selection == selection ? 0 : 1) }
-        for i in order where !items[i].keyframes.isEmpty {
+        for i in itemIndices(near: p.x) where !items[i].keyframes.isEmpty {
             let rect = itemRect(items[i])
             for kf in items[i].keyframes {
                 let kx = x(for: VideoKeyframeEditing.timelinePosition(itemStart: items[i].start, keyframeTime: kf.time))
@@ -820,8 +767,7 @@ final class VideoTimelineView: NSView {
             if abs(p.x - s) < 8 || abs(p.x - e) < 8 { NSCursor.resizeLeftRight.set(); return }
         }
         if let cursor = insertCursor(at: p) { cursor.set(); return }
-        if let (_, edge) = hitItem(at: p), edge != .body { NSCursor.resizeLeftRight.set(); return }
-        if hitItem(at: p) != nil { NSCursor.openHand.set(); return }
+        if let (_, edge) = hitItem(at: p) { (edge == .body ? NSCursor.openHand : .resizeLeftRight).set(); return }
         NSCursor.arrow.set()
     }
 

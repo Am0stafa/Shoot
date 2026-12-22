@@ -1,0 +1,88 @@
+import XCTest
+
+/// What failure texts look like in the system's languages, with names in them
+/// that must not come out.
+final class PrivateTextScrubberTests: XCTestCase {
+    private let scrubber = PrivateTextScrubber(names: ["annas", "Anna Schmidt", "Anna", "Schmidt", "Annas MacBook Pro"])
+
+    private func check(_ text: String, _ expected: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(scrubber.scrub(text), expected, file: file, line: line)
+    }
+
+    func testQuotedNamesGoAndTheReasonStays() {
+        check("The file “Offer for Acme.png” couldn’t be saved because the volume “Backup” is out of space.",
+              "The file “…” couldn’t be saved because the volume “…” is out of space.")
+        check("Die Datei „Angebot Müller.png“ konnte nicht gesichert werden.", "Die Datei „…“ konnte nicht gesichert werden.")
+        check("Le fichier « Devis Dupont » n’a pas pu être enregistré.", "Le fichier «…» n’a pas pu être enregistré.")
+        check("Filen ”Löner 2026.xlsx” kunde inte flyttas till ”Privat”.", "Filen ”…” kunde inte flyttas till ”…”.")
+        check("Filen »Løn.xlsx« kunne ikke gemmes.", "Filen »…« kunne ikke gemmes.")
+        check("Tiedostoa »Palkat» ei voitu tallentaa.", "Tiedostoa »…» ei voitu tallentaa.")
+        check("ファイル「見積書.png」を保存できませんでした。", "ファイル「…」を保存できませんでした。")
+        check("未能存储文件“报价单”。", "未能存储文件“…”。")
+        check("‘견적서’을(를) 저장할 수 없습니다.", "‘…’을(를) 저장할 수 없습니다.")
+        check("“Teklif” dosyası kaydedilemedi, “Teklif”in yeri dolu.", "“…” dosyası kaydedilemedi, “…”in yeri dolu.")
+        check("Could not write \"Plan B\" to 'My Disk'.", "Could not write \"…\" to '…'.")
+    }
+
+    func testNamesThatHoldQuotationMarksGoWhole() {
+        check("The file “The “best” offer” couldn’t be saved.", "The file “…” couldn’t be saved.")
+        check("Filen ”Det ”bästa” anbudet” kunde inte sparas.", "Filen ”…” kunde inte sparas.")
+        check("Could not open \"27\"-display.psd\" now.", "Could not open \"…\" now.")
+        check("The file ‘Anna’s offer’ is locked.", "The file ‘…’ is locked.")
+    }
+
+    func testAQuotationThatNeverEndsTakesTheRest() {
+        check("Cannot open “Offer for Acme and then some", "Cannot open “…")
+    }
+
+    func testApostrophesAreNotQuotations() {
+        check("The disk couldn’t be read, and the users’ settings weren't changed.",
+              "The disk couldn’t be read, and the users’ settings weren't changed.")
+        check("Impossible d'ouvrir l’image de l'écran.", "Impossible d'ouvrir l’image de l'écran.")
+    }
+
+    func testPathsFilesAndFoldersGo() {
+        check("Not found: /Users/annas/Desktop/Offer.png", "Not found: <path>")
+        check("Not found: /Users/annas/My Secret Folder/Offer for Acme.png (code 2)", "Not found: <path> (code 2)")
+        check("Cannot read ~/Pictures/Family", "Cannot read <path>")
+        check("Cannot create /Volumes/Private Disk/Offers because it is read-only", "Cannot create <path>")
+        check("Save failed: Offer for Acme 3.png", "Save failed: <file>")
+        check("Upload stopped, Offer.mp4 is gone", "Upload stopped, <file> is gone")
+        check("No key Clients/Acme/2026", "No key <path>")
+    }
+
+    func testOrdinaryWordsWithSlashesStay() {
+        check("I/O error, 1/2 done, MP4/GIF, N/A", "I/O error, 1/2 done, MP4/GIF, N/A")
+        check("NSCocoaErrorDomain 640 (NSPOSIXErrorDomain 28)", "NSCocoaErrorDomain 640 (NSPOSIXErrorDomain 28)")
+        check("macshot.MP4WriterSession.WriterError finalizationTimedOut", "macshot.MP4WriterSession.WriterError finalizationTimedOut")
+    }
+
+    func testLinksAddressesAndKeysGo() {
+        check("Uploaded to https://ibb.co/AbCdEf?x=1 now", "Uploaded to <link> now")
+        check("See www.example.com/anna", "See <link>")
+        check("s3://my-bucket/private.png is missing", "<link> is missing")
+        check("The user anna.schmidt@example.com has no access", "The user <e-mail> has no access")
+        check("No route to 192.168.178.23", "No route to <address>")
+        check("User: arn:aws:iam::123456789012:user/anna may not write", "User: <id> may not write")
+        check("Key c2c63d156c6baa11136a464dcd22a404 is invalid", "Key <id> is invalid")
+        check("Key AKIAIOSFODNNEXAMPLE is unknown", "Key <id> is unknown")
+        check("Bad token ya29.a0AfH6SMBx-1234567890abcdefghij", "Bad token ya29.<id>")
+        check("Secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "Secret <path>")
+        check("File not found: 1a2B3c4D5e6F7g8H9i0JkLmNoPqRsTuVw", "File not found: <id>")
+    }
+
+    func testKnownNamesGoWhereverTheyStand() {
+        check("annas-macbook.local did not answer Anna Schmidt", "<name>-macbook.local did not answer <name>")
+        check("Annas MacBook Pro is asleep", "<name> is asleep")
+        check("Input ANNA was unplugged", "Input <name> was unplugged")
+        check("Savannah is a word", "Savannah is a word")
+    }
+
+    func testSeveralLinesBecomeOne() {
+        check("First line\n/Users/annas/x\nlast line", "First line <path> last line")
+    }
+
+    func testAnEmptyNameChangesNothing() {
+        XCTAssertEqual(PrivateTextScrubber(names: ["", " ", "a"]).scrub("a plain text"), "a plain text")
+    }
+}

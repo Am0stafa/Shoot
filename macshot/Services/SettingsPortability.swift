@@ -68,6 +68,9 @@ enum SettingsPortability {
         // The speaker notes: what they say is private, and where their window was
         // is tied to this machine's displays.
         SpeakerNotesStore.textKey, SpeakerNotesStore.frameKey,
+        // Hidden, for hunting a slow capture on one Mac. Nothing in Settings shows
+        // it, so nobody would find out that an import had turned it on.
+        CaptureTimingTrace.enabledKey,
         // Account PII / history that isn't credential-named but shouldn't leave the machine.
         "gdriveUserEmail",
         "imgbbUploads",   // uploaded image links + delete URLs

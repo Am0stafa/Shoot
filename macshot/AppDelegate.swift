@@ -92,9 +92,7 @@ enum CaptureMenuItemID: String, CaseIterable {
     }
 }
 
-import os.log
-
-private let timingLog = OSLog(subsystem: "com.sw33tlie.macshot.macshot", category: "capture-timing")
+import os
 
 // MARK: - Signal-safe diagnostic logging
 
@@ -127,77 +125,6 @@ private final class ProgressiveOverlayState {
     var shownAny = false
     /// Controllers already showing their display's capture.
     var installed = Set<ObjectIdentifier>()
-}
-
-private final class CaptureTimingTrace: @unchecked Sendable {
-    private struct Entry {
-        let label: String
-        let elapsed: TimeInterval
-        let delta: TimeInterval
-        let thread: String
-    }
-
-    private let lock = NSLock()
-    private let startTime: CFAbsoluteTime
-    private var lastTime: CFAbsoluteTime
-    private var entries: [Entry] = []
-
-    init(startAbsoluteTime: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) {
-        self.startTime = startAbsoluteTime
-        self.lastTime = startAbsoluteTime
-        os_log("=== TRACE START ===", log: timingLog, type: .info)
-    }
-
-    func mark(_ label: String) {
-        let now = CFAbsoluteTimeGetCurrent()
-        lock.lock()
-        let entry = Entry(
-            label: label,
-            elapsed: now - startTime,
-            delta: now - lastTime,
-            thread: Thread.isMainThread ? "main" : "bg")
-        entries.append(entry)
-        lastTime = now
-        lock.unlock()
-        os_log("%{public}.1fms (+%{public}.1f) [%{public}@] %{public}@",
-               log: timingLog, type: .info,
-               entry.elapsed * 1000, entry.delta * 1000, entry.thread, label)
-    }
-
-    func measure<T>(_ label: String, _ work: () -> T) -> T {
-        mark("\(label) begin")
-        let result = work()
-        mark("\(label) end")
-        return result
-    }
-
-    func report(finalLabel: String) -> String {
-        mark(finalLabel)
-
-        lock.lock()
-        let snapshot = entries
-        lock.unlock()
-
-        let total = snapshot.last?.elapsed ?? 0
-        var lines: [String] = []
-        lines.append("macshot capture timing — total: \(Self.format(total))")
-        lines.append("")
-        lines.append(" elapsed    delta  thread  event")
-        lines.append("-----------------------------------------------")
-        for entry in snapshot {
-            lines.append(String(
-                format: "%8.1f  %7.1f  %-6@  %@",
-                entry.elapsed * 1000,
-                entry.delta * 1000,
-                entry.thread as NSString,
-                entry.label as NSString))
-        }
-        return lines.joined(separator: "\n")
-    }
-
-    private static func format(_ interval: TimeInterval) -> String {
-        String(format: "%.1f ms", interval * 1000)
-    }
 }
 
 @MainActor
@@ -612,8 +539,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private func makeCaptureTimingTrace() -> CaptureTimingTrace? {
         let start = pendingCaptureEntryTime ?? CFAbsoluteTimeGetCurrent()
         pendingCaptureEntryTime = nil
-        // Always-on while we hunt the cold-hotkey latency bug.
-        return CaptureTimingTrace(startAbsoluteTime: start)
+        return CaptureTimingTrace.isEnabled() ? CaptureTimingTrace(startAbsoluteTime: start) : nil
     }
 
     private func measureCaptureTiming<T>(_ label: String, _ work: () -> T) -> T {
@@ -781,7 +707,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     func applicationWillTerminate(_ aNotification: Notification) {
-        os_log(.fault, log: timingLog, "macshot terminating — thermalState=%d", ProcessInfo.processInfo.thermalState.rawValue)
+        Log.lifecycle.notice("Quitting, thermalState=\(ProcessInfo.processInfo.thermalState.rawValue)")
         // Normal quit drains the recording writer and coordinated exports.
         // A force quit leaves the durable take in place.
         // A pending countdown gives its Escape binding back before the hotkeys
@@ -1259,9 +1185,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // Stamp entry time at the very FIRST instruction of each callback so
         // any runloop wake-up cost before startCapture is attributed.
         let stamp: () -> Void = { [weak self] in
+            guard CaptureTimingTrace.isEnabled() else { return }
             let now = CFAbsoluteTimeGetCurrent()
             self?.pendingCaptureEntryTime = now
-            os_log("HOTKEY CALLBACK FIRED at abs=%{public}.6f", log: timingLog, type: .info, now)
+            Log.hotkeys.info("HOTKEY CALLBACK FIRED at abs=\(now, format: .fixed(precision: 6))")
         }
         HotkeyManager.shared.registerAll(
             captureArea: { [weak self] in
@@ -1972,7 +1899,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 // lands, `firstCaptureScreen` first, instead of waiting for all of them.
                 let batch = await ScreenCaptureManager.captureAllScreensImmediatelySCK(
                     priorityScreen: firstCaptureScreen,
-                    timing: { label in trace?.mark(label) },
+                    timing: trace?.marker,
                     onCapture: { capture in
                         guard let self = self, self.isCapturing,
                               self.captureSessionID == sessionID else { return }
@@ -2021,7 +1948,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             // path): install only the displays not yet shown.
             let finalCaptures = captures ?? ScreenCaptureManager.captureAllScreensImmediately(
                 context: captureContext,
-                timing: { label in trace?.mark(label) })
+                timing: trace?.marker)
             trace?.mark("background screenshot end count=\(finalCaptures.count)")
             await MainActor.run {
                 guard let self = self, self.isCapturing,
@@ -2160,6 +2087,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         markInteractive: Bool = true
     ) {
         if captures.isEmpty {
+            Log.capture.error("No display was captured")
             captureTimingTrace?.mark("no captures returned — bailing out")
             // This accepted capture is ending without a selection, so nothing
             // consumes the remaining pending flags. Clear them here so they don't
@@ -2211,7 +2139,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // Fires every 50ms for 3 seconds, then auto-cancels.
         if let trace = captureTimingTrace {
             let report = trace.report(finalLabel: "INTERACTIVE-checkpoint")
-            os_log("=== TRACE @ INTERACTIVE ===\n%{public}@", log: timingLog, type: .info, report)
+            Log.capture.info("=== TRACE @ INTERACTIVE ===\n\(report, privacy: .public)")
             startRunloopBeacon()
         }
     }
@@ -2407,43 +2335,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         captureTimingTrace?.mark("dismissOverlays completed")
         if refocusPreviousApp, let trace = captureTimingTrace {
             let report = trace.report(finalLabel: "OVERLAY DISMISSED")
-            os_log("=== FINAL TRACE ===\n%{public}@", log: timingLog, type: .info, report)
-            Self.appendTimingReport(report)
+            Log.capture.info("=== FINAL TRACE ===\n\(report, privacy: .public)")
+            TimingLog.shared.save(report)
             captureTimingTrace = nil
-        }
-    }
-
-    /// Path to the rolling timing log inside the sandbox container.
-    /// Real path on disk:
-    ///   ~/Library/Containers/com.sw33tlie.macshot.macshot/Data/Library/Application Support/macshot/timing.log
-    static let timingLogURL: URL = {
-        let fm = FileManager.default
-        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = support.appendingPathComponent("macshot", isDirectory: true)
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("timing.log")
-    }()
-
-    /// Append a timing report to the rolling log file. Each entry is prefixed
-    /// with a wall-clock timestamp so cold vs warm runs are easy to compare.
-    /// Runs synchronously on whatever queue calls it — file writes are fast.
-    static func appendTimingReport(_ report: String) {
-        let ts = ISO8601DateFormatter().string(from: Date())
-        let entry = "\n========== \(ts) ==========\n\(report)\n"
-        let url = timingLogURL
-        do {
-            if FileManager.default.fileExists(atPath: url.path) {
-                let handle = try FileHandle(forWritingTo: url)
-                handle.seekToEndOfFile()
-                if let data = entry.data(using: .utf8) {
-                    handle.write(data)
-                }
-                try? handle.close()
-            } else {
-                try entry.write(to: url, atomically: true, encoding: .utf8)
-            }
-        } catch {
-            os_log("appendTimingReport failed: %{public}@", log: timingLog, type: .error, "\(error)")
         }
     }
 
@@ -2912,6 +2806,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// Reports a failure the user needs to know about. Losing a capture without
     /// any indication is worse than any error message.
     func showFailureToast(_ message: String) {
+        Log.ui.error("Shown to the user: \(Log.scrub(message), privacy: .public)")
         failureToastQueue.postFailure()
         putUpFailureToast(message)
     }
@@ -4007,7 +3902,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         case .failure(let error):
             // The system's reason names the take by its folder's ID, which
             // tells the user nothing.
-            os_log(.error, "A take was not moved to the Trash: %{public}@", error.localizedDescription)
+            Log.recording.error("A take was not moved to the Trash: \(Log.describe(error), privacy: .public)")
             showFailureToast(L("The recording could not be moved to the Trash. It is still in the recordings folder."))
         }
     }

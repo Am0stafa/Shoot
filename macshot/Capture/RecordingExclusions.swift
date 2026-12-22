@@ -70,7 +70,7 @@ final class RecordingExclusions {
     private var looks: Task<Void, Never>?
     private var patience: Task<Void, Never>?
 
-    private static let log = Logger(subsystem: "com.sw33tlie.macshot", category: "RecordingFilter")
+    private static let log = Log.recording
 
     /// - Parameters:
     ///   - region: The recorded area in global Core Graphics coordinates.
@@ -376,6 +376,6 @@ final class RecordingExclusions {
     }
 
     private static func reportNoAnswer(_ error: Error) {
-        log.error("ScreenCaptureKit refused: \(error.localizedDescription, privacy: .public)")
+        log.error("ScreenCaptureKit refused: \(Log.describe(error), privacy: .public)")
     }
 }

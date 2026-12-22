@@ -1,4 +1,5 @@
 import Cocoa
+import os
 import ScreenCaptureKit
 
 struct ScreenCapture {
@@ -41,6 +42,7 @@ final class ScreenRecordingPermission: @unchecked Sendable {
     }
 
     func noteDenied() {
+        Log.capture.error("macOS refused Screen Recording")
         lock.lock()
         denied = true
         lock.unlock()
@@ -314,7 +316,7 @@ class ScreenCaptureManager {
                     captured += 1
                     deliver(ScreenCapture(screen: screen, image: image))
                 } catch {
-                    timing?("SCK immediate capture failed display=\(index) error=\(error.localizedDescription)")
+                    timing?("SCK immediate capture failed display=\(index) error=\(Log.describe(error))")
                     failures.append(error)
                     // No point asking for the other displays again.
                     if ScreenRecordingPermission.isUserDeclined(error) { break }
@@ -340,7 +342,7 @@ class ScreenCaptureManager {
                             timing?("SCK immediate capture end display=\(index) pixels=\(image.width)x\(image.height)")
                             return (ScreenCapture(screen: screen, image: image), nil)
                         } catch {
-                            timing?("SCK immediate capture failed display=\(index) error=\(error.localizedDescription)")
+                            timing?("SCK immediate capture failed display=\(index) error=\(Log.describe(error))")
                             return (nil, error)
                         }
                     }
@@ -483,7 +485,7 @@ class ScreenCaptureManager {
                 let output = result.output,
                 let image = output.sdrImage ?? output.hdrImage
             else {
-                let reason = result.error?.localizedDescription ?? "no image returned"
+                let reason = result.error.map(Log.describe) ?? "no image returned"
                 timing?("SCK rect capture failed screen=\(index) error=\(reason)")
                 // A refusal is not a transient failure: the fallback would return
                 // a blurred desktop, so stop at the first one (the other displays
@@ -747,10 +749,8 @@ class ScreenCaptureManager {
 
                 await MainActor.run { completion(captures) }
             } catch {
-                timing?("captureAllScreens error \(error.localizedDescription)")
-                #if DEBUG
-                    NSLog("macshot: screen capture error: \(error.localizedDescription)")
-                #endif
+                timing?("captureAllScreens error \(Log.describe(error))")
+                Log.capture.error("The displays were not captured: \(Log.describe(error), privacy: .public)")
                 await MainActor.run { completion([]) }
             }
         }
@@ -822,9 +822,7 @@ class ScreenCaptureManager {
                 ScreenRecordingPermission.shared.noteDenied()
                 return .permissionDenied
             } catch {
-                #if DEBUG
-                    NSLog("macshot: window capture error: \(error.localizedDescription)")
-                #endif
+                Log.capture.error("The window was not captured: \(Log.describe(error), privacy: .public)")
             }
         }
         for shadow in attempts {

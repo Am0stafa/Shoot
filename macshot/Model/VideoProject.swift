@@ -58,6 +58,7 @@ nonisolated struct VideoBackgroundStyle: Codable, Equatable, Sendable {
     var kind: Kind = .gradient
     /// Stable gradient identity ("mesh-3" or "linear-7") so a project written
     /// on macOS 15 (with mesh styles) still resolves sensibly on macOS 14.
+    /// `VideoCustomGradient.id` stands for `customGradient`.
     var gradientID: String = "linear-0"
     var color: VideoRGBA = VideoRGBA(0.11, 0.11, 0.13)
     /// Custom image copied into the project folder (file name only), or an
@@ -65,10 +66,12 @@ nonisolated struct VideoBackgroundStyle: Codable, Equatable, Sendable {
     var imageName: String?
     /// 0…1, scaled to a radius relative to the canvas.
     var blur: Double = 0
+    /// The user's own gradient; kept while another background is shown.
+    var customGradient: VideoCustomGradient?
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case kind, gradientID, color, imageName, blur }
+    private enum CodingKeys: String, CodingKey { case kind, gradientID, color, imageName, blur, customGradient }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         kind = c.decode(.kind, or: .gradient)
@@ -76,6 +79,12 @@ nonisolated struct VideoBackgroundStyle: Codable, Equatable, Sendable {
         color = c.decode(.color, or: VideoRGBA(0.11, 0.11, 0.13))
         imageName = c.decodeOptional(.imageName)
         blur = VideoProjectLimits.unit(c.decode(.blur, or: 0))
+        customGradient = c.decodeOptional(.customGradient)
+    }
+
+    /// The custom gradient when it is the background being shown.
+    var shownCustomGradient: VideoCustomGradient? {
+        kind == .gradient && gradientID == VideoCustomGradient.id ? customGradient : nil
     }
 }
 

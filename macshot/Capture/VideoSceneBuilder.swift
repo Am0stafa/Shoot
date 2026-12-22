@@ -120,7 +120,11 @@ final class VideoSceneArtCache {
                 drawGradient("linear-0", in: bounds, context: context)
             }
         case .gradient:
-            drawGradient(style.gradientID, in: bounds, context: context)
+            if let custom = style.shownCustomGradient {
+                custom.draw(in: bounds, context: context)
+            } else {
+                drawGradient(style.gradientID, in: bounds, context: context)
+            }
         }
     }
 

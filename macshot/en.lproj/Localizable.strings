@@ -1828,3 +1828,59 @@
 "Drag the picture on the preview to move it." = "Drag the picture on the preview to move it.";
 /* About the background while the recording covers the canvas. */
 "Shows beside the camera and behind clips of another shape." = "Shows beside the camera and behind clips of another shape.";
+/* r2-studio-captions */
+"Import Subtitles…" = "Import Subtitles…";
+/* A button with a menu of file formats, the next three. */
+"Export Subtitles" = "Export Subtitles";
+"SubRip (.srt)…" = "SubRip (.srt)…";
+"WebVTT (.vtt)…" = "WebVTT (.vtt)…";
+"Plain text (.txt)…" = "Plain text (.txt)…";
+"Choose a SubRip (.srt) or WebVTT (.vtt) file." = "Choose a SubRip (.srt) or WebVTT (.vtt) file.";
+/* Label of a choice when importing subtitles: which video their times fit. The next two are its choices. */
+"Timed for" = "Timed for";
+"Edited video" = "Edited video";
+"Original recording" = "Original recording";
+"No subtitles were found in this file." = "No subtitles were found in this file.";
+"This file is too large to be a subtitle file." = "This file is too large to be a subtitle file.";
+"None of these subtitles is within this video." = "None of these subtitles is within this video.";
+/* After "Added 12 captions": subtitles of the file that a cut removes or an inserted clip covers. */
+"Left out %d that this edit never shows" = "Left out %d that this edit never shows";
+/* Font weights, in the caption style. */
+"Weight" = "Weight";
+"Semibold" = "Semibold";
+"Heavy" = "Heavy";
+/* Capitals or small letters in captions. The next three are its choices. */
+"Letter case" = "Letter case";
+"As typed" = "As typed";
+"Uppercase" = "Uppercase";
+"Lowercase" = "Lowercase";
+/* How the caption's word that is being said is marked: None, Color or Pill (a filled shape behind it). */
+"Spoken word" = "Spoken word";
+"Highlight color" = "Highlight color";
+/* Slider that moves captions from their place in the grid. */
+"Move up or down" = "Move up or down";
+/* How many lines of a caption are shown at once: All, 1, 2 or 3. */
+"Lines at a time" = "Lines at a time";
+/* Names of ready-made caption styles, up to Minimal. */
+"Clean" = "Clean";
+"Bold social" = "Bold social";
+"Karaoke" = "Karaoke";
+"Minimal" = "Minimal";
+/* Sample text in the picture of a caption style. Two short words. */
+"Your words" = "Your words";
+/* Buttons of the caption list. Joining makes a caption and the one after it one. */
+"Split caption" = "Split caption";
+"Join with next caption" = "Join with next caption";
+"Delete caption" = "Delete caption";
+/* Search field of the caption list. */
+"Find" = "Find";
+"Previous match" = "Previous match";
+"Next match" = "Next match";
+"No matches" = "No matches";
+/* Placeholder of the field with the new text. */
+"Replace with" = "Replace with";
+"Replace all" = "Replace all";
+/* How many places in the captions were changed. */
+"Replaced %d" = "Replaced %d";
+/* Tooltip of a caption whose moment is cut out of the video. */
+"This edit never shows this caption." = "This edit never shows this caption.";

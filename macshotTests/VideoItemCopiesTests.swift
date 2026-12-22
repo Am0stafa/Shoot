@@ -81,6 +81,37 @@ final class VideoItemCopiesTests: XCTestCase {
             + project.captions.count, 6, "each copy is one undo step")
     }
 
+    /// The word that is being said can light up, so its time goes where its
+    /// caption goes.
+    func testACaptionTakesTheTimesOfItsWordsAlong() throws {
+        let words = [VideoCaptionWord(range: NSRange(location: 0, length: 5), start: 0.5, end: 0.9),
+                     VideoCaptionWord(range: NSRange(location: 6, length: 5), start: 1, end: 1.4)]
+        let caption = VideoCaptionSegment(startTime: 0.5, endTime: 1.5, text: "Hello there", words: words)
+        edit { $0.captions = [caption] }
+        func check(_ index: Int, _ starts: [Double], line: UInt = #line) {
+            let found = project.captions[index].words.map(\.start.source)
+            XCTAssertEqual(found.count, starts.count, line: line)
+            for (found, start) in zip(found, starts) { XCTAssertEqual(found, start, accuracy: 0.001, line: line) }
+        }
+        XCTAssertNotNil(duplicate(.caption(caption.id)))
+        check(1, [1.5, 2])
+        timeline.nudge(.caption(caption.id), by: -0.25)
+        check(0, [0.25, 0.75])
+        timeline.apply(selection: .caption(caption.id), start: 0.4, end: 1.25, edge: .start)
+        XCTAssertEqual(project.captions[0].startTime, 0.4)
+        check(0, [0.25, 0.75])
+    }
+
+    /// Someone speaks over a frozen picture: there the recording stands still,
+    /// and right behind such a caption is the place it has already.
+    func testACaptionWithinAFreezeHasNoCopy() {
+        var caption = VideoCaptionSegment(startTime: 2, endTime: 2, text: "Look here")
+        (caption.startHeld, caption.endHeld) = (0.5, 1.5)
+        edit { $0.freezes = [VideoFreezeSegment(atTime: 2, holdDuration: 3)]; $0.captions = [caption] }
+        XCTAssertNil(duplicate(.caption(caption.id)))
+        XCTAssertEqual(project.captions.count, 1)
+    }
+
     func testZoomsGoToTheNextGapAndTextsStack() throws {
         let first = VideoZoomSegment(startTime: 0, endTime: 1.2, zoomLevel: 2), second = VideoZoomSegment(startTime: 1.5, endTime: 2.7, zoomLevel: 2)
         let texts = [VideoTextSegment(startTime: 0, endTime: 1), VideoTextSegment(startTime: 1, endTime: 2)]

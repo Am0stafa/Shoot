@@ -236,7 +236,8 @@ nonisolated enum VideoSceneRenderer {
                        overlayFrames: [UUID: CIImage] = [:],
                        annotationLayers: [EffectsCompositionInstruction.AnnotationLayerSnapshot] = [],
                        webcamFrame: CIImage? = nil,
-                       insertFrames: [Int32: CIImage] = [:]) -> CIImage {
+                       insertFrames: [Int32: CIImage] = [:],
+                       captionClock: CaptionClock? = nil) -> CIImage {
         let layout = scene.layout
         let canvas = CGRect(origin: .zero, size: layout.canvasSize)
         let H = layout.canvasSize.height
@@ -331,9 +332,7 @@ nonisolated enum VideoSceneRenderer {
         if scene.keystrokeStyle.show, let (label, opacity) = KeystrokeTimeline.active(at: time, in: scene.keystrokes) {
             composed = drawKeystroke(label.text, opacity: opacity, on: composed, scene: scene, pose: moment?.pose)
         }
-        if scene.captionStyle.show, let (caption, opacity) = CaptionTimeline.active(at: time, in: scene.captions) {
-            composed = drawCaption(caption.text, opacity: opacity, on: composed, scene: scene)
-        }
+        composed = drawCaption(at: compositionTime, source: time, clock: captionClock, on: composed, scene: scene)
         return VideoInsertRenderer.cover(composed.cropped(to: canvas), at: compositionTime, layers: scene.inserts,
                                          frames: insertFrames, canvas: canvas)
     }
@@ -857,8 +856,8 @@ nonisolated enum VideoSceneRenderer {
         return place(label, opacity: opacity, position: scene.keystrokeStyle.position, on: image, layout: layout)
     }
 
-    private static func drawCaption(_ text: String, opacity: CGFloat, on image: CIImage,
-                                    scene: VideoSceneSnapshot) -> CIImage {
+    static func drawCaption(_ text: String, opacity: CGFloat, on image: CIImage,
+                            scene: VideoSceneSnapshot) -> CIImage {
         let layout = scene.layout
         let short = min(layout.canvasSize.width, layout.canvasSize.height)
         let fontSize = short / 1080 * CGFloat(scene.captionStyle.fontSize)
@@ -868,8 +867,8 @@ nonisolated enum VideoSceneRenderer {
         return place(label, opacity: opacity, position: scene.captionStyle.position, on: image, layout: layout)
     }
 
-    private static func place(_ label: CIImage, opacity: CGFloat, position: VideoOverlayPosition,
-                              on image: CIImage, layout: VideoSceneLayout) -> CIImage {
+    static func place(_ label: CIImage, opacity: CGFloat, position: VideoOverlayPosition,
+                      on image: CIImage, layout: VideoSceneLayout) -> CIImage {
         let W = layout.canvasSize.width, H = layout.canvasSize.height
         let margin = min(W, H) * 0.05
         let e = label.extent

@@ -497,7 +497,8 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
                                               compositionTime: compTime, overlayFrames: overlayFrames,
                                               annotationLayers: instruction.annotationLayers,
                                               webcamFrame: webcamFrame,
-                                              insertFrames: insertFrames)
+                                              insertFrames: insertFrames,
+                                              captionClock: CaptionClock(entries: instruction.timeMap))
         let canvas = scene.layout.canvasSize
         let outW = CGFloat(CVPixelBufferGetWidth(outBuf)), outH = CGFloat(CVPixelBufferGetHeight(outBuf))
         if abs(outW - canvas.width) > 0.5 || abs(outH - canvas.height) > 0.5, canvas.width > 0, canvas.height > 0 {

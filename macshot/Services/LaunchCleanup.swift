@@ -274,6 +274,7 @@ struct TmpFileCleaner: LaunchCleaner {
         // Preserve always-overwritten fixed paths.
         if name == "macshot-clipboard.png" { return false }
         if name.hasPrefix("macshot-clipboard-recording.") { return false }
+        if ScratchHold.isHeld(name) { return false }
 
         if stalePrefixes.contains(where: { name.hasPrefix($0) }) { return true }
         if isUUIDScratchFile(name: name) { return true }

@@ -6,6 +6,8 @@ import Foundation
 /// file goes away with the object.
 nonisolated final class SoundEffectsFile: @unchecked Sendable {
     let url: URL
+    /// An editor can stay open for longer than the cleanup lets files live.
+    private let hold: ScratchHold
 
     /// Samples written at a time. In large blocks even an hour takes less than
     /// half a second.
@@ -15,8 +17,10 @@ nonisolated final class SoundEffectsFile: @unchecked Sendable {
     ///   - events: In order.
     ///   - frames: How long the edit is, in samples (`SoundEffect.sampleRate`).
     init(_ events: [SoundEffectEvent], frames: Int, in directory: URL = FileManager.default.temporaryDirectory) throws {
-        // Swept at launch by its name if macshot goes down meanwhile.
+        // Swept by its name if macshot goes down meanwhile.
         url = directory.appendingPathComponent("macshot_effects_\(UUID().uuidString).caf")
+        // It has no folder of its own, so it goes by its name.
+        hold = ScratchHold(folder: url)
         try Self.header(frames: frames).write(to: url)
         let file = try FileHandle(forWritingTo: url)
         defer { try? file.close() }

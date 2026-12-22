@@ -7,7 +7,7 @@ nonisolated final class ScratchHold: @unchecked Sendable {
 
     private static let lock = NSLock()
     /// How many holds each folder has. Every scratch file has a folder of its
-    /// own, with a UUID in its name.
+    /// own, or lies there by itself, with a UUID in its name.
     nonisolated(unsafe) private static var holds: [String: Int] = [:]
 
     static func isHeld(_ folder: String) -> Bool { lock.withLock { holds[folder] != nil } }

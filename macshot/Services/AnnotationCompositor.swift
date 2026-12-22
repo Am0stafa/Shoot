@@ -1,5 +1,13 @@
 import Cocoa
 
+/// The order in which the canvas and every output draw annotations: these two,
+/// with the spotlight dim in between.
+extension Array where Element == Annotation {
+    /// Translated text stands in for the image's own, so the censors go over it.
+    var underDim: [Annotation] { filter { $0.tool == .translateOverlay } + filter { $0.tool == .pixelate } }
+    var overDim: [Annotation] { filter { $0.tool != .translateOverlay && $0.tool != .pixelate } }
+}
+
 /// Draws annotations onto an image's own pixels, the way the canvas shows
 /// them, for outputs the canvas doesn't render itself: a selection stitched
 /// from several displays, and a project saved with its redactions baked in.
@@ -33,12 +41,10 @@ enum AnnotationCompositor {
         return NSImage(cgImage: result, size: image.size)
     }
 
-    /// The canvas's order: censors, then the spotlight dim, then everything
-    /// else on top.
     private static func draw(_ annotations: [Annotation], dimBounds: NSRect, in context: NSGraphicsContext) {
-        for annotation in annotations where annotation.tool == .pixelate { annotation.draw(in: context) }
+        for annotation in annotations.underDim { annotation.draw(in: context) }
         Annotation.drawHighlightDim(for: annotations, in: dimBounds)
-        for annotation in annotations where annotation.tool != .pixelate { annotation.draw(in: context) }
+        for annotation in annotations.overDim { annotation.draw(in: context) }
     }
 
     /// Copies whose censors and loupes are made from `image` instead of the

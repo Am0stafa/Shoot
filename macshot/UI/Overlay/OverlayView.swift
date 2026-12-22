@@ -2103,7 +2103,7 @@ class OverlayView: NSView {
                         // do not appear thinner while dragging.
                         context.saveGraphicsState()
                         applyCanvasTransform(to: context)
-                        for annotation in annotations where annotation.tool == .pixelate {
+                        for annotation in annotations.underDim {
                             annotation.draw(in: context)
                         }
                     } else {
@@ -2163,8 +2163,7 @@ class OverlayView: NSView {
             clipToEditorCanvasContent()
             if let cur = currentAnnotation, cur.tool == .highlight {
                 Annotation.drawHighlightDim(for: annotations, extra: cur, in: highlightDimBounds)
-                for annotation in annotations where annotation.tool != .pixelate {
-                    if isEditorMode && annotation.tool == .translateOverlay { continue }
+                for annotation in annotations.overDim {
                     annotation.draw(in: context)
                 }
             }
@@ -2339,9 +2338,9 @@ class OverlayView: NSView {
                 let effectsImage = effectsProcessedScreenshot(screenshot)
                 effectsImage.draw(in: captureDrawRect, from: .zero, operation: .copy, fraction: 1.0)
                 // Re-draw annotations on top (censor first, then everything else)
-                for annotation in annotations where annotation.tool == .pixelate { annotation.draw(in: context) }
+                for annotation in annotations.underDim { annotation.draw(in: context) }
                 Annotation.drawHighlightDim(for: annotations, extra: currentAnnotation, in: highlightDimBounds)
-                for annotation in annotations where annotation.tool != .pixelate { annotation.draw(in: context) }
+                for annotation in annotations.overDim { annotation.draw(in: context) }
                 currentAnnotation?.draw(in: context)
                 context.restoreGraphicsState()
 
@@ -3562,11 +3561,11 @@ class OverlayView: NSView {
             if dx != 0 || dy != 0 {
                 context.cgContext.translateBy(x: dx, y: dy)
             }
-            for annotation in annotations where annotation.tool == .pixelate {
+            for annotation in annotations.underDim {
                 annotation.draw(in: context)
             }
             Annotation.drawHighlightDim(for: annotations, extra: currentAnnotation, in: selectionRect)
-            for annotation in annotations where annotation.tool != .pixelate {
+            for annotation in annotations.overDim {
                 annotation.draw(in: context)
             }
             currentAnnotation?.draw(in: context)
@@ -3647,11 +3646,11 @@ class OverlayView: NSView {
             if dx != 0 || dy != 0 {
                 context.cgContext.translateBy(x: dx, y: dy)
             }
-            for annotation in annotations where annotation.tool == .pixelate {
+            for annotation in annotations.underDim {
                 annotation.draw(in: context)
             }
             Annotation.drawHighlightDim(for: annotations, extra: currentAnnotation, in: selectionRect)
-            for annotation in annotations where annotation.tool != .pixelate {
+            for annotation in annotations.overDim {
                 annotation.draw(in: context)
             }
             currentAnnotation?.draw(in: context)
@@ -3677,11 +3676,11 @@ class OverlayView: NSView {
             if dx != 0 || dy != 0 {
                 context.cgContext.translateBy(x: dx, y: dy)
             }
-            for annotation in annotations where annotation.tool == .pixelate {
+            for annotation in annotations.underDim {
                 annotation.draw(in: context)
             }
             Annotation.drawHighlightDim(for: annotations, extra: currentAnnotation, in: selectionRect)
-            for annotation in annotations where annotation.tool != .pixelate {
+            for annotation in annotations.overDim {
                 annotation.draw(in: context)
             }
             currentAnnotation?.draw(in: context)
@@ -10645,7 +10644,7 @@ class OverlayView: NSView {
         let nsCtx = NSGraphicsContext(cgContext: cgCtx, flipped: false)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = nsCtx
-        for annotation in annotations where annotation.tool == .pixelate {
+        for annotation in annotations.underDim {
             annotation.draw(in: nsCtx)
         }
         // Spotlight dim: a single union pass over all highlight rects, after the
@@ -10654,7 +10653,7 @@ class OverlayView: NSView {
         if !skipHighlightDim {
             Annotation.drawHighlightDim(for: annotations, in: highlightDimBounds)
         }
-        for annotation in annotations where annotation.tool != .pixelate {
+        for annotation in annotations.overDim {
             annotation.draw(in: nsCtx)
         }
         NSGraphicsContext.restoreGraphicsState()
@@ -10686,11 +10685,11 @@ class OverlayView: NSView {
             // Translate so annotations at selectionRect coords render correctly
             context.cgContext.translateBy(x: -drawRect.origin.x, y: -drawRect.origin.y)
             // Censor annotations render first so other annotations appear on top
-            for annotation in annotationsCopy where annotation.tool == .pixelate {
+            for annotation in annotationsCopy.underDim {
                 annotation.draw(in: context)
             }
             Annotation.drawHighlightDim(for: annotationsCopy, in: dimBounds)
-            for annotation in annotationsCopy where annotation.tool != .pixelate {
+            for annotation in annotationsCopy.overDim {
                 annotation.draw(in: context)
             }
             success = true
@@ -10831,11 +10830,11 @@ class OverlayView: NSView {
             // Match the live draw order: censor effects first, then the spotlight
             // dim (union of highlight rects), then the regular shape annotations
             // on top — so the exported image matches what's on screen.
-            for annotation in annotations where annotation.tool == .pixelate {
+            for annotation in annotations.underDim {
                 annotation.draw(in: nsContext)
             }
             Annotation.drawHighlightDim(for: annotations, in: highlightDimBounds)
-            for annotation in annotations where annotation.tool != .pixelate {
+            for annotation in annotations.overDim {
                 annotation.draw(in: nsContext)
             }
         }

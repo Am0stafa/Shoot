@@ -485,8 +485,33 @@ extension OverlayView {
 
     // MARK: - Translate action
 
+    /// The image the way it may leave this Mac. The translation service gets the
+    /// text that is read from it, so what a censor covers has to be covered.
+    private func imageToTranslate() -> NSImage? {
+        guard let screenshot = screenshotImage else { return nil }
+        let covers = annotations.filter(\.isRedaction)
+        guard !covers.isEmpty else { return screenshot }
+        guard let pixels = screenshot.backingCGImage else { return nil }
+        let area = captureDrawRect
+        return AnnotationCompositor.render(covers.map { cover in
+            let copy = cover.clone()
+            copy.moveWithImage(dx: -area.minX, dy: -area.minY)
+            return copy
+        }, over: NSImage(cgImage: pixels, size: area.size))
+    }
+
     func performTranslate(targetLang: String) {
-        guard state == .selected, let screenshot = screenshotImage else { return }
+        // The text goes to a translation service, so this waits like any output.
+        let isHeld = holdForRedactions { [weak self] in
+            self?.translateEnabled = true
+            self?.performTranslate(targetLang: targetLang)
+            self?.rebuildToolbarLayout()
+        }
+        guard !isHeld else {
+            translateEnabled = annotations.contains { $0.tool == .translateOverlay }
+            return
+        }
+        guard state == .selected, let image = imageToTranslate() else { return }
         annotations.removeAll { $0.tool == .translateOverlay }
         isTranslating = true
         translationRun += 1
@@ -494,7 +519,7 @@ extension OverlayView {
         needsDisplay = true
 
         translator(
-            screenshot, selectionRect, captureDrawRect, targetLang,
+            image, selectionRect, captureDrawRect, targetLang,
             { [weak self] msg in
                 guard let self, self.isTranslating, self.translationRun == run else { return }
                 self.isTranslating = false

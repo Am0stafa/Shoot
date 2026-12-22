@@ -14,22 +14,23 @@ final class VideoFrameGrabTests: XCTestCase {
     }
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
 
-    /// The picture's own bytes, to compare them with a decoded frame.
+    /// How a player shows the values in an exported frame.
+    private var movieColors: CGColorSpace?
+
+    /// The picture in the movie's values, to compare it with a decoded frame.
     private func pixels(_ image: CGImage) throws -> CVPixelBuffer {
-        try ExportFixture.picture(CGSize(width: image.width, height: image.height)) { context in
-            guard let data = image.dataProvider?.data as Data?, let base = context.data else { return XCTFail("no pixels") }
-            for y in 0..<image.height {
-                data.withUnsafeBytes { bytes in
-                    base.advanced(by: y * context.bytesPerRow)
-                        .copyMemory(from: bytes.baseAddress!.advanced(by: y * image.bytesPerRow), byteCount: image.width * 4)
-                }
-            }
+        let colors = try XCTUnwrap(movieColors)
+        return try ExportFixture.picture(CGSize(width: image.width, height: image.height)) { context in
+            CGContext(data: context.data, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: context.bytesPerRow,
+                      space: colors, bitmapInfo: context.bitmapInfo.rawValue)?
+                .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         }
     }
 
     private func export(_ document: VideoEditorDocument, _ settings: VideoExportSettings = VideoExportSettings()) async throws -> [CVPixelBuffer] {
         let output = directory.appendingPathComponent(UUID().uuidString + "." + settings.format.fileExtension)
         try await VideoEditorExporter(document: document).mp4Job(settings, outputURL: output).export(to: output)
+        movieColors = try AVAssetImageGenerator(asset: AVURLAsset(url: output)).copyCGImage(at: .zero, actualTime: nil).colorSpace
         return try ExportedMovie.read(output).frames()
     }
 
@@ -101,7 +102,7 @@ final class VideoFrameGrabTests: XCTestCase {
         let request = try VideoEditorExporter(document: document).frameRequest(at: 0, trim: 0...1, settings: settings)
         let image = try await VideoFrameGrab.image(request)
         XCTAssertEqual([image.width, image.height], [320, 180])
-        XCTAssertEqual(image.colorSpace?.name, CGColorSpace(name: CGColorSpace.itur_709)?.name, "the colors the movie has")
+        XCTAssertEqual(image.colorSpace?.name, CGColorSpace.sRGB, "right even where a picture's profile is dropped")
         XCTAssertEqual(image.alphaInfo, .noneSkipFirst)
     }
 

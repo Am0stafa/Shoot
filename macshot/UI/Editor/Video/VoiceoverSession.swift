@@ -175,7 +175,11 @@ final class VoiceoverSession {
         // Falls slowly, so that one can read it.
         level = max(status.peak, level * 0.82)
         isSilent = status.lastArrival != nil && !status.hasSignal
-        if state != .preparing, let last = status.lastArrival, now - last > pace.longestPause { return end(.microphoneLost) }
+        if state != .preparing, let last = status.lastArrival, now - last > pace.longestPause {
+            // Whatever it might still send would only add the pause before it.
+            writer.finish()
+            return end(.microphoneLost)
+        }
         switch state {
         case .preparing:
             if status.lastArrival != nil { state = .countdown(Self.countdown) }

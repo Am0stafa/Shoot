@@ -18,7 +18,7 @@ final class VideoAudioClip: Codable {
 
     static let minDuration: Double = 0.2
     /// Linear gain; 1 plays the file as it is.
-    static let volumeRange: ClosedRange<Double> = 0...2
+    nonisolated static let volumeRange: ClosedRange<Double> = 0...2
     static let maxFade: Double = 10
 
     var id: UUID

@@ -77,8 +77,7 @@ extension VideoEditorWindowController {
         case "gradient-own":
             return look { look in
                 look.frame.background.kind = .gradient
-                look.frame.background.customGradient = look.frame.background.customGradient
-                    ?? VideoCustomGradient(like: BeautifyRenderer.styles[VideoGradientCatalog.styleIndex(for: look.frame.background.gradientID)])
+                look.frame.background.customGradient = look.frame.background.ownGradient
                 look.frame.background.gradientID = VideoCustomGradient.id
                 if let kind = args.first.flatMap(VideoCustomGradient.Kind.init(rawValue:)) { look.frame.background.customGradient?.kind = kind }
                 if args.count > 1 { look.frame.background.customGradient?.angle = number(1) }

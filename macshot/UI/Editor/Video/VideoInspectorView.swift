@@ -433,6 +433,8 @@ final class VideoInspectorView: NSView {
                 p.look.frame.enabled = true
             }
             self?.document.rememberLook()
+            // The controls of the user's own gradient leave with it.
+            if custom { self?.rebuildSoon() }
         }
     }
 

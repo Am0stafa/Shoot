@@ -282,4 +282,54 @@ final class VideoLookDocumentTests: XCTestCase {
         XCTAssertTrue(VideoEditorDocument.autoZoomsNewRecordings)
         UserDefaults.standard.removeObject(forKey: VideoEditorDocument.autoZoomKey)
     }
+
+    // MARK: The panel
+
+    func testTheControlsOfTheirOwnGradientComeAndGoWithIt() async throws {
+        let document = try await open(take())
+        let panel = VideoInspectorView(document: document)
+        defer { panel.tearDown() }
+        panel.frame = NSRect(x: 0, y: 0, width: 360, height: 600)
+
+        func shown<T: NSView>(_ type: T.Type) -> T? {
+            panel.layoutSubtreeIfNeeded()
+            var views: [NSView] = [panel]
+            while let view = views.popLast() {
+                if let found = view as? T { return found }
+                views += view.subviews
+            }
+            return nil
+        }
+        /// Rows come and go after the click that asked for it.
+        func settle() async { await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } } }
+        /// Clicks a built-in gradient of the first row.
+        func pick(_ index: Int) async throws {
+            let grid = try XCTUnwrap(shown(VideoSwatchGrid.self))
+            let point = NSPoint(x: grid.bounds.width * (CGFloat(index) + 0.5) / 6, y: 12)
+            grid.mouseDown(with: try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: grid.convert(point, to: nil), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+            await settle()
+        }
+        func turnOwnGradientOn() async throws {
+            let swatch = try XCTUnwrap(shown(VideoGradientSwatch.self))
+            XCTAssertTrue(NSApplication.shared.sendAction(try XCTUnwrap(swatch.action), to: swatch.target, from: swatch))
+            await settle()
+        }
+        var background: VideoBackgroundStyle { document.project.look.frame.background }
+
+        XCTAssertNil(shown(VideoGradientBar.self))
+        try await pick(2)
+        XCTAssertEqual(background.gradientID, VideoGradientCatalog.id(forStyleIndex: 2))
+        try await turnOwnGradientOn()
+        XCTAssertNotNil(shown(VideoGradientBar.self))
+        XCTAssertEqual(background.shownCustomGradient, VideoCustomGradient(like: BeautifyRenderer.styles[2]),
+                       "starts as the gradient picked last, not the one the panel opened with")
+
+        document.edit([.render]) { $0.look.frame.background.customGradient?.kind = .radial }
+        try await pick(4)
+        XCTAssertNil(background.shownCustomGradient)
+        XCTAssertNil(shown(VideoGradientBar.self), "nothing to change while a built-in gradient shows")
+        try await turnOwnGradientOn()
+        XCTAssertEqual(background.shownCustomGradient?.kind, .radial, "their own gradient comes back as they left it")
+    }
 }

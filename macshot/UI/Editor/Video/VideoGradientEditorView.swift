@@ -156,3 +156,11 @@ extension VideoCustomGradient {
         self.init(angle: 90 - Double(style.angle), stops: stops)
     }
 }
+
+extension VideoBackgroundStyle {
+    /// The user's own gradient. Until there is one, what it would start as:
+    /// the built-in gradient that is picked.
+    var ownGradient: VideoCustomGradient {
+        customGradient ?? VideoCustomGradient(like: BeautifyRenderer.styles[VideoGradientCatalog.styleIndex(for: gradientID)])
+    }
+}

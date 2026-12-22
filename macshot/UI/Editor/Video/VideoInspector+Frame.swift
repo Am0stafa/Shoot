@@ -10,50 +10,48 @@ extension VideoInspectorView {
     /// Below the built-in gradients: a swatch that turns the user's own on,
     /// and its controls while it is.
     func customGradientRows() -> [NSView] {
-        let background = look.frame.background, shown = background.shownCustomGradient != nil
-        // Until there is one: what it would start as, from the gradient picked above.
-        let start = background.customGradient
-            ?? VideoCustomGradient(like: BeautifyRenderer.styles[VideoGradientCatalog.styleIndex(for: background.gradientID)])
+        let shown = look.frame.background.shownCustomGradient != nil
         let target = ClosureTarget { [weak self] in
             guard let self, !shown else { return }
             self.document.edit([.render]) { p in
+                // Before the id changes: the first one starts as the gradient picked above.
+                p.look.frame.background.customGradient = p.look.frame.background.ownGradient
                 p.look.frame.background.kind = .gradient
                 p.look.frame.background.gradientID = VideoCustomGradient.id
-                p.look.frame.background.customGradient = start
                 p.look.frame.enabled = true
             }
             self.document.rememberLook()
             self.rebuildSoon()
         }
-        let swatch = VideoGradientSwatch(gradient: start, target: target, action: #selector(ClosureTarget.run(_:)))
+        let swatch = VideoGradientSwatch(gradient: look.frame.background.ownGradient, target: target, action: #selector(ClosureTarget.run(_:)))
         objc_setAssociatedObject(swatch, &ClosureTarget.key, target, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         swatch.isChosen = shown
         swatch.setAccessibilityLabel(L("Custom gradient"))
         refreshers.append { [weak self, weak swatch] in
-            guard let gradient = self?.look.frame.background.customGradient else { return }
+            guard let gradient = self?.look.frame.background.ownGradient, swatch?.gradient != gradient else { return }
             swatch?.gradient = gradient
         }
         let row = inlineRow(L("Custom gradient"), NSView(), swatch)
-        return shown ? [row, InspectorCard(gradientControls(start))] : [row]
+        return shown ? [row, InspectorCard(gradientControls())] : [row]
     }
 
-    private func gradientControls(_ start: VideoCustomGradient) -> [NSView] {
+    private func gradientControls() -> [NSView] {
         // Controls hold the document, never the panel that holds them.
         let document = document
-        let current = { document.project.look.frame.background.customGradient ?? start }
+        let current = { document.project.look.frame.background.ownGradient }
         func change(_ body: (inout VideoCustomGradient) -> Void) {
             var gradient = current()
             body(&gradient)
             document.edit([.render]) { $0.look.frame.background.customGradient = gradient }
         }
-        let bar = VideoGradientBar(gradient: start)
+        let bar = VideoGradientBar(gradient: current())
         bar.onBegin = { document.beginGesture() }
         bar.onChange = { gradient in change { $0 = gradient } }
         bar.onEnd = {
             document.endGesture()
             document.rememberLook()
         }
-        let swatch = ColorSwatchButton(color: NSColor(start.stops[0].color)) { [weak bar] color in
+        let swatch = ColorSwatchButton(color: NSColor(current().stops[0].color)) { [weak bar] color in
             guard let bar else { return }
             change { $0.setColor(color.videoRGBA, at: bar.selected) }
             document.rememberLook()

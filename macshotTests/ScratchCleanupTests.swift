@@ -111,7 +111,7 @@ final class ScratchCleanupTests: XCTestCase {
         let pasteboard = NSPasteboard(name: name)
         defer { pasteboard.releaseGlobally() }
         let file = try file(in: shares, hours: 0)
-        VideoExportClipboard.copy(file, isGIF: false, to: pasteboard)
+        VideoExportClipboard.copy(file, to: pasteboard)
 
         try age(file, hours: 100)
         ClipboardFile.releaseIfReplaced()

@@ -1018,3 +1018,10 @@
 "Ask each time" = "Ask each time";
 "Keep separate tracks" = "Keep separate tracks";
 "For recordings with microphone and system audio that aren't opened in the editor. Most players and websites play only the first track." = "For recordings with microphone and system audio that aren't opened in the editor. Most players and websites play only the first track.";
+/* The next five are the alert shown before a recording whose microphone is missing. */
+"The selected microphone isn't connected." = "The selected microphone isn't connected.";
+"No microphone is connected." = "No microphone is connected.";
+"Your choice is for this recording only." = "Your choice is for this recording only.";
+"Record Without Microphone" = "Record Without Microphone";
+/* Button. %@ is the name of the Mac's current microphone. */
+"Use %@" = "Use %@";

@@ -3322,6 +3322,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             dismissOverlays()
             return
         }
+        // Asked before anything changes: Cancel goes back to the setup.
+        guard let microphone = TakeMicrophone.forTake(run: controller.askInRecordingSetup) else { return }
         controller.rememberSelection()
         recordingScreenRect = rect
         recordingScreen = screen
@@ -3342,6 +3344,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             onStopOverride: controller.sessionRecordingOnStop,
             existingWebcam: controller.detachWebcamPreview(),
             hideHUD: controller.sessionHideRecordingHUD ?? UserDefaults.standard.bool(forKey: "hideRecordingHUD"),
+            microphone: microphone,
             countdownSeconds: delay)
 
         // Put the recorded area's marker up BEFORE the overlay comes down.
@@ -3388,6 +3391,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         currentTake = take
         takeDisposition = .deliver
         beginRecording(rect: take.rect, screen: take.screen,
+                       microphone: take.microphone,
                        fpsOverride: take.fpsOverride,
                        onStopOverride: take.onStopOverride,
                        existingWebcam: take.existingWebcam,
@@ -3439,6 +3443,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     }
 
     private func beginRecording(rect: NSRect, screen: NSScreen,
+                                 microphone: TakeMicrophone,
                                  fpsOverride: Int?,
                                  onStopOverride: String?,
                                  existingWebcam: WebcamOverlay? = nil,
@@ -3456,13 +3461,12 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
         // Capture audio settings before recording starts (they may change during)
         let hadSystemAudio = UserDefaults.standard.bool(forKey: "recordSystemAudio")
-        let hadMicAudio = UserDefaults.standard.bool(forKey: "recordMicAudio")
         // Shortcuts Only (the default) keeps typed text out of the take's data.
         let keystrokeMode: CursorTelemetry.KeystrokeMode =
             UserDefaults.standard.bool(forKey: "keystrokeShowAll") ? .allKeystrokes : .shortcutsOnly
         let opensInEditor = (onStopOverride ?? UserDefaults.standard.string(forKey: "recordingOnStop") ?? "editor") == "editor"
         let audioStep = RecordingAudioMergeMode.stored().step(
-            microphone: hadMicAudio, systemAudio: hadSystemAudio, isGIF: output.isGIF,
+            microphone: microphone.isOn, systemAudio: hadSystemAudio, isGIF: output.isGIF,
             opensInEditor: opensInEditor)
         // Such a take is delivered only once its audio is merged, or the
         // prompt is answered: until then it stays on offer for the next launch.
@@ -3661,7 +3665,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         // Start recording
         engine.startRecording(rect: rect, screen: screen, fpsOverride: fpsOverride, excludeWindowNumbers: excludeIDs,
                               editablePointer: editable, cameraWindowID: cameraWindowID, appName: output.appName,
-                              keystrokeMode: keystrokeMode)
+                              keystrokeMode: keystrokeMode, microphone: microphone)
     }
 
     func overlayDidRequestStopRecording(_ controller: OverlayWindowController) {
@@ -3730,7 +3734,28 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         webcamOverlay = nil
         pendingRecordingOutput = output
         pendingRecordingOutput.startDate = Date()
+        // The microphone may have been plugged in or out since.
+        guard let microphone = TakeMicrophone.forTake(after: take.microphone, run: askBetweenTakes) else {
+            abandonPendingTake(take)
+            return
+        }
+        take.microphone = microphone
         if !countDown(to: take) { beginRecording(take) }
+    }
+
+    /// Shows an alert while a take is starting over, with the recorded app in
+    /// front and the area marked. The marker would dim the alert, so it goes
+    /// behind, and the recorded app gets the keyboard back afterwards.
+    private func askBetweenTakes(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        let app = NSWorkspace.shared.frontmostApplication
+        let level = selectionBorderOverlay?.level
+        selectionBorderOverlay?.level = .normal
+        NSApp.activate(ignoringOtherApps: true)
+        defer {
+            if let level { selectionBorderOverlay?.level = level }
+            if let app, app != .current { Self.activateApp(app) }
+        }
+        return alert.runModal()
     }
 
     /// Says what became of a take that was given up. One that couldn't be

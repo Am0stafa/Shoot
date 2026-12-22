@@ -451,6 +451,19 @@ class OverlayWindowController {
         return true
     }
 
+    /// Asks something before the take starts, in front of the overlay. No
+    /// answer counts when recording setup ended while the alert was up.
+    func askInRecordingSetup(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        guard isInRecordingSetup, let view = overlayView else { return .abort }
+        // The overlay has the keyboard without macshot being active; an alert
+        // can't.
+        NSApp.activate(ignoringOtherApps: true)
+        let response = view.runAlertAboveOverlay(alert)
+        guard isInRecordingSetup else { return .abort }
+        reclaimKeyboard()
+        return response
+    }
+
     func setScrollCaptureState(isActive: Bool, stripCount: Int = 0, pixelSize: CGSize = .zero,
                                maxHeight: Int = 0) {
         overlayView?.scrollCaptureMaxHeight = maxHeight

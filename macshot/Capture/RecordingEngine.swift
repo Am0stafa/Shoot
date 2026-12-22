@@ -114,9 +114,11 @@ final class RecordingEngine: NSObject {
     /// Optional overrides take precedence over UserDefaults for this session.
     /// `appName` fills the filename template's `{app}` token. `keystrokeMode`
     /// is the Show Keystrokes mode the take's key records follow.
+    /// `microphone` is what the user settled on when the chosen one isn't
+    /// connected.
     func startRecording(rect: NSRect, screen: NSScreen, fpsOverride: Int? = nil, excludeWindowNumbers: [CGWindowID] = [],
                         editablePointer: Bool = false, cameraWindowID: CGWindowID? = nil, appName: String? = nil,
-                        keystrokeMode: CursorTelemetry.KeystrokeMode = .shortcutsOnly) {
+                        keystrokeMode: CursorTelemetry.KeystrokeMode = .shortcutsOnly, microphone: TakeMicrophone) {
         guard state == .idle else { return }
         var configuration: RecordingConfiguration
         do {
@@ -128,8 +130,8 @@ final class RecordingEngine: NSObject {
             let template = defaults.string(forKey: FilenameFormatter.recordingUserDefaultsKey) ?? FilenameFormatter.defaultRecordingTemplate
             configuration = try RecordingConfiguration(displayID: displayID, rect: rect, displayBounds: screen.frame,
                 backingScale: screen.backingScaleFactor, frameRate: fpsOverride ?? ((1...120).contains(savedFPS) ? savedFPS : 30),
-                microphone: defaults.bool(forKey: "recordMicAudio"), systemAudio: defaults.bool(forKey: "recordSystemAudio"),
-                microphoneDeviceID: defaults.string(forKey: "selectedMicDeviceUID"), excludedWindows: excludeWindowNumbers,
+                microphone: microphone.isOn, systemAudio: defaults.bool(forKey: "recordSystemAudio"),
+                microphoneDeviceID: microphone.deviceID, excludedWindows: excludeWindowNumbers,
                 filename: Self.takeFilename(template: template, appName: appName))
             configuration.pointerRegion = CursorTelemetryRecorder.globalRegion(forAppKitRect: configuration.capturedRect)
             configuration.hidesCursor = editablePointer

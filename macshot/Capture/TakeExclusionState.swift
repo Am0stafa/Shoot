@@ -73,11 +73,12 @@ nonisolated enum BlockedTake: Equatable, Sendable {
     }
 
     nonisolated struct NeverStarted: LocalizedError, Equatable {
-        private let message: String
-        var errorDescription: String? { message }
+        let errorDescription: String?
 
-        @MainActor init(apps: [String]) {
-            message = String(format: L("%@ can't be left out of the recording. Quit it or try again."), TakeExclusionState.quoted(apps))
+        @MainActor
+        init(apps: [String]) {
+            errorDescription = String(format: L("%@ can't be left out of the recording. Quit it or try again."),
+                                      TakeExclusionState.quoted(apps))
         }
     }
 }

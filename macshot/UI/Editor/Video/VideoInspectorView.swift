@@ -309,9 +309,7 @@ final class VideoInspectorView: NSView {
     }
 
     private func overlayLocalTime(_ segment: VideoOverlaySegment) -> Double {
-        guard let playback = controller?.playback else { return 0 }
-        return VideoKeyframeEditing.overlayLocalTime(sourceTime: currentSourceTime, overlayStartTime: segment.startTime,
-                                                     duration: segment.duration, compositionTime: playback.compositionTime(forSource:))
+        controller?.playback.localTime(of: segment) ?? 0
     }
 
     /// "Stop Animating?" confirmation, shared by the Animate toggle's OFF
@@ -1230,10 +1228,7 @@ final class VideoInspectorView: NSView {
                 keyframes: { [unowned self] in segment(self.document.project)?.keyframes ?? [] },
                 localTime: { [unowned self] in segment(self.document.project).map(self.overlayLocalTime) ?? 0 },
                 seek: { [unowned self] local in
-                    guard let s = segment(self.document.project), let playback = self.controller?.playback else { return }
-                    let source = VideoKeyframeEditing.overlaySourceTime(forLocal: local, overlayStartTime: s.startTime,
-                        compositionTime: playback.compositionTime(forSource:), sourceTime: playback.sourceTime(forComposition:))
-                    playback.seek(toSource: source)
+                    if let s = segment(self.document.project) { self.controller?.playback.seek(to: local, of: s) }
                 },
                 toggle: { [unowned self] in
                     guard let s = segment(self.document.project) else { return }

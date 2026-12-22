@@ -6,7 +6,7 @@ import AppKit
 /// and cropping.
 final class VideoStageView: NSView {
     private let document: VideoEditorDocument
-    private let playback: VideoEditorPlayback
+    fileprivate let playback: VideoEditorPlayback
     private let canvasView = NSView()
     private let playerLayer: AVPlayerLayer
     let overlay: VideoStageOverlay
@@ -243,9 +243,7 @@ final class VideoStageOverlay: NSView {
     }
 
     private func overlayLocalTime(_ segment: VideoOverlaySegment) -> Double {
-        guard let playback = stagePlayback else { return 0 }
-        return VideoKeyframeEditing.overlayLocalTime(sourceTime: currentSourceTime, overlayStartTime: segment.startTime,
-                                                     duration: segment.duration, compositionTime: playback.compositionTime(forSource:))
+        stagePlayback?.localTime(of: segment) ?? 0
     }
 
     private func currentItem() -> EditedItem? {
@@ -843,7 +841,7 @@ final class VideoStageOverlay: NSView {
     }
 
     private var stageOptions: VideoRenderPlanner.Options? { stagePlayback?.options }
-    private var stagePlayback: VideoEditorPlayback? { (window?.windowController as? VideoEditorWindowController)?.playback }
+    private var stagePlayback: VideoEditorPlayback? { stage?.playback }
     private func setStageOptions(_ options: VideoRenderPlanner.Options) { stagePlayback?.options = options }
 
     func endTextEditing(commit: Bool) {

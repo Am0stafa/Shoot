@@ -176,27 +176,6 @@ enum VideoKeyframeEditing {
         return min(duration, max(0, sourceTime - startTime))
     }
 
-    /// An overlay's segment-local time: OUTPUT/composition seconds since it
-    /// appeared — composition time of the playhead minus composition time of
-    /// `overlayStartTime` — via the playback's own source↔composition
-    /// mapping (injected so this stays pure and testable), clamped to
-    /// `[0, duration]`. See `VideoOverlaySegment`'s doc comment.
-    static func overlayLocalTime(sourceTime: Double, overlayStartTime: Double, duration: Double,
-                                 compositionTime: (Double) -> Double) -> Double {
-        guard duration.isFinite, duration > 0 else { return 0 }
-        let local = compositionTime(sourceTime) - compositionTime(overlayStartTime)
-        guard local.isFinite else { return 0 }
-        return min(duration, max(0, local))
-    }
-
-    /// The source time that lands exactly on an overlay's local `time` — the
-    /// inverse of `overlayLocalTime`, used to seek the playhead to a
-    /// keyframe (previous/next navigation, clicking a timeline diamond).
-    static func overlaySourceTime(forLocal time: Double, overlayStartTime: Double,
-                                  compositionTime: (Double) -> Double, sourceTime: (Double) -> Double) -> Double {
-        sourceTime(compositionTime(overlayStartTime) + time)
-    }
-
     /// Where a keyframe diamond sits on the timeline: the pill's own layout
     /// already mixes source `start` and (for overlays) output `duration`
     /// directly (`end = start + duration`), so a keyframe's position uses

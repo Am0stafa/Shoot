@@ -471,8 +471,7 @@ final class VideoEditorPlayback {
 
     /// Composition-clock time for a source-asset time, via the mapping the
     /// current player item was built with — the same clock an overlay's
-    /// keyframes animate on (`VideoOverlaySegment`'s doc comment). Exposed
-    /// for `VideoKeyframeEditing.overlayLocalTime`. An overlay at an insert's
+    /// keyframes animate on (`localTime(of:)`). An overlay at an insert's
     /// moment starts after it, and so does the moment itself here.
     func compositionTime(forSource t: Double) -> Double { mapping.compositionTime(afterInsertsAt: t) }
 

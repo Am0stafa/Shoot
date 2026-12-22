@@ -13,6 +13,13 @@ final class VideoOverlayStageTests: XCTestCase {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         document = try await InsertFixture.document(in: directory)
+        open()
+    }
+
+    /// Studio around the document as it is now.
+    private func open() {
+        stage?.tearDown()
+        playback?.tearDown()
         playback = VideoEditorPlayback(document: document)
         stage = VideoStageView(document: document, playback: playback)
         stage.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
@@ -125,6 +132,51 @@ final class VideoOverlayStageTests: XCTestCase {
             XCTAssertEqual(now().width, 0.3, accuracy: 1e-6, "\(selection)")
             XCTAssertEqual(now().height, 0.2, accuracy: 1e-6, "\(selection)")
             XCTAssertEqual(now().maxX, 1, accuracy: 1e-6, "\(selection)")
+        }
+    }
+
+    // MARK: Keyframes
+
+    /// During a freeze the recording stands still and an overlay plays on. A
+    /// keyframe set there landed where the freeze begins, each on the last.
+    func testKeyframesSetDuringAFreezeStayWhereTheyWereSet() async throws {
+        let start = CGRect(x: 0.05, y: 0.65, width: 0.225, height: 0.2)
+        let overlay = overlay(start), file = try XCTUnwrap(document.projectMediaURL(overlay.fileName))
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try InsertFixture.picture(.red, size: overlay.mediaSize, to: file)
+        overlay.fadeIn = 0
+        overlay.keyframes = [VideoKeyframe(time: 0, value: .identity, easing: .linear)]
+        document.edit([.segments, .timing, .render]) { project in
+            project.overlays = [overlay]
+            project.freezes = [VideoFreezeSegment(atTime: 1, holdDuration: 1)]
+        }
+        open()
+        document.select(.overlay(overlay.id))
+
+        for (time, before, after) in [(1.2, start.midX, 0.45), (1.8, 0.45, 0.75)] {
+            playback.seek(toComposition: time)
+            XCTAssertEqual(playback.currentSourceTime, 1, accuracy: 0.001, "the recording waits")
+            XCTAssertEqual(playback.localTime(of: overlay), time - 0.5, accuracy: 0.001)
+            try drag(from: point(before, start.midY), to: point(after, start.midY))
+        }
+        XCTAssertEqual(overlay.keyframes.map { ($0.time * 1000).rounded() / 1000 }, [0, 0.7, 1.3])
+        // Next and Previous Keyframe, and a click on one in the timeline.
+        playback.seek(toSource: 0.2)
+        for key in overlay.keyframes {
+            playback.seek(to: key.time, of: overlay)
+            XCTAssertEqual(playback.localTime(of: overlay), key.time, accuracy: 0.001)
+            XCTAssertEqual(playback.currentCompositionTime, 0.5 + key.time, accuracy: 0.001)
+        }
+        // What was put there is there, in the preview and in the file.
+        let places = [(1.2, 0.45), (1.8, 0.75), (2.5, 0.75)]
+        let movie = try InsertFixture.shots(try await InsertFixture.export(document, "high", to: directory))
+        for (time, x) in places {
+            let box = CGRect(x: x - start.width / 2, y: start.minY, width: start.width, height: start.height)
+            for (shot, name) in [(try XCTUnwrap(InsertFixture.preview(document, at: [time]).first), "preview"),
+                                 (try XCTUnwrap(movie.last { $0.time <= time + 0.001 }), "file")] {
+                XCTAssertEqual(shot.mark(in: box), .red, "\(name) at \(time) s")
+                XCTAssertEqual(shot.mark(in: start), .recording, "\(name) at \(time) s")
+            }
         }
     }
 

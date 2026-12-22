@@ -82,6 +82,8 @@ final class RecordingEngine: NSObject {
     /// before starting). Finished before the take completes.
     var cameraRecorder: VideoCameraRecorder?
     var onCameraFinished: (() -> Void)?
+    /// Moments the user marks, recorded beside the take for the editor.
+    private var markers: RecordingMarkerRecorder?
 
     // MARK: - Callbacks
 
@@ -205,6 +207,7 @@ final class RecordingEngine: NSObject {
         writerSession?.pause()
         cursorTelemetry?.pause()
         cameraRecorder?.pause()
+        markers?.pause()
         power.setPaused(true)
         progressTimer?.invalidate()
         progressTimer = nil
@@ -217,9 +220,18 @@ final class RecordingEngine: NSObject {
         writerSession?.resume(addingPausedDuration: pausedFor)
         cursorTelemetry?.resume(pausedDuration: pausedFor)
         cameraRecorder?.resume(pausedDuration: pausedFor)
+        markers?.resume(pausedDuration: pausedFor)
         power.setPaused(false)
         startProgressTimer()
         onPauseChanged?(false)
+    }
+
+    /// Marks this moment for the editor. While the take is paused it is the
+    /// moment at which it goes on. False once nothing is recorded any more.
+    func markMoment() -> Bool {
+        guard state == .recording || state == .paused, let markers else { return false }
+        markers.mark()
+        return true
     }
 
     func stopRecording() {
@@ -367,6 +379,8 @@ final class RecordingEngine: NSObject {
             let telemetry = cursorTelemetry
             let camera = cameraRecorder
             camera?.open(directory: stored.directoryURL)
+            let markers = RecordingMarkerRecorder(url: RecordingMarkers.url(forMovie: outURL))
+            self.markers = markers
             if let camera, let cameraWindow = configuration.cameraWindowID {
                 // If the separate camera file fails, capture the webcam in the
                 // screen video again so the take never loses it.
@@ -391,6 +405,7 @@ final class RecordingEngine: NSObject {
                 onSessionStart: { [weak self] time in
                     telemetry?.markStart(hostTime: time.seconds)
                     camera?.markStart(hostTime: time.seconds)
+                    markers.markStart(hostTime: time.seconds)
                     DispatchQueue.main.async {
                         self?.lifecycle.didWriteFirstFrame(sessionID)
                         self?.reportStart()
@@ -499,6 +514,8 @@ final class RecordingEngine: NSObject {
         streamOutput = nil
         cursorTelemetry?.stop()
         cursorTelemetry = nil
+        markers?.finish()
+        markers = nil
         if let camera = cameraRecorder {
             onCameraFinished?()
             // A camera file still unfinished then stays unusable; the take is
@@ -551,6 +568,8 @@ final class RecordingEngine: NSObject {
         guard lifecycle.finish(sessionID) else { return }
         cursorTelemetry?.stop()
         cursorTelemetry = nil
+        markers?.finish()
+        markers = nil
         if let camera = cameraRecorder {
             // Setup failed before finalization: release the camera file.
             onCameraFinished?()

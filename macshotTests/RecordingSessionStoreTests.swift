@@ -36,10 +36,12 @@ final class RecordingSessionStoreTests: XCTestCase {
     }
 
     /// A finalization failure can leave a session without its movie. The
-    /// camera recording, its placement track and the pointer data are still
-    /// the take's: only a folder holding nothing but its manifest goes.
+    /// camera recording, its placement track, the pointer data and the marked
+    /// moments are still the take's: only a folder holding nothing but its
+    /// manifest goes.
     func testCameraPlacementOrPointerDataKeepsAFolderWithoutAMovie() throws {
-        for sidecar in [VideoCameraRecorder.filename, CameraPlacementTrack.filename, CursorTelemetry.filename, "Take.mp4"] {
+        for sidecar in [VideoCameraRecorder.filename, CameraPlacementTrack.filename, CursorTelemetry.filename,
+                        RecordingMarkers.filename, "Take.mp4"] {
             let session = try RecordingSessionStore(filename: "Take", root: root)
             let file = session.directoryURL.appendingPathComponent(sidecar)
             try Data("recorded".utf8).write(to: file)
@@ -63,24 +65,30 @@ final class RecordingSessionStoreTests: XCTestCase {
         for step in 0..<50 { // the pointer moved while the stream never delivered a frame
             CursorTelemetry.encode(.move(time: 100 + Double(step) / 125, x: 0.5, y: Float(step) / 50), into: &sampled)
         }
-        for pointerData in [try CursorTelemetry.encodeHeader(header), sampled] {
+        let marks = Data(#"{"version": 1, "markers": [{"time": 0}]}"#.utf8)
+        for files in [[CursorTelemetry.filename: try CursorTelemetry.encodeHeader(header)],
+                      [CursorTelemetry.filename: sampled],
+                      // Marked in the instant between the writer's start and its failure.
+                      [CursorTelemetry.filename: sampled, RecordingMarkers.filename: marks], [RecordingMarkers.filename: marks]] {
             let session = try RecordingSessionStore(filename: "Take", root: root)
-            try pointerData.write(to: session.directoryURL.appendingPathComponent(CursorTelemetry.filename))
+            for (name, data) in files { try data.write(to: session.directoryURL.appendingPathComponent(name)) }
             session.close(status: RecordingSessionStore.Status.interrupted, error: MP4WriterSession.WriterError.noFrames)
             XCTAssertFalse(FileManager.default.fileExists(atPath: session.directoryURL.path))
         }
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
     }
 
-    /// Anything besides pointer data keeps the folder whole, pointer data included.
+    /// Anything that was recorded keeps the folder whole, with what describes it.
     func testClosingATakeKeepsEverythingItRecorded() throws {
         for kept in ["Take.mp4", VideoCameraRecorder.filename] {
             let session = try RecordingSessionStore(filename: "Take", root: root)
-            let pointerData = session.directoryURL.appendingPathComponent(CursorTelemetry.filename)
-            try Data("pointer".utf8).write(to: pointerData)
+            let described = [CursorTelemetry.filename, RecordingMarkers.filename]
+            for name in described { try Data(name.utf8).write(to: session.directoryURL.appendingPathComponent(name)) }
             try Data("recorded".utf8).write(to: session.directoryURL.appendingPathComponent(kept))
             session.close(status: RecordingSessionStore.Status.undelivered, error: nil)
-            XCTAssertEqual(try Data(contentsOf: pointerData), Data("pointer".utf8), kept)
+            for name in described {
+                XCTAssertEqual(try Data(contentsOf: session.directoryURL.appendingPathComponent(name)), Data(name.utf8), kept)
+            }
             XCTAssertEqual(RecordingSessionStore.manifest(in: session.directoryURL)?.status, "undelivered", kept)
         }
     }

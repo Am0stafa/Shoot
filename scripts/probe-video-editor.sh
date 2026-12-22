@@ -51,6 +51,7 @@ sources=(
   macshot/Capture/MediaExportPump.swift
   macshot/Capture/PauseTrimmer.swift
   macshot/Capture/PreparedVideoSource.swift
+  macshot/Capture/RecordingMarkers.swift
   macshot/Capture/RecordingMediaClock.swift
   macshot/Capture/RecordingSessionStore.swift
   macshot/Capture/SafeNumerics.swift

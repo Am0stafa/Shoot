@@ -5921,6 +5921,8 @@ class OverlayView: NSView {
 
         let rightSize = rightStrip.frame.size
 
+        bottomStrip.maximumLength = (isEditorMode ? chromeParentView ?? self : self).bounds.width
+            - 2 * ToolbarPlacement.margin
         // A hidden bottom bar must not push the right bar out of its way.
         let bottomSize = bottomHasButtons ? bottomStrip.frame.size : .zero
 

@@ -65,6 +65,9 @@ class TextEditingController {
     /// the box closes. A new label's box is in neither the annotations nor
     /// the undo history yet.
     var isReEditing: Bool { isEditing && editingAnnotation != nil }
+    /// A label on a picture that was resized keeps its proportions while it is edited.
+    private var drawScale: CGFloat { editingAnnotation?.drawScale ?? 1 }
+    var minimumHeight: CGFloat { max(28 * drawScale, fontSize + 12 * drawScale) }
 
     /// Lift an existing text annotation off the canvas for editing, with its
     /// formatting loaded. Every way into a re-edit (double-click, the
@@ -290,7 +293,9 @@ class TextEditingController {
         let viewPt = canvas.canvasToView(canvasPoint)
         let viewFrame: NSRect
         if existingFrame != .zero {
-            viewFrame = NSRect(origin: canvas.canvasToView(existingFrame.origin), size: existingFrame.size)
+            // A label on a picture that was resized needs a slightly different width for the same lines.
+            viewFrame = NSRect(origin: canvas.canvasToView(existingFrame.origin),
+                               size: NSSize(width: editingAnnotation?.textBoxWidth ?? existingFrame.width, height: existingFrame.height))
         } else {
             let height = max(28, fontSize + 12)
             viewFrame = NSRect(x: viewPt.x, y: viewPt.y - height, width: 200, height: height)
@@ -321,9 +326,9 @@ class TextEditingController {
         tv.drawsBackground = false
         tv.isVerticallyResizable = true
         tv.isHorizontallyResizable = false
-        tv.textContainerInset = NSSize(width: 4, height: 4)
+        tv.textContainerInset = NSSize(width: 4 * drawScale, height: 4 * drawScale)
         tv.textContainer?.lineFragmentPadding = 0
-        tv.textContainer?.containerSize = NSSize(width: viewFrame.width - 8, height: CGFloat.greatestFiniteMagnitude)
+        tv.textContainer?.containerSize = NSSize(width: viewFrame.width - 8 * drawScale, height: CGFloat.greatestFiniteMagnitude)
         tv.textContainer?.widthTracksTextView = true
 
         let font = currentFont()
@@ -402,7 +407,7 @@ class TextEditingController {
             let textBounds = attrStr.boundingRect(
                 with: NSSize(width: drawWidth, height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading])
-            let minH = max(28, fontSize + 12)
+            let minH = minimumHeight
             let imgHeight = max(minH, ceil(textBounds.height) + inset.height * 2)
             // Shrink width to fit the actual text (+ insets) so the bounding
             // box doesn't extend far past the text content.
@@ -434,6 +439,7 @@ class TextEditingController {
                 // and new versions on top of each other.
                 let before = original.clone()
                 apply(attrStr, text: text, image: img, frame: canvasFrame, canvas: canvas, to: original)
+                original.layOutTypedText(openedAs: before)
                 restoreEditedAnnotation(original, canvas: canvas)
                 if !Self.textMatches(original, before) {
                     canvas.undoStack.append(.propertyChange(annotation: original, snapshot: before))
@@ -540,7 +546,7 @@ class TextEditingController {
         let usedRect = layoutManager.usedRect(for: textContainer)
         let extraHeight = layoutManager.extraLineFragmentRect.height
 
-        let minH = max(28, fontSize + 12)
+        let minH = minimumHeight
         let inset = tv.textContainerInset
         let newHeight = max(minH, ceil(usedRect.height + extraHeight) + inset.height * 2)
         let width = sv.frame.width

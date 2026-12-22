@@ -1923,3 +1923,13 @@
 "Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit." = "Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit.";
 /* A video opens in the video editor without the edits it had: their file is damaged, or the video has another length now. */
 "The saved edits couldn't be used. A copy is kept." = "The saved edits couldn't be used. A copy is kept.";
+/* Title of the editor's popover for a new width, height or percentage. */
+"Resize Image" = "Resize Image";
+/* Button in that popover. */
+"Resize" = "Resize";
+/* Menu of common sizes for the longer side of the image, like 1920 px. */
+"Long side" = "Long side";
+"Choose…" = "Choose…";
+"That is too large." = "That is too large.";
+"Enter a number." = "Enter a number.";
+"There isn't enough memory for an image of this size." = "There isn't enough memory for an image of this size.";

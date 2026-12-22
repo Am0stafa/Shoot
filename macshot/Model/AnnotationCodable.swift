@@ -69,6 +69,7 @@ struct CodableAnnotation: Codable {
     var isCutFromRedaction: Bool = false
 
     // Misc
+    var drawScale: CGFloat = 1
     var measureInPoints: Bool = false
     var measureCalibration: MeasureCalibration?
     var censorMode: Int = 0
@@ -151,6 +152,7 @@ struct CodableAnnotation: Codable {
         moveSourceRect = c.decodeOptional(.moveSourceRect)
         isCutFromRedaction = c.decode(.isCutFromRedaction, or: false)
 
+        drawScale = c.decode(.drawScale, or: 1)
         measureInPoints = c.decode(.measureInPoints, or: false)
         measureCalibration = c.decodeOptional(.measureCalibration)
         censorMode = c.decode(.censorMode, or: 0)
@@ -194,7 +196,7 @@ extension Annotation {
         if let glyph = textGlyphStrokeColor { c.textGlyphStrokeColorRGBA = Self.encodeColor(glyph) }
         c.textAlignment = textAlignment.rawValue
         c.fontFamilyName = fontFamilyName
-        if let img = textImage { c.textImagePNG = Self.encodeImage(img) }
+        if let img = textImage { c.textImagePNG = Self.encodeImage(img, size: textDrawRect.size) }
 
         // Number
         c.number = number
@@ -242,6 +244,7 @@ extension Annotation {
         c.isCutFromRedaction = isCutFromRedaction
 
         // Misc
+        c.drawScale = drawScale
         c.measureInPoints = measureInPoints
         c.measureCalibration = measureCalibration
         c.censorMode = censorMode.rawValue
@@ -353,6 +356,7 @@ extension Annotation {
         ann.isCutFromRedaction = c.isCutFromRedaction
 
         // Misc
+        ann.drawScale = SavedCaptureValidation.bounded(c.drawScale, 0.001...1000, fallback: 1)
         ann.measureInPoints = c.measureInPoints
         ann.measureCalibration = c.measureCalibration.flatMap { $0.isValid ? $0 : nil }
         ann.censorMode = CensorMode(rawValue: c.censorMode) ?? .pixelate
@@ -389,9 +393,28 @@ extension Annotation {
         return NSColor(srgbRed: clamped[0], green: clamped[1], blue: clamped[2], alpha: clamped[3])
     }
 
-    private static func encodeImage(_ image: NSImage) -> Data? {
+    private static func encodeImage(_ image: NSImage, size: NSSize? = nil) -> Data? {
+        if image.ownPixels == nil, let drawn = drawnPNG(image, size: size ?? image.size) { return drawn }
         guard let tiff = image.tiffRepresentation,
               let bitmap = NSBitmapImageRep(data: tiff) else { return nil }
+        return bitmap.representation(using: .png, properties: [:])
+    }
+
+    /// A picture that is drawn on demand, like a label, is saved as large as it is shown and with
+    /// two pixels per point, as on a Retina display. Asked for its pixels, AppKit makes as many
+    /// as the main display happens to have.
+    private static func drawnPNG(_ image: NSImage, size: NSSize) -> Data? {
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int((size.width * 2).rounded(.up)),
+            pixelsHigh: Int((size.height * 2).rounded(.up)), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?.retagging(with: .sRGB)
+        else { return nil }
+        bitmap.size = size
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        guard let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
+        NSGraphicsContext.current = context
+        image.draw(in: NSRect(origin: .zero, size: size))
         return bitmap.representation(using: .png, properties: [:])
     }
 }

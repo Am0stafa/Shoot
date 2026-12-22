@@ -94,6 +94,21 @@ final class TakeShortcutTests: XCTestCase {
         }
     }
 
+    /// Recorded keystrokes leave these chords out. An unassigned slot reads
+    /// as key 0, which is the letter A.
+    func testOnlyTheChordsTheUserChoseAreTheTakesOwn() {
+        withSlotBound {
+            XCTAssertEqual(HotkeyManager.takeChords(), [[keyCode, modifiers]])
+            let pressed = HotkeyManager.chord(keyCode: UInt16(kVK_F17), flags: [.control, .option, .command, .function])
+            XCTAssertTrue(HotkeyManager.takeChords().contains(pressed))
+
+            HotkeyManager.disableHotkey(for: slot)
+            XCTAssertEqual(HotkeyManager.takeChords(), [])
+            HotkeyManager.saveHotkey(for: .markMoment, keyCode: UInt32(kVK_F13), modifiers: 0)
+            XCTAssertEqual(HotkeyManager.takeChords(), [[UInt32(kVK_F13), 0]], "a function key needs no modifier")
+        }
+    }
+
     func testEachShortcutAsksForItsOwnActionAfterTheKeyPress() async {
         let pressed = expectation(description: "every shortcut acted")
         pressed.expectedFulfillmentCount = HotkeyManager.takeSlots.count

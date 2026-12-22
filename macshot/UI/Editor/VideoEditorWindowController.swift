@@ -1039,7 +1039,6 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     func generateCaptions() {
         captionTask?.cancel()
         showStatus(L("Transcribing…"), persist: true)
-        let maxWords = editorDocument.project.look.captions.maxWords
         captionTask = Task { [weak self] in
             guard let self else { return }
             do {
@@ -1047,7 +1046,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                                                                              lease: self.editorDocument.source.lease)
                 guard !Task.isCancelled else { return }
                 self.transcript = transcript
-                let captions = CaptionTimeline.segments(from: transcript.words, maxWords: maxWords)
+                let captions = CaptionSegmenter.captions(from: transcript.words, end: self.editorDocument.duration)
                 guard !captions.isEmpty else {
                     self.showStatus(L("No speech was recognized"), isError: true)
                     return

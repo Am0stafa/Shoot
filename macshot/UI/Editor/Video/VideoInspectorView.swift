@@ -844,7 +844,7 @@ final class VideoInspectorView: NSView {
         guard let raw = sender.identifier?.rawValue, let id = UUID(uuidString: raw) else { return }
         document.edit([.render, .segments]) { p in
             guard let i = p.captions.firstIndex(where: { $0.id == id }) else { return }
-            p.captions[i].text = sender.stringValue
+            p.captions[i].edit(sender.stringValue)
         }
     }
 

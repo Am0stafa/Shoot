@@ -237,7 +237,7 @@ enum VideoSceneBuilder {
         return VideoSceneSnapshot(layout: layout, background: background, foreground: foreground, camera: camera,
                                   cameraMotionBlur: CGFloat(look.zoom.motionBlur), cursor: cursorLayer,
                                   keystrokes: keystrokes, keystrokeStyle: look.keystrokes,
-                                  captions: project.captions.sorted { $0.startTime < $1.startTime },
+                                  captions: project.captions.sorted { $0.start < $1.start },
                                   captionStyle: look.captions, webcam: webcam, overlays: overlays,
                                   cameraLayouts: cameraLayouts, color: project.color)
     }

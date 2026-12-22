@@ -403,19 +403,58 @@ nonisolated struct VideoCaptionSegment: Codable, Equatable, Sendable {
     var id = UUID()
     var startTime: Double
     var endTime: Double
-    var text: String
+    private(set) var text: String
+    /// How long a freeze at `startTime` has held the picture when the caption
+    /// appears. Nil in projects from before this was known: there a caption that
+    /// starts on a frozen frame appears once the recording moves on.
+    var startHeld: Double? = 0
+    /// The same for when it goes.
+    var endHeld = 0.0
+    /// When its words are said. Empty when nobody knows, for example in an
+    /// imported file.
+    private(set) var words: [VideoCaptionWord] = []
 
-    init(startTime: Double, endTime: Double, text: String) {
+    init(startTime: Double, endTime: Double, text: String, words: [VideoCaptionWord] = []) {
         self.startTime = startTime; self.endTime = endTime; self.text = text
+        set(text, words: words)
     }
 
-    private enum CodingKeys: String, CodingKey { case id, startTime, endTime, text }
+    var start: CaptionMoment {
+        get { CaptionMoment(source: startTime, held: startHeld ?? 0) }
+        set { startTime = newValue.source; startHeld = newValue.held }
+    }
+    var end: CaptionMoment {
+        get { CaptionMoment(source: endTime, held: endHeld) }
+        set { endTime = newValue.source; endHeld = newValue.held }
+    }
+
+    /// A text and its words change together: words point at characters.
+    mutating func set(_ text: String, words: [VideoCaptionWord]) {
+        self.text = text
+        self.words = CaptionWords.valid(words, for: text)
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, startTime, endTime, text, startHeld, endHeld, words }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = c.decode(.id, or: UUID())
         startTime = c.decode(.startTime, or: 0)
         endTime = c.decode(.endTime, or: 0)
         text = c.decode(.text, or: "")
+        startHeld = c.decodeOptional(.startHeld, as: Double.self).flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        endHeld = VideoProjectLimits.clamp(c.decode(.endHeld, or: 0), 0...86_400, 0)
+        words = CaptionWords.valid(CaptionWords.restored(c.decode(.words, or: ""), after: startTime), for: text)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(startTime, forKey: .startTime)
+        try c.encode(endTime, forKey: .endTime)
+        try c.encode(text, forKey: .text)
+        try c.encodeIfPresent(startHeld, forKey: .startHeld)
+        if endHeld != 0 { try c.encode(endHeld, forKey: .endHeld) }
+        if !words.isEmpty { try c.encode(CaptionWords.stored(words, after: startTime), forKey: .words) }
     }
 }
 
@@ -642,7 +681,8 @@ final class VideoProject: Codable {
         speeds = speeds.filter { valid($0.startTime, $0.endTime) }
         for s in speeds { s.endTime = min(s.endTime, d) }
         freezes = freezes.filter { $0.atTime.isFinite && $0.atTime >= 0 && $0.atTime < d }
-        captions = captions.filter { valid($0.startTime, $0.endTime) }
+        // One that is over before the freeze it appears in starts and ends at the same time.
+        captions = captions.filter { valid($0.startTime, $0.endTime) || $0.start < $0.end && valid($0.startTime, d) }
         annotations = annotations.filter { valid($0.startTime, $0.endTime) && !$0.annotationData.isEmpty }
         for s in annotations { s.endTime = min(s.endTime, d) }
         overlays = overlays.filter { $0.startTime.isFinite && $0.startTime >= 0 && $0.startTime < d && !$0.fileName.isEmpty }

@@ -142,6 +142,17 @@ nonisolated enum VideoInsertRenderer {
         return VideoSceneRenderer.withOpacity(picture, opacity).composited(over: below).cropped(to: canvas)
     }
 
+    /// Whether an insert hides all of the scene at `time`, so nothing of it has
+    /// to be made ready.
+    static func hidesScene(at time: Double, layers: [VideoInsertLayer], hasFrame: (CMPersistentTrackID) -> Bool) -> Bool {
+        guard let layer = layers.first(where: { $0.contains(time) }), layer.opacity(at: time) >= 0.999 else { return false }
+        switch layer.content {
+        case .card: return true
+        case .clip(let trackID, _, _): return hasFrame(trackID)
+        case .picture(let url, let maxPixel): return VideoInsertPictures.picture(at: url, maxPixel: maxPixel) != nil
+        }
+    }
+
     /// The insert alone, covering the canvas; nil when its media has no frame.
     private static func picture(of layer: VideoInsertLayer, frames: [CMPersistentTrackID: CIImage], canvas: CGRect) -> CIImage? {
         var placement = layer.placement

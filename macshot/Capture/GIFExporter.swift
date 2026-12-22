@@ -29,6 +29,8 @@ enum GIFExporter {
                                   cancellation: MediaExportCancellation = MediaExportCancellation(),
                                   progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         try Task.checkCancellation()
+        // Before anything is read: a reader that waits looks stuck.
+        try await CameraMatte.needed(by: request.composition)?.warmUp()
         try await withTaskCancellationHandler(operation: {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 DispatchQueue.global(qos: .userInitiated).async {

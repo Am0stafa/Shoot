@@ -187,7 +187,8 @@ enum VideoSceneBuilder {
     static func snapshot(project: VideoProject, layout: VideoSceneLayout, recording: CursorRecording?,
                          track: CursorTrack?, assets: Assets, art: VideoSceneArtCache, directory: URL?,
                          drawsCursor: Bool, rendersOverlays: Bool, suspendCamera: Bool,
-                         webcam: VideoWebcamLayer?, overlays: [VideoOverlayLayer] = []) -> VideoSceneSnapshot {
+                         webcam: VideoWebcamLayer?, overlays: [VideoOverlayLayer] = [],
+                         cameraLayouts: CameraLayouts? = nil) -> VideoSceneSnapshot {
         let look = project.look
         let (background, foreground) = art.art(layout: layout, frame: look.frame, directory: directory)
         let camera: CameraPath
@@ -222,7 +223,8 @@ enum VideoSceneBuilder {
                                   cameraMotionBlur: CGFloat(look.zoom.motionBlur), cursor: cursorLayer,
                                   keystrokes: keystrokes, keystrokeStyle: look.keystrokes,
                                   captions: project.captions.sorted { $0.startTime < $1.startTime },
-                                  captionStyle: look.captions, webcam: webcam, overlays: overlays, color: project.color)
+                                  captionStyle: look.captions, webcam: webcam, overlays: overlays,
+                                  cameraLayouts: cameraLayouts, color: project.color)
     }
 
     // MARK: Sprites

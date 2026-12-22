@@ -206,6 +206,14 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         min(CMTimeGetSeconds(request.compositionTime), (timeMap.last?.compEnd ?? .infinity) - 0.000_01)
     }
 
+    /// Whether an insert hides the whole scene of a requested frame.
+    nonisolated func insertHidesScene(of request: AVAsynchronousVideoCompositionRequest) -> Bool {
+        guard let inserts = scene?.inserts, !inserts.isEmpty else { return false }
+        return VideoInsertRenderer.hidesScene(at: compositionTime(of: request), layers: inserts) {
+            request.sourceFrame(byTrackID: $0) != nil
+        }
+    }
+
     init(timeRange: CMTimeRange,
          videoTrackID: CMPersistentTrackID,
          naturalSize: CGSize,
@@ -266,6 +274,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
     // MARK: - Rendering context
 
     private let renderQueue = CancellableRenderQueue()
+    private let cameraMatte = CameraMatteFeed()
     private lazy var ciContext: CIContext = {
         // Blur/pixelate filters do per-pixel math and must happen in a linear
         // color space to avoid gamma shifts (sRGB working space "washes out"
@@ -290,6 +299,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
     // MARK: - Request handling
 
     func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
+        cameraMatte.prepare(request)
         renderQueue.submit(work: { [weak self] in
             guard let self else { request.finishCancelledRequest(); return }
             autoreleasepool {
@@ -317,6 +327,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
     }
 
     func cancelAllPendingVideoCompositionRequests() {
+        cameraMatte.cancel()
         renderQueue.cancelAll()
     }
 
@@ -456,8 +467,15 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
                              sourceBuffer: CVPixelBuffer, outBuf: CVPixelBuffer, assetTime: Double) {
         let content = CIImage(cvPixelBuffer: sourceBuffer).transformed(by: instruction.baseTransform)
         var webcamFrame: CIImage?
-        if let webcam = scene.webcam, let buffer = request.sourceFrame(byTrackID: webcam.trackID) {
-            webcamFrame = CIImage(cvPixelBuffer: buffer).transformed(by: webcam.uprightTransform)
+        if let webcam = scene.webcam, !instruction.insertHidesScene(of: request),
+           let buffer = request.sourceFrame(byTrackID: webcam.trackID) {
+            do { webcamFrame = try webcam.picture(buffer, time: assetTime) } catch is CancellationError {
+                request.finishCancelledRequest()
+                return
+            } catch {
+                request.finish(with: error)
+                return
+            }
         }
         // A missing/exhausted overlay track (media shorter than its duration,
         // or unreadable) just yields no frame for that instant — the overlay

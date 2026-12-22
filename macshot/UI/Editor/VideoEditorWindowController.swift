@@ -303,6 +303,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         // Playback itself hides stage chrome (`hidesForPlayback`), and the
         // inspector's refresh is cheap, so this is safe unconditionally.
         stage.overlay.needsDisplay = true
+        stage.cameraBubble.refresh()
         inspector.refreshLiveValues()
     }
 
@@ -1247,6 +1248,7 @@ extension VideoEditorWindowController {
         let args = Array(parts.dropFirst())
         let doc = editorDocument!
         func number(_ i: Int) -> Double { i < args.count ? Double(args[i]) ?? 0 : 0 }
+        if let answer = probeCamera(command, args) { return answer }
         switch command {
         case "snapshot":
             let name = args.first ?? "snapshot"
@@ -1551,8 +1553,8 @@ extension VideoEditorWindowController {
                 ctx.draw(frame, in: inContent)
                 ctx.restoreGState()
                 // Overlay handles are drawn above the video.
-                let overlay = stage.overlay
-                if let rep = overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds) {
+                for overlay in [stage.cameraBubble, stage.overlay] where !overlay.isHidden {
+                    guard let rep = overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds) else { continue }
                     overlay.cacheDisplay(in: overlay.bounds, to: rep)
                     if let cg = rep.cgImage {
                         ctx.draw(cg, in: overlay.convert(overlay.bounds, to: content))

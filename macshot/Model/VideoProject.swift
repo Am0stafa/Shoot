@@ -318,10 +318,41 @@ nonisolated struct VideoCameraStyle: Codable, Equatable, Sendable {
     /// Only takes with a recorded placement track use it.
     var followsRecording = false
 
+    /// What happens to the room behind the person (Vision, on this Mac).
+    enum Background: String, Codable, CaseIterable, Sendable { case original, blur, remove }
+
+    static let sizeRange: ClosedRange<Double> = 0.08...0.6
+    static let zoomRange: ClosedRange<Double> = 1...4
+    static let borderRange: ClosedRange<Double> = 0...24
+
+    /// Where the bubble was put by hand on the preview: 0 touches the
+    /// canvas's left or top edge, 1 the right or bottom one, so it stays
+    /// inside at any size and aspect ratio. `nil` uses `position`.
+    var spot: CGPoint?
+    /// How close the picture is shown inside the bubble, and which part of
+    /// it: 0 shows the picture's own left or top edge, 1 the right or bottom
+    /// one, before it is mirrored. Zooming in leaves that point in place.
+    var zoom: Double = 1
+    var focus = CGPoint(x: 0.5, y: 0.5)
+    var background: Background = .original
+    /// 0…1 strength of the background blur.
+    var blur: Double = 0.5
+    /// Border width at a 1080-pixel reference height. 0 leaves the thin
+    /// light rim that keeps the bubble readable on dark content.
+    var borderWidth: Double = 0
+    var borderColor: VideoRGBA = .white
+
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case show, shape, size, position, mirror, shrinkOnZoom, shadow, followsRecording
+        case spot
+        case zoom
+        case focus
+        case background
+        case blur
+        case borderWidth
+        case borderColor
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -333,6 +364,17 @@ nonisolated struct VideoCameraStyle: Codable, Equatable, Sendable {
         shrinkOnZoom = c.decode(.shrinkOnZoom, or: true)
         shadow = c.decode(.shadow, or: true)
         followsRecording = c.decode(.followsRecording, or: false)
+        spot = c.decodeOptional(.spot).map(Self.unitPoint)
+        zoom = VideoProjectLimits.clamp(c.decode(.zoom, or: 1), Self.zoomRange, 1)
+        focus = Self.unitPoint(c.decode(.focus, or: CGPoint(x: 0.5, y: 0.5)))
+        background = c.decode(.background, or: .original)
+        blur = VideoProjectLimits.unit(c.decode(.blur, or: 0.5))
+        borderWidth = VideoProjectLimits.clamp(c.decode(.borderWidth, or: 0), Self.borderRange, 0)
+        borderColor = c.decode(.borderColor, or: .white)
+    }
+
+    private static func unitPoint(_ p: CGPoint) -> CGPoint {
+        CGPoint(x: VideoProjectLimits.clamp(p.x, 0...1, 0.5), y: VideoProjectLimits.clamp(p.y, 0...1, 0.5))
     }
 }
 

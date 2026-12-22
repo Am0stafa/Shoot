@@ -49,6 +49,15 @@ final class VideoRenderPlanner {
     }
     private var annotationCache: [UUID: AnnotationCacheEntry] = [:]
     private var cameraAsset: AVAsset?
+    private let cameraArt = CameraLayoutArt()
+    /// Finds the person for the camera's background effect. The preview and
+    /// each export have their own.
+    private var cameraMatte: CameraMatte?
+    /// Tests and the probe bring their own masks.
+    static var cameraSegmenter: () -> any CameraSegmenting = { VisionPersonSegmenter() }
+    /// Called off the main thread when the preview showed a frame without
+    /// its own mask, and could now show it with it.
+    var onLateCameraMask: (@Sendable () -> Void)? { didSet { cameraMatte?.onLateMask(onLateCameraMask) } }
     /// Loaded video-overlay assets, keyed by segment id so an in-place file
     /// swap (same id, new `fileName`) reloads rather than reusing a stale asset.
     private var overlayAssets: [UUID: (fileName: String, asset: AVAsset)] = [:]
@@ -61,6 +70,21 @@ final class VideoRenderPlanner {
     }
 
     var hasCamera: Bool { cameraAsset != nil }
+
+    /// Source seconds with a camera picture, and whether the very ends of the
+    /// take hold one the camera did not record (`CameraEnds`).
+    private lazy var cameraTime: (range: ClosedRange<Double>, isHeld: Bool)? = {
+        guard let camera = cameraAsset?.tracks(withMediaType: .video).first,
+              let recording = document.asset.tracks(withMediaType: .video).first else { return nil }
+        return VideoCompositionBuilder.CameraEnds.covered(camera: camera, recording: recording)
+    }()
+
+    func cameraHasPicture(at time: Double) -> Bool { cameraTime?.range.contains(time) == true }
+
+    /// Part of the preview's structure: only layouts need those held pictures.
+    func holdsCameraEnds(_ project: VideoProject) -> Bool {
+        !project.cameraLayouts.isEmpty && cameraTime?.isHeld == true
+    }
 
     /// Scene layout of `project` at an output scale.
     func layout(for project: VideoProject, scale: CGFloat = 1, showUncropped: Bool = false) -> VideoSceneLayout? {
@@ -94,6 +118,7 @@ final class VideoRenderPlanner {
         var result = try VideoCompositionBuilder.build(asset: document.asset, pieces: Self.pieces(project: project, from: start, to: end),
                                                        includeAudio: includeAudio, sourceFrameDuration: document.frameDuration,
                                                        camera: cameraAsset, overlays: videoOverlayInputs(project: project),
+                                                       holdsCameraEnds: holdsCameraEnds(project),
                                                        inserts: inserts.inputs(for: project),
                                                        insertAudio: includeAudio || project.muted)
         result.audioMix = VideoAudioMix.make(for: result.sounds, project: project)
@@ -189,15 +214,32 @@ final class VideoRenderPlanner {
                                                      preferredTransform: cameraTrack.preferredTransform) {
             webcam = VideoWebcamLayer(trackID: id, style: project.look.camera,
                                       uprightTransform: upright.coreImageTransform, uprightSize: upright.uprightSize,
-                                      placement: document.cameraPlacement)
+                                      placement: document.cameraPlacement, matte: matte(for: project, options: options))
         }
         let overlays = overlayLayers(project: project, timeMap: timeMap, overlayPlacements: overlayPlacements)
+        // Crop and spatial editing show the recording in its usual place.
+        let cameraLayouts = webcam == nil || options.suspendCamera || options.showUncropped ? nil
+            : cameraArt.layouts(path: CameraLayoutPath(project: project, camera: cameraTime?.range), layout: layout,
+                                look: project.look, directory: document.projectDirectory)
         return VideoSceneBuilder.snapshot(project: project, layout: layout, recording: document.recording, track: track,
                                           assets: assets, art: art, directory: document.projectDirectory,
                                           drawsCursor: document.cursorIsEditable && !options.showUncropped,
                                           rendersOverlays: document.overlaysAreEditable,
                                           suspendCamera: options.suspendCamera || options.showUncropped,
-                                          webcam: webcam, overlays: overlays)
+                                          webcam: webcam, overlays: overlays, cameraLayouts: cameraLayouts)
+    }
+
+    private func matte(for project: VideoProject, options: Options) -> CameraMatte? {
+        let camera = project.look.camera
+        guard camera.background != .original, camera.show || !project.cameraLayouts.isEmpty else { return nil }
+        if let cameraMatte { return cameraMatte }
+        // Most of one frame: longer, and the preview would stutter.
+        let patience = min(0.03, max(0.008, document.frameDuration.seconds * 0.8))
+        let matte = CameraMatte(mode: options.exactPointer ? .exact : .preview(patience: patience),
+                                segmenter: Self.cameraSegmenter())
+        matte.onLateMask(onLateCameraMask)
+        cameraMatte = matte
+        return matte
     }
 
     /// Media overlays placed and timed like text boxes, but on the

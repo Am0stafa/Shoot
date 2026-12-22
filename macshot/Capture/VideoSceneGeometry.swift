@@ -21,6 +21,9 @@ nonisolated struct VideoSceneLayout: Equatable, Sendable {
     /// The recording sits on an edge of the canvas or runs off it, so its own
     /// border must not blend into the background there.
     var fillsEdges = false
+    /// Padding set side by side, for pictures other than the recording in its
+    /// usual place; nil when it is the same all around.
+    var sides: VideoFramePadding?
 
     /// Canvas pixels per source pixel.
     var contentScale: CGFloat {
@@ -62,7 +65,7 @@ nonisolated struct VideoSceneLayout: Equatable, Sendable {
                          canvasSize: CGSize(width: canvasSize.width * factor, height: canvasSize.height * factor),
                          videoRect: CGRect(x: videoRect.minX * factor, y: videoRect.minY * factor,
                                            width: videoRect.width * factor, height: videoRect.height * factor),
-                         cornerRadius: cornerRadius * factor, drawsBackground: drawsBackground, fillsEdges: fillsEdges)
+                         cornerRadius: cornerRadius * factor, drawsBackground: drawsBackground, fillsEdges: fillsEdges, sides: sides)
     }
 }
 
@@ -99,7 +102,7 @@ nonisolated enum VideoSceneGeometry {
         radius = min(radius, min(video.width, video.height) / 2)
         return VideoSceneLayout(contentSize: contentSize, crop: crop, canvasSize: output, videoRect: video,
                                 cornerRadius: radius, drawsBackground: frame.drawsBackground,
-                                fillsEdges: framed.sides?.touchesEdge ?? false)
+                                fillsEdges: framed.sides?.touchesEdge ?? false, sides: frame.activePaddingSides)
     }
 
     /// The canvas a scale of 1 renders, before rounding to even pixels: the
@@ -145,10 +148,13 @@ nonisolated enum VideoSceneGeometry {
 nonisolated struct CameraState: Equatable, Sendable {
     var zoom: CGFloat
     var focus: CGPoint
+    /// Set while a camera layout moves the recording: used as it is instead of
+    /// what `zoom` and `focus` would give. `zoom` is then its scale.
+    var placement: CGAffineTransform? = nil
 
     static let identity = CameraState(zoom: 1, focus: CGPoint(x: 0.5, y: 0.5))
 
-    var isIdentity: Bool { zoom <= 1.0001 }
+    var isIdentity: Bool { placement.map { $0.isIdentity } ?? (zoom <= 1.0001) }
 
     /// Focus limited so the visible window stays inside the canvas.
     static func clampedFocus(_ f: CGPoint, zoom: CGFloat) -> CGPoint {
@@ -159,6 +165,7 @@ nonisolated struct CameraState: Equatable, Sendable {
     /// Canvas-pixel (top-left) transform applying this camera.
     func transform(canvasSize: CGSize) -> CGAffineTransform {
         guard !isIdentity else { return .identity }
+        if let placement { return placement }
         let f = CameraState.clampedFocus(focus, zoom: zoom)
         let fx = f.x * canvasSize.width, fy = f.y * canvasSize.height
         // p' = (p - f) * z + center

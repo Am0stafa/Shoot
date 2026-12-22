@@ -1202,3 +1202,36 @@
 "Importing %d of %d..." = "Importing %d of %d...";
 /* %@: one or more file names */
 "Couldn't add %@" = "Couldn't add %@";
+/* r2-studio-camera */
+"Border" = "Border";
+"Border color" = "Border color";
+/* Where the camera sits when it and the recording share a tall frame: below the recording. */
+"Bottom" = "Bottom";
+/* Which side of the frame the camera takes next to the recording: Left/Right, or Top/Bottom in a tall frame. */
+"Camera side" = "Camera side";
+/* The camera's share of the frame next to the recording. */
+"Camera size" = "Camera size";
+"Drag the camera in the preview to place it anywhere, or its corners to resize it. Double-click it to start over." = "Drag the camera in the preview to place it anywhere, or its corners to resize it. Double-click it to start over.";
+/* Which part of the camera's picture is shown in its bubble: zoom and offset. */
+"Framing" = "Framing";
+"Hold Option and drag the camera in the preview to move the picture inside it." = "Hold Option and drag the camera in the preview to move the picture inside it.";
+/* Offset of the camera's picture inside its bubble, left or right. */
+"Horizontal" = "Horizontal";
+/* What happens to the camera's background: Original, Blur or Remove. */
+"Remove" = "Remove";
+"The camera moves into the layout and out of it. Layouts that touch flow into each other." = "The camera moves into the layout and out of it. Layouts that touch flow into each other.";
+/* "Original" is the switch above it. */
+"The camera replays its moves from the recording. Drag it in the preview, or pick a position or size, to place it yourself." = "The camera replays its moves from the recording. Drag it in the preview, or pick a position or size, to place it yourself.";
+"The camera still appears in its layouts on the timeline." = "The camera still appears in its layouts on the timeline.";
+/* An export failed. "Original" is a choice of the camera's Background setting. */
+"The person could not be told apart from the background. Set the camera's background to Original, or try again." = "The person could not be told apart from the background. Set the camera's background to Original, or try again.";
+/* The person in front of the camera, whose background is blurred or removed. */
+"The person is found on this Mac. Nothing is uploaded." = "The person is found on this Mac. Nothing is uploaded.";
+"This recording has no separate camera, so camera layouts change nothing." = "This recording has no separate camera, so camera layouts change nothing.";
+/* Where the camera sits when it and the recording share a tall frame: above the recording. */
+"Top" = "Top";
+/* Offset of the camera's picture inside its bubble, up or down. */
+"Vertical" = "Vertical";
+/* "Original" is the switch above it. */
+"Your placement replaces the moves made while recording. Turn on Original to replay them." = "Your placement replaces the moves made while recording. Turn on Original to replay them.";
+"Zooms pause while the camera fills the frame." = "Zooms pause while the camera fills the frame.";

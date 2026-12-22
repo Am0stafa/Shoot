@@ -254,7 +254,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// Launch Services can deliver file/URL open requests before
     /// `applicationDidFinishLaunching`. Defer them until launch setup and the
     /// initial overlay-pool prewarm have completed; otherwise a cold-launch
-    /// capture can be torn down by `rebuildOverlayPool()` later in startup.
+    /// capture can be torn down by `OverlayPool.rebuild()` later in startup.
     private var isReadyForOpenRequests = false
     private var pendingOpenURLs: [URL] = []
     /// Capture and record actions wait for Screen Recording permission.
@@ -500,7 +500,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // controller owns a permanent NSPanel; on hotkey we reuse it rather
         // than creating fresh. This is what keeps captures fast — WindowServer
         // caches composition state per-window, and reused windows stay hot.
-        rebuildOverlayPool()
+        overlayPool.rebuild()
     }
 
     private func markScreenCaptureReady() {
@@ -517,45 +517,33 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         handleOpenURLs(urls)
     }
 
-    /// Persistent per-screen overlay controller pool. Held for the app's
-    /// lifetime so each panel's CGSWindow stays alive in WindowServer.
-    /// Rebuilt on screen-config change.
-    private var overlayControllerPool: [ObjectIdentifier: OverlayWindowController] = [:]
-
-    private func rebuildOverlayPool() {
-        // Tear down stale controllers (screens removed, etc.) before rebuilding.
-        for (_, controller) in overlayControllerPool {
-            controller.tearDown()
-        }
-        overlayControllerPool.removeAll()
-        for screen in NSScreen.screens {
-            let controller = OverlayWindowController(screen: screen)
-            overlayControllerPool[ObjectIdentifier(screen)] = controller
-            // Warm the panel: brief invisible orderFront so WindowServer
-            // allocates the surface + composes one frame. This is what the
-            // first real capture would otherwise pay.
-            controller.warmPanel()
-        }
-    }
+    private let overlayPool = OverlayPool()
 
     private func pooledController(for screen: NSScreen) -> OverlayWindowController {
-        if let existing = overlayControllerPool[ObjectIdentifier(screen)] {
-            return existing
-        }
-        // New screen showed up between prewarms — create on demand.
-        let controller = OverlayWindowController(screen: screen)
-        overlayControllerPool[ObjectIdentifier(screen)] = controller
-        controller.warmPanel()
-        return controller
+        overlayPool.overlay(for: screen)
     }
 
+    /// The displays changed, or the Mac woke, while a capture or a take was
+    /// using the overlays. They are made anew once it ends.
+    private var capturePathIsOutdated = false
+
     @objc private func systemDidWake() {
-        guard !isCapturing, recordingEngine == nil else { return }
         refreshCapturePathAfterSystemChange()
     }
 
     @objc private func screenParametersDidChange() {
-        guard !isCapturing, recordingEngine == nil else { return }
+        // An overlay that is up shows its display as it was, and macOS moves it
+        // to another display when its own goes. With nothing selected yet the
+        // capture ends, as with a change of Space. Otherwise only what has no
+        // part in the selection goes, before it covers the user's work.
+        let misplaced = overlayControllers.filter { !overlayPool.isInPlace($0) }
+        if !misplaced.isEmpty, !overlayControllers.contains(where: \.hasSelection) {
+            dismissOverlays()
+        } else {
+            for overlay in misplaced where !overlay.hasSelection && overlay.remoteSelectionRect.isEmpty {
+                overlay.dismiss()
+            }
+        }
         refreshCapturePathAfterSystemChange()
     }
 
@@ -563,10 +551,25 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// display changes; the ScreenCaptureKit prewarm waits for access because
     /// it can raise the system prompt.
     private func refreshCapturePathAfterSystemChange() {
+        guard !isCapturing, recordingScreen == nil, recordingEngine == nil else {
+            capturePathIsOutdated = true
+            return
+        }
+        capturePathIsOutdated = false
         if isReadyForScreenCapture {
             prewarmCapturePath()
         } else {
-            rebuildOverlayPool()
+            overlayPool.rebuild()
+        }
+    }
+
+    /// Call when a capture or a take ends. What ended it comes first, and so
+    /// does a capture that starts right away.
+    private func refreshOutdatedCapturePath() {
+        guard capturePathIsOutdated else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.capturePathIsOutdated else { return }
+            self.refreshCapturePathAfterSystemChange()
         }
     }
 
@@ -753,10 +756,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // A pending countdown gives its Escape binding back before the hotkeys
         // go (a backstop: Quit already called it off in applicationShouldTerminate).
         countdowns.cancelForQuit()
-        for (_, controller) in overlayControllerPool {
-            controller.tearDown()
-        }
-        overlayControllerPool.removeAll()
+        overlayPool.tearDown()
         HotkeyManager.shared.unregister()
         // A login item removed in System Settings while this copy ran stays
         // removed, even if the next copy is signed differently.
@@ -2295,6 +2295,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         captureTimingTrace?.mark("overlay controllers dismissed")
         isCapturing = false
+        refreshOutdatedCapturePath()
         // Restore hidden thumbnails
         if restoreThumbnails {
             measureCaptureTiming("restore thumbnails") {
@@ -3493,6 +3494,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         // No recording follows.
         recordingScreenRect = .zero
         recordingScreen = nil
+        refreshOutdatedCapturePath()
         for tc in thumbnailControllers { tc.releaseOffScreenHold() }
         updateToastVisibility()
     }
@@ -3998,6 +4000,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         recordingOverlayController = nil
         recordingScreenRect = .zero
         recordingScreen = nil
+        refreshOutdatedCapturePath()
         exitRecordingMenuBarMode()
         // The floating previews held off screen for the take come back.
         for tc in thumbnailControllers { tc.releaseOffScreenHold() }

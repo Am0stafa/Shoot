@@ -156,7 +156,15 @@ class OverlayWindowController {
     var windowNumber: CGWindowID {
         overlayWindow.map { CGWindowID($0.windowNumber) } ?? CGWindowID.max
     }
-    private(set) var screen: NSScreen = NSScreen.main ?? NSScreen.screens.first ?? NSScreen()
+
+    /// The display this overlay is on, as AppKit describes it now: `OverlayPool`
+    /// sets it again when AppKit has made a new object for that display.
+    var screen: NSScreen = NSScreen.main ?? NSScreen.screens.first ?? NSScreen()
+
+    /// Whether the window is exactly where a display with this frame is. Its
+    /// place is fixed when it is made, and macOS moves it when a display goes.
+    func covers(_ displayFrame: NSRect) -> Bool { overlayWindow?.frame == displayFrame }
+
     var screenshotImage: NSImage? { overlayView?.screenshotImage }
     var selectionRect: NSRect { overlayView?.selectionRect ?? .zero }
     /// The selection on this display's pixel grid: the region outputs render.

@@ -362,7 +362,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         // Commit what is still being typed before the final save.
         stage?.tearDown()
         inspector?.endTyping()
-        editorDocument?.saveNow(synchronously: true)
+        let isSaved = editorDocument?.saveNow(synchronously: true) == true
         inspector?.tearDown()
         timeline?.tearDown()
         playback?.tearDown()
@@ -370,6 +370,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if let observerID { editorDocument?.removeObserver(observerID) }
         NotificationCenter.default.removeObserver(self)
         Self.activeControllers.removeAll { $0 === self }
+        if isSaved, let editorDocument { Self.removeUnusedImports(of: editorDocument) }
         if Self.activeControllers.isEmpty { (NSApp.delegate as? AppDelegate)?.returnFocusIfNeeded() }
     }
 

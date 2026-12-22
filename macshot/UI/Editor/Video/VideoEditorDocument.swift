@@ -72,7 +72,11 @@ final class VideoEditorDocument {
     private var gestureDepth = 0
     /// The item the arrow keys moved last, and when. Nil once anything else was a step.
     private var nudged: (item: VideoSelection, time: TimeInterval)?
-    private var savedState: Data
+    /// What was opened, or saved last. Nil while a save is running, and after one failed.
+    private var savedState: Data?
+    private var writes = 0
+    /// Whether an edit was saved since the video was opened.
+    private(set) var wasSaved = false
     private var autosaveWork: DispatchWorkItem?
     private var observers: [UUID: (VideoEditChange) -> Void] = [:]
     private var trackCache: (smoothing: Double, track: CursorTrack)?
@@ -166,8 +170,8 @@ final class VideoEditorDocument {
             project.lookPresetID = start.preset
             isNewProject = true
         }
-        savedState = project.encoded()
-        initialState = savedState
+        initialState = project.encoded()
+        savedState = initialState
         terminationObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                                      object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.saveNow(synchronously: true) }
@@ -445,9 +449,8 @@ final class VideoEditorDocument {
         guard let url = projectURL else { return false }
         let data = project.encoded()
         let exists = FileManager.default.fileExists(atPath: url.path)
-        guard data != savedState || (!exists && data != initialState) else { return true }
         // A project never changed from its initial state needs no file.
-        if data == initialState && !exists { return true }
+        if savedState != nil, data == (exists ? savedState : initialState) { return true }
         let write = { () -> Bool in
             do {
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -457,17 +460,21 @@ final class VideoEditorDocument {
                 return false
             }
         }
+        writes += 1
+        savedState = nil
         if synchronously {
             let isWritten = Self.saveQueue.sync(execute: write)
-            if isWritten { savedState = data }
+            if isWritten { (savedState, wasSaved) = (data, true) }
             return isWritten
         }
+        let number = writes
         Self.saveQueue.async { [weak self] in
             let ok = write()
             DispatchQueue.main.async {
                 guard ok, let self else { return }
-                // A newer edit may already be queued; only mark what was written.
-                if self.project.encoded() == data { self.savedState = data }
+                self.wasSaved = true
+                // A newer edit may already be queued.
+                if self.writes == number { self.savedState = data }
             }
         }
         return false

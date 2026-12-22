@@ -260,8 +260,9 @@ final class CaptureMagnifier {
               receiver.allowsMagnifier else { return false }
         switch event.keyCode {
         case 53:  // Escape closes what ⌥ opened. The next one is the overlay's.
-            // A drag and a selection started with a right-click take it first.
-            guard mode == .optionToggle, !isMouseButtonDown(),
+            // A drag and a selection started with a right-click take it first, and
+            // so does a running redaction: an output may be waiting for it.
+            guard mode == .optionToggle, !isMouseButtonDown(), !receiver.redactions.isBusy,
                   !overlays.allObjects.contains(where: \.isAnchoredSelecting) else { return false }
             setOpen(false)
             return true

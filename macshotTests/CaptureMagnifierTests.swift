@@ -327,6 +327,15 @@ final class CaptureMagnifierTests: XCTestCase {
             retina.view.rightMouseDown(with: try mouse(.rightMouseDown, at: pointer, in: retina))
             XCTAssertFalse(try pressEscape(), "it takes back the selection that follows the pointer")
         }
+        try withCapture { retina, _ in
+            pointer = middle
+            retina.view.applySelection(area)
+            tap(.option)
+            XCTAssertTrue(magnifier.isShowing(on: retina.view))
+            retina.view.redactions.redactor = { _, _ in nil }
+            retina.view.performAutoRedact()
+            XCTAssertFalse(try pressEscape(), "it ends the search, and the output that waits for it")
+        }
         try withCapture(.always) { _, _ in
             pointer = middle
             XCTAssertFalse(try pressEscape(), "nothing to close")

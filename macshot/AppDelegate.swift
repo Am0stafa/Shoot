@@ -425,6 +425,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // Offer any take that never reached the user: cut short by a crash,
         // force quit or power loss, ended by Quit, or never finalized.
         RecoveredRecordingsNotice.offer(createdBefore: launchDate, afterExitOf: otherPIDs)
+        pinBoard.onFailure = { [weak self] error in
+            self?.showFailureToast(L("A pin could not be saved for the next start.") + " " + error.localizedDescription)
+        }
+        Task { [pinBoard] in
+            // An outgoing instance still writes where its pins are.
+            if await RecoveredRecordingsNotice.waitForExit(of: otherPIDs) { await pinBoard.restorePins() }
+        }
 
         // Replay requests on the next run-loop turn so AppKit has completely
         // finished its launch lifecycle before an action presents UI or starts
@@ -751,7 +758,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // after the user quit.
         countdowns.cancelForQuit()
         return terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MP4WriterSession.parkedWritersHoldUpQuit
-                                                  || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites,
+                                                  || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites
+                                                  || pinBoard.hasPendingWrites,
             drain: { [weak self] in
                 if let self, let engine = self.recordingEngine {
                     self.terminatingAfterRecording = true
@@ -763,6 +771,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 }
                 await MediaExportCoordinator.shared.waitUntilIdle()
                 await ScreenshotHistory.shared.waitUntilIdle()
+                await self?.pinBoard.waitUntilIdle()
                 // A take whose finalization outlived its watchdog gets one more
                 // window (15 s from then) to complete before the process exits.
                 // After it the writer no longer counts as active work, so the

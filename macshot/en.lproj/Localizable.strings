@@ -1242,3 +1242,7 @@
 "To unlock it, choose Pins › Unlock All Pins in the macshot menu" = "To unlock it, choose Pins › Unlock All Pins in the macshot menu";
 /* The same, for someone who hides macshot's menu bar icon. Opening the app again brings it back. */
 "To unlock it, open macshot again and choose Pins › Unlock All Pins in the menu bar" = "To unlock it, open macshot again and choose Pins › Unlock All Pins in the menu bar";
+/* Settings › Capture, below "Pin position:". Restart is of macshot or of the Mac. */
+"Keep pins after restart" = "Keep pins after restart";
+"Pins come back where you left them the next time macshot starts. Their pictures are stored on this Mac until you close them. The 20 newest are kept." = "Pins come back where you left them the next time macshot starts. Their pictures are stored on this Mac until you close them. The 20 newest are kept.";
+"A pin could not be saved for the next start." = "A pin could not be saved for the next start.";

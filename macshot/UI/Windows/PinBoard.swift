@@ -9,23 +9,39 @@ import Cocoa
 /// presenter keeps seeing it.
 final class PinBoard: NSObject {
     private(set) var pins: [PinWindowController] = []
+    /// A pin can't be kept for the next launch. Told once.
+    var onFailure: ((Error) -> Void)?
 
     /// Every pin comes onto the screen and leaves it through these two.
-    private let show: (NSWindow) -> Void
-    private let hide: (NSWindow) -> Void
+    private let show: @MainActor (NSWindow) -> Void
+    private let hide: @MainActor (NSWindow) -> Void
+    private let store: PinStore
 
     private var isCapturing = false
     /// The windows that the running take leaves out. Nil: there is no take.
     private var leftOut: Set<CGWindowID>?
     private let menuItems = NSHashTable<NSMenuItem>.weakObjects()
+    /// The pins on disk, or on their way there.
+    private var kept: [UUID: PinRecord] = [:]
+    private var keepingSoon: DispatchWorkItem?
 
-    init(show: @escaping (NSWindow) -> Void = { $0.orderFrontRegardless() },
-         hide: @escaping (NSWindow) -> Void = { $0.orderOut(nil) }) {
+    init(show: @escaping @MainActor (NSWindow) -> Void = { $0.orderFrontRegardless() },
+         hide: @escaping @MainActor (NSWindow) -> Void = { $0.orderOut(nil) }, store: PinStore? = nil) {
         self.show = show
         self.hide = hide
+        self.store = store ?? PinStore()
         super.init()
+        self.store.onFailure = { [weak self] id, error in
+            guard let self else { return }
+            // Tried again with the next change.
+            self.kept[id] = nil
+            self.onFailure?(error)
+            self.onFailure = nil
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(displaysDidChange),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(settingsDidChange),
+                                               name: UserDefaults.didChangeNotification, object: nil)
     }
 
     // MARK: - Pins
@@ -35,14 +51,15 @@ final class PinBoard: NSObject {
         pins.append(pin)
         settle(pin)
         refreshMenus()
+        keepPins()
     }
 
     /// Puts a pin where it belongs right now, on the screen or off it.
     private func settle(_ pin: PinWindowController) {
         if belongsOnScreen(pin) {
-            if !pin.isOnScreen { pin.show(show) }
+            if !pin.isOnScreen { pin.show { show($0) } }
         } else {
-            pin.hide(hide)
+            pin.hide { hide($0) }
         }
     }
 
@@ -83,6 +100,65 @@ final class PinBoard: NSObject {
     func takeEnded() {
         leftOut = nil
         pins.forEach(settle)
+    }
+
+    // MARK: - The next launch
+
+    private var keepsPins: Bool { UserDefaults.standard.bool(forKey: PinStore.userDefaultsKey) }
+
+    /// The checkbox in Settings, or imported settings. It comes on the thread
+    /// that changed them.
+    @objc nonisolated private func settingsDidChange() {
+        DispatchQueue.main.async { [weak self] in self?.keepPins() }
+    }
+
+    /// Brings the pins of the last run back.
+    func restorePins() async {
+        guard keepsPins else { return store.removeAll() }
+        for pin in await store.load() where !pins.contains(where: { $0.id == pin.id }) {
+            kept[pin.id] = pin.record
+            add(PinWindowController(pin))
+            // Many large pictures take a while, and the user may want to
+            // capture something.
+            await Task.yield()
+        }
+    }
+
+    /// Brings the disk up to date: the newest pins are on it, or none at all
+    /// if the user doesn't want them kept.
+    private func keepPins() {
+        keepingSoon?.cancel()
+        keepingSoon = nil
+        guard keepsPins else {
+            if !kept.isEmpty { store.removeAll() }
+            kept = [:]
+            return
+        }
+        let records = pins.map { (pin: $0, record: $0.record) }.sorted { $0.record.createdAt < $1.record.createdAt }
+            .suffix(PinStore.maximumPins)
+        for id in kept.keys where !records.contains(where: { $0.pin.id == id }) {
+            kept[id] = nil
+            store.remove(id)
+        }
+        for (pin, record) in records where kept[pin.id] != record {
+            store.save(record, for: pin.id, image: kept[pin.id] == nil ? pin.image : nil)
+            kept[pin.id] = record
+        }
+    }
+
+    /// A drag or a zoom has many small steps.
+    private func keepPinsSoon() {
+        guard keepsPins, keepingSoon == nil else { return }
+        let task = DispatchWorkItem { [weak self] in self?.keepPins() }
+        keepingSoon = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: task)
+    }
+
+    var hasPendingWrites: Bool { keepingSoon != nil || store.hasPendingWrites }
+
+    func waitUntilIdle() async {
+        if keepingSoon != nil { keepPins() }
+        await store.waitUntilIdle()
     }
 
     // MARK: - All at once
@@ -155,6 +231,7 @@ final class PinBoard: NSObject {
             }
         }
         refreshMenus()
+        keepPins()
     }
 }
 
@@ -162,12 +239,14 @@ extension PinBoard: PinWindowControllerDelegate {
     func pinWindowDidClose(_ pin: PinWindowController) {
         pins.removeAll { $0 === pin }
         refreshMenus()
+        keepPins()
     }
 
-    func pinWindowDidMove(_ pin: PinWindowController) {}
+    func pinWindowDidMove(_ pin: PinWindowController) { keepPinsSoon() }
 
     func pinWindowDidChangeOptions(_ pin: PinWindowController) {
         settle(pin)
         refreshMenus()
+        keepPins()
     }
 }

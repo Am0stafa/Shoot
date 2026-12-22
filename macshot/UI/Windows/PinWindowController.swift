@@ -53,6 +53,8 @@ final class PinWindowController: NSObject {
 
     weak var delegate: PinWindowControllerDelegate?
 
+    let id: UUID
+    private let createdAt: Date
     /// All of the picture, whatever the pin looks like: Copy, Save and Edit
     /// use this.
     let image: NSImage
@@ -64,7 +66,7 @@ final class PinWindowController: NSObject {
     /// Where the user put it. While that place can't be reached, because its
     /// display is gone, `geometry` is somewhere else.
     private(set) var home: PinGeometry
-    private(set) var options = PinOptions()
+    private(set) var options: PinOptions
     /// Put away with Hide All.
     var isHidden = false
 
@@ -76,9 +78,32 @@ final class PinWindowController: NSObject {
     /// What the menu bar and the Dock leave free of each display.
     static var displays: () -> [NSRect] = { NSScreen.screens.map(\.visibleFrame) }
 
+    /// A pin of an earlier run of macshot.
+    convenience init(_ kept: PinStore.KeptPin) {
+        let record = kept.record
+        self.init(image: NSImage(cgImage: kept.picture, size: record.size(of: kept.picture)), id: kept.id, createdAt: record.createdAt,
+                  options: PinOptions(opacity: PinOptions.opacities.contains(record.opacity) ? record.opacity : 1,
+                                      isLocked: record.isLocked, isHiddenFromCaptures: record.isHiddenFromCaptures))
+        isHidden = record.isHidden
+        if let x = record.x, let y = record.y {
+            home = home.restored(origin: NSPoint(x: x, y: y), scale: record.scale)
+            displaysDidChange()
+        }
+    }
+
+    /// What is kept of it for the next one, next to its picture.
+    var record: PinRecord {
+        PinRecord(createdAt: createdAt, width: image.size.width, height: image.size.height,
+                  x: home.origin.x, y: home.origin.y, scale: home.scale, opacity: options.opacity,
+                  isLocked: options.isLocked, isHiddenFromCaptures: options.isHiddenFromCaptures, isHidden: isHidden)
+    }
+
     /// `source` is only honored when the user chose `PinPlacement.captureLocation`.
-    init(image: NSImage, source: PinSource? = nil) {
+    init(image: NSImage, source: PinSource? = nil, id: UUID = UUID(), createdAt: Date = Date(), options: PinOptions = PinOptions()) {
         self.image = image
+        self.id = id
+        self.createdAt = createdAt
+        self.options = options
 
         let size = image.size
         // An initializer can't bail, and a pin is worth showing even if macOS
@@ -211,11 +236,11 @@ final class PinWindowController: NSObject {
 
     /// - Parameter present: Puts the window on screen. A pin that opens during
     ///   a take may have to be left out of it first.
-    func show(_ present: (NSWindow) -> Void = { $0.orderFrontRegardless() }) {
+    func show(_ present: @MainActor (NSWindow) -> Void = { $0.orderFrontRegardless() }) {
         if let window { present(window) }
     }
 
-    func hide(_ dismiss: (NSWindow) -> Void = { $0.orderOut(nil) }) {
+    func hide(_ dismiss: @MainActor (NSWindow) -> Void = { $0.orderOut(nil) }) {
         endDrag()
         showOnlyPicture()
         if let window { dismiss(window) }

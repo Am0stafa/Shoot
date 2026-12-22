@@ -100,6 +100,16 @@ nonisolated struct PinGeometry: Equatable {
         return scaled(to: 1, around: NSPoint(x: box.midX, y: box.midY)).inside(displays)
     }
 
+    /// Where and how large it was in an earlier run of macshot, within the
+    /// limits. `self` is how it would open now.
+    func restored(origin: NSPoint, scale: CGFloat) -> PinGeometry {
+        let limit = SavedCaptureValidation.maximumCoordinate
+        guard abs(origin.x) <= limit, abs(origin.y) <= limit, scale > 0 else { return self }
+        var restored = scaled(to: scale, around: self.origin)
+        restored.origin = origin
+        return restored
+    }
+
     func moved(by offset: NSPoint) -> PinGeometry {
         var moved = self
         moved.origin = NSPoint(x: (origin.x + offset.x).rounded(), y: (origin.y + offset.y).rounded())

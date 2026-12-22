@@ -61,6 +61,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var ocrActionPopup: NSPopUpButton!
     private var ocrJoinLinesCheckbox: NSButton!
     private var pinPlacementPopup: NSPopUpButton!
+    private var keepPinsCheckbox: NSButton!
     private var copySoundCheckbox: NSButton!
     private var magnifierModePopup: NSPopUpButton!
     private let soundVolumeSlider = NSSlider()
@@ -851,6 +852,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         pinPlacementPopup.action = #selector(pinPlacementChanged(_:))
 
         stack.addArrangedSubview(labeledRow(L("Pin position:"), controls: [pinPlacementPopup]))
+        stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
+
+        keepPinsCheckbox = NSButton(checkboxWithTitle: L("Keep pins after restart"), target: self, action: #selector(keepPinsChanged(_:)))
+        keepPinsCheckbox.toolTip = L("Pins come back where you left them the next time macshot starts. Their pictures are stored on this Mac until you close them. The 20 newest are kept.")
+        stack.addArrangedSubview(indented(keepPinsCheckbox))
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
 
         // OCR & QR action dropdown
@@ -2985,6 +2991,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             magnifierModePopup.itemArray.first { $0.representedObject as? Int == MagnifierMode.current.rawValue })
         ocrJoinLinesCheckbox.state = OCRScanResult.joinsLines ? .on : .off
         pinPlacementPopup.selectItem(at: pinPlacementPopup.indexOfItem(withRepresentedObject: PinPlacement.current.rawValue))
+        keepPinsCheckbox.state = UserDefaults.standard.bool(forKey: PinStore.userDefaultsKey) ? .on : .off
         captureMenuOrder = CaptureMenuItemID.orderedItems()
         rebuildCaptureMenuOrderRows()
 
@@ -3216,6 +3223,10 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
               let action = SaveActionPreference(rawValue: raw) else { return }
         SaveActionPreference.current = action
     }
+    @objc private func keepPinsChanged(_ sender: NSButton) {
+        UserDefaults.standard.set(sender.state == .on, forKey: PinStore.userDefaultsKey)
+    }
+
     @objc private func pinPlacementChanged(_ sender: NSPopUpButton) {
         guard let raw = sender.selectedItem?.representedObject as? Int,
               let placement = PinPlacement(rawValue: raw) else { return }

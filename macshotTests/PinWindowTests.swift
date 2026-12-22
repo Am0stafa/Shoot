@@ -9,12 +9,11 @@ final class PinWindowTests: XCTestCase {
     static let display = NSRect(x: 40_000, y: 40_000, width: 1440, height: 800)
 
     /// A pin in the middle of that display, at full size.
-    static func withPin(_ image: NSImage = ImageProbe.quadrantImage(width: 400, height: 200),
-                        _ body: (PinWindowController) throws -> Void) throws {
+    static func withPin(_ image: NSImage? = nil, _ body: (PinWindowController) throws -> Void) throws {
         let displays = PinWindowController.displays
         PinWindowController.displays = { [display] }
         defer { PinWindowController.displays = displays }
-        let pin = PinWindowController(image: image)
+        let pin = PinWindowController(image: image ?? ImageProbe.quadrantImage(width: 400, height: 200))
         defer { pin.close() }
         pin.move(to: NSPoint(x: display.midX - 200, y: display.midY - 100))
         pin.show()
@@ -201,7 +200,7 @@ final class PinWindowTests: XCTestCase {
     func testTheControlsComeWithThePointer() throws {
         try Self.withPin { pin in
             let view = pin.view, buttons = [view.closeButton, view.editButton, view.percentButton]
-            func shown() -> [PinControl] {
+            @MainActor func shown() -> [PinControl] {
                 view.layoutSubtreeIfNeeded()
                 return buttons.filter { !$0.isHidden }
             }

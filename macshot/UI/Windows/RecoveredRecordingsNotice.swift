@@ -115,7 +115,7 @@ enum RecoveredRecordingsNotice {
         return manager.currentLanguage == "system" ? .autoupdatingCurrent : Locale(identifier: manager.resolvedLanguage)
     }
 
-    private static func waitForExit(of instances: [pid_t], timeout: TimeInterval = 60) async -> Bool {
+    static func waitForExit(of instances: [pid_t], timeout: TimeInterval = 60) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while instances.contains(where: isRunning) {
             guard Date() < deadline else { return false }

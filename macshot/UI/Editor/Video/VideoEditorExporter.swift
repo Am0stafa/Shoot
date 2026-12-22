@@ -385,12 +385,14 @@ final class VideoEditorExporter {
         let composition: AVMutableVideoComposition
     }
 
-    func prepare(_ options: VideoRenderPlanner.Options, includeAudio: Bool, frameDuration: CMTime) throws -> Prepared {
+    /// - Parameter range: Seconds of the recording; nil for the trimmed part.
+    func prepare(_ options: VideoRenderPlanner.Options, includeAudio: Bool, frameDuration: CMTime,
+                 range: ClosedRange<Double>? = nil) throws -> Prepared {
         guard let project = document.project.copy() else { throw ExportError.invalidSetup }
         // Exports render at full quality with their own caches.
         let planner = VideoRenderPlanner(document: document)
-        let processed = try planner.processed(project: project, from: project.trimStart, to: project.trimEnd,
-                                              includeAudio: includeAudio)
+        let processed = try planner.processed(project: project, from: range?.lowerBound ?? project.trimStart,
+                                              to: range?.upperBound ?? project.trimEnd, includeAudio: includeAudio)
         let composition = try planner.videoComposition(project: project, processed: processed, options: options,
                                                        frameDuration: frameDuration)
         return Prepared(project: project, processed: processed, composition: composition)

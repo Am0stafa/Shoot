@@ -370,6 +370,13 @@ final class VideoEditorPlayback {
     /// for `VideoKeyframeEditing.overlayLocalTime`.
     func compositionTime(forSource t: Double) -> Double { mapping.compositionTime(at: t) }
 
+    /// What is on the stage, on the composition's clock. `currentSourceTime`
+    /// is one moment for all of a freeze.
+    var shownCompositionTime: Double {
+        let time = pendingSeek ?? seekTarget ?? player.currentTime()
+        return time.isNumeric ? time.seconds : mapping.compositionTime(at: currentSourceTime)
+    }
+
     /// The inverse of `compositionTime(forSource:)`, for seeking the
     /// playhead to a given overlay-local (output) time.
     func sourceTime(forComposition t: Double) -> Double { mapping.sourceTime(at: t) }

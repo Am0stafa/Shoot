@@ -1127,3 +1127,8 @@
 "Forever" = "Forever";
 "Once" = "Once";
 "3 times" = "3 times";
+/* Tooltip: a menu with Save Frame…, Copy Frame and Open Frame in Image Editor */
+"Save or copy this frame" = "Save or copy this frame";
+"Save Frame…" = "Save Frame…";
+"Copy Frame" = "Copy Frame";
+"Open Frame in Image Editor" = "Open Frame in Image Editor";

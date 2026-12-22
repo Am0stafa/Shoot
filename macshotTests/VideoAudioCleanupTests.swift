@@ -162,6 +162,29 @@ final class VideoAudioCleanupTests: XCTestCase {
         XCTAssertEqual(files(of: again), kept)
     }
 
+    /// Turned off, or undone, while an export waits for it: the export keeps
+    /// what it was asked for, and it doesn't wait for something nobody makes.
+    func testAnExportEndsThoughTheCleanUpIsTurnedOffMeanwhile() async throws {
+        let document = try await document()
+        let cleaner = document.sounds.cleaner
+        cleaner.onChange = {
+            guard case .running = cleaner.state else { return }
+            document.edit(.all) { $0.audio.cleansMicrophone = false }
+            cleaner.update()
+        }
+        let job = try VideoEditorExporter(document: document).mp4Job(VideoExportSettings(), outputURL: directory.appendingPathComponent("export.mp4"))
+        XCTAssertTrue(job.isWaiting)
+        let export = Task { try await job.export(to: directory.appendingPathComponent("export.mp4")) }
+        let limit = Task { try await Task.sleep(nanoseconds: 60_000_000_000); export.cancel() }
+        _ = try await export.value
+        limit.cancel()
+        XCTAssertFalse(document.project.audio.cleansMicrophone)
+        XCTAssertEqual(cleaner.state, .idle, "the editor plays the original again")
+        let exported = try Fixture.samples(of: AVURLAsset(url: directory.appendingPathComponent("export.mp4")))
+        let quiet = Fixture.level(of: 440, in: exported, at: 1.75, over: 0.4), loud = Fixture.level(of: 440, in: exported, at: 4.75, over: 0.4)
+        XCTAssertLessThan(loud / quiet, 2.5, "the file has the cleaned-up one")
+    }
+
     func testAReplacedRecordingIsCleanedUpAgain() async throws {
         let first = try await Fixture.take(in: directory, seconds: 1, microphone: Fixture.tone(440))
         let second = try await Fixture.take(in: directory, seconds: 1, microphone: Fixture.tone(880))

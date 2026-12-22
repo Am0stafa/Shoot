@@ -79,6 +79,8 @@ final class VideoSoundLibrary {
     /// hour; sounds that left the project are dropped (`forgetUnused`).
     private var analyses: [Source: Analysis?] = [:]
     private var running: Set<Source> = []
+    /// Exports that wait for one, of an edit the editor may have left behind.
+    private var waiting = 0
     /// One at a time: decoding takes a whole core, and the preview wants some.
     nonisolated private static let queue = DispatchQueue(label: "macshot.studio-sound-levels", qos: .userInitiated)
 
@@ -121,7 +123,7 @@ final class VideoSoundLibrary {
     /// Undo brings a sound back within a moment; hundreds of tried and
     /// removed ones are not worth keeping.
     private func forgetUnused() {
-        guard analyses.count > 24 else { return }
+        guard analyses.count > 24, waiting == 0 else { return }
         let project = document.project
         let used = Set(project.audioClips.map(\.fileName) + project.inserts.map(\.fileName))
         analyses = analyses.filter { entry in
@@ -165,15 +167,22 @@ final class VideoSoundLibrary {
 
     /// Whether everything an edit's sound depends on is known.
     func isReady(for project: VideoProject) -> Bool {
-        if waitsForCleanMicrophone(project), !cleaner.isSettled { return false }
-        return placesOfSpeech(in: project).allSatisfy { analysis(of: $0) != nil || analyses[$0] != nil }
+        (!waitsForCleanMicrophone(project) || cleaner.isSettled) && knowsSpeech(in: project)
+    }
+
+    private func knowsSpeech(in project: VideoProject) -> Bool {
+        placesOfSpeech(in: project).allSatisfy { analysis(of: $0) != nil || analyses[$0] != nil }
     }
 
     /// Waits until it is, reporting how far along it is (0 to 1). The preview
     /// starts without; a file can't.
     func waitUntilReady(for project: VideoProject, progress: @escaping @MainActor (Double) -> Void = { _ in }) async throws {
+        waiting += 1
+        defer { waiting -= 1 }
+        // Not `isReady`: what this made stays, but once nobody waits for it the
+        // cleaner goes by the editor's project, which may not want it any more.
         if waitsForCleanMicrophone(project) { try await cleaner.wait(progress: progress) }
-        while !isReady(for: project) { try await Task.sleep(nanoseconds: 50_000_000) }
+        while !knowsSpeech(in: project) { try await Task.sleep(nanoseconds: 50_000_000) }
         try Task.checkCancellation()
     }
 

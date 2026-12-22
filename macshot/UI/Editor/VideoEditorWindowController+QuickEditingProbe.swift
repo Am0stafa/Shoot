@@ -34,8 +34,10 @@ extension VideoEditorWindowController {
             let speeds = doc.project.speeds.map { speed in
                 String(format: "%.2f-%.2f×%.4g", speed.startTime, speed.endTime, speed.speedFactor) + (speed.automatic.map { " \($0)" } ?? "")
             }
+            let waits = playback.player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                ? " waits=\(playback.player.reasonForWaitingToPlay?.rawValue ?? "unknown")" : ""
             return String(format: "at=%.3f source=%.3f rate=%.2g", playback.currentOutputTime, playback.currentSourceTime, playback.rate)
-                + " playing=\(playback.isPlaying) loops=\(playback.loops) cut=\(timeline.cutStart.map { String(format: "%.2f", $0) } ?? "none") "
+                + " playing=\(playback.isPlaying) loops=\(playback.loops)\(waits) cut=\(timeline.cutStart.map { String(format: "%.2f", $0) } ?? "none") "
                 + "undo=\(doc.canUndo) speeds=\(speeds) status=\(topBar.statusLabel.stringValue)"
         case "measure":
             // measure <count>: the average milliseconds of what happens all the time.

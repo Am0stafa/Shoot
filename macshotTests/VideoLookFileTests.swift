@@ -14,17 +14,18 @@ final class VideoLookFileTests: XCTestCase {
 
     // MARK: Every setting
 
-    /// `json` with every number and switch moved off its value, settings that
-    /// don't exist yet when this is written included.
-    private func changed(_ json: Any) -> Any {
+    /// `json` with every switch flipped and every number moved off its value,
+    /// settings that don't exist yet when this is written included. A number at
+    /// one end of its range can only move away from it, so there are two ways.
+    private func changed(_ json: Any, up: Bool) -> Any {
         switch json {
-        case let object as [String: Any]: return object.mapValues(changed)
-        case let list as [Any]: return list.map(changed)
+        case let object as [String: Any]: return object.mapValues { changed($0, up: up) }
+        case let list as [Any]: return list.map { changed($0, up: up) }
         case let number as NSNumber where CFGetTypeID(number) == CFBooleanGetTypeID(): return !number.boolValue
         case let number as NSNumber:
-            let value = number.doubleValue
-            if value == 0 { return 0.01 }
-            return value == value.rounded() && abs(value) >= 2 ? value - 1 : value * 0.97
+            let value = number.doubleValue, isWhole = value == value.rounded()
+            if up { return isWhole ? value + 1 : value * 1.03 }
+            return value == 0 ? 0.01 : isWhole && abs(value) >= 2 ? value - 1 : value * 0.97
         default: return json
         }
     }
@@ -49,18 +50,21 @@ final class VideoLookFileTests: XCTestCase {
     func testEverySettingSurvivesAFile() throws {
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(VideoLookFixture.look))
         assertStored(VideoLookFixture.look, in: json, "look")
-        let look = try JSONDecoder().decode(VideoLook.self, from: JSONSerialization.data(withJSONObject: changed(json)))
-        XCTAssertNotEqual(look, VideoLookFixture.look)
-        let read = try VideoLookFile.read(VideoLookFile(name: "Brand", look: look, picture: nil).encoded())
-        XCTAssertEqual(read.look, look)
-        XCTAssertEqual(read.name, "Brand")
-        XCTAssertNil(read.picture)
-        // And nothing was dropped on the way in, which would leave both sides equal.
-        let after = try JSONSerialization.jsonObject(with: JSONEncoder().encode(read.look))
-        let asked = try JSONSerialization.jsonObject(with: JSONSerialization.data(withJSONObject: changed(json)))
+        /// The settings that didn't keep the value they were given.
+        func lost(up: Bool) throws -> Set<String> {
+            let asked = try JSONSerialization.data(withJSONObject: changed(json, up: up))
+            let look = try JSONDecoder().decode(VideoLook.self, from: asked)
+            XCTAssertNotEqual(look, VideoLookFixture.look)
+            let read = try VideoLookFile.read(VideoLookFile(name: "Brand", look: look, picture: nil).encoded())
+            XCTAssertEqual(read.look, look)
+            XCTAssertEqual(read.name, "Brand")
+            XCTAssertNil(read.picture)
+            let after = leaves(try JSONSerialization.jsonObject(with: JSONEncoder().encode(read.look)), "look")
+            return Set(leaves(try JSONSerialization.jsonObject(with: asked), "look").filter { after[$0.key] != $0.value }.keys)
+        }
+        let dropped = try lost(up: false).intersection(lost(up: true))
         // A gradient has nothing behind it, so its colors are always opaque.
-        let opaque = { (leaf: (key: String, value: String)) in leaf.key.contains(".stops.") && leaf.key.hasSuffix(".color.a") }
-        XCTAssertEqual(leaves(after, "look").filter { !opaque($0) }, leaves(asked, "look").filter { !opaque($0) })
+        XCTAssertEqual(dropped.filter { !($0.contains(".stops.") && $0.hasSuffix(".color.a")) }, [])
     }
 
     private func leaves(_ json: Any, _ path: String) -> [String: String] {

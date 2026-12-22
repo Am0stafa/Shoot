@@ -25,6 +25,8 @@ enum VideoLookFixture {
         look.camera.shape = .vertical
         look.camera.position = .topRight
         look.captions.position = .topCenter
+        // As small as it can be.
+        look.captions.fontSize = 16
         return look
     }
 

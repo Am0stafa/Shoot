@@ -26,9 +26,10 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     // Export state
     var exportSettings = VideoExportSettings.load()
+    /// The export preset picked last in this window.
+    var exportPresetID: String?
     var isExporting = false
     var activeExportJob: MediaExportCoordinator.Job?
-    var activeExportToken: UUID?
     var savedURL: URL?
     var savedRevision: UInt64?
     private var statusTimer: Timer?
@@ -1344,7 +1345,7 @@ extension VideoEditorWindowController {
             return "wheel \(timeline.probeFollowDescription)"
         case "export":
             var settings = exportSettings
-            settings.format = args.first == "gif" ? .gif : .mp4
+            settings.format = args.first.flatMap(VideoExportFormat.init) ?? .mp4
             if args.count > 2, let quality = VideoQuality(rawValue: args[2]) { settings.quality = quality }
             exportSettings = settings
             let url = URL(fileURLWithPath: args.count > 1 ? args[1] : NSTemporaryDirectory() + "/probe-export.mp4")
@@ -1403,8 +1404,27 @@ extension VideoEditorWindowController {
             let view = content.hitTest(p)
             return "hit \(view.map { String(describing: type(of: $0)) } ?? "nil") \((view as? NSButton)?.title ?? "")"
         case "export-panel":
-            let panel = VideoExportPanel(settings: exportSettings, controller: self)
-            panel.frame.size = panel.fittingSize
+            // export-panel [png name] [format=…] [size=…] [gifsize=…] [rate=…] [limit=…] [quality=…] [alpha=1] [preset=…]
+            for (key, value) in args.dropFirst().compactMap({ arg -> (String, String)? in
+                let parts = arg.split(separator: "=", maxSplits: 1).map(String.init)
+                return parts.count == 2 ? (parts[0], parts[1]) : nil
+            }) {
+                switch key {
+                case "format": exportSettings.format = VideoExportFormat(rawValue: value) ?? .mp4
+                case "size": exportSettings.mp4Resolution = VideoExportResolution(storedValue: value) ?? .original
+                case "gifsize": exportSettings.gifResolution = VideoExportResolution(storedValue: value) ?? .pointSize
+                case "rate": exportSettings.frameRate = VideoExportFrameRate(storedValue: value) ?? .source
+                case "limit": exportSettings.sizeLimit = Int(value)
+                case "quality": exportSettings.quality = VideoQuality(rawValue: value) ?? .high
+                case "alpha": exportSettings.transparentBackground = value == "1"
+                case "preset":
+                    guard let preset = VideoExportPresetStore.builtIns.first(where: { $0.id == value }) else { return "no preset \(value)" }
+                    exportPresetID = value
+                    exportSettings = preset.applied(to: exportSettings)
+                default: return "no setting \(key)"
+                }
+            }
+            let panel = VideoExportPanel(settings: exportSettings, owner: self)
             panel.layoutSubtreeIfNeeded()
             let host = NSView(frame: panel.bounds)
             host.wantsLayer = true
@@ -1414,9 +1434,9 @@ extension VideoEditorWindowController {
             guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return "no rep" }
             host.cacheDisplay(in: host.bounds, to: rep)
             let dir = ProcessInfo.processInfo.environment["PROBE_OUT"] ?? NSTemporaryDirectory()
-            let url = URL(fileURLWithPath: dir).appendingPathComponent("export-panel.png")
+            let url = URL(fileURLWithPath: dir).appendingPathComponent((args.first ?? "export-panel") + ".png")
             try? rep.representation(using: .png, properties: [:])?.write(to: url)
-            return "export-panel \(url.path) \(panel.fittingSize)"
+            return "export-panel \(url.path) \(panel.fittingSize) \(panel.summary.stringValue) \(panel.message.stringValue)"
         case "result-toast":
             // result-toast [button title…|none]: the toast a save or copy
             // shows when its editor is closed or hidden, rendered to a PNG.
@@ -1486,13 +1506,15 @@ extension VideoEditorWindowController {
         do {
             if settings.format == .gif {
                 let request = try exporter.gifRequest(settings, outputURL: url)
-                startExport(status: "GIF", title: url.lastPathComponent, operation: { c, p in
-                    try await GIFExporter.export(request, cancellation: c, progress: p)
+                startExport(status: "GIF", title: url.lastPathComponent, frames: request.checkPlan.frames, operation: { c, report in
+                    try await GIFExporter.export(request, cancellation: c) { report($0) }
                 }, completion: { result in print("export-finished \(url.path) \(result)") })
             } else {
                 let job = try exporter.mp4Job(settings, outputURL: url)
-                startExport(status: "MP4", title: url.lastPathComponent, operation: { _, p in
-                    try await job.export(to: url) { p($0) }
+                startExport(status: settings.format.title, title: url.lastPathComponent, frames: job.frames, operation: { _, report in
+                    try await job.export(to: url, progress: { report($0) }, onRetry: { frames in
+                        report.restart(status: "retry", frames: frames)
+                    })
                 }, completion: { result in print("export-finished \(url.path) \(result)") })
             }
         } catch {

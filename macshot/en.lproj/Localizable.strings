@@ -1104,3 +1104,26 @@
 "There is already a preset with this name." = "There is already a preset with this name.";
 /* Button: the preset with this name gets the new settings */
 "Replace" = "Replace";
+/* Shown for a preset made for phones; the button beside it changes the shape of the video */
+"This video isn't vertical." = "This video isn't vertical.";
+"Switch to 9:16" = "Switch to 9:16";
+/* What an export format is good for */
+"Plays everywhere." = "Plays everywhere.";
+"Smaller files. Older apps and browsers may not play them." = "Smaller files. Older apps and browsers may not play them.";
+"Large files for editing apps." = "Large files for editing apps.";
+"Large files for editing apps. The background can be transparent." = "Large files for editing apps. The background can be transparent.";
+"Plays by itself in documents and chats, without sound." = "Plays by itself in documents and chats, without sound.";
+"The sound of the video, without a picture." = "The sound of the video, without a picture.";
+"Width" = "Width";
+"Height" = "Height";
+/* Both are numbers: "Enter a number from 1 to 10000." */
+"Enter a number from %d to %d." = "Enter a number from %d to %d.";
+"File size" = "File size";
+/* File size: as large as the quality needs */
+"No limit" = "No limit";
+"Gives up quality first, then frame rate and resolution, until the file fits." = "Gives up quality first, then frame rate and resolution, until the file fits.";
+/* How often an animated picture plays: Forever, Once or 3 times */
+"Loop" = "Loop";
+"Forever" = "Forever";
+"Once" = "Once";
+"3 times" = "3 times";

@@ -115,6 +115,18 @@ nonisolated enum VideoExportFormat: String, CaseIterable, Sendable {
         }
     }
 
+    /// What it is good for, under the format menu.
+    @MainActor var hint: String {
+        switch self {
+        case .mp4: return L("Plays everywhere.")
+        case .hevc: return L("Smaller files. Older apps and browsers may not play them.")
+        case .prores422: return L("Large files for editing apps.")
+        case .prores4444: return L("Large files for editing apps. The background can be transparent.")
+        case .gif: return L("Plays by itself in documents and chats, without sound.")
+        case .audio: return L("The sound of the video, without a picture.")
+        }
+    }
+
     /// The formats this Mac can encode, in menu order.
     static let available: [VideoExportFormat] = {
         var list: CFArray?

@@ -83,6 +83,19 @@ extension VideoInspectorView {
         return field
     }
 
+    /// The switch of an item that can have keyframes. The panel shows more while
+    /// it has any, also when the first one comes, or the last one goes, elsewhere.
+    func animateRow(keyframes: @escaping () -> [VideoKeyframe], onToggle: @escaping (Bool) -> Void) -> InspectorSwitchRow {
+        let isAnimated = VideoKeyframeEditing.isAnimated(keyframes())
+        let row = InspectorSwitchRow(title: L("Animate"), subtitle: L("Keyframe the transform and opacity over time."),
+                                     isOn: isAnimated, onToggle: onToggle)
+        refreshers.append { [weak self, weak row] in
+            guard VideoKeyframeEditing.isAnimated(keyframes()) == isAnimated else { self?.rebuildSoon(); return }
+            row?.toggle.state = isAnimated ? .on : .off
+        }
+        return row
+    }
+
     /// Ends typing in one of the panel's fields. Undo changes the project but
     /// never a field being typed in, which would write its text back into the
     /// project when it is left.

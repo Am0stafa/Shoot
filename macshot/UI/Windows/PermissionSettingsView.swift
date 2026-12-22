@@ -10,9 +10,9 @@ import AppKit
 final class PermissionSettingsView: NSStackView {
     typealias States = [AppPermission: AppPermission.State]
 
-    private let read: () -> States
-    private let perform: (AppPermission, AppPermission.Action) -> Void
-    private let isOnScreen: (NSWindow) -> Bool
+    private let read: @MainActor () -> States
+    private let perform: @MainActor (AppPermission, AppPermission.Action) -> Void
+    private let isOnScreen: @MainActor (NSWindow) -> Bool
     private var rows: [PermissionRow] = []
     private var observers: [NSObjectProtocol] = []
     private var timer: Timer?
@@ -20,9 +20,9 @@ final class PermissionSettingsView: NSStackView {
     /// Whether it keeps reading.
     var isLive: Bool { timer != nil }
 
-    init(read: @escaping () -> States = AppPermission.currentStates,
-         perform: @escaping (AppPermission, AppPermission.Action) -> Void = PermissionSettingsView.perform,
-         isOnScreen: @escaping (NSWindow) -> Bool = { $0.occlusionState.contains(.visible) }) {
+    init(read: @escaping @MainActor () -> States = { AppPermission.currentStates() },
+         perform: @escaping @MainActor (AppPermission, AppPermission.Action) -> Void = { PermissionSettingsView.perform($0, $1) },
+         isOnScreen: @escaping @MainActor (NSWindow) -> Bool = { $0.occlusionState.contains(.visible) }) {
         self.read = read
         self.perform = perform
         self.isOnScreen = isOnScreen

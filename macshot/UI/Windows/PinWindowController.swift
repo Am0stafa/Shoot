@@ -457,9 +457,17 @@ private class PinView: NSView {
 
     // Scroll to zoom (mouse wheel and trackpad two-finger scroll)
     override func scrollWheel(with event: NSEvent) {
-        let delta = event.scrollingDeltaY
-        guard abs(delta) > 0.01 else { return }
-        // Trackpad sends fine-grained deltas; mouse wheel sends larger discrete steps
+        // Momentum events keep arriving after the fingers lift. Letting them
+        // zoom makes the target level impossible to stop on. Only live input
+        // zooms (mouse wheels never set a momentum phase).
+        guard event.momentumPhase == [] else { return }
+        // Trackpads send fine-grained precise deltas. Classic mouse wheels send
+        // discrete notch deltas in deltaY, and some mouse drivers leave
+        // scrollingDeltaY at zero for them: fall back so every mouse works.
+        let delta = event.hasPreciseScrollingDeltas
+            ? event.scrollingDeltaY
+            : (event.deltaY != 0 ? event.deltaY : event.scrollingDeltaY)
+        guard abs(delta) > 0.0001 else { return }
         let sensitivity: CGFloat = event.hasPreciseScrollingDeltas ? 0.005 : 0.03
         let factor: CGFloat = 1.0 + delta * sensitivity
         let loc = convert(event.locationInWindow, from: nil)

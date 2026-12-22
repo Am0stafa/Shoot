@@ -1050,3 +1050,36 @@
 "Title Card" = "Title Card";
 "Voiceover…" = "Voiceover…";
 "Volume" = "Volume";
+
+/* r2-studio-inserts */
+/* A video clip shown between two moments of a recording */
+"Clip" = "Clip";
+/* A still picture shown between two moments of a recording */
+"Picture" = "Picture";
+/* Second line of a title card */
+"Subtitle" = "Subtitle";
+/* Where in its own file an inserted clip begins to play */
+"Clip start" = "Clip start";
+/* Where in its own file an inserted clip stops playing */
+"Clip end" = "Clip end";
+/* Switch: a title card is drawn on the same background as the rest of the video */
+"Use the video's background" = "Use the video's background";
+/* Puts another file in place of a clip or picture */
+"Replace…" = "Replace…";
+"This file is missing or can't be read." = "This file is missing or can't be read.";
+/* Menu: show a clip whole, with the background around it */
+"Fit in Frame" = "Fit in Frame";
+/* Menu: enlarge a clip until it covers the whole frame */
+"Fill Frame" = "Fill Frame";
+/* Menu: of several clips at the same moment, play this one before the one in front of it */
+"Play Earlier" = "Play Earlier";
+/* Menu: of several clips at the same moment, play this one after the next one */
+"Play Later" = "Play Later";
+/* Menu: make a clip the first thing in the video */
+"Move to Start" = "Move to Start";
+/* Menu: make a clip the last thing in the video */
+"Move to End" = "Move to End";
+/* Progress while several files are added: "Importing 2 of 5..." */
+"Importing %d of %d..." = "Importing %d of %d...";
+/* %@: one or more file names */
+"Couldn't add %@" = "Couldn't add %@";

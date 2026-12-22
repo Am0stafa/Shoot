@@ -42,9 +42,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// True while a frame grab or the annotator window is up, so a second
     /// "Annotate" press (menu, shortcut, or edit) can't open a second window.
     private var isAnnotatorOpen = false
-    /// True while a file is copied into the project and probed, so a second
-    /// import can't start meanwhile.
-    var isImportingMedia = false
+    /// Files on their way into the project, one at a time.
+    let imports = VideoImportQueue()
 
     /// Opens a video in the editor.
     /// - Parameter deleteOnClose: Temporary input is removed after the editor

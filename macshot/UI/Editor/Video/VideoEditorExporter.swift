@@ -444,11 +444,12 @@ final class VideoEditorExporter {
     ///   - pieces: The timeline the export builds (`VideoRenderPlanner.pieces`).
     ///     A freeze or an insert holds a frame in silence, so it keeps no
     ///     audio of the recording.
-    ///   - muted: Silences the recording only; added sounds still count.
-    ///   - addedSounds: Sounds of the edit's own that are heard: music,
-    ///     voice-overs, click sounds, inserted clips.
+    ///   - muted: Silences the recording only.
+    ///   - addedSounds: What is heard besides the recording, muted or not:
+    ///     music, voice-overs, click sounds (`VideoSoundLibrary.addedSoundCount`)
+    ///     and inserted clips (`insertSoundCount`).
     static func keptAudioTrackCount(audioTimeRanges: [CMTimeRange], pieces: [VideoSpeeds.Piece], muted: Bool,
-                                    addedSounds: Int = 0) -> Int {
+                                    addedSounds: Int) -> Int {
         guard !muted else { return addedSounds }
         return addedSounds + audioTimeRanges.filter { range in
             let start = range.start.seconds, end = range.end.seconds

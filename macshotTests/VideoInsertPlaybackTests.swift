@@ -85,6 +85,8 @@ final class VideoInsertPlaybackTests: XCTestCase {
             playback.seek(toComposition: playhead)
             let place = try XCTUnwrap(document.sounds.clock.place(from: playback.soundStartTime), "at \(playhead)")
             XCTAssertEqual(place.preview, start, accuracy: 0.0015, "at \(playhead)")
+            playback.seek(toSource: place.source)
+            XCTAssertEqual(playback.currentCompositionTime, place.preview, accuracy: 0.001, "a voice-over from \(playhead) plays the video from there")
         }
         playback.seekToEnd()
         XCTAssertNil(document.sounds.clock.place(from: playback.soundStartTime), "nothing left behind the outro")

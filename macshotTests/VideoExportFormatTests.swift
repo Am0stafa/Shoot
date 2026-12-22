@@ -118,6 +118,28 @@ final class VideoExportFormatTests: XCTestCase {
         XCTAssertEqual(down, 135, accuracy: 3, "never stretched")
     }
 
+    /// The panel says how large a ProRes file gets at most.
+    func testProResFilesAreNoLargerThanSaid() async throws {
+        for size in [CGSize(width: 640, height: 360), CGSize(width: 960, height: 540), CGSize(width: 1440, height: 900)] {
+            // The two hardest pictures: noise and a screen full of small text.
+            let movie = try await ExportFixture.movie(in: directory, size: size, frames: 6, tones: [440]) {
+                if $0.isMultiple(of: 2) { ExportFixture.noise($0, in: $1) } else { ExportFixture.text($0, in: $1) }
+            }
+            let document = try await ExportFixture.document(movie, in: directory)
+            for format in [VideoExportFormat.prores422, .prores4444] where VideoExportFormat.available.contains(format) {
+                let settings = try settings(format)
+                guard case .upTo(let said) = VideoEditorExporter(document: document).forecast(settings).fileSize else {
+                    XCTFail("\(format) says nothing")
+                    continue
+                }
+                let url = try await export(document, settings)
+                let bytes = try XCTUnwrap(FileManager.default.currentSize(ofFileAt: url))
+                XCTAssertLessThanOrEqual(bytes, said, "\(format), \(size)")
+                XCTAssertGreaterThan(bytes, said / 2, "\(format), \(size)")
+            }
+        }
+    }
+
     // MARK: Frame rate
 
     /// 60 fps from a 30 fps take: the camera moves in every new frame, and

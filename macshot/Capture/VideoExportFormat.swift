@@ -95,12 +95,23 @@ nonisolated enum VideoExportFormat: String, CaseIterable, Sendable {
         ]
     }
 
-    /// The most a ProRes picture takes, from the data rates Apple publishes
-    /// for it (147 and 330 Mbit/s at 1080p 29.97). Nil for other formats.
+    /// The most a ProRes picture takes. Nil for other formats.
+    ///
+    /// What the encoder allows a picture goes up in steps with its size.
+    /// Measured on dense text, large text and noise, plus a twentieth; the
+    /// data rates Apple publishes (147 and 330 Mbit/s at 1080p 29.97) are
+    /// what it aims at, and text goes over them.
     func proResBitrate(size: CGSize, frameDuration: Double) -> Double? {
         guard isProRes, frameDuration > 0 else { return nil }
-        let bitsPerPixel = self == .prores4444 ? 5.31 : 2.37
-        return size.width * size.height * bitsPerPixel / frameDuration
+        let pixels = size.width * size.height
+        let megabits: (prores422: Double, prores4444: Double)
+        switch pixels {
+        case ...(640 * 360): megabits = (1.6, 3.4)
+        case ...(1280 * 720): megabits = (2.6, 5.8)
+        case ...(1920 * 1080): megabits = (5.6, 11.6)
+        default: megabits = (pixels / 1_000_000 * 2.65, pixels / 1_000_000 * 5.6)
+        }
+        return (self == .prores4444 ? megabits.prores4444 : megabits.prores422) * 1_000_000 / frameDuration
     }
 
     /// Name in the format menu.

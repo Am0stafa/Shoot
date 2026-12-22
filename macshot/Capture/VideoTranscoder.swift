@@ -5,6 +5,8 @@ enum VideoTranscoder {
     nonisolated static let audioBitrate = 128_000
     /// AAC bitrate of the one stereo track several sources are mixed into.
     nonisolated static let mixedAudioBitrate = 192_000
+    /// Uncompressed stereo (`SoundFormat.pcm`): 24 bits, 48,000 times a second.
+    nonisolated static let pcmBitrate = 2 * 24 * 48_000
 
     /// Bitrate of the single audio track an MP4 export writes for a timeline
     /// with `trackCount` audio tracks (0 without audio).

@@ -135,7 +135,8 @@ extension VideoEditorExporter {
                 forecast.problem = error.localizedDescription
             }
         } else if let size = forecast.size, let bitrate = settings.format.proResBitrate(size: size, frameDuration: frameDuration) {
-            forecast.fileSize = .upTo(Int64(forecast.duration * bitrate / 8))
+            let sound = keptAudioTracks > 0 ? Double(VideoTranscoder.pcmBitrate) : 0
+            forecast.fileSize = .upTo(Int64(forecast.duration * (bitrate + sound) / 8))
         } else if let bytes = estimatedBytes(settings) {
             forecast.fileSize = .about(bytes)
         }

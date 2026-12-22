@@ -432,9 +432,9 @@ class OverlayWindowController {
     }
 
     private func beginUnseenSession() {
-        // The look as it is set now, not as this pooled overlay last saw it.
+        // Also rereads the look: this pooled overlay may have been used last
+        // when Beautify was set differently.
         overlayView?.reset()
-        overlayView?.loadRememberedLook()
         finishesUnseen = true
         setAutoQuickSaveMode()
     }

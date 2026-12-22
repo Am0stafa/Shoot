@@ -270,6 +270,50 @@ final class TakeJoinTests: XCTestCase {
         XCTAssertEqual(TakeJoinCamera.box(for: CGSize(width: 1920, height: 1080), in: CGSize(width: 480, height: 640)), CGRect(x: -187, y: 80, width: 853, height: 480))
     }
 
+    /// A joined take is an ordinary one, so it can be joined again. Its webcam
+    /// file has a break in the middle, and its pointer data parts of its own.
+    func testAJoinedTakeIsJoinedLikeAnyOther() async throws {
+        func take(_ name: String, frames: Int, hidden: Bool?, webcam: TakeFixture.Webcam?, markers: [Double]) -> TakeFixture {
+            var take = TakeFixture(name: name, frames: frames, webcam: webcam, markers: markers)
+            if let hidden { take.pointer = (take.header(hidden: hidden), [.start(time: 0), .move(time: 0.1, x: 0.25, y: 0.5)]) }
+            return take
+        }
+        let takes = [take("A", frames: 30, hidden: true, webcam: .init(placement: [(0, 0.2, 0.2, 0.3)]), markers: [0.5]),
+                     take("B", frames: 20, hidden: nil, webcam: nil, markers: []),
+                     take("C", frames: 30, hidden: false, webcam: .init(placement: [(0, 0.8, 0.8, 0.3)], tint: 200), markers: [0.2])]
+        var folders: [URL] = []
+        for take in takes { folders.append(try await take.write(into: library)) }
+        let inner = try await join(folders, name: "Inner").folder
+        // Another camera comes first, so the joined one is drawn into its size.
+        let first = try await take("D", frames: 20, hidden: true, webcam: .init(size: CGSize(width: 320, height: 180)), markers: []).write(into: library)
+        let (folder, movie) = try await join([first, inner], name: "Outer")
+
+        let numbers = Array(0..<20) + Array(0..<30) + Array(0..<20) + Array(0..<30)
+        let pictures = try TakeFixture.pictures(of: movie)
+        XCTAssertEqual(pictures.map { $0.number() }, numbers)
+        XCTAssertEqual(pictures.map(\.time), (0..<100).map { time($0, 30) })
+
+        let camera = webcam(folder), track = try XCTUnwrap(camera.tracks(withMediaType: .video).first)
+        XCTAssertEqual(track.naturalSize, CGSize(width: 320, height: 180))
+        XCTAssertEqual(track.segments.filter(\.isEmpty).map(\.timeMapping.target), [CMTimeRange(start: time(50, 30), end: time(70, 30))])
+        let webcams = try TakeFixture.pictures(of: camera).filter { $0.time < time(50, 30) || $0.time >= time(70, 30) }
+        XCTAssertEqual(webcams.map(\.time), (Array(0..<50) + Array(70..<100)).map { time($0, 30) })
+        // 160x120 with equal heights: 240 wide, in the middle.
+        let area = CGRect(x: 40, y: 0, width: 240, height: 180)
+        XCTAssertEqual(webcams.map { $0.time < time(20, 30) ? $0.number() : $0.number(in: area) }, Array(0..<20) + Array(0..<30) + Array(0..<30))
+
+        let recording = try XCTUnwrap(CursorRecording.load(url: folder.appendingPathComponent(CursorTelemetry.filename)))
+        XCTAssertEqual(recording.stretches.map(\.cursorHiddenInVideo), [true, true, false, false])
+        for (stretch, start) in zip(recording.stretches, [0, 20.0 / 30, 50.0 / 30, 70.0 / 30]) { XCTAssertEqual(stretch.start, start, accuracy: 0.0001) }
+        XCTAssertEqual(recording.stretches.map(recording.hasPointer(in:)), [true, true, false, true])
+        let markers = try XCTUnwrap(RecordingMarkers.load(forMovie: movie.url)).markers.map(\.time)
+        XCTAssertEqual(markers.count, 2)
+        for (marker, expected) in zip(markers, [20.0 / 30 + 0.5, 70.0 / 30 + 0.2]) { XCTAssertEqual(marker, expected, accuracy: 0.0001) }
+        let placement = try XCTUnwrap(CameraPlacementTrack.load(url: folder.appendingPathComponent(CameraPlacementTrack.filename)))
+        XCTAssertEqual(try XCTUnwrap(placement.sample(at: 20.0 / 30 + 0.5)).centerX, 0.2, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(placement.sample(at: 70.0 / 30 + 0.5)).centerX, 0.8, accuracy: 0.001)
+    }
+
     // MARK: What goes wrong
 
     /// Nothing in the library but the takes, and nothing left in the scratch folder.

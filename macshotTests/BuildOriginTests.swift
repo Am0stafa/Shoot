@@ -62,6 +62,20 @@ final class BuildOriginTests: XCTestCase {
         XCTAssertFalse(BuildOrigin.isDeveloperIDSigned(missing))
     }
 
+    /// Copy Diagnostics says how a copy is signed. Whether macOS keeps its
+    /// permissions across an update depends on it.
+    func testTheKindOfSignature() throws {
+        XCTAssertEqual(BuildOrigin.signing(of: try makeBundle([:]).bundleURL), .unsigned)
+        XCTAssertEqual(BuildOrigin.signing(of: scratch.appendingPathComponent("missing.app")), .unsigned)
+        #if arch(arm64)
+        // Apple silicon runs nothing without at least such a signature.
+        XCTAssertEqual(BuildOrigin.signing(of: Bundle(for: BuildOriginTests.self).bundleURL), .adHoc)
+        #endif
+        let calculator = URL(fileURLWithPath: "/System/Applications/Calculator.app")
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: calculator.path))
+        XCTAssertEqual(BuildOrigin.signing(of: calculator), .apple)
+    }
+
     // MARK: - Update feed
 
     func testABuildWithoutAFeedIsNotAReleaseEvenWithADeveloperIDSignature() throws {

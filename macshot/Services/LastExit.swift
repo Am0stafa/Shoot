@@ -69,6 +69,7 @@ final class RunRecord {
     static let shared = RunRecord()
 
     private(set) var lastExit = LastExit.nothingUnusual
+    private(set) var launched: Date?
     private let folder: URL
     private let prefix: String
     private let pid: pid_t
@@ -85,6 +86,7 @@ final class RunRecord {
     /// Not for a copy that is about to quit because another one runs.
     func begin(otherPIDs: [pid_t], launched: Date, version: String,
                stopped: Date? = RunRecord.lastTimeToldToStop(), booted: Date = RunRecord.bootDate()) {
+        self.launched = launched
         let notes = leftNotes()
         lastExit = LastExit(notes: notes.mapValues { $0.note }, running: otherPIDs, stopped: stopped, booted: booted)
         for (pid, left) in notes where !otherPIDs.contains(pid) { try? FileManager.default.removeItem(at: left.url) }

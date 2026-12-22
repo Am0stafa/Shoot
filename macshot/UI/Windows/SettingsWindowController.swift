@@ -2556,7 +2556,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         versionLabel.textColor = .secondaryLabelColor
         versionLabel.isSelectable = true
         stack.addArrangedSubview(versionLabel)
-        stack.setCustomSpacing(20, after: versionLabel)
+        stack.setCustomSpacing(12, after: versionLabel)
+
+        let diagnostics = CopyDiagnosticsView()
+        stack.addArrangedSubview(diagnostics)
+        stack.setCustomSpacing(20, after: diagnostics)
 
         // Description
         let desc = NSTextField(wrappingLabelWithString: L("A free, open-source screenshot & screen recording tool for macOS.\nFully native, built with Swift and AppKit."))

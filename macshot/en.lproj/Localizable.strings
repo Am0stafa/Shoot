@@ -1257,3 +1257,9 @@
 /* Button beside a permission: macOS asks, or shows where to turn it on. */
 "Allow…" = "Allow…";
 "Open System Settings" = "Open System Settings";
+/* Button in Settings › About. */
+"Copy Diagnostics" = "Copy Diagnostics";
+"For problem reports: details about macshot and this Mac, permissions, settings and the last log lines. Names, files and keys are left out." = "For problem reports: details about macshot and this Mac, permissions, settings and the last log lines. Names, files and keys are left out.";
+/* While Copy Diagnostics reads what it copies. */
+"Collecting…" = "Collecting…";
+"Not copied: the clipboard changed in the meantime." = "Not copied: the clipboard changed in the meantime.";

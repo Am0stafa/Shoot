@@ -1050,3 +1050,30 @@
 "Title Card" = "Title Card";
 "Voiceover…" = "Voiceover…";
 "Volume" = "Volume";
+
+/* r2-studio-audio */
+/* Volume slider of the sound recorded with the microphone */
+"Microphone" = "Microphone";
+/* Volume slider of the sound the Mac played while recording */
+"System audio" = "System audio";
+"This recording has no sound." = "This recording has no sound.";
+"Music and voiceover" = "Music and voiceover";
+"Add sound…" = "Add sound…";
+"Record voiceover" = "Record voiceover";
+/* Slider: how far music is turned down while someone speaks */
+"Lower music while speaking" = "Lower music while speaking";
+/* Section with the sliders "Fade in" and "Fade out" */
+"Fades" = "Fades";
+"Replace Sound…" = "Replace Sound…";
+"The sound file is missing or can't be read. Replace it to bring the sound back." = "The sound file is missing or can't be read. Replace it to bring the sound back.";
+/* Slider: how many seconds at the start of a sound file are left out */
+"Skip at the start" = "Skip at the start";
+/* Switch and menu item: play a sound over and over */
+"Loop" = "Loop";
+"Starts over when the file ends" = "Starts over when the file ends";
+/* Menu item: stop looping a sound */
+"Play Once" = "Play Once";
+"Lower while speaking" = "Lower while speaking";
+"Plays quieter while someone speaks in the video" = "Plays quieter while someone speaks in the video";
+"Lower While Speaking" = "Lower While Speaking";
+"Keep Volume While Speaking" = "Keep Volume While Speaking";

@@ -377,7 +377,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         for a in p.annotations { times += [a.startTime, a.endTime] }
         for o in p.overlays { times += [o.startTime, min(o.startTime + o.duration, editorDocument.duration)] }
         for i in p.inserts { times.append(min(max(p.trimStart, i.atTime), p.trimEnd)) }
-        for s in p.audioClips { times += [s.startTime, min(s.startTime + s.duration, editorDocument.duration)] }
+        for s in p.audioClips { times += [s.startTime, editorDocument.sounds.clock.end(of: s)] }
         for l in p.cameraLayouts { times += [l.startTime, l.endTime] }
         for m in p.markers { times.append(m.time) }
         return Array(Set(times)).sorted()
@@ -1088,7 +1088,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                                     + project.annotations.map { ($0.startTime, $0.endTime) }
                                     + project.overlays.map { ($0.startTime, $0.startTime + $0.duration) }
                                     + project.audioClips.filter { $0.kind == .voiceover }
-                                        .map { ($0.startTime, $0.startTime + $0.duration) },
+                                        .map { ($0.startTime, VideoSoundClock(project: project).end(of: $0)) },
                                 zooms: project.zooms.map { ($0.startTime, $0.endTime) },
                                 freezes: project.freezes.map(\.atTime) + project.inserts.map(\.atTime))
     }
@@ -1237,6 +1237,7 @@ extension VideoEditorWindowController {
                                                               "keystrokes": .keystrokes, "camera": .camera, "audio": .audio,
                                                               "captions": .captions]
             if let s = map[args.first ?? ""] { inspector.show(section: s) }
+        case "audio": return probeAudio(args)
         case "autozoom": autoZoom()
         case "deselect": doc.select(nil)
         case "select":

@@ -10,13 +10,13 @@ import Cocoa
 @MainActor
 final class StatusMenuHotkeys: NSObject {
 
-    private let run: (HotkeyManager.HotkeySlot) -> Void
+    private let run: @MainActor (HotkeyManager.HotkeySlot) -> Void
     /// The menu that suspended the hotkeys. Not whether the current status
     /// menu closed: it can be rebuilt while the old one is still open, and the
     /// hotkeys would stay off.
     private var suspendingMenu: NSMenu?
 
-    init(run: @escaping (HotkeyManager.HotkeySlot) -> Void = { HotkeyManager.shared.trigger($0) }) {
+    init(run: @escaping @MainActor (HotkeyManager.HotkeySlot) -> Void = { HotkeyManager.shared.trigger($0) }) {
         self.run = run
     }
 

@@ -3407,7 +3407,8 @@ class OverlayView: NSView {
 
     // MARK: - Custom Color Persistence
     private func saveCustomColors() {
-        UserDefaults.standard.set(customColors.map { $0.flatMap(PresetColorPalette.hex) ?? "" }, forKey: "customColors")
+        let stored = customColors.map { color in color.flatMap { PresetColorPalette.hex($0) } ?? "" }
+        UserDefaults.standard.set(stored, forKey: "customColors")
     }
     /// The expanded rect including beautify padding (for live preview).
 

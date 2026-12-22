@@ -145,7 +145,10 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
         self.overlayView = view
     }
 
-    private func isDirty(_ view: EditorView) -> Bool { view.undoStateIdentity != baselineUndoState }
+    private func isDirty(_ view: EditorView) -> Bool {
+        view.commitOptionChange()
+        return view.undoStateIdentity != baselineUndoState
+    }
 
     /// Finishes annotating: hands the drawn annotations back to the caller
     /// and closes. `isMovable` filters out `.select`/`.translateOverlay`

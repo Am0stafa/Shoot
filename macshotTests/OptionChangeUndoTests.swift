@@ -90,4 +90,26 @@ final class OptionChangeUndoTests: XCTestCase {
             }
         }
     }
+
+    /// It is there to see, so closing asks about it like about a line that was just drawn.
+    func testClosingAsksAboutIt() throws {
+        try withDefaults(settings) {
+            let view = editor(with: line())
+            let controller = DetachedEditorWindowController(windowlessFor: view)
+            XCTAssertFalse(controller.closeNeedsConfirmation())
+            try setStroke(9, of: view)
+            XCTAssertTrue(controller.closeNeedsConfirmation())
+        }
+    }
+
+    func testOnceSavedItIsNoLaterEdit() throws {
+        try withDefaults(settings) {
+            let view = editor(with: line())
+            let controller = DetachedEditorWindowController(windowlessFor: view)
+            try setStroke(9, of: view)
+            let save = try XCTUnwrap(controller.captureHistorySave())
+            view.selectAnnotations([])
+            XCTAssertEqual(view.undoStateIdentity, save.undoState)
+        }
+    }
 }

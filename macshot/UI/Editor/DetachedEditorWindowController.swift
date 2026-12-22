@@ -574,6 +574,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     func closeNeedsConfirmation() -> Bool {
         guard let view = overlayView else { return false }
         view.commitTextFieldIfNeeded()
+        view.commitOptionChange()
         return isDirty()
     }
 
@@ -653,6 +654,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         // already lifted out of the annotations, written back to history
         // without it.
         overlayView?.commitTextFieldIfNeeded()
+        overlayView?.commitOptionChange()  // no step of its own yet, it would count as a later edit
         guard let view = overlayView, let composited = view.captureSelectedRegion() else { return nil }
         return HistorySave(image: applyPostProcessing(composited), annotationData: currentAnnotationData(),
             undoState: view.undoStateIdentity, editState: view.captureEditState(), revision: contentRevision)

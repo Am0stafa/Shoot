@@ -584,7 +584,9 @@ class OverlayView: NSView {
         return BeautifyConfig(
             mode: beautifyMode,
             styleIndex: beautifyStyleIndex,
-            padding: beautifyPadding,
+            // Whole points: the slider leaves fractions, and a capture drawn between
+            // two pixels is resampled.
+            padding: beautifyPadding.rounded(),
             cornerRadius: beautifyCornerRadius,
             shadowRadius: beautifyShadowRadius,
             bgRadius: 0,

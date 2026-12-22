@@ -489,20 +489,45 @@ class BeautifyRenderer {
 
     // MARK: - Render
 
+    private static let titleBarHeight: CGFloat = 28
+
     static func render(image: NSImage, config: BeautifyConfig) -> NSImage {
-        // Snapped windows always use the dedicated renderer (no synthetic chrome needed)
-        if config.isWindowSnap {
-            if let insets = config.systemShadowInsets {
-                return renderShadowedWindow(image: image, insets: insets, config: config)
+        let content = contentRect(forImageSize: image.size, config: config)
+        guard let canvas = BeautifyCanvas(
+            for: image, size: canvasSize(forImageSize: image.size, config: config), content: content)
+        else { return image }
+        return canvas.image {
+            if config.backgroundEnabled {
+                drawGradientBackground(in: canvas.bounds, config: config, context: canvas.context,
+                                       prerenderedMesh: mesh(for: canvas, config: config))
             }
-            return renderSnappedWindow(image: image, config: config)
+            // Snapped windows carry the native chrome and corners already.
+            if config.isWindowSnap {
+                drawSnappedWindow(on: canvas, config: config)
+            } else if config.mode == .window {
+                drawWindow(on: canvas, config: config)
+            } else {
+                drawRounded(on: canvas, config: config)
+            }
+        } ?? image
+    }
+
+    /// The mesh at the canvas's pixel size. It is smooth, so a long scroll
+    /// capture stretches a smaller one instead of asking for one no GPU draws.
+    private static func mesh(for canvas: BeautifyCanvas, config: BeautifyConfig) -> CGImage? {
+        let width = canvas.bounds.width * canvas.scale.width
+        let height = canvas.bounds.height * canvas.scale.height
+        let fit = min(1, 4096 / max(width, height))
+        return prerenderBackground(config: config, width: Int(width * fit), height: Int(height * fit))
+    }
+
+    private static func canvasSize(forImageSize size: NSSize, config: BeautifyConfig) -> NSSize {
+        if config.isWindowSnap, let insets = config.systemShadowInsets {
+            return shadowedWindowCanvas(
+                imageRect: NSRect(origin: .zero, size: size), insets: insets, padding: config.padding).size
         }
-        switch config.mode {
-        case .window:
-            return renderWindow(image: image, config: config)
-        case .rounded:
-            return renderRounded(image: image, config: config)
-        }
+        let titleBar = config.mode == .window && !config.isWindowSnap ? titleBarHeight : 0
+        return NSSize(width: size.width + config.padding * 2, height: size.height + titleBar + config.padding * 2)
     }
 
     /// Where `render(image:config:)` draws the source image inside its output.
@@ -556,73 +581,20 @@ class BeautifyRenderer {
         return min(4 + radius * 0.18, 16)
     }
 
-    /// Fill the beautify canvas, or leave it clear when the background is off.
-    private static func paintCanvasBackground(in rect: NSRect, config: BeautifyConfig, context: CGContext, prerenderedMesh: CGImage?) {
-        guard config.backgroundEnabled else {
-            context.clear(rect)
-            return
-        }
-        drawGradientBackground(in: rect, config: config, context: context, prerenderedMesh: prerenderedMesh)
-    }
-
-    /// Draw a rounded-clipped image with its drop shadow cast from the image's
-    /// OWN rounded edge — no separate opaque caster fill. This avoids the thin
-    /// rim that the fill-a-rounded-rect approach leaves around the screenshot
-    /// (a white/black hairline at the rounded edge with shadow > 0).
-    ///
-    /// Technique: each shadow pass sets the CG shadow, opens a transparency
-    /// layer, draws the rounded image into it, and closes the layer — so the
-    /// shadow emanates from the composited rounded alpha exactly. A final pass
-    /// draws the image with no shadow (crisp). `context` is the current CGContext.
-    static func drawRoundedImageWithShadow(_ image: NSImage, clipPath: NSBezierPath, in rect: NSRect,
-                                           shadowRadius: CGFloat, context: CGContext) {
-        func drawRoundedImage() {
-            context.saveGState()
-            clipPath.addClip()
-            image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
-            context.restoreGState()
-        }
-
-        if shadowRadius > 0 {
-            // Ambient shadow pass
-            context.saveGState()
-            context.setShadow(
-                offset: CGSize(width: 0, height: -shadowOffset(for: shadowRadius)),
-                blur: shadowRadius,
-                color: NSColor.black.withAlphaComponent(shadowAlpha(for: shadowRadius)).cgColor)
-            context.beginTransparencyLayer(auxiliaryInfo: nil)
-            drawRoundedImage()
-            context.endTransparencyLayer()
-            context.restoreGState()
-
-            // Contact (tighter) shadow pass
-            context.saveGState()
-            context.setShadow(
-                offset: CGSize(width: 0, height: -contactShadowOffset(for: shadowRadius)),
-                blur: contactShadowBlur(for: shadowRadius),
-                color: NSColor.black.withAlphaComponent(contactShadowAlpha(for: shadowRadius)).cgColor)
-            context.beginTransparencyLayer(auxiliaryInfo: nil)
-            drawRoundedImage()
-            context.endTransparencyLayer()
-            context.restoreGState()
-        }
-
-        // Crisp image on top, no shadow.
-        drawRoundedImage()
-    }
-
-    static func drawShadowedPath(_ path: NSBezierPath, radius: CGFloat) {
+    /// `pixelsPerPoint` is for drawing into a bitmap: its shadows are measured
+    /// in pixels, a view's in points.
+    static func drawShadowedPath(_ path: NSBezierPath, radius: CGFloat, pixelsPerPoint: CGFloat = 1) {
         guard radius > 0 else { return }
 
         // Used by window mode, where the caster IS the opaque light window body,
-        // so a white fill matches the window's own edge. (Plain mode uses
-        // drawRoundedImageWithShadow instead, which casts the shadow from the
-        // screenshot's rounded alpha so there is no caster rim at all.)
+        // so a white fill matches the window's own edge. (Plain mode casts the
+        // shadow from the screenshot's rounded alpha instead, so there is no
+        // caster rim at all.)
         NSGraphicsContext.saveGraphicsState()
         let contact = NSShadow()
         contact.shadowColor = NSColor.black.withAlphaComponent(contactShadowAlpha(for: radius))
-        contact.shadowBlurRadius = contactShadowBlur(for: radius)
-        contact.shadowOffset = NSSize(width: 0, height: -contactShadowOffset(for: radius))
+        contact.shadowBlurRadius = contactShadowBlur(for: radius) * pixelsPerPoint
+        contact.shadowOffset = NSSize(width: 0, height: -contactShadowOffset(for: radius) * pixelsPerPoint)
         contact.set()
         NSColor.white.setFill()
         path.fill()
@@ -631,16 +603,16 @@ class BeautifyRenderer {
         NSGraphicsContext.saveGraphicsState()
         let ambient = NSShadow()
         ambient.shadowColor = NSColor.black.withAlphaComponent(shadowAlpha(for: radius))
-        ambient.shadowBlurRadius = radius
-        ambient.shadowOffset = NSSize(width: 0, height: -shadowOffset(for: radius))
+        ambient.shadowBlurRadius = radius * pixelsPerPoint
+        ambient.shadowOffset = NSSize(width: 0, height: -shadowOffset(for: radius) * pixelsPerPoint)
         ambient.set()
         NSColor.white.setFill()
         path.fill()
         NSGraphicsContext.restoreGraphicsState()
     }
 
-    /// Pre-render the mesh gradient for a given size (call before entering NSImage drawing handlers
-    /// to avoid calling @MainActor-isolated SwiftUI ImageRenderer from a non-isolated closure).
+    /// The mesh gradient at a given size. Drawing handlers of an NSImage need it ahead of time:
+    /// SwiftUI's ImageRenderer is @MainActor-isolated, their closure is not.
     static func prerenderBackground(config: BeautifyConfig, width: Int, height: Int) -> CGImage? {
         if config.isCustomBackground { return nil }
         let style = config.style
@@ -780,243 +752,178 @@ class BeautifyRenderer {
 
     // MARK: - Window mode (macOS title bar chrome)
 
-    private static func renderWindow(image: NSImage, config: BeautifyConfig) -> NSImage {
-        let style = config.style
-        let imgSize = image.size
-        let padding = config.padding
-        let windowCornerRadius = config.cornerRadius
-        let shadowRadius = config.shadowRadius
-        let titleBarHeight: CGFloat = 28
+    private static func drawWindow(on canvas: BeautifyCanvas, config: BeautifyConfig) {
+        let context = canvas.context
+        var windowRect = canvas.content
+        windowRect.size.height += titleBarHeight
+        let outline = NSBezierPath(roundedRect: windowRect, xRadius: config.cornerRadius, yRadius: config.cornerRadius)
 
-        let windowWidth = imgSize.width
-        let windowHeight = imgSize.height + titleBarHeight
+        drawShadowedPath(outline, radius: config.shadowRadius, pixelsPerPoint: canvas.scale.height)
 
-        let totalWidth = windowWidth + padding * 2
-        let totalHeight = windowHeight + padding * 2
+        // Draw window background clipped
+        context.saveGState()
+        outline.addClip()
 
-        // Pre-render mesh gradient outside the drawing handler to avoid @MainActor isolation issues
-        let prerenderedMesh = config.backgroundEnabled
-            ? prerenderBackground(config: config, width: Int(totalWidth), height: Int(totalHeight))
-            : nil
+        NSColor(white: 0.97, alpha: 1.0).setFill()
+        NSBezierPath(rect: windowRect).fill()
 
-        var success = false
-        let result = NSImage(size: NSSize(width: totalWidth, height: totalHeight), flipped: false) { _ in
-            guard let context = NSGraphicsContext.current?.cgContext else {
-                return true
-            }
+        // Title bar
+        let titleBarRect = NSRect(x: windowRect.minX, y: windowRect.maxY - titleBarHeight,
+                                  width: windowRect.width, height: titleBarHeight)
+        NSColor(white: 0.94, alpha: 1.0).setFill()
+        NSBezierPath(rect: titleBarRect).fill()
 
-            // Gradient background — fill entire canvas, no outer rounding.
-            // With the background off, the padding stays clear and the shadow remains.
-            let bgRect = NSRect(x: 0, y: 0, width: totalWidth, height: totalHeight)
-            context.saveGState()
-            paintCanvasBackground(in: bgRect, config: config, context: context, prerenderedMesh: prerenderedMesh)
-            context.restoreGState()
+        // Separator
+        NSColor(white: 0.82, alpha: 1.0).setFill()
+        NSBezierPath(rect: NSRect(x: windowRect.minX, y: titleBarRect.minY - 0.5,
+                                  width: windowRect.width, height: 0.5)).fill()
 
-            // Window frame position
-            let windowX = padding
-            let windowY = padding
+        // Traffic lights
+        let buttonY = titleBarRect.midY
+        let buttonRadius: CGFloat = 6
+        let buttonStartX = windowRect.minX + 14
+        let buttonSpacing: CGFloat = 20
 
-            // Drop shadow
-            if shadowRadius > 0 {
-                let windowRect = NSRect(x: windowX, y: windowY, width: windowWidth, height: windowHeight)
-                let shadowPath = NSBezierPath(roundedRect: windowRect, xRadius: windowCornerRadius, yRadius: windowCornerRadius)
-                drawShadowedPath(shadowPath, radius: shadowRadius)
-            }
+        let trafficLights: [(NSColor, NSColor)] = [
+            (NSColor(calibratedRed: 1.0, green: 0.38, blue: 0.35, alpha: 1.0),
+             NSColor(calibratedRed: 0.85, green: 0.25, blue: 0.22, alpha: 1.0)),
+            (NSColor(calibratedRed: 1.0, green: 0.75, blue: 0.25, alpha: 1.0),
+             NSColor(calibratedRed: 0.85, green: 0.60, blue: 0.15, alpha: 1.0)),
+            (NSColor(calibratedRed: 0.30, green: 0.80, blue: 0.35, alpha: 1.0),
+             NSColor(calibratedRed: 0.20, green: 0.65, blue: 0.25, alpha: 1.0)),
+        ]
 
-            // Draw window background clipped
-            let windowRect = NSRect(x: windowX, y: windowY, width: windowWidth, height: windowHeight)
-            context.saveGState()
-            let clipPath = NSBezierPath(roundedRect: windowRect, xRadius: windowCornerRadius, yRadius: windowCornerRadius)
-            clipPath.addClip()
-
-            NSColor(white: 0.97, alpha: 1.0).setFill()
-            NSBezierPath(rect: windowRect).fill()
-
-            // Title bar
-            let titleBarRect = NSRect(x: windowX, y: windowY + windowHeight - titleBarHeight, width: windowWidth, height: titleBarHeight)
-            NSColor(white: 0.94, alpha: 1.0).setFill()
-            NSBezierPath(rect: titleBarRect).fill()
-
-            // Separator
-            NSColor(white: 0.82, alpha: 1.0).setFill()
-            NSBezierPath(rect: NSRect(x: windowX, y: titleBarRect.minY - 0.5, width: windowWidth, height: 0.5)).fill()
-
-            // Traffic lights
-            let buttonY = titleBarRect.midY
-            let buttonRadius: CGFloat = 6
-            let buttonStartX = windowX + 14
-            let buttonSpacing: CGFloat = 20
-
-            let trafficLights: [(NSColor, NSColor)] = [
-                (NSColor(calibratedRed: 1.0, green: 0.38, blue: 0.35, alpha: 1.0),
-                 NSColor(calibratedRed: 0.85, green: 0.25, blue: 0.22, alpha: 1.0)),
-                (NSColor(calibratedRed: 1.0, green: 0.75, blue: 0.25, alpha: 1.0),
-                 NSColor(calibratedRed: 0.85, green: 0.60, blue: 0.15, alpha: 1.0)),
-                (NSColor(calibratedRed: 0.30, green: 0.80, blue: 0.35, alpha: 1.0),
-                 NSColor(calibratedRed: 0.20, green: 0.65, blue: 0.25, alpha: 1.0)),
-            ]
-
-            for (i, (fill, ring)) in trafficLights.enumerated() {
-                let cx = buttonStartX + CGFloat(i) * buttonSpacing
-                let circleRect = NSRect(x: cx - buttonRadius, y: buttonY - buttonRadius, width: buttonRadius * 2, height: buttonRadius * 2)
-                fill.setFill()
-                NSBezierPath(ovalIn: circleRect).fill()
-                ring.setStroke()
-                let border = NSBezierPath(ovalIn: circleRect.insetBy(dx: 0.5, dy: 0.5))
-                border.lineWidth = 0.5
-                border.stroke()
-            }
-
-            // Screenshot image
-            let imageRect = contentRect(forImageSize: imgSize, config: config)
-            image.draw(in: imageRect, from: .zero, operation: .sourceOver, fraction: 1.0)
-
-            context.restoreGState()
-
-            success = true
-            return true
+        for (i, (fill, ring)) in trafficLights.enumerated() {
+            let cx = buttonStartX + CGFloat(i) * buttonSpacing
+            let circleRect = NSRect(x: cx - buttonRadius, y: buttonY - buttonRadius, width: buttonRadius * 2, height: buttonRadius * 2)
+            fill.setFill()
+            NSBezierPath(ovalIn: circleRect).fill()
+            ring.setStroke()
+            let border = NSBezierPath(ovalIn: circleRect.insetBy(dx: 0.5, dy: 0.5))
+            border.lineWidth = 0.5
+            border.stroke()
         }
-        if !success {
-            // Force the drawing handler to run so we can check `success`
-            _ = result.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        }
-        return success ? result : image
+
+        canvas.drawCapture()
+        context.restoreGState()
     }
 
     // MARK: - Snapped window mode (native window chrome, no synthetic title bar)
 
-    /// Renders a snapped window: the image already contains the native window chrome
-    /// (title bar, traffic lights, rounded corners). We just place it on the gradient
-    /// background with a drop shadow — no synthetic elements needed.
-    private static func renderSnappedWindow(image: NSImage, config: BeautifyConfig) -> NSImage {
-        let imgSize = image.size
-        let padding = config.padding
-        let shadowRadius = config.shadowRadius
-        // macOS window corner radius is 10pt
-        let nativeCornerRadius: CGFloat = 10
-
-        let totalWidth = imgSize.width + padding * 2
-        let totalHeight = imgSize.height + padding * 2
-
-        // Pre-render mesh gradient outside the drawing handler to avoid @MainActor isolation issues
-        let prerenderedMesh = config.backgroundEnabled
-            ? prerenderBackground(config: config, width: Int(totalWidth), height: Int(totalHeight))
-            : nil
-
-        var success = false
-        let result = NSImage(size: NSSize(width: totalWidth, height: totalHeight), flipped: false) { _ in
-            guard let context = NSGraphicsContext.current?.cgContext else { return true }
-
-            // Gradient background. With it off, the window's own alpha shapes the shadow.
-            let bgRect = NSRect(x: 0, y: 0, width: totalWidth, height: totalHeight)
-            context.saveGState()
-            paintCanvasBackground(in: bgRect, config: config, context: context, prerenderedMesh: prerenderedMesh)
-            context.restoreGState()
-
-            let imageRect = contentRect(forImageSize: imgSize, config: config)
-
-            // Draw the window image with shadow on top of the gradient.
-            // The image has transparent corners, so the gradient shows through naturally.
-            if shadowRadius > 0 {
-                context.saveGState()
-                context.setShadow(
-                    offset: CGSize(width: 0, height: -contactShadowOffset(for: shadowRadius)),
-                    blur: contactShadowBlur(for: shadowRadius),
-                    color: NSColor.black.withAlphaComponent(contactShadowAlpha(for: shadowRadius)).cgColor)
-                image.draw(in: imageRect, from: .zero, operation: .sourceOver, fraction: 1.0)
-                context.restoreGState()
-
-                context.saveGState()
-                context.setShadow(
-                    offset: CGSize(width: 0, height: -shadowOffset(for: shadowRadius)),
-                    blur: shadowRadius,
-                    color: NSColor.black.withAlphaComponent(shadowAlpha(for: shadowRadius)).cgColor)
-                image.draw(in: imageRect, from: .zero, operation: .sourceOver, fraction: 1.0)
-                context.restoreGState()
-            }
-            image.draw(in: imageRect, from: .zero, operation: .sourceOver, fraction: 1.0)
-
-            success = true
-            return true
+    /// The image already contains the native window chrome (title bar, traffic
+    /// lights, rounded corners), and maybe its system shadow. Only an image
+    /// without that gets a drop shadow, cast by the window's own alpha.
+    private static func drawSnappedWindow(on canvas: BeautifyCanvas, config: BeautifyConfig) {
+        let radius = config.shadowRadius
+        if radius > 0, config.systemShadowInsets == nil {
+            canvas.context.saveGState()
+            canvas.setShadow(offset: contactShadowOffset(for: radius), blur: contactShadowBlur(for: radius),
+                             alpha: contactShadowAlpha(for: radius))
+            canvas.drawCapture()
+            canvas.setShadow(offset: shadowOffset(for: radius), blur: radius, alpha: shadowAlpha(for: radius))
+            canvas.drawCapture()
+            canvas.context.restoreGState()
         }
-        if !success {
-            _ = result.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        }
-        return success ? result : image
-    }
-
-    /// A window snap with its system shadow already in the pixels: background
-    /// behind it, no synthetic shadow on top of the real one.
-    private static func renderShadowedWindow(
-        image: NSImage, insets: WindowShadowInsets, config: BeautifyConfig
-    ) -> NSImage {
-        let imageRect = NSRect(origin: .zero, size: image.size)
-        let canvas = shadowedWindowCanvas(imageRect: imageRect, insets: insets, padding: config.padding)
-        let size = canvas.size
-        let prerenderedMesh = config.backgroundEnabled
-            ? prerenderBackground(config: config, width: Int(size.width), height: Int(size.height))
-            : nil
-
-        var success = false
-        let result = NSImage(size: size, flipped: false) { _ in
-            guard let context = NSGraphicsContext.current?.cgContext else { return true }
-            context.saveGState()
-            paintCanvasBackground(
-                in: NSRect(origin: .zero, size: size), config: config,
-                context: context, prerenderedMesh: prerenderedMesh)
-            context.restoreGState()
-            image.draw(
-                in: imageRect.offsetBy(dx: -canvas.minX, dy: -canvas.minY),
-                from: .zero, operation: .sourceOver, fraction: 1.0)
-            success = true
-            return true
-        }
-        if !success {
-            _ = result.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        }
-        return success ? result : image
+        canvas.drawCapture()
     }
 
     // MARK: - Rounded mode (just rounded corners, no title bar)
 
-    private static func renderRounded(image: NSImage, config: BeautifyConfig) -> NSImage {
-        let imgSize = image.size
-        let padding = config.padding
-        let cornerRadius = config.cornerRadius
-        let shadowRadius = config.shadowRadius
-
-        let totalWidth = imgSize.width + padding * 2
-        let totalHeight = imgSize.height + padding * 2
-
-        // Pre-render mesh gradient outside the drawing handler to avoid @MainActor isolation issues
-        let prerenderedMesh = config.backgroundEnabled
-            ? prerenderBackground(config: config, width: Int(totalWidth), height: Int(totalHeight))
-            : nil
-
-        var success = false
-        let result = NSImage(size: NSSize(width: totalWidth, height: totalHeight), flipped: false) { _ in
-            guard let context = NSGraphicsContext.current?.cgContext else {
-                return true
-            }
-
-            // Gradient background — fill entire canvas, no outer rounding.
-            // With the background off, the padding stays clear and the shadow remains.
-            let bgRect = NSRect(x: 0, y: 0, width: totalWidth, height: totalHeight)
+    /// Casts the drop shadow from the image's OWN rounded edge — no separate
+    /// opaque caster fill. This avoids the thin rim that the fill-a-rounded-rect
+    /// approach leaves around the screenshot (a white/black hairline at the
+    /// rounded edge with shadow > 0).
+    ///
+    /// Technique: each shadow pass sets the CG shadow, opens a transparency
+    /// layer, draws the rounded image into it, and closes the layer — so the
+    /// shadow emanates from the composited rounded alpha exactly. A final pass
+    /// draws the image with no shadow (crisp).
+    private static func drawRounded(on canvas: BeautifyCanvas, config: BeautifyConfig) {
+        let context = canvas.context
+        let outline = NSBezierPath(
+            roundedRect: canvas.content, xRadius: config.cornerRadius, yRadius: config.cornerRadius)
+        func drawRoundedCapture() {
             context.saveGState()
-            paintCanvasBackground(in: bgRect, config: config, context: context, prerenderedMesh: prerenderedMesh)
+            outline.addClip()
+            canvas.drawCapture()
             context.restoreGState()
-
-            let imageRect = contentRect(forImageSize: imgSize, config: config)
-            let clipPath = NSBezierPath(roundedRect: imageRect, xRadius: cornerRadius, yRadius: cornerRadius)
-            drawRoundedImageWithShadow(image, clipPath: clipPath, in: imageRect,
-                                       shadowRadius: shadowRadius, context: context)
-
-            success = true
-            return true
         }
-        if !success {
-            _ = result.cgImage(forProposedRect: nil, context: nil, hints: nil)
+
+        let radius = config.shadowRadius
+        if radius > 0 {
+            // Ambient, then contact (tighter) shadow
+            for (offset, blur, alpha) in [
+                (shadowOffset(for: radius), radius, shadowAlpha(for: radius)),
+                (contactShadowOffset(for: radius), contactShadowBlur(for: radius), contactShadowAlpha(for: radius)),
+            ] {
+                context.saveGState()
+                canvas.setShadow(offset: offset, blur: blur, alpha: alpha)
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+                drawRoundedCapture()
+                context.endTransparencyLayer()
+                context.restoreGState()
+            }
         }
-        return success ? result : image
+
+        // Crisp image on top, no shadow.
+        drawRoundedCapture()
+    }
+}
+
+/// The bitmap a beautified capture is drawn into: the capture's pixels one to
+/// one and in its color space, everything around it at the same scale. An image
+/// drawn on demand is rasterized at the main screen's scale instead, which
+/// halved a Retina capture beside a 1x monitor.
+private struct BeautifyCanvas {
+    let context: CGContext
+    /// The canvas and the capture's place in it, in points.
+    let bounds: NSRect
+    let content: NSRect
+    /// Pixels per point.
+    let scale: CGSize
+    private let source: CGImage
+
+    init?(for image: NSImage, size: NSSize, content: NSRect) {
+        guard image.size.width > 0, image.size.height > 0, let source = image.backingCGImage else { return nil }
+        let scale = CGSize(width: CGFloat(source.width) / image.size.width,
+                           height: CGFloat(source.height) / image.size.height)
+        let width = (size.width * scale.width).rounded()
+        let height = (size.height * scale.height).rounded()
+        guard let context = CGContext(
+            data: nil, width: Int(width), height: Int(height), bitsPerComponent: 8, bytesPerRow: 0,
+            space: source.rgbaContextColorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.scaleBy(x: scale.width, y: scale.height)
+        self.context = context
+        self.source = source
+        self.scale = scale
+        bounds = NSRect(x: 0, y: 0, width: width / scale.width, height: height / scale.height)
+        // From whole pixel to whole pixel, or the capture would be resampled.
+        self.content = NSRect(x: (content.minX * scale.width).rounded() / scale.width,
+                              y: (content.minY * scale.height).rounded() / scale.height,
+                              width: image.size.width, height: image.size.height)
+    }
+
+    func drawCapture() {
+        context.saveGState()
+        context.interpolationQuality = .none
+        context.draw(source, in: content)
+        context.restoreGState()
+    }
+
+    /// Draws what follows with a shadow under it. A bitmap's shadows are
+    /// measured in pixels, whatever its coordinate system.
+    func setShadow(offset: CGFloat, blur: CGFloat, alpha: CGFloat) {
+        context.setShadow(offset: CGSize(width: 0, height: -offset * scale.height), blur: blur * scale.height,
+                          color: NSColor.black.withAlphaComponent(alpha).cgColor)
+    }
+
+    /// Runs AppKit drawing on the canvas and returns the result.
+    func image(drawing draw: () -> Void) -> NSImage? {
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        draw()
+        NSGraphicsContext.restoreGraphicsState()
+        return context.makeImage().map { NSImage(cgImage: $0, size: bounds.size) }
     }
 }

@@ -327,15 +327,16 @@ nonisolated extension VideoSceneRenderer {
     }
 
     /// Where the whole camera picture lies so that `rect` shows the framed
-    /// part of it (Core Image coordinates). Never leaves a gap in `rect`.
+    /// part of it (Core Image coordinates). Never leaves a gap in `rect`, and
+    /// zooming in leaves the focus where it is.
     static func pictureRect(of size: CGSize, in rect: CGRect, style: VideoCameraStyle, framing: CGFloat = 1) -> CGRect {
         let zoom = 1 + (CGFloat(style.zoom) - 1) * framing
         let fill = max(rect.width / size.width, rect.height / size.height) * zoom
         let tw = size.width * fill, th = size.height * fill
-        // The focus is a point of the unmirrored picture, from its top left.
+        // The focus counts on the unmirrored picture, from its top left.
         let fx = style.mirror ? 1 - style.focus.x : style.focus.x, fy = 1 - style.focus.y
-        let x = fx == 0.5 ? rect.midX - tw / 2 : min(rect.minX, max(rect.maxX - tw, rect.midX - tw * fx))
-        let y = fy == 0.5 ? rect.midY - th / 2 : min(rect.minY, max(rect.maxY - th, rect.midY - th * fy))
+        let x = fx == 0.5 ? rect.midX - tw / 2 : rect.minX - (tw - rect.width) * fx
+        let y = fy == 0.5 ? rect.midY - th / 2 : rect.minY - (th - rect.height) * fy
         return CGRect(x: x, y: y, width: tw, height: th)
     }
 

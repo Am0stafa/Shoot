@@ -281,8 +281,9 @@ nonisolated struct VideoCameraStyle: Codable, Equatable, Sendable {
     /// canvas's left or top edge, 1 the right or bottom one, so it stays
     /// inside at any size and aspect ratio. `nil` uses `position`.
     var spot: CGPoint?
-    /// How close the picture is shown inside the bubble, and which point of
-    /// it (unmirrored, from the top left) sits in the middle.
+    /// How close the picture is shown inside the bubble, and which part of
+    /// it: 0 shows the picture's own left or top edge, 1 the right or bottom
+    /// one, before it is mirrored. Zooming in leaves that point in place.
     var zoom: Double = 1
     var focus = CGPoint(x: 0.5, y: 0.5)
     var background: Background = .original

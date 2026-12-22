@@ -83,11 +83,11 @@ nonisolated enum VideoExportCheck {
     /// A movie with its index first opens and plays even when its end is
     /// missing, so the last sample of every track must lie inside the file.
     private static func lostSamples(of tracks: [AVAssetTrack], in url: URL) -> Problem? {
-        guard let length = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return .unreadable }
+        guard let length = FileManager.default.currentSize(ofFileAt: url) else { return .unreadable }
         for track in tracks {
             guard let range = track.makeSampleCursorAtLastSampleInDecodeOrder()?.currentSampleStorageRange,
                   range.length > 0 else { continue }
-            if range.offset + range.length > Int64(length) { return .truncated }
+            if range.offset + range.length > length { return .truncated }
         }
         return nil
     }

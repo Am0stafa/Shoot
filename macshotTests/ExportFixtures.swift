@@ -6,11 +6,19 @@ import XCTest
 enum ExportFixture {
     /// An H.264 take: frame `index` is whatever `draw` paints, one second
     /// holds `fps` of them. Every tone gets a mono AAC track of its own.
-    static func movie(in directory: URL, size: CGSize = CGSize(width: 320, height: 180), fps: Int = 30, frames: Int = 30,
-                      tones: [Double] = [], draw: ((Int, CGContext) -> Void)? = nil) async throws -> URL {
+    /// - Parameters:
+    ///   - rate: Frames per 1.001 s instead, for a take from a TV camera (30
+    ///     is 29.97 fps).
+    ///   - soundLength: Seconds of sound; nil for as long as the picture.
+    static func movie(in directory: URL, size: CGSize = CGSize(width: 320, height: 180), fps: Int = 30, rate: Int? = nil,
+                      frames: Int = 30, tones: [Double] = [], soundLength: Double? = nil,
+                      draw: ((Int, CGContext) -> Void)? = nil) async throws -> URL {
         let url = directory.appendingPathComponent(UUID().uuidString + ".mp4")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-        writer.metadata = VideoFrameCadence.metadata(for: CMTime(value: 1, timescale: CMTimeScale(fps)))
+        let frameDuration = rate.map { CMTime(value: 1001, timescale: CMTimeScale($0 * 1000)) }
+            ?? CMTime(value: 1, timescale: CMTimeScale(fps))
+        let end = CMTimeMultiply(frameDuration, multiplier: Int32(frames))
+        writer.metadata = VideoFrameCadence.metadata(for: frameDuration)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: VideoEncodingSettings.outputSettings(
             width: Int(size.width), height: Int(size.height), fps: fps, codec: .h264, quality: .high))
         input.mediaTimeScale = 60_000
@@ -33,21 +41,33 @@ enum ExportFixture {
                 try await Task.sleep(nanoseconds: 1_000_000)
             }
         }
-        let samples = 48_000 / fps
-        for index in 0..<frames {
-            try await ready(input)
-            let pixels = try picture(size) { draw?(index, $0) ?? numbered(index, in: $0) }
-            XCTAssertTrue(adaptor.append(pixels, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: CMTimeScale(fps))))
-            for (sound, tone) in zip(sounds, tones) {
-                try await ready(sound)
-                XCTAssertTrue(sound.append(try RecordingMediaFixture.audio(samples: samples,
-                    pts: CMTime(value: CMTimeValue(index * samples), timescale: 48_000), frequency: tone,
-                    phaseSample: index * samples, amplitude: 0.3)))
+        let samples = Int(((soundLength ?? end.seconds) * 48_000).rounded())
+        func writePicture() async throws {
+            for index in 0..<frames {
+                try await ready(input)
+                let pixels = try picture(size) { draw?(index, $0) ?? numbered(index, in: $0) }
+                XCTAssertTrue(adaptor.append(pixels, withPresentationTime: CMTimeMultiply(frameDuration, multiplier: Int32(index))))
             }
+            input.markAsFinished()
         }
-        input.markAsFinished()
-        sounds.forEach { $0.markAsFinished() }
-        writer.endSession(atSourceTime: CMTime(value: CMTimeValue(frames), timescale: CMTimeScale(fps)))
+        func write(_ tone: Double, to sound: AVAssetWriterInput) async throws {
+            for start in stride(from: 0, to: samples, by: 1600) {
+                try await ready(sound)
+                XCTAssertTrue(sound.append(try RecordingMediaFixture.audio(samples: min(1600, samples - start),
+                    pts: CMTime(value: CMTimeValue(start), timescale: 48_000), frequency: tone,
+                    phaseSample: start, amplitude: 0.3)))
+            }
+            sound.markAsFinished()
+        }
+        // Each by itself: the writer holds back the one that is ahead, and
+        // waiting for it in line with the others would wait forever.
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { try await writePicture() }
+            for (sound, tone) in zip(sounds, tones) { group.addTask { try await write(tone, to: sound) } }
+            try await group.waitForAll()
+        }
+        // A sound that goes on after the last frame makes the movie longer.
+        writer.endSession(atSourceTime: sounds.isEmpty ? end : CMTimeMaximum(end, CMTime(value: CMTimeValue(samples), timescale: 48_000)))
         await writer.finishWriting()
         XCTAssertEqual(writer.status, .completed, String(describing: writer.error))
         return url
@@ -80,6 +100,17 @@ enum ExportFixture {
         NSGraphicsContext.restoreGraphicsState()
     }
 
+    /// Noise that changes with every frame: the most bits a picture can take.
+    static func noise(_ index: Int, in context: CGContext) {
+        guard let base = context.data else { return }
+        var state = UInt64(truncatingIfNeeded: index &+ 1) &* 0x9E37_79B9_7F4A_7C15
+        let pixels = base.assumingMemoryBound(to: UInt32.self)
+        for word in 0..<(context.bytesPerRow / 4 * context.height) {
+            state ^= state << 13; state ^= state >> 7; state ^= state << 17
+            pixels[word] = UInt32(truncatingIfNeeded: state) | 0xFF00_0000
+        }
+    }
+
     static func picture(_ size: CGSize, draw: (CGContext) -> Void) throws -> CVPixelBuffer {
         var result: CVPixelBuffer?
         CVPixelBufferCreate(nil, Int(size.width), Int(size.height), kCVPixelFormatType_32BGRA,
@@ -100,8 +131,10 @@ enum ExportFixture {
         let snapshot = try VideoSourceSnapshot.prepare(url: movie, deleteOnClose: false,
             workspaceRoot: directory.appendingPathComponent("working"), cleanupQueue: DispatchQueue(label: "macshot.tests.export"))
         let prepared = try await PreparedVideoSource.load(snapshot)
+        // A folder of its own: an editor saves its edits by itself, and the
+        // next one for the same movie would start with them.
         return VideoEditorDocument(prepared: prepared, asset: try XCTUnwrap(prepared.asset),
-                                   externalProjectsRoot: directory.appendingPathComponent("projects"))
+                                   externalProjectsRoot: directory.appendingPathComponent("projects-" + UUID().uuidString))
     }
 
     nonisolated static func plan(_ quality: VideoQuality, size: CGSize = CGSize(width: 64, height: 64), fps: Double = 30,

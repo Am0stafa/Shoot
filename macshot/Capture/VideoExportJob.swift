@@ -22,16 +22,14 @@ final class VideoExportJob {
     private let request: VideoTranscoder.Request
     private let limit: Limit?
     private let sourceLease: TemporaryMediaLease?
-    private let write: Writer
+    /// Tests replace it with one that spoils the file it wrote.
+    var write: Writer = { try await VideoTranscoder.export($0, progress: $1) }
     private var started = false
 
-    /// - Parameter write: Tests put a writer here that loses part of the file.
-    init(request: VideoTranscoder.Request, limit: Limit? = nil, sourceLease: TemporaryMediaLease? = nil,
-         write: @escaping Writer = { try await VideoTranscoder.export($0, progress: $1) }) {
+    init(request: VideoTranscoder.Request, limit: Limit? = nil, sourceLease: TemporaryMediaLease? = nil) {
         self.request = request
         self.limit = limit
         self.sourceLease = sourceLease
-        self.write = write
     }
 
     /// Frames the file gets; nil for a sound alone.
@@ -76,11 +74,12 @@ final class VideoExportJob {
         }
         let plan = request.checkPlan
         let url = request.outputURL
-        let (problem, bytes) = try await MediaExportIO.perform { () -> (VideoExportCheck.Problem?, Int64) in
-            (VideoExportCheck.problem(inMovie: url, plan: plan), Int64(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0))
+        let (problem, bytes) = try await MediaExportIO.perform {
+            (VideoExportCheck.problem(inMovie: url, plan: plan), FileManager.default.currentSize(ofFileAt: url))
         }
         try Task.checkCancellation()
         if let problem { throw VideoExportFailure(problem) }
+        guard let bytes else { throw VideoExportFailure(VideoExportCheck.Problem.unreadable) }
         return bytes
     }
 

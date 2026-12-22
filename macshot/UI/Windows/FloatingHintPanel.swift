@@ -1,7 +1,8 @@
 import Cocoa
 
 /// A line of text on top of something that floats on the screen: what a
-/// button of a preview card does, or how to free a pin that was just locked.
+/// button of a preview card does, how large a pin is while it is resized, or
+/// how to free one that was just locked.
 ///
 /// macOS's own tooltips can't do this. macshot can't take one off the screen,
 /// so one that is up when a capture starts is in the picture. This is a child
@@ -13,7 +14,7 @@ final class FloatingHintPanel: NSPanel {
     static var mayAppear: () -> Bool = { true }
 
     private let pill = HintPillView()
-    private var hiding: DispatchWorkItem?
+    private(set) var hiding: DispatchWorkItem?
 
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -41,16 +42,20 @@ final class FloatingHintPanel: NSPanel {
 
     /// Shows `text` over `owner` until `hide()`, or for `seconds`.
     func show(_ text: String, in frame: NSRect, over owner: NSWindow, for seconds: TimeInterval? = nil) {
-        hide()
-        guard Self.mayAppear(), owner.isVisible else { return }
+        guard Self.mayAppear(), owner.isVisible else { return hide() }
+        hiding?.cancel()
+        hiding = nil
         pill.text = text
         setFrame(frame, display: true)
         invalidateShadow()
-        sharingType = owner.sharingType
-        collectionBehavior = owner.collectionBehavior
-        owner.addChildWindow(self, ordered: .above)
-        // Another card of the stack can be in front of this one's.
-        level = NSWindow.Level(owner.level.rawValue + 1)
+        if parent !== owner || !isVisible {
+            hide()
+            sharingType = owner.sharingType
+            collectionBehavior = owner.collectionBehavior
+            owner.addChildWindow(self, ordered: .above)
+            // Another card of the stack can be in front of this one's.
+            level = NSWindow.Level(owner.level.rawValue + 1)
+        }
         guard let seconds else { return }
         let task = DispatchWorkItem { [weak self] in self?.hide() }
         hiding = task
@@ -67,7 +72,8 @@ final class FloatingHintPanel: NSPanel {
 }
 
 private final class HintPillView: NSView {
-    static let font = NSFont.systemFont(ofSize: 11, weight: .medium)
+    // Only its digits are monospaced: a size doesn't dance while it changes.
+    static var font: NSFont { UIFonts.monospacedDigit(ofSize: 11, weight: .medium) }
 
     var text = "" {
         didSet { needsDisplay = true }
@@ -117,14 +123,16 @@ nonisolated enum FloatingHintPlacement {
         return inside(visible, free ?? sides[0])
     }
 
-    /// A hint about a whole window: in the middle of the part of it that is
-    /// on the screen.
-    static func centered(size: NSSize, over window: NSRect, visible: NSRect) -> NSRect {
-        let part = window.intersection(visible)
-        let middle = part.isEmpty ? window : part
-        return inside(visible, NSRect(x: (middle.midX - size.width / 2).rounded(),
-                                      y: (middle.midY - size.height / 2).rounded(),
-                                      width: size.width, height: size.height))
+    /// A hint about a pin: in the middle of the `part` of it that can be seen,
+    /// or below that if it would hide most of it.
+    static func frame(size: NSSize, over part: NSRect, visible: NSRect) -> NSRect {
+        let x = (part.midX - size.width / 2).rounded()
+        if part.width >= size.width + 4 * gap, part.height >= size.height * 3 {
+            return inside(visible, NSRect(origin: NSPoint(x: x, y: (part.midY - size.height / 2).rounded()), size: size))
+        }
+        let below = NSRect(origin: NSPoint(x: x, y: (part.minY - gap - size.height).rounded()), size: size)
+        let above = NSRect(origin: NSPoint(x: x, y: (part.maxY + gap).rounded()), size: size)
+        return inside(visible, below.minY >= visible.minY ? below : above)
     }
 
     private static func inside(_ visible: NSRect, _ frame: NSRect) -> NSRect {

@@ -72,6 +72,8 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
     /// is the canvas size and `baseTransform` yields the upright source at
     /// its natural size.
     let scene: VideoSceneSnapshot?
+    /// Fade of the whole edit, over everything the scene draws.
+    let fade: VideoEditFade?
 
     /// Pre-rasterized text overlay paired with timing/positioning.
     /// `image` extent is in pixels; the compositor scales it to the segment's
@@ -200,7 +202,8 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
          censorSegments: [VideoCensorSnapshot],
          textSnapshots: [TextSnapshot] = [],
          annotationLayers: [AnnotationLayerSnapshot] = [],
-         scene: VideoSceneSnapshot? = nil) {
+         scene: VideoSceneSnapshot? = nil,
+         fade: VideoEditFade? = nil) {
         self.timeRange = timeRange
         self.videoTrackID = videoTrackID
         self.naturalSize = naturalSize
@@ -212,6 +215,7 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         self.textSnapshots = textSnapshots
         self.annotationLayers = annotationLayers
         self.scene = scene
+        self.fade = fade
         super.init()
     }
 }
@@ -461,9 +465,11 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
             image = image.transformed(by: CGAffineTransform(scaleX: outW / canvas.width, y: outH / canvas.height))
         }
         let bounds = CGRect(x: 0, y: 0, width: outW, height: outH)
+        image = image.cropped(to: bounds)
+        if let fade = instruction.fade { image = fade.apply(to: image, at: compTime) }
         let colorSpace = CVImageBufferGetColorSpace(sourceBuffer)?.takeUnretainedValue()
             ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        ciContext.render(image.cropped(to: bounds), to: outBuf, bounds: bounds, colorSpace: colorSpace)
+        ciContext.render(image, to: outBuf, bounds: bounds, colorSpace: colorSpace)
         request.finish(withComposedVideoFrame: outBuf)
     }
 

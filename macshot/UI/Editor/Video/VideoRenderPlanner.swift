@@ -132,7 +132,8 @@ final class VideoRenderPlanner {
         let annotations = annotationLayers(project: project, layout: layout, hidden: options.hiddenAnnotationID, camera: scene.camera)
         return try VideoCompositionRendering.sceneComposition(asset: processed.composition, track: processed.videoTrack,
             frameDuration: frameDuration ?? document.frameDuration, timeMap: processed.timeMap, scene: scene,
-            censorSegments: censors, textSnapshots: texts, annotationLayers: annotations)
+            censorSegments: censors, textSnapshots: texts, annotationLayers: annotations,
+            fade: editFade(project: project, options: options, timeMap: processed.timeMap, frameDuration: frameDuration))
     }
 
     /// Composition over the untouched source asset (no timeline edits). Still
@@ -154,7 +155,18 @@ final class VideoRenderPlanner {
         let annotations = annotationLayers(project: project, layout: layout, hidden: options.hiddenAnnotationID, camera: scene.camera)
         return try VideoCompositionRendering.sceneComposition(asset: document.asset, track: track,
             frameDuration: document.frameDuration, timeMap: timeMap, scene: scene,
-            censorSegments: censors, textSnapshots: texts, annotationLayers: annotations)
+            censorSegments: censors, textSnapshots: texts, annotationLayers: annotations,
+            fade: editFade(project: project, options: options, timeMap: timeMap))
+    }
+
+    /// The fade of the whole edit. Left out while something is placed or
+    /// cropped, where it would hide what is being worked on.
+    private func editFade(project: VideoProject, options: Options,
+                          timeMap: [EffectsCompositionInstruction.TimeMapEntry], frameDuration: CMTime? = nil) -> VideoEditFade? {
+        guard !options.suspendCamera, !options.showUncropped else { return nil }
+        return VideoEditFade(start: VideoTimelineMapping(entries: timeMap).compositionTime(at: project.trimStart),
+                             duration: Self.outputDuration(project: project), fadeIn: project.fadeIn, fadeOut: project.fadeOut,
+                             frameDuration: (frameDuration ?? document.frameDuration).seconds)
     }
 
     func snapshot(project: VideoProject, layout: VideoSceneLayout, options: Options,

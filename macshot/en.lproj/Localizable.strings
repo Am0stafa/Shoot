@@ -1546,3 +1546,36 @@
 "Some of the joined recordings already show the pointer in their picture. These settings change the others." = "Some of the joined recordings already show the pointer in their picture. These settings change the others.";
 /* Studio, Keystrokes settings of a recording that was joined from several. */
 "Some of the joined recordings already show keystrokes in their picture. These settings change the others." = "Some of the joined recordings already show keystrokes in their picture. These settings change the others.";
+
+/* r2-diagnostics */
+/* Name of a Settings tab, and of what it lists. */
+"Permissions" = "Permissions";
+"macshot only needs Screen Recording. macOS asks for the others when you first use something that needs them." = "macshot only needs Screen Recording. macOS asks for the others when you first use something that needs them.";
+"Is macshot already turned on in System Settings, but not here? Select it there, remove it with the minus button (−), then allow it here again." = "Is macshot already turned on in System Settings, but not here? Select it there, remove it with the minus button (−), then allow it here again.";
+/* Name of the permission in System Settings › Privacy & Security, as macOS translates it. */
+"Screen Recording" = "Screen Recording";
+"Needed for every screenshot and every recording." = "Needed for every screenshot and every recording.";
+/* Name of the permission in System Settings › Privacy & Security, as macOS translates it. */
+"Accessibility" = "Accessibility";
+"Scrolls other apps for scroll capture, and finds the buttons and other parts of a window to snap to." = "Scrolls other apps for scroll capture, and finds the buttons and other parts of a window to snap to.";
+/* Name of the permission in System Settings › Privacy & Security, as macOS translates it. */
+"Input Monitoring" = "Input Monitoring";
+"Shows mouse clicks and pressed keys in recordings." = "Shows mouse clicks and pressed keys in recordings.";
+/* Name of the permission in System Settings › Privacy & Security, as macOS translates it. */
+"Microphone" = "Microphone";
+"Adds your voice to recordings." = "Adds your voice to recordings.";
+"Adds your webcam to recordings." = "Adds your webcam to recordings.";
+/* Name of the permission in System Settings › Privacy & Security, as macOS translates it. */
+"Speech Recognition" = "Speech Recognition";
+"Turns what is said in a recording into captions, on this Mac." = "Turns what is said in a recording into captions, on this Mac.";
+/* State of a permission: macshot has it. */
+"Allowed" = "Allowed";
+/* State of a permission: macshot doesn't have it. */
+"Not allowed" = "Not allowed";
+/* State of a permission: macOS will ask when it is first needed. */
+"Not asked yet" = "Not asked yet";
+/* State of a permission that the user can't change, for example on a managed Mac. */
+"Blocked on this Mac" = "Blocked on this Mac";
+/* Button beside a permission: macOS asks, or shows where to turn it on. */
+"Allow…" = "Allow…";
+"Open System Settings" = "Open System Settings";

@@ -24,6 +24,9 @@ nonisolated struct VideoSceneLayout: Equatable, Sendable {
     /// Padding set side by side, for pictures other than the recording in its
     /// usual place; nil when it is the same all around.
     var sides: VideoFramePadding?
+    /// Set while the recording fills the canvas: `crop` is then the window that
+    /// shows, and this says how far it can go.
+    var fill: VideoFillWindow?
 
     /// Canvas pixels per source pixel.
     var contentScale: CGFloat {
@@ -65,7 +68,8 @@ nonisolated struct VideoSceneLayout: Equatable, Sendable {
                          canvasSize: CGSize(width: canvasSize.width * factor, height: canvasSize.height * factor),
                          videoRect: CGRect(x: videoRect.minX * factor, y: videoRect.minY * factor,
                                            width: videoRect.width * factor, height: videoRect.height * factor),
-                         cornerRadius: cornerRadius * factor, drawsBackground: drawsBackground, fillsEdges: fillsEdges, sides: sides)
+                         cornerRadius: cornerRadius * factor, drawsBackground: drawsBackground, fillsEdges: fillsEdges, sides: sides,
+                         fill: fill)
     }
 }
 
@@ -78,15 +82,14 @@ nonisolated enum VideoSceneGeometry {
     ///   - scale: Export scale (1 = keep the recording at native resolution).
     static func layout(contentSize: CGSize, crop rawCrop: CGRect, frame: VideoFrameStyle,
                        scale: CGFloat = 1, maxDimension: CGFloat = maxDimension) -> VideoSceneLayout? {
+        if let window = VideoFillWindow(contentSize: contentSize, crop: rawCrop, frame: frame) {
+            return window.layout(scale: scale, maxDimension: maxDimension)
+        }
         guard scale.isFinite, scale > 0,
               let framed = framedCanvas(contentSize: contentSize, crop: rawCrop, frame: frame) else { return nil }
         let crop = framed.crop, canvas = framed.canvas
         var video = framed.video, radius = framed.radius
-        let fit = min(1, maxDimension / max(canvas.width, canvas.height))
-        let s = scale * fit
-        let evenW = max(2, (Int((canvas.width * s).rounded()) / 2) * 2)
-        let evenH = max(2, (Int((canvas.height * s).rounded()) / 2) * 2)
-        let output = CGSize(width: evenW, height: evenH)
+        let output = outputSize(of: canvas, scale: scale, maxDimension: maxDimension)
         if let sides = framed.sides {
             video = sides.videoRect(in: output)
             radius *= min(output.width / canvas.width, output.height / canvas.height)
@@ -105,13 +108,21 @@ nonisolated enum VideoSceneGeometry {
                                 fillsEdges: framed.sides?.touchesEdge ?? false, sides: frame.activePaddingSides)
     }
 
+    /// What a canvas is rendered at: even sides, at most `maxDimension` long.
+    static func outputSize(of canvas: CGSize, scale: CGFloat, maxDimension: CGFloat = maxDimension) -> CGSize {
+        let s = scale * min(1, maxDimension / max(canvas.width, canvas.height))
+        return CGSize(width: max(2, (Int((canvas.width * s).rounded()) / 2) * 2),
+                      height: max(2, (Int((canvas.height * s).rounded()) / 2) * 2))
+    }
+
     /// The canvas a scale of 1 renders, before rounding to even pixels: the
     /// recording plus its frame, at most `maxDimension` on its long edge.
     /// Export resolutions resolve their scale against this exact size, so a
     /// 1920 choice comes out exactly 1920 pixels long.
     static func nativeCanvasSize(contentSize: CGSize, crop: CGRect, frame: VideoFrameStyle,
                                  maxDimension: CGFloat = maxDimension) -> CGSize? {
-        guard let canvas = framedCanvas(contentSize: contentSize, crop: crop, frame: frame)?.canvas else { return nil }
+        guard let canvas = VideoFillWindow(contentSize: contentSize, crop: crop, frame: frame)?.canvas
+            ?? framedCanvas(contentSize: contentSize, crop: crop, frame: frame)?.canvas else { return nil }
         let fit = min(1, maxDimension / max(canvas.width, canvas.height))
         return CGSize(width: canvas.width * fit, height: canvas.height * fit)
     }
@@ -195,16 +206,33 @@ nonisolated struct CameraPath: Sendable {
     }
 
     let spans: [Span]
+    /// Set while the recording fills the canvas. Then the camera is always over
+    /// the part of it that shows, zoomed in or not.
+    var fill: VideoFillCamera?
 
     static let empty = CameraPath(spans: [])
 
-    func state(at t: Double) -> CameraState {
+    /// - Parameter frame: The moment of the frame that this is a part of, when
+    ///   that is a later one: motion blur doesn't reach back over a cut.
+    func state(at t: Double, of frame: Double? = nil) -> CameraState {
+        guard let fill else { return zoom(at: t) }
+        return fill.state(zoom: zoom(at: t), at: t, of: frame ?? t)
+    }
+
+    /// Where it is without zooms: nowhere, or over the window of a filled canvas.
+    func unzoomed(at t: Double, of frame: Double? = nil) -> CameraState {
+        fill?.state(zoom: .identity, at: t, of: frame ?? t) ?? .identity
+    }
+
+    /// The zoom alone.
+    private func zoom(at t: Double) -> CameraState {
         guard t.isFinite, let span = spans.last(where: { $0.start <= t }), t <= span.end else { return .identity }
         let f = (t - span.start) / span.interval
         let i = min(span.zooms.count - 1, max(0, Int(f)))
         let j = min(span.zooms.count - 1, i + 1)
         let w = Float(max(0, min(1, f - Double(i))))
         let z = span.zooms[i] + (span.zooms[j] - span.zooms[i]) * w
+        guard !span.fxs.isEmpty else { return CameraState(zoom: CGFloat(max(1, z)), focus: CameraState.identity.focus) }
         let x = span.fxs[i] + (span.fxs[j] - span.fxs[i]) * w
         let y = span.fys[i] + (span.fys[j] - span.fys[i]) * w
         return CameraState(zoom: CGFloat(max(1, z)), focus: CGPoint(x: CGFloat(x), y: CGFloat(y)))
@@ -225,7 +253,7 @@ nonisolated struct CameraPath: Sendable {
 }
 
 nonisolated enum CameraPathBuilder {
-    struct Zoom: Sendable {
+    struct Zoom: Equatable, Sendable {
         var start: Double
         var end: Double
         var level: CGFloat
@@ -244,11 +272,27 @@ nonisolated enum CameraPathBuilder {
     static func build(zooms input: [Zoom], layout: VideoSceneLayout, cursor: CursorTrack?,
                       connect: Bool, connectGap: Double = VideoZoomStyle.connectGap,
                       deadZone: Double = 0.45) -> CameraPath {
+        let chains = chains(of: input, connect: connect, connectGap: connectGap)
+        return CameraPath(spans: chains.map { span(for: $0, layout: layout, cursor: cursor, deadZone: deadZone) })
+    }
+
+    /// How close zooms get, for a camera that goes where the window of a filled
+    /// canvas goes.
+    static func levels(of input: [Zoom], connect: Bool) -> CameraPath {
+        CameraPath(spans: chains(of: input, connect: connect).map { chain in
+            let start = chain[0].start, end = chain[chain.count - 1].end
+            let count = max(2, Int(((end - start) * sampleRate).rounded(.up)) + 1)
+            let zooms = (0..<count).map { Float(max(1, level(at: min(end, start + Double($0) / sampleRate), chain: chain).0)) }
+            return CameraPath.Span(start: start, interval: 1 / sampleRate, zooms: zooms, fxs: [], fys: [])
+        })
+    }
+
+    /// Zooms in order. Those separated by a short gap make a chain, which pans
+    /// between them instead of zooming out.
+    static func chains(of input: [Zoom], connect: Bool, connectGap: Double = VideoZoomStyle.connectGap) -> [[Zoom]] {
         let zooms = input
             .filter { $0.start.isFinite && $0.end.isFinite && $0.end > $0.start && $0.level.isFinite }
             .sorted { $0.start < $1.start }
-        guard !zooms.isEmpty else { return .empty }
-        // Chains of zooms separated by short gaps pan instead of zooming out.
         var chains: [[Zoom]] = []
         for zoom in zooms {
             if connect, var chain = chains.last, let last = chain.last, zoom.start - last.end <= connectGap {
@@ -264,7 +308,7 @@ nonisolated enum CameraPathBuilder {
                 chains.append([zoom])
             }
         }
-        return CameraPath(spans: chains.map { span(for: $0, layout: layout, cursor: cursor, deadZone: deadZone) })
+        return chains
     }
 
     private static func span(for chain: [Zoom], layout: VideoSceneLayout, cursor: CursorTrack?,

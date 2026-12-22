@@ -91,12 +91,20 @@ final class VideoAudioVoiceoverTests: XCTestCase {
         XCTAssertTrue(condition(), what)
     }
 
-    /// The preview's clock, read from any thread.
+    /// The preview's clock, for the microphone's queue. With headphones over
+    /// Bluetooth one look at it takes longer than a sample lasts, so there is
+    /// one every few milliseconds.
     private func previewClock() throws -> @Sendable (Double) -> Double? {
         let timebase = try XCTUnwrap(playback.player.currentItem?.timebase)
+        final class Reading: @unchecked Sendable { var host = -Double.infinity; var time: Double? }
+        let last = Reading()
         return { host in
-            guard CMTimebaseGetRate(timebase) > 0 else { return nil }
-            return CMSyncConvertTime(CMTime(seconds: host, preferredTimescale: 1_000_000_000), from: CMClockGetHostTimeClock(), to: timebase).seconds
+            if !(0..<0.005).contains(host - last.host) {
+                last.host = host
+                last.time = CMTimebaseGetRate(timebase) > 0
+                    ? CMSyncConvertTime(CMTime(seconds: host, preferredTimescale: 1_000_000_000), from: CMClockGetHostTimeClock(), to: timebase).seconds : nil
+            }
+            return last.time.map { $0 + host - last.host }
         }
     }
 

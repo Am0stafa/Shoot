@@ -35,6 +35,8 @@ enum TakeJoiner {
         case unreadable(URL)
         /// Bytes that would have to be free.
         case noSpace(Int64)
+        /// The pointer data has no room to describe them all.
+        case tooManyTakes
         /// What was written isn't what the takes add up to.
         case incomplete
     }
@@ -80,7 +82,12 @@ enum TakeJoiner {
                               filename: String, in scratch: URL, root: URL, cancellation: MediaExportCancellation,
                               progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let clips = sources.map(\.clip), cameras = sources.map(\.camera)
-        let store = try await MediaExportIO.perform { try RecordingSessionStore(filename: filename, root: scratch) }
+        let store = try await MediaExportIO.perform {
+            let store = try RecordingSessionStore(filename: filename, root: scratch)
+            // First, since it is done at once and can find too many takes.
+            try writeData(of: sources, on: clock, canvas: TakeJoinMovie.canvas(of: clips), to: store.directoryURL)
+            return store
+        }
         let hasWebcam = cameras.contains { $0 != nil }
         let share = hasWebcam ? 0.85 : 1
         try await TakeJoinMovie.write(clips, on: clock, encoding: encoding, to: store.mediaURL) { progress($0 * share) }
@@ -91,7 +98,6 @@ enum TakeJoiner {
             }
         }
         return try await MediaExportIO.perform {
-            try writeData(of: sources, on: clock, canvas: TakeJoinMovie.canvas(of: clips), to: store.directoryURL)
             guard let joined = try? TakeJoinClip(movie: store.mediaURL),
                   abs((joined.duration - clock.duration).seconds) < CursorRecording.cutTolerance else { throw JoinError.incomplete }
             try store.update(status: RecordingSessionStore.Status.complete, error: nil)

@@ -472,7 +472,7 @@ final class JoinTakesTests: XCTestCase {
         let message = TakeJoinJob.message(for: TakeJoiner.JoinError.unreadable(takes[1].folder), joining: takes)
         XCTAssertTrue(message.contains("\"Broken\""), message)
         XCTAssertTrue(TakeJoinJob.message(for: TakeJoiner.JoinError.noSpace(3_000_000_000), joining: takes).contains("3 GB"))
-        for error in [TakeJoiner.JoinError.incomplete, CocoaError(.fileWriteUnknown)] as [Error] {
+        for error in [TakeJoiner.JoinError.incomplete, TakeJoiner.JoinError.tooManyTakes, CocoaError(.fileWriteUnknown)] as [Error] {
             XCTAssertTrue(TakeJoinJob.message(for: error, joining: takes).hasSuffix("Nothing was changed."))
         }
     }

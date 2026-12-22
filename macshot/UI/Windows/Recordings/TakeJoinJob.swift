@@ -36,6 +36,8 @@ enum TakeJoinJob {
             return String(format: L("The recordings were not joined: \"%@\" can't be read. Nothing was changed."), name)
         case .noSpace(let bytes):
             return String(format: L("The recordings were not joined: that needs %@ of free space on the disk. Nothing was changed."), RecordingTexts.bytes(bytes))
+        case .tooManyTakes:
+            return L("The recordings were not joined: there are too many of them. Nothing was changed.")
         case .incomplete:
             return L("The recordings were not joined: the result was not complete. Nothing was changed.")
         case nil:

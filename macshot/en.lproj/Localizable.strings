@@ -1317,6 +1317,7 @@
 "The recordings were not joined: \"%@\" can't be read. Nothing was changed." = "The recordings were not joined: \"%@\" can't be read. Nothing was changed.";
 /* %@ is an amount like "3.2 GB". */
 "The recordings were not joined: that needs %@ of free space on the disk. Nothing was changed." = "The recordings were not joined: that needs %@ of free space on the disk. Nothing was changed.";
+"The recordings were not joined: there are too many of them. Nothing was changed." = "The recordings were not joined: there are too many of them. Nothing was changed.";
 "The recordings were not joined: the result was not complete. Nothing was changed." = "The recordings were not joined: the result was not complete. Nothing was changed.";
 /* %@ is a whole sentence from macOS. */
 "The recordings were not joined: %@ Nothing was changed." = "The recordings were not joined: %@ Nothing was changed.";

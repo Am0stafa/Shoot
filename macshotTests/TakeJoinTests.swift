@@ -368,6 +368,23 @@ final class TakeJoinTests: XCTestCase {
         try assertNothingWasLeft(takes, before)
     }
 
+    /// The file with the pointer data has room for some hundred takes. That is
+    /// said at once, not after minutes of writing.
+    func testTooManyTakesAreRefusedBeforeAnythingIsWritten() async throws {
+        // A joined take of 450 brings all of its parts along.
+        var take = TakeFixture(frames: 30)
+        var header = take.header()
+        header.parts = (0..<450).map { .init(start: Double($0) / 500, cursorHiddenInVideo: true, overlaysInTelemetry: true) }
+        take.pointer = (header, [.start(time: 0), .move(time: 0, x: 0.5, y: 0.5)])
+        let takes = [try await take.write(into: library), try await take.write(into: library)]
+        let before = try takes.map(TakeFixture.contents(of:))
+        do {
+            _ = try await TakeJoiner.join(takes, filename: "Doomed", root: library) { _ in XCTFail("it went on to the movie") }
+            XCTFail("more than the file has room for")
+        } catch { XCTAssertEqual(error as? TakeJoiner.JoinError, .tooManyTakes) }
+        try assertNothingWasLeft(takes, before)
+    }
+
     func testAFullDiskIsNoticedBeforeAnythingIsWritten() async throws {
         let takes = [try await TakeFixture(frames: 10).write(into: library), try await TakeFixture(frames: 10).write(into: library)]
         let before = try takes.map(TakeFixture.contents(of:))

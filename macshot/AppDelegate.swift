@@ -256,12 +256,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var webcamOverlay: WebcamOverlay?
     private var selectionBorderOverlay: SelectionBorderOverlay?
     private var menuBarIconWasHidden: Bool = false  // restore after recording if user had it hidden
-    private var scrollCaptureController: ScrollCaptureController?
-    /// Set when the session is stopped with ⌘C: copy the result whatever the mode.
-    private var scrollCaptureCopyRequested = false
-    /// The overlay controller whose selection is being scroll-captured.
-    private var scrollCaptureOverlayController: OverlayWindowController?
-    private var scrollCapturePreviewPanel: ScrollCapturePreviewPanel?
+    /// At most one scroll capture runs at a time.
+    private lazy var scrollCaptureSession: ScrollCaptureCoordinator = {
+        let coordinator = ScrollCaptureCoordinator()
+        coordinator.onEnd = { [weak self] in self?.scrollCaptureEnded(with: $0, overlay: $1) }
+        return coordinator
+    }()
     private var statusBarMenu: NSMenu?
     private var captureSessionID: UInt = 0
     private var captureTimingTrace: CaptureTimingTrace?
@@ -555,10 +555,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     @objc private func screenParametersDidChange() {
         // An overlay that is up shows its display as it was, and macOS moves it
         // to another display when its own goes. With nothing selected yet the
-        // capture ends, as with a change of Space. Otherwise only what has no
-        // part in the selection goes, before it covers the user's work.
+        // capture ends, as with a change of Space, and so does a scroll capture:
+        // its page has moved too. Otherwise only what has no part in the
+        // selection goes, before it covers the user's work.
         let misplaced = overlayControllers.filter { !overlayPool.isInPlace($0) }
-        if !misplaced.isEmpty, !overlayControllers.contains(where: \.hasSelection) {
+        if !misplaced.isEmpty, scrollCaptureSession.isRunning || !overlayControllers.contains(where: \.hasSelection) {
             dismissOverlays()
         } else {
             for overlay in misplaced where !overlay.hasSelection && overlay.remoteSelectionRect.isEmpty {
@@ -749,6 +750,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // pending countdown would still run out and start a capture or a take
         // after the user quit.
         countdowns.cancelForQuit()
+        // Its keys and its event tap go back at once, not when the drain is done.
+        scrollCaptureSession.cancel()
         return terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MP4WriterSession.parkedWritersHoldUpQuit
                                                   || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites,
             drain: { [weak self] in
@@ -2297,7 +2300,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// the other app finished activating; a moment later it holds. With the
     /// pointer on a display that has no overlay (`OverlayDisplayScope`) the
     /// app isn't hidden: the user is working in it, and it keeps the keyboard.
-    /// Scroll capture works in the app beneath and keeps its own Esc monitor,
+    /// Scroll capture works in the app beneath and takes its own keys,
     /// and a recording has no overlay left, so both are left alone. A text
     /// annotation being typed keeps the keys (`reclaimKeyboard`).
     ///
@@ -2321,7 +2324,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     private var overlaysHoldTheKeyboard: Bool {
-        isCapturing && !overlayControllers.isEmpty && recordingEngine == nil && scrollCaptureController == nil
+        isCapturing && !overlayControllers.isEmpty && recordingEngine == nil && !scrollCaptureSession.isRunning
     }
 
     /// The overlay that should have the keyboard: of those showing their
@@ -4231,98 +4234,26 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     }
 
     func overlayDidRequestScrollCapture(_ controller: OverlayWindowController, rect: NSRect, screen: NSScreen) {
-        if !AXIsProcessTrusted() {
-            dismissOverlays()
-            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary
-            AXIsProcessTrustedWithOptions(opts)
-            let alert = NSAlert()
-            alert.messageText = L("Accessibility Access Required")
-            alert.informativeText = L("macshot needs Accessibility permission for scroll capture. Please grant access in System Settings, then try again.")
-            alert.alertStyle = .warning
-            alert.addButton(withTitle: L("Open Settings"))
-            alert.addButton(withTitle: L("Cancel"))
-            let response = alert.runModal()
-            if response == .alertFirstButtonReturn {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                    NSWorkspace.shared.open(url)
-                }
-            }
-            return
-        }
-
+        guard scrollCaptureSession.begin(on: controller, rect: rect, screen: screen) else { return }
         ColorCopyToastController.dismiss()
-        scrollCaptureOverlayController = controller
-
-        scrollCaptureCopyRequested = false
-        let scc = ScrollCaptureController(captureRect: rect, screen: screen)
-        scc.excludedWindowIDs = overlayControllers.map { $0.windowNumber }
-        scrollCaptureController = scc
-
-        // Read max height for the overlay HUD progress bar
-        let maxH = UserDefaults.standard.object(forKey: "scrollMaxHeight") as? Int ?? 30000
-
-        // Tell the triggering overlay to enter scroll capture mode
-        controller.setScrollCaptureState(isActive: true, maxHeight: maxH)
-
-        // Create live preview panel if there's space beside the capture region
-        let overlayLevel = 257  // matches overlay window level
-        if let previewPanel = ScrollCapturePreviewPanel(captureRect: rect, screen: screen, overlayLevel: overlayLevel) {
-            previewPanel.orderFront(nil)
-            scrollCapturePreviewPanel = previewPanel
-        }
-
-        scc.onStripAdded = { [weak self, weak controller] count in
-            guard let self = self, let scc = self.scrollCaptureController else { return }
-            controller?.updateScrollCaptureProgress(
-                stripCount: count, pixelSize: scc.stitchedPixelSize,
-                autoScrolling: scc.autoScrollActive)
-        }
-        scc.onPreviewUpdated = { [weak self] image in
-            self?.scrollCapturePreviewPanel?.updatePreview(image: image)
-        }
-        scc.onAutoScrollStarted = { [weak self, weak controller] in
-            guard let self = self, let scc = self.scrollCaptureController else { return }
-            controller?.updateScrollCaptureProgress(
-                stripCount: scc.stripCount, pixelSize: scc.stitchedPixelSize,
-                autoScrolling: true)
-        }
-        scc.onSessionDone = { [weak self] finalImage in
-            self?.handleScrollCaptureCompleted(finalImage: finalImage)
-        }
-
-        Task { await scc.startSession() }
+        // The other displays are the user's again while this one is scrolled,
+        // and a display whose screenshot still lands gets no overlay any more.
+        captureSessionID &+= 1
+        for other in overlayControllers where other !== controller { other.dismiss() }
+        overlayControllers = [controller]
     }
 
-    func overlayDidRequestStopScrollCapture(_ controller: OverlayWindowController) {
-        scrollCaptureController?.stopSession()
-        // onSessionDone fires asynchronously via handleScrollCaptureCompleted
-    }
+    func overlayDidRequestStopScrollCapture(_ controller: OverlayWindowController) { scrollCaptureSession.stop() }
 
-    func overlayDidRequestCopyScrollCapture(_ controller: OverlayWindowController) {
-        guard scrollCaptureController != nil else { return }
-        scrollCaptureCopyRequested = true
-        scrollCaptureController?.stopSession()
-    }
+    func overlayDidRequestCopyScrollCapture(_ controller: OverlayWindowController) { scrollCaptureSession.stop(copying: true) }
 
-    func overlayDidRequestCancelScrollCapture(_ controller: OverlayWindowController) {
-        // Esc cancels scroll capture: tear down WITHOUT delivering an image
-        // (cancelSession never fires onSessionDone), so nothing is saved, copied,
-        // or added to history. Mirrors the Accessibility-denied teardown block.
-        let captureController = scrollCaptureController
-        scrollCaptureController = nil
-        // Detach callbacks first so even an already-in-flight initial capture
-        // cannot report completion after cancellation.
-        captureController?.onStripAdded = nil
-        captureController?.onPreviewUpdated = nil
-        captureController?.onAutoScrollStarted = nil
-        captureController?.onSessionDone = nil
-        captureController?.cancelSession()
-        scrollCapturePreviewPanel?.close()
-        scrollCapturePreviewPanel = nil
-        scrollCaptureOverlayController?.setScrollCaptureState(isActive: false)
-        scrollCaptureOverlayController = nil
-        dismissOverlays()
-    }
+    func overlayDidRequestCancelScrollCapture(_ controller: OverlayWindowController) { scrollCaptureSession.cancel() }
+
+    func overlayDidRequestToggleAutoScroll(_ controller: OverlayWindowController) { scrollCaptureSession.toggleAutoScroll() }
+
+    func overlayDidRequestUndoScrollPart(_ controller: OverlayWindowController) { scrollCaptureSession.undoLastPart() }
+
+    func overlayDidInterruptScrollCapture(_ controller: OverlayWindowController) { scrollCaptureSession.interrupt() }
 
     func overlayDidRequestAccessibilityPermission(_ controller: OverlayWindowController) {
         dismissOverlays()
@@ -4357,46 +4288,6 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                 NSWorkspace.shared.open(url)
             }
         }
-    }
-
-    func overlayDidRequestToggleAutoScroll(_ controller: OverlayWindowController) {
-        guard let scc = scrollCaptureController else { return }
-
-        // If turning on, check Accessibility permission first
-        if !scc.autoScrollActive {
-            if !AXIsProcessTrusted() {
-                // Cancel session without delivering a result, then dismiss overlays
-                scc.cancelSession()
-                scrollCaptureController = nil
-                scrollCapturePreviewPanel?.close()
-                scrollCapturePreviewPanel = nil
-                scrollCaptureOverlayController?.setScrollCaptureState(isActive: false)
-                scrollCaptureOverlayController = nil
-                dismissOverlays()
-
-                let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary
-                AXIsProcessTrustedWithOptions(opts)
-                let alert = NSAlert()
-                alert.messageText = L("Accessibility Access Required")
-                alert.informativeText = L("macshot needs Accessibility permission to auto-scroll other apps. Please grant access in System Settings, then try again.")
-                alert.alertStyle = .warning
-                alert.addButton(withTitle: L("Open Settings"))
-                alert.addButton(withTitle: L("Cancel"))
-                let response = alert.runModal()
-                if response == .alertFirstButtonReturn {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
-                return
-            }
-        }
-
-        scc.toggleAutoScroll()
-        let autoScrolling = scc.isActive && scc.autoScrollActive
-        controller.updateScrollCaptureProgress(
-            stripCount: scc.stripCount, pixelSize: scc.stitchedPixelSize,
-            autoScrolling: autoScrolling)
     }
 
     func overlayDidBeginSelection(_ controller: OverlayWindowController) {
@@ -4483,22 +4374,21 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
     }
 
-    private func handleScrollCaptureCompleted(finalImage: NSImage?) {
-        if finalImage != nil { scrollCaptureOverlayController?.rememberSelection() }
-        scrollCapturePreviewPanel?.close()
-        scrollCapturePreviewPanel = nil
-        scrollCaptureOverlayController?.setScrollCaptureState(isActive: false)
-        scrollCaptureOverlayController = nil
-        scrollCaptureController = nil
-        let copyRequested = scrollCaptureCopyRequested
-        scrollCaptureCopyRequested = false
+    /// - Parameter overlay: nil when it went away first, with a change of Space
+    ///   or because another capture started. That one is left alone.
+    private func scrollCaptureEnded(with result: ScrollCaptureCoordinator.Result?, overlay: OverlayWindowController?) {
+        if let overlay {
+            if result != nil { overlay.rememberSelection() }
+            dismissOverlays()
+        }
+        guard let result else { return }
+        deliverWhenNotCapturing { [weak self] in self?.deliverScrollCapture(result) }
+    }
 
-        dismissOverlays()
-
-        guard let image = finalImage else { return }
-
+    private func deliverScrollCapture(_ result: ScrollCaptureCoordinator.Result) {
+        let image = result.image
         let entryID = ScreenshotHistory.shared.add(image: image)
-        let delivery = QuickCaptureMode.current.scrollCaptureDelivery(copyRequested: copyRequested)
+        let delivery = QuickCaptureMode.current.scrollCaptureDelivery(copyRequested: result.copyRequested)
         if delivery.copyImage {
             ImageEncoder.copyToClipboard(image)
         }
@@ -4507,6 +4397,12 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
         playCopySound()
         showFloatingThumbnail(image: image, historyEntryID: entryID)
+        if case .limit(let limit) = result.ending {
+            showNoticeToast {
+                limit.isSetting ? L("The scroll capture ended at the max height set in Settings.")
+                    : L("The scroll capture ended because the image can't get any longer.")
+            }
+        }
 
         if UserDefaults.standard.bool(forKey: "quickCaptureOpenEditor") {
             DetachedEditorWindowController.open(image: image, historyEntryID: entryID, disableBeautify: true)

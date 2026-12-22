@@ -25,6 +25,9 @@ protocol OverlayViewDelegate: AnyObject {
     func overlayViewDidRequestScrollCapture(rect: NSRect)
     func overlayViewDidRequestStopScrollCapture()
     func overlayViewDidRequestCancelScrollCapture()
+    func overlayViewDidRequestCopyScrollCapture()
+    func overlayViewDidRequestUndoScrollPart()
+    func overlayViewDidInterruptScrollCapture()
     func overlayViewDidRequestToggleAutoScroll()
     func overlayViewDidRequestAccessibilityPermission()
     func overlayViewDidRequestInputMonitoringPermission()
@@ -44,6 +47,10 @@ extension OverlayViewDelegate {
     /// ⌘C during scroll capture: stop and put the stitched image on the
     /// clipboard whatever the capture mode. Plain Stop by default.
     func overlayViewDidRequestCopyScrollCapture() { overlayViewDidRequestStopScrollCapture() }
+    /// Takes back what the last scroll added to the image.
+    func overlayViewDidRequestUndoScrollPart() {}
+    /// The overlay is going away under a running scroll capture.
+    func overlayViewDidInterruptScrollCapture() {}
 }
 
 /// An entry in the undo/redo history.
@@ -881,182 +888,11 @@ class OverlayView: NSView {
     var sessionRecordingDelay: Int?
     var sessionHideRecordingHUD: Bool?
 
-    // Scroll capture state
+    // Scroll capture state (`OverlayView+ScrollCapture.swift`)
     var isScrollCapturing: Bool = false
-    var scrollCaptureStripCount: Int = 0
-    var scrollCapturePixelSize: CGSize = .zero
-    var scrollCaptureMaxHeight: Int = 0
-    var scrollCaptureAutoScrolling: Bool = false
-    private var scrollCaptureHUDPanel: ScrollCaptureHUDPanel?
-    private var scrollCaptureMouseTap: CFMachPort?
-    private var scrollCaptureMouseTapSource: CFRunLoopSource?
-    private var scrollCaptureKeyMonitor: Any?
-    private var scrollCaptureLocalKeyMonitor: Any?
-    /// Activate the app visible under the selection rect so the user doesn't need a warmup click.
-    private func activateAppUnderSelection() {
-        guard selectionRect.width > 0, let win = window else { return }
-        // Convert selection center to global screen coords
-        let centerLocal = NSPoint(x: selectionRect.midX, y: selectionRect.midY)
-        let centerScreen = win.convertToScreen(NSRect(origin: centerLocal, size: .zero)).origin
-
-        guard
-            let windowList = CGWindowListCopyWindowInfo(
-                [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
-            ) as? [[String: Any]]
-        else { return }
-
-        let overlayWindowNumber = win.windowNumber
-        let screenH = NSScreen.screens.first?.frame.height ?? 0
-
-        for info in windowList {
-            guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
-                let boundsDict = info[kCGWindowBounds as String] as? [String: CGFloat],
-                let winNum = info[kCGWindowNumber as String] as? Int,
-                let pid = info[kCGWindowOwnerPID as String] as? pid_t,
-                winNum != overlayWindowNumber
-            else { continue }
-
-            let cgX = boundsDict["X"] ?? 0
-            let cgY = boundsDict["Y"] ?? 0
-            let cgW = boundsDict["Width"] ?? 0
-            let cgH = boundsDict["Height"] ?? 0
-            let appKitRect = NSRect(x: cgX, y: screenH - cgY - cgH, width: cgW, height: cgH)
-
-            if appKitRect.contains(centerScreen) {
-                NSRunningApplication(processIdentifier: pid)?.activate(options: [])
-                return
-            }
-        }
-    }
-
-    func startScrollCaptureMode() {
-        cancelRedactions()
-        isScrollCapturing = true
-        updateResolutionBox()  // hide the box during scroll capture
-        scrollCaptureStripCount = 0
-        scrollCapturePixelSize = .zero
-        scrollCaptureAutoScrolling = false
-
-        activateAppUnderSelection()
-        window?.ignoresMouseEvents = true
-
-        // Suppress mouse-moved events via CGEvent tap so hover effects in the
-        // target app don't break stitch detection. Requires Accessibility permission
-        // (checked before entering scroll capture mode).
-        if AXIsProcessTrusted() {
-            let tap = CGEvent.tapCreate(
-                tap: .cgSessionEventTap,
-                place: .headInsertEventTap,
-                options: .defaultTap,
-                eventsOfInterest: CGEventMask(1 << CGEventType.mouseMoved.rawValue),
-                callback: { _, _, _, _ in nil },
-                userInfo: nil)
-            if let tap = tap {
-                let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
-                CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-                CGEvent.tapEnable(tap: tap, enable: true)
-                scrollCaptureMouseTap = tap
-                scrollCaptureMouseTapSource = source
-            }
-        }
-
-        // Key monitors. Global: another app has focus (the page being
-        // scrolled), so only Escape, which never means anything else there.
-        // Local: macshot has focus; Return and ⌘C finish the capture and are
-        // consumed, so ⌘C can't fall through to the overlay's own Copy, which
-        // would copy only the first selected frame and leave the HUD up (#437).
-        let handleScrollKey: (NSEvent, Bool) -> Bool = { [weak self] event, local in
-            guard let self = self, self.isScrollCapturing,
-                  let action = Self.scrollCaptureKeyAction(for: event),
-                  local || action == .cancel else { return false }
-            switch action {
-            case .cancel: self.overlayDelegate?.overlayViewDidRequestCancelScrollCapture()
-            case .stop: self.overlayDelegate?.overlayViewDidRequestStopScrollCapture()
-            case .toggleAutoScroll:
-                if !event.isARepeat { self.overlayDelegate?.overlayViewDidRequestToggleAutoScroll() }
-            case .stopAndCopy: self.overlayDelegate?.overlayViewDidRequestCopyScrollCapture()
-            }
-            return true
-        }
-        scrollCaptureKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
-            _ = handleScrollKey(event, false)
-        }
-        scrollCaptureLocalKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            handleScrollKey(event, true) ? nil : event
-        }
-
-        // Show real NSPanel-based HUD (receives clicks independently of overlay window)
-        let panel = ScrollCaptureHUDPanel()
-        panel.hudView.onStop = { [weak self] in
-            self?.overlayDelegate?.overlayViewDidRequestStopScrollCapture()
-        }
-        panel.hudView.onToggleAutoScroll = { [weak self] in
-            self?.overlayDelegate?.overlayViewDidRequestToggleAutoScroll()
-        }
-        panel.hudView.update(
-            stripCount: 0, pixelSize: .zero,
-            backingScale: window?.backingScaleFactor ?? 2,
-            maxScrollHeight: scrollCaptureMaxHeight,
-            autoScrolling: scrollCaptureAutoScrolling)
-        if let win = window {
-            panel.position(relativeTo: selectionRect, in: win)
-        }
-        panel.orderFront(nil)
-        scrollCaptureHUDPanel = panel
-
-        needsDisplay = true
-    }
-
-    enum ScrollCaptureKeyAction: Equatable { case cancel, stop, stopAndCopy, toggleAutoScroll }
-
-    /// What a key does while a scroll capture runs: Escape cancels, Return or
-    /// Enter stops like the Stop button, ⌘C stops and copies the stitched
-    /// image. Space toggles Auto Scroll while macshot has focus.
-    static func scrollCaptureKeyAction(for event: NSEvent) -> ScrollCaptureKeyAction? {
-        switch event.keyCode {
-        case 53: return .cancel
-        case 49: return KeyboardShortcutMatcher.modifiers(in: event).isEmpty ? .toggleAutoScroll : nil
-        case 36, 76: return KeyboardShortcutMatcher.modifiers(in: event).isEmpty ? .stop : nil
-        default:
-            return KeyboardShortcutMatcher.matches(event, character: "c", modifiers: .command) ? .stopAndCopy : nil
-        }
-    }
-
-    func stopScrollCaptureMode() {
-        isScrollCapturing = false
-        scrollCaptureStripCount = 0
-        scrollCapturePixelSize = .zero
-        scrollCaptureAutoScrolling = false
-
-        if let m = scrollCaptureKeyMonitor { NSEvent.removeMonitor(m); scrollCaptureKeyMonitor = nil }
-        if let m = scrollCaptureLocalKeyMonitor { NSEvent.removeMonitor(m); scrollCaptureLocalKeyMonitor = nil }
-        if let tap = scrollCaptureMouseTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            if let source = scrollCaptureMouseTapSource {
-                CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-            }
-            scrollCaptureMouseTap = nil
-            scrollCaptureMouseTapSource = nil
-        }
-        scrollCaptureHUDPanel?.close()
-        scrollCaptureHUDPanel = nil
-        window?.ignoresMouseEvents = false
-
-        needsDisplay = true
-    }
-
-    /// Update the scroll capture HUD with new strip count and pixel size.
-    func updateScrollCaptureHUD() {
-        scrollCaptureHUDPanel?.hudView.update(
-            stripCount: scrollCaptureStripCount,
-            pixelSize: scrollCapturePixelSize,
-            backingScale: window?.backingScaleFactor ?? 2,
-            maxScrollHeight: scrollCaptureMaxHeight,
-            autoScrolling: scrollCaptureAutoScrolling)
-        if let win = window {
-            scrollCaptureHUDPanel?.position(relativeTo: selectionRect, in: win)
-        }
-    }
+    var scrollCaptureControls: ScrollCaptureControls?
+    /// Tests bring their own, so that they never take keys from the Mac.
+    var scrollCaptureSources = ScrollCaptureControls.Sources.live
 
     // Capture-target snapping. Preserve the old Boolean preference as a
     // migration fallback for existing users.
@@ -11152,6 +10988,7 @@ class OverlayView: NSView {
     }
 
     func reset() {
+        endScrollCaptureWithTheSession()
         cancelRedactions()
         presetSession = PresetSession()
         frozenScreenUnderSnappedWindow = nil  // the image goes away, don't put it back

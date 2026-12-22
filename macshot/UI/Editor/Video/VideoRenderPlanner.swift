@@ -63,11 +63,10 @@ final class VideoRenderPlanner {
 
     /// Source seconds with a camera picture, and whether the very ends of the
     /// take hold one the camera did not record (`CameraEnds`).
-    private lazy var cameraTime: (covered: ClosedRange<Double>, isHeld: Bool)? = {
+    private lazy var cameraTime: (range: ClosedRange<Double>, isHeld: Bool)? = {
         guard let camera = cameraAsset?.tracks(withMediaType: .video).first,
               let recording = document.asset.tracks(withMediaType: .video).first else { return nil }
-        let covered = VideoCompositionBuilder.CameraEnds.covered(camera: camera, recording: recording)
-        return (covered, covered.lowerBound < camera.timeRange.start.seconds || covered.upperBound > camera.timeRange.end.seconds)
+        return VideoCompositionBuilder.CameraEnds.covered(camera: camera, recording: recording)
     }()
 
     /// Part of the preview's structure: only layouts need those held pictures.
@@ -190,7 +189,7 @@ final class VideoRenderPlanner {
         let overlays = overlayLayers(project: project, timeMap: timeMap, overlayPlacements: overlayPlacements)
         // Crop and spatial editing show the recording in its usual place.
         let cameraLayouts = webcam == nil || options.suspendCamera || options.showUncropped ? nil
-            : cameraArt.layouts(path: CameraLayoutPath(project: project, camera: cameraTime?.covered), layout: layout,
+            : cameraArt.layouts(path: CameraLayoutPath(project: project, camera: cameraTime?.range), layout: layout,
                                 look: project.look, directory: document.projectDirectory)
         return VideoSceneBuilder.snapshot(project: project, layout: layout, recording: document.recording, track: track,
                                           assets: assets, art: art, directory: document.projectDirectory,

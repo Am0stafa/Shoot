@@ -258,30 +258,45 @@ enum VideoCompositionBuilder {
     struct CameraEnds {
         /// Longer gaps are a camera that really wasn't running.
         static let longest: Double = 0.25
+        /// The part of the camera's track that has pictures.
+        let pictures: CMTimeRange
         let first: CMTimeRange?
         let last: CMTimeRange?
 
         init(camera: AVAssetTrack, recording: AVAssetTrack) {
-            let covered = CameraEnds.covered(camera: camera, recording: recording)
+            let pictures = CameraEnds.pictures(of: camera)
+            let covered = CameraEnds.covered(camera: camera, recording: recording).range
             let frame = CMTime(value: 1, timescale: 30)
-            first = covered.lowerBound < camera.timeRange.start.seconds
-                ? try? frameRange(at: camera.timeRange.start, in: camera, fallbackDuration: frame) : nil
-            last = covered.upperBound > camera.timeRange.end.seconds
-                ? try? frameRange(at: camera.timeRange.end, in: camera, fallbackDuration: frame) : nil
+            self.pictures = pictures
+            first = covered.lowerBound < pictures.start.seconds
+                ? try? frameRange(at: pictures.start, in: camera, fallbackDuration: frame) : nil
+            last = covered.upperBound > pictures.end.seconds
+                ? try? frameRange(at: pictures.end, in: camera, fallbackDuration: frame) : nil
         }
 
-        /// Source seconds with a camera picture, held frames included.
-        static func covered(camera: AVAssetTrack, recording: AVAssetTrack) -> ClosedRange<Double> {
-            let start = camera.timeRange.start.seconds, end = camera.timeRange.end.seconds
+        /// The recorder's track starts with the screen's: that the camera came
+        /// later is an empty edit in front of its first picture.
+        static func pictures(of camera: AVAssetTrack) -> CMTimeRange {
+            let filled = camera.segments.filter { !$0.isEmpty }.map(\.timeMapping.target)
+            guard let first = filled.first else { return camera.timeRange }
+            return filled.dropFirst().reduce(first) { CMTimeRangeGetUnion($0, otherRange: $1) }
+        }
+
+        /// Source seconds with a camera picture, and whether some of them are
+        /// held frames.
+        static func covered(camera: AVAssetTrack, recording: AVAssetTrack) -> (range: ClosedRange<Double>, isHeld: Bool) {
+            let pictures = pictures(of: camera)
+            let start = pictures.start.seconds, end = pictures.end.seconds
             let from = recording.timeRange.start.seconds, to = recording.timeRange.end.seconds
-            guard start.isFinite, end.isFinite, end > start else { return 0...0 }
-            return (start > from && start - from <= longest ? from : start)...(end < to && to - end <= longest ? to : end)
+            guard start.isFinite, end.isFinite, end > start else { return (0...0, false) }
+            let holdsFirst = start > from && start - from <= longest, holdsLast = end < to && to - end <= longest
+            return ((holdsFirst ? from : start)...(holdsLast ? to : end), holdsFirst || holdsLast)
         }
 
         /// `missing` is on the source's clock.
-        func frame(for missing: CMTimeRange, camera: AVAssetTrack) -> CMTimeRange? {
-            if CMTimeCompare(missing.start, camera.timeRange.start) < 0 { return first }
-            return CMTimeCompare(missing.start, camera.timeRange.end) >= 0 ? last : nil
+        func frame(for missing: CMTimeRange) -> CMTimeRange? {
+            if CMTimeCompare(missing.start, pictures.start) < 0 { return first }
+            return CMTimeCompare(missing.start, pictures.end) >= 0 ? last : nil
         }
     }
 
@@ -292,7 +307,7 @@ enum VideoCompositionBuilder {
                                      range: CMTimeRange, at cursor: CMTime, scaledDuration: CMTime, ends: CameraEnds?) {
         /// `gap` is on the composition's clock, `missing` on the source's.
         func leaveOut(_ gap: CMTimeRange, missing: CMTimeRange) {
-            guard let held = ends?.frame(for: missing, camera: source),
+            guard let held = ends?.frame(for: missing),
                   (try? destination.insertTimeRange(held, of: source, at: gap.start)) != nil else {
                 destination.insertEmptyTimeRange(gap)
                 return
@@ -303,7 +318,7 @@ enum VideoCompositionBuilder {
         if CMTimeCompare(start, cursor) < 0 {
             destination.insertEmptyTimeRange(CMTimeRange(start: start, end: cursor))
         }
-        let overlap = CMTimeRangeGetIntersection(range, otherRange: source.timeRange)
+        let overlap = CMTimeRangeGetIntersection(range, otherRange: ends?.pictures ?? source.timeRange)
         guard overlap.isValid, overlap.duration.isNumeric, overlap.duration.value > 0,
               range.duration.seconds > 0 else {
             leaveOut(CMTimeRange(start: cursor, duration: scaledDuration), missing: range)

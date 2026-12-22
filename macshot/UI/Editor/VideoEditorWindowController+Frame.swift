@@ -114,7 +114,7 @@ extension VideoEditorWindowController {
         panel.allowedContentTypes = [.png]
         // Finder shows a colon as a slash.
         let time = VideoTransportBar.format(playback.currentOutputTime).replacingOccurrences(of: ":", with: ".")
-        let name = editorDocument.source.originalURL.deletingPathExtension().lastPathComponent
+        let name = suggestedName
         panel.nameFieldStringValue = FilenameSanitizer.sanitize(name + " " + time) + ".png"
         panel.directoryURL = SaveDirectoryAccess.directoryHint()
         panel.canCreateDirectories = true

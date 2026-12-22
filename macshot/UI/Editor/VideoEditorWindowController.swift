@@ -80,6 +80,13 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// Each keeps macshot in the Dock (DockPresence).
     static var openEditorCount: Int { activeControllers.count }
 
+    /// The editors that have a video of the take in `folder` open, or are
+    /// still preparing it.
+    static func editors(ofTakeIn folder: URL) -> [VideoEditorWindowController] {
+        let path = folder.openFileIdentity.path
+        return activeControllers.filter { $0.openedFile?.deletingLastPathComponent().path == path }
+    }
+
     private func prepare(url: URL, deleteOnClose: Bool) {
         var prepared: PreparedVideoSource?
         let job = MediaExportCoordinator.shared.start(title: url.lastPathComponent, status: L("Preparing video..."),
@@ -142,7 +149,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         window.minSize = NSSize(width: 980, height: 640)
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.fullScreenPrimary]
-        window.title = prepared.snapshot.originalURL.deletingPathExtension().lastPathComponent
+        window.title = RecordingSessionStore.displayName(forMovie: prepared.snapshot.originalURL)
+        RecordingSessionStore.noteMovieOpened(prepared.snapshot.originalURL)
         window.setFrameAutosaveName("macshot.videoEditor")
         window.delegate = self
         window.editor = self
@@ -1200,7 +1208,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         guard let window else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "srt") ?? .plainText]
-        panel.nameFieldStringValue = editorDocument.source.originalURL.deletingPathExtension().lastPathComponent + ".srt"
+        panel.nameFieldStringValue = suggestedName + ".srt"
         panel.directoryURL = SaveDirectoryAccess.recordingDirectoryHint()
         let text = exporter.captionsSRT()
         panel.beginSheetModal(for: window) { [weak self] response in

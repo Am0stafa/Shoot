@@ -392,6 +392,16 @@ nonisolated enum AutoZoomPlanner {
 
     static func suggestions(recording: CursorRecording, track: CursorTrack?, range: ClosedRange<Double>,
                             level: CGFloat, avoiding occupied: [ClosedRange<Double>] = []) -> [Suggestion] {
+        let stretches = recording.stretches
+        if stretches.count > 1 {
+            // Every take of a joined one for itself: no zoom stays over a cut.
+            return stretches.flatMap { stretch -> [Suggestion] in
+                let own = range.clamped(to: stretch.start...stretch.end)
+                guard own.upperBound > own.lowerBound else { return [] }
+                return suggestions(recording: recording.recorded(in: stretch), track: track, range: own,
+                                   level: level, avoiding: occupied)
+            }
+        }
         struct Activity { var time: Double; var point: CGPoint }
         var events: [Activity] = recording.clicks.compactMap { click in
             let p = click.position

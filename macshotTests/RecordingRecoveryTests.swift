@@ -145,6 +145,7 @@ final class RecordingRecoveryTests: XCTestCase {
         RecordingRecovery.acknowledge(takes)
         XCTAssertEqual(status(of: folder), "interrupted")
         XCTAssertEqual(try note(of: folder), cause)
+        XCTAssertEqual(RecordingSessionStore.manifest(in: folder)?.mayOpenMovie, true, "it played, so the library may show it")
     }
 
     func testOnlySessionsFromEarlierRunsAreConsidered() async throws {
@@ -194,6 +195,7 @@ final class RecordingRecoveryTests: XCTestCase {
         XCTAssertTrue(takes.isEmpty)
         for folder in [noMovie, damaged, damagedUndelivered, escaping] {
             XCTAssertEqual(status(of: folder), "interrupted", "a take that does not play is examined once")
+            XCTAssertEqual(RecordingSessionStore.manifest(in: folder)?.mayOpenMovie, false, "nor does the library open it")
             XCTAssertEqual(RecordingSessionStore.manifest(in: folder)?.filename, folder == escaping ? "../Take.mp4" : "Take.mp4")
         }
         XCTAssertEqual(try note(of: damagedUndelivered), "kept")

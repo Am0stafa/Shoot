@@ -1540,3 +1540,8 @@
 /* r2-previews-pins */
 /* Tooltip of the dots at the end of a toolbar */
 "Drag to move · Double-click to reset" = "Drag to move · Double-click to reset";
+/* r2-recordings-library */
+/* Studio, Pointer settings of a recording that was joined from several. "Their picture" is the video itself, which can't be changed. */
+"Some of the joined recordings already show the pointer in their picture. These settings change the others." = "Some of the joined recordings already show the pointer in their picture. These settings change the others.";
+/* Studio, Keystrokes settings of a recording that was joined from several. */
+"Some of the joined recordings already show keystrokes in their picture. These settings change the others." = "Some of the joined recordings already show keystrokes in their picture. These settings change the others.";

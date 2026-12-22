@@ -45,7 +45,7 @@ extension VideoEditorWindowController: VideoExportPanelOwner {
             return
         }
         let ext = exportSettings.format.fileExtension
-        let base = editorDocument.source.originalURL.deletingPathExtension().lastPathComponent
+        let base = suggestedName
         var destination = directory.appendingPathComponent(base + "." + ext)
         // Never replace an unrelated file silently: pick a free name.
         var n = 2
@@ -61,8 +61,7 @@ extension VideoEditorWindowController: VideoExportPanelOwner {
         let panel = NSSavePanel()
         let format = exportSettings.format
         panel.allowedContentTypes = [format.contentType]
-        panel.nameFieldStringValue = editorDocument.source.originalURL.deletingPathExtension().lastPathComponent
-            + "." + format.fileExtension
+        panel.nameFieldStringValue = suggestedName + "." + format.fileExtension
         panel.directoryURL = SaveDirectoryAccess.recordingDirectoryHint()
         panel.canCreateDirectories = true
         panel.beginSheetModal(for: window) { [weak self] response in
@@ -170,7 +169,7 @@ extension VideoEditorWindowController: VideoExportPanelOwner {
     /// has closed; a failure removes the folder and is reported.
     private func renderTemporary(_ settings: VideoExportSettings, reporter: VideoExportReporter,
                                  then: @escaping @MainActor (_ file: URL, _ folder: URL) -> Void) {
-        let base = editorDocument.source.originalURL.deletingPathExtension().lastPathComponent
+        let base = suggestedName
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("macshot-share/\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let output = folder.appendingPathComponent(FilenameSanitizer.sanitize(base) + "." + settings.format.fileExtension)

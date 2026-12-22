@@ -68,12 +68,22 @@ struct RecordingSessionStore: Sendable {
 
     /// The small, versioned property list remains readable even if a new
     /// version adds fields. Media never depends on successfully decoding it.
+    /// Fields that aren't about how the take ended, such as the name the user
+    /// gave it, stay as they are.
     nonisolated func update(status: String, error: Error?) throws {
-        var metadata: [String: Any] = ["version": 1, "createdAt": createdAt,
-            "filename": mediaURL.lastPathComponent, "status": status]
-        if let error = error { metadata["error"] = error.localizedDescription }
-        let data = try PropertyListSerialization.data(fromPropertyList: metadata, format: .xml, options: 0)
-        try data.write(to: directoryURL.appendingPathComponent(Self.manifestFilename), options: .atomic)
+        // The engine ends a take as interrupted beside its movie only when it
+        // hands that movie over with a warning (`Status.ending`): the writer
+        // finished it.
+        let finishedWithAWarning = status == Status.interrupted
+            && FileManager.default.fileExists(atPath: mediaURL.path)
+        try Self.changeManifest(in: directoryURL, createsIt: true) { fields in
+            fields["version"] = 1
+            fields["createdAt"] = createdAt
+            fields["filename"] = mediaURL.lastPathComponent
+            fields["status"] = status
+            fields["error"] = error?.localizedDescription
+            if finishedWithAWarning { fields["playable"] = true }
+        }
     }
 
     /// Records how the take ended and tidies its folder. Pointer data is
@@ -110,7 +120,7 @@ struct RecordingSessionStore: Sendable {
         _ = directoryURL.withUnsafeFileSystemRepresentation { path in path.map { rmdir($0) } }
     }
 
-    // MARK: - Reading a session folder
+    // MARK: - Reading and changing a session folder
 
     /// What a session folder's manifest says, read leniently: missing or
     /// unexpected fields leave the rest usable.
@@ -118,12 +128,27 @@ struct RecordingSessionStore: Sendable {
         var status: String
         var filename: String?
         var createdAt: Date?
+        /// The name the user gave the take, if any. The files keep theirs.
+        var name: String? = nil
+        /// Whether the movie is known to open: true once it has, false when
+        /// macshot went down while reading it. Nil says nothing either way.
+        var isPlayable: Bool? = nil
 
         /// The take's movie, if the manifest names a plain file in `directory`.
         func mediaURL(in directory: URL) -> URL? {
             guard let filename, !filename.isEmpty, filename != ".", filename != "..",
                   !filename.contains("/"), !filename.contains("\0") else { return nil }
             return directory.appendingPathComponent(filename, isDirectory: false)
+        }
+
+        /// Whether macshot may open the movie on its own, for a thumbnail or
+        /// its length. Never while it is being recorded, and never one that
+        /// was cut off and hasn't opened since: `RecordingRecovery` marks a
+        /// take interrupted before it opens the movie, so that one that takes
+        /// the process down is not opened again.
+        var mayOpenMovie: Bool {
+            if let isPlayable { return isPlayable && status != Status.recording }
+            return status == Status.complete || status == Status.undelivered
         }
     }
 
@@ -132,21 +157,94 @@ struct RecordingSessionStore: Sendable {
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               let status = plist["status"] as? String else { return nil }
         return Manifest(status: status, filename: plist["filename"] as? String,
-                        createdAt: plist["createdAt"] as? Date)
+                        createdAt: plist["createdAt"] as? Date,
+                        name: (plist["name"] as? String).flatMap(cleanedName),
+                        isPlayable: plist["playable"] as? Bool)
     }
 
-    /// Rewrites only the status (and an explanatory note) of an existing
-    /// session's manifest. Every other field, including ones written by a
-    /// newer version, is kept as it was.
-    nonisolated static func setStatus(_ status: String, note: String?, in directory: URL) throws {
-        let url = directory.appendingPathComponent(manifestFilename)
-        let data = try Data(contentsOf: url)
-        guard var plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
-            throw CocoaError(.propertyListReadCorrupt)
+    /// Rewrites only the status (and an explanatory note, and that the movie
+    /// opens) of an existing session's manifest. Every other field, including
+    /// ones written by a newer version, is kept as it was.
+    nonisolated static func setStatus(_ status: String, note: String?, plays: Bool = false,
+                                      in directory: URL) throws {
+        try changeManifest(in: directory) { fields in
+            fields["status"] = status
+            if let note { fields["error"] = note }
+            if plays { fields["playable"] = true }
         }
-        plist["status"] = status
-        if let note { plist["error"] = note }
-        let updated = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
-        try updated.write(to: url, options: .atomic)
+    }
+
+    /// Names the take in `directory`. Nil or an empty name goes back to the
+    /// movie's own name.
+    nonisolated static func setName(_ name: String?, in directory: URL) throws {
+        try changeManifest(in: directory) { $0["name"] = name.flatMap(cleanedName) }
+    }
+
+    /// Records whether the take's movie opens (`Manifest.isPlayable`).
+    nonisolated static func setPlayable(_ playable: Bool, in directory: URL) throws {
+        try changeManifest(in: directory) { $0["playable"] = playable }
+    }
+
+    /// The movie of a take opened: macshot may read it on its own from now on.
+    nonisolated static func noteMovieOpened(_ movie: URL, root: URL = Self.rootURL) {
+        let folder = movie.deletingLastPathComponent()
+        guard owns(movie, root: root), let manifest = manifest(in: folder), !manifest.mayOpenMovie,
+              manifest.status != Status.recording, manifest.filename == movie.lastPathComponent else { return }
+        try? setPlayable(true, in: folder)
+    }
+
+    /// What a take is called: the name the user gave it, else its movie's.
+    /// Any other video is called what its file is.
+    nonisolated static func displayName(forMovie movie: URL, root: URL = Self.rootURL) -> String {
+        givenName(forMovie: movie, root: root) ?? movie.deletingPathExtension().lastPathComponent
+    }
+
+    /// The same as the name of a file made from the video, without an
+    /// extension.
+    nonisolated static func suggestedFileName(forMovie movie: URL, root: URL = Self.rootURL) -> String {
+        let name = givenName(forMovie: movie, root: root).map { FilenameSanitizer.sanitize($0) } ?? ""
+        return name.isEmpty ? movie.deletingPathExtension().lastPathComponent : name
+    }
+
+    private nonisolated static func givenName(forMovie movie: URL, root: URL) -> String? {
+        owns(movie, root: root) ? manifest(in: movie.deletingLastPathComponent())?.name : nil
+    }
+
+    /// One line without control characters, nil when nothing is left.
+    private nonisolated static func cleanedName(_ name: String) -> String? {
+        let scalars = name.unicodeScalars.map { scalar -> Unicode.Scalar in
+            scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value) || scalar.value == 0x2028 || scalar.value == 0x2029
+                ? " " : scalar
+        }
+        let line = String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespaces)
+        return line.isEmpty ? nil : String(line.prefix(maximumNameLength))
+    }
+
+    nonisolated static let maximumNameLength = 200
+
+    private nonisolated static let manifestLock = NSLock()
+
+    /// Every change to a manifest reads it, sets its own fields and writes it
+    /// back, one change at a time. The engine ends a take on its own queue
+    /// while the user may be naming one, and neither may lose what the other
+    /// wrote. A manifest that can't be read is replaced only by the take that
+    /// owns it (`createsIt`).
+    private nonisolated static func changeManifest(in directory: URL, createsIt: Bool = false,
+                                                   _ change: (inout [String: Any]) -> Void) throws {
+        manifestLock.lock()
+        defer { manifestLock.unlock() }
+        let url = directory.appendingPathComponent(manifestFilename)
+        var fields: [String: Any]
+        do {
+            guard let read = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
+                as? [String: Any] else { throw CocoaError(.propertyListReadCorrupt) }
+            fields = read
+        } catch {
+            guard createsIt else { throw error }
+            fields = [:]
+        }
+        change(&fields)
+        let data = try PropertyListSerialization.data(fromPropertyList: fields, format: .xml, options: 0)
+        try data.write(to: url, options: .atomic)
     }
 }

@@ -63,6 +63,13 @@ nonisolated enum CursorTelemetry {
         /// a mode may: builds before the mode was stored recorded every key.
         var keystrokesIncludeTyping: Bool { keystrokeMode?.includesTyping ?? true }
 
+        /// The takes this one was joined from, in order; nil for a take that
+        /// was recorded in one go. What each picture already shows is said
+        /// here for its own stretch, because takes can disagree. The two
+        /// flags above are then true only when they are for every part, so a
+        /// version that doesn't know this list never draws a second pointer.
+        var parts: [Part]? = nil
+
         init(sourcePointSize: CGSize, pixelSize: CGSize, frameRate: Int, createdAt: Date = Date(),
              cursorHiddenInVideo: Bool, overlaysInTelemetry: Bool, keystrokeMode: KeystrokeMode? = nil) {
             self.sourcePointSize = sourcePointSize
@@ -76,7 +83,7 @@ nonisolated enum CursorTelemetry {
 
         private enum CodingKeys: String, CodingKey {
             case sourcePointSize, pixelSize, frameRate, createdAt, cursorHiddenInVideo, overlaysInTelemetry
-            case keystrokeMode
+            case keystrokeMode, parts
         }
 
         init(from decoder: Decoder) throws {
@@ -88,6 +95,35 @@ nonisolated enum CursorTelemetry {
             cursorHiddenInVideo = c.decode(.cursorHiddenInVideo, or: false)
             overlaysInTelemetry = c.decode(.overlaysInTelemetry, or: false)
             keystrokeMode = c.decodeOptional(.keystrokeMode)
+            parts = c.decodeOptional(.parts)
+        }
+    }
+
+    /// One take of a joined one: from `start` until the next part starts.
+    struct Part: Codable, Equatable, Sendable {
+        /// Seconds into the movie.
+        var start: Double
+        var cursorHiddenInVideo: Bool
+        var overlaysInTelemetry: Bool
+        /// Video pixels per screen point, for the size of the pointer.
+        var pixelsPerPoint: Double?
+
+        init(start: Double, cursorHiddenInVideo: Bool, overlaysInTelemetry: Bool, pixelsPerPoint: Double? = nil) {
+            self.start = start
+            self.cursorHiddenInVideo = cursorHiddenInVideo
+            self.overlaysInTelemetry = overlaysInTelemetry
+            self.pixelsPerPoint = pixelsPerPoint
+        }
+
+        private enum CodingKeys: String, CodingKey { case start, cursorHiddenInVideo, overlaysInTelemetry, pixelsPerPoint }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            // Not finite is no start: `CursorRecording.stretches` leaves it out.
+            start = c.decode(.start, or: .nan)
+            cursorHiddenInVideo = c.decode(.cursorHiddenInVideo, or: false)
+            overlaysInTelemetry = c.decode(.overlaysInTelemetry, or: false)
+            pixelsPerPoint = c.decodeOptional(.pixelsPerPoint)
         }
     }
 

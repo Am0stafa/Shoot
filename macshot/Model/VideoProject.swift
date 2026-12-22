@@ -146,7 +146,7 @@ nonisolated struct VideoFrameStyle: Codable, Equatable, Sendable {
 
 nonisolated struct VideoCursorStyle: Codable, Equatable, Sendable {
     enum Appearance: String, Codable, CaseIterable, Sendable { case system, dot, ring }
-    enum ClickEffect: String, Codable, CaseIterable, Sendable { case none, ripple, spotlight, ring }
+    enum ClickEffect: String, Codable, CaseIterable, Sendable { case none, ripple, spotlight, ring, pulse }
 
     var show = true
     var appearance: Appearance = .system
@@ -166,14 +166,27 @@ nonisolated struct VideoCursorStyle: Codable, Equatable, Sendable {
     var loopToStart = false
     /// 0…1: the pointer tilts in the direction it moves, like a real hand.
     var sway: Double = 0
+    /// Click effect: diameter multiplier, strength and seconds.
+    var clickSize: Double = 1
+    var clickOpacity: Double = 1
+    var clickDuration: Double = CursorClickEffect.duration
+    /// Color of right clicks; nil shows them like left clicks.
+    var rightClickColor: VideoRGBA?
+    /// The pointer and its clicks keep their size on screen while the camera
+    /// zooms in, instead of growing with the recording.
+    var keepsSizeWhenZooming = false
 
     static let sizeRange: ClosedRange<Double> = 0.5...4
+    static let clickSizeRange: ClosedRange<Double> = 0.4...2.5
+    static let clickOpacityRange: ClosedRange<Double> = 0.1...1
+    static let clickDurationRange: ClosedRange<Double> = 0.2...1.5
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case show, appearance, size, smoothing, hideWhenIdle, idleDelay, hideWhileTyping
         case clickEffect, clickColor, pressBounce, motionBlur, loopToStart, sway
+        case clickSize, clickOpacity, clickDuration, rightClickColor, keepsSizeWhenZooming
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -190,6 +203,12 @@ nonisolated struct VideoCursorStyle: Codable, Equatable, Sendable {
         motionBlur = VideoProjectLimits.unit(c.decode(.motionBlur, or: 0.35))
         loopToStart = c.decode(.loopToStart, or: false)
         sway = VideoProjectLimits.unit(c.decode(.sway, or: 0))
+        clickSize = VideoProjectLimits.clamp(c.decode(.clickSize, or: 1), Self.clickSizeRange, 1)
+        clickOpacity = VideoProjectLimits.clamp(c.decode(.clickOpacity, or: 1), Self.clickOpacityRange, 1)
+        clickDuration = VideoProjectLimits.clamp(c.decode(.clickDuration, or: CursorClickEffect.duration),
+                                                 Self.clickDurationRange, CursorClickEffect.duration)
+        rightClickColor = c.decodeOptional(.rightClickColor)
+        keepsSizeWhenZooming = c.decode(.keepsSizeWhenZooming, or: false)
     }
 }
 

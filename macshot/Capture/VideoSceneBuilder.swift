@@ -162,6 +162,7 @@ enum VideoSceneBuilder {
         var ring: CursorSprite?
         var ripple: CIImage?
         var ringPulse: CIImage?
+        var softPulse: CIImage?
     }
 
     /// Decodes recorded cursor images and generates effect sprites once.
@@ -179,6 +180,7 @@ enum VideoSceneBuilder {
         assets.ring = generatedSprite(ring: true)
         assets.ripple = circleSprite(fillAlpha: 0.32, strokeAlpha: 0.95, strokeWidth: 10)
         assets.ringPulse = circleSprite(fillAlpha: 0, strokeAlpha: 1, strokeWidth: 16)
+        assets.softPulse = softCircleSprite()
         return assets
     }
 
@@ -212,7 +214,7 @@ enum VideoSceneBuilder {
                                            sprites: assets.sprites, fallback: fallback, style: look.cursor,
                                            pixelsPerPoint: recording.pixelsPerPoint, clicks: clicks,
                                            keyTimes: recording.keys.map(\.time), rippleSprite: ripple,
-                                           ringSprite: ringPulse, loopRange: loop)
+                                           ringSprite: ringPulse, pulseSprite: assets.softPulse ?? .empty(), loopRange: loop)
         }
         let keystrokes = rendersOverlays && recording != nil
             ? KeystrokeTimeline.labels(from: recording?.keys ?? [], shortcutsOnly: look.keystrokes.shortcutsOnly) : []
@@ -276,6 +278,21 @@ enum VideoSceneBuilder {
         ctx.setStrokeColor(CGColor(gray: 1, alpha: strokeAlpha))
         ctx.setLineWidth(strokeWidth)
         ctx.strokeEllipse(in: rect)
+        return ctx.makeImage().map { CIImage(cgImage: $0) }
+    }
+
+    /// White disc, solid in the middle and melting away towards its edge.
+    private static func softCircleSprite() -> CIImage? {
+        let px = 256
+        let alphas: [CGFloat] = [0.85, 0.72, 0.3, 0]
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let gradient = CGGradient(colorsSpace: space, colors: alphas.map { CGColor(srgbRed: 1, green: 1, blue: 1, alpha: $0) } as CFArray,
+                                        locations: [0, 0.5, 0.78, 1]) else { return nil }
+        let center = CGPoint(x: px / 2, y: px / 2)
+        ctx.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center,
+                               endRadius: CGFloat(px) / 2, options: [])
         return ctx.makeImage().map { CIImage(cgImage: $0) }
     }
 }

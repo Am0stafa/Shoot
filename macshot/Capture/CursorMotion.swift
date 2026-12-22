@@ -318,7 +318,8 @@ nonisolated enum CursorClickEffect {
     static let duration: Double = 0.5
 
     /// Progress 0…1 of the most recent click's pulse at `t`, and that click.
-    static func activeClick(at t: Double, clicks: [CursorRecording.Click]) -> (click: CursorRecording.Click, progress: Double)? {
+    static func activeClick(at t: Double, clicks: [CursorRecording.Click], duration: Double = duration)
+        -> (click: CursorRecording.Click, progress: Double)? {
         guard !clicks.isEmpty else { return nil }
         var lo = 0, hi = clicks.count - 1
         guard clicks[0].time <= t else { return nil }

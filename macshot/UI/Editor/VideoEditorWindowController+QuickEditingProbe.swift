@@ -1,5 +1,6 @@
 #if VIDEO_EDITOR_PROBE
 import AppKit
+import AVFoundation
 import CoreMedia
 
 /// Commands of `scripts/probe-video-editor.sh` for quick editing.

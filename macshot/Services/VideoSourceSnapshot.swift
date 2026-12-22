@@ -79,6 +79,18 @@ final class VideoSourceSnapshot: @unchecked Sendable {
         }
     }
 
+    /// Whether an editor, or an export that outlived it, still reads the copy
+    /// in `directory`. Don't ask while an editor is preparing its copy there:
+    /// the lock this tries would get in its way for a moment.
+    nonisolated static func isBeingRead(_ directory: URL) -> Bool {
+        let descriptor = directory.appendingPathComponent(".readers").withUnsafeFileSystemRepresentation {
+            $0.map { Darwin.open($0, O_RDWR | O_CLOEXEC) } ?? -1
+        }
+        guard descriptor >= 0 else { return false }
+        defer { Darwin.close(descriptor) }
+        return flock(descriptor, LOCK_EX | LOCK_NB) != 0
+    }
+
     /// Reclaim abandoned private copies after a crash/quit. A kernel lock
     /// protects readers in another process, including editors open >24 hours.
     /// Durable backup folders are outside this temporary root and never swept.

@@ -3680,6 +3680,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
                 // Held until the audio is dealt with, to confirm delivery.
                 let engine = engine
+                // Nor does the take go to the Trash until then.
+                let hold = ScratchHold(url)
                 switch audioStep {
                 case .deliver:
                     deliverRecording(url)
@@ -3693,6 +3695,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                             engine?.confirmDelivery()
                             // The original has both sources, on separate tracks.
                             deliverRecording((try? result.get()) ?? url)
+                            withExtendedLifetime(hold) {}
                         }
                     }
                     MediaExportProgressController.show(for: job)
@@ -3704,6 +3707,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                         self?.audioMergeControllers.removeValue(forKey: mergeID)
                         engine?.confirmDelivery()
                         deliverRecording(finalURL)
+                        withExtendedLifetime(hold) {}
                     }
                 }
             }
@@ -4026,12 +4030,14 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         let gifURL = TmpScratchDirectory.makeURL(filename: gifName)
         let savedFPS = UserDefaults.standard.integer(forKey: VideoExportSettings.gifFPSKey)
         let fps = (5...30).contains(savedFPS) ? savedFPS : 15
+        let hold = ScratchHold(source)
         let job = MediaExportCoordinator.shared.start(title: gifName, status: L("Exporting..."),
             operation: { cancellation, progress in
                 try await RecordingGIFConverter.convert(source: source, to: gifURL, fps: fps,
                                                         scale: 1 / max(1, backingScale),
                                                         cancellation: cancellation, progress: progress)
             }, completion: { [weak self] result in
+                defer { withExtendedLifetime(hold) {} }
                 switch result {
                 case .success:
                     completion(gifURL)
@@ -4136,6 +4142,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                                    subfoldersBelow root: URL? = nil,
                                    onSuccess: ((URL) -> Void)? = nil,
                                    onFailure: @escaping (Error) -> Void) {
+        // The take stays where it is while it is read.
+        let hold = ScratchHold(source)
         var publishedURL = destination
         let job = MediaExportCoordinator.shared.start(title: destination.lastPathComponent, status: L("Saving..."),
             operation: { cancellation, progress in
@@ -4162,7 +4170,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                     return selectedURL
                 }
             }, completion: { result in
-                withExtendedLifetime(access) {}
+                withExtendedLifetime((access, hold)) {}
                 switch result {
                 case .success:
                     if revealInFinder { NSWorkspace.shared.activateFileViewerSelecting([publishedURL]) }

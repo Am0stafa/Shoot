@@ -71,6 +71,12 @@ nonisolated enum RecordingRecovery {
         }
     }
 
+    /// The same for one take that was opened elsewhere, if it was on offer.
+    static func acknowledge(takeIn folder: URL) {
+        guard RecordingSessionStore.manifest(in: folder)?.status == RecordingSessionStore.Status.undelivered else { return }
+        try? RecordingSessionStore.setStatus(RecordingSessionStore.Status.interrupted, note: nil, in: folder)
+    }
+
     /// The length of a movie with at least one video track, or nil when it
     /// has no readable video.
     static func playableDuration(of url: URL) async -> Double? {

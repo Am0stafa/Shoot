@@ -22,7 +22,9 @@ class OCRResultController: NSObject {
     private var qrCodes: [QRCodePayload]
 
     /// Replaced in tests, which don't use the network.
-    var translateTexts = TranslationService.translateBatch(texts:targetLang:completion:)
+    var translateTexts: @MainActor ([String], String, @escaping (Result<[String], Error>) -> Void) -> Void = {
+        TranslationService.translateBatch(texts: $0, targetLang: $1, completion: $2)
+    }
 
     /// Invoked once when the window closes (either close button or title-bar
     /// red-X), so the owner can drop its reference to this controller.

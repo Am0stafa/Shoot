@@ -60,6 +60,8 @@ final class VideoEditorDocument {
     private let projectURL: URL?
     /// The added sounds' files, and everything known about what sounds.
     private(set) lazy var sounds = VideoSoundLibrary(document: self)
+    /// Where the window goes while the recording fills the canvas.
+    let followPaths = VideoFollowPaths()
 
     private(set) var project: VideoProject
     private(set) var selection: VideoSelection? {
@@ -93,6 +95,17 @@ final class VideoEditorDocument {
         guard let header = recording?.header, header.sourcePointSize.width > 0, header.pixelSize.width > 0 else { return 1 }
         let ratio = header.pixelSize.width / header.sourcePointSize.width
         return ratio.isFinite ? min(4, max(1, ratio)) : 1
+    }
+
+    /// The part of the recording that shows while it fills the canvas; nil when
+    /// it is fitted on a background.
+    var fillWindow: VideoFillWindow? {
+        VideoFillWindow(contentSize: contentSize, crop: project.crop, frame: project.look.frame)
+    }
+
+    /// How close a zoom starts, and one that was never set by hand gets.
+    var defaultZoomLevel: CGFloat {
+        max(VideoZoomSegment.minZoom, VideoZoomSegment.level(CGFloat(project.look.zoom.defaultLevel), in: fillWindow))
     }
 
     /// Cursor, click and keystroke rendering is available because the take
@@ -230,7 +243,9 @@ final class VideoEditorDocument {
     /// Applies one edit. Outside a gesture it becomes its own undo step.
     func edit(_ change: VideoEditChange, _ body: (VideoProject) -> Void) {
         let before = gestureDepth > 0 ? nil : project.encoded()
+        let places = VideoPicturePlaces(of: project, contentSize: contentSize)
         body(project)
+        places.keep(in: project, contentSize: contentSize)
         if let before, project.encoded() != before {
             pushUndo(before)
         }
@@ -378,7 +393,7 @@ final class VideoEditorDocument {
         guard let recording, !recording.isEmpty else { return nil }
         let smoothing = project.look.cursor.smoothing
         if let cached = trackCache, cached.smoothing == smoothing { return cached.track }
-        if recording.times.count < 200_000 {
+        if recording.times.count < Self.longTake {
             let track = CursorMotion.buildTrack(from: recording, smoothing: smoothing)
             trackCache = (smoothing, track)
             return track
@@ -402,6 +417,16 @@ final class VideoEditorDocument {
         }
         return trackCache?.track
     }
+
+    /// The track there is, without asking for a new one: only who asks for it first
+    /// hears when it is ready.
+    var readyCursorTrack: CursorTrack? {
+        guard let recording, recording.times.count >= Self.longTake else { return cursorTrack(onReady: {}) }
+        return trackCache?.track
+    }
+
+    /// Positions of a take whose track takes a while to build.
+    private static let longTake = 200_000
 
     /// The exact track for an edit, computed now if needed. Exports use this so
     /// they never freeze a stale or missing pointer; one that waited for a sound

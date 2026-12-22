@@ -27,7 +27,7 @@ struct VideoItemCopies {
     /// - Returns: The copy, or nil when there is no room for one.
     func duplicate(_ selection: VideoSelection) -> VideoSelection? {
         switch selection {
-        case .zoom(let id): return add(of: id, to: \.zooms, stacks: false, selection) { $0.isAutomatic = false }
+        case .zoom(let id): return add(of: id, to: \.zooms, stacks: false, selection) { $0.takeOver(in: document.fillWindow) }
         case .speed(let id): return add(of: id, to: \.speeds, stacks: false, selection) { $0.automatic = nil }
         case .cut(let id): return add(of: id, to: \.cuts, stacks: false, selection) { $0.isAutomatic = false }
         case .cameraLayout(let id): return add(of: id, to: \.cameraLayouts, stacks: false, selection)

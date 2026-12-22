@@ -218,7 +218,7 @@ final class VideoTimelineView: NSView {
         for z in p.zooms {
             let mode = z.followsCursor ? L("Follow") : L("Fixed")
             result.append(Item(selection: .zoom(z.id), lane: .zoom, row: 0, start: z.startTime, end: z.endTime,
-                               title: String(format: "%.1f×", z.zoomLevel), subtitle: z.isAutomatic ? L("Auto") : mode,
+                               title: String(format: "%.1f×", z.shownLevel(in: document.fillWindow)), subtitle: z.isAutomatic ? L("Auto") : mode,
                                color: VideoEditorStyle.zoom, symbol: "plus.magnifyingglass"))
         }
         for c in p.cuts {
@@ -1004,7 +1004,7 @@ final class VideoTimelineView: NSView {
                 let others = project.zooms.filter { $0.id != id }.map { ($0.startTime, $0.endTime) }
                 let (s, e) = Self.resolve(start: start, end: end, edge: edge, others: others,
                                           fallback: (z.startTime, z.endTime))
-                if (s, e) != (z.startTime, z.endTime) { z.isAutomatic = false }
+                if (s, e) != (z.startTime, z.endTime) { z.takeOver(in: document.fillWindow) }
                 z.startTime = s; z.endTime = e
             case .speed(let id):
                 guard let seg = project.speeds.first(where: { $0.id == id }) else { return }

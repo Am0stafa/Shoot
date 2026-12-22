@@ -108,6 +108,14 @@ nonisolated struct VideoFrameStyle: Codable, Equatable, Sendable {
     /// Width of `border` in points at a 1080-pixel reference height.
     var borderWidth: Double = 1.5
     var borderColor: VideoRGBA = VideoFrameStyle.standardBorderColor
+    /// On a canvas of another shape, the recording fills it and only a window of
+    /// it shows (`VideoFillWindow`), instead of all of it on the background.
+    var fillsCanvas = false
+    /// That window goes where the pointer goes.
+    var followsPointer = true
+    /// Where it stays when it doesn't, or without a pointer to follow: 0 is the
+    /// recording's left or top end, 1 the right or bottom one.
+    var windowPosition = CGPoint(x: 0.5, y: 0.5)
 
     static let paddingRange: ClosedRange<Double> = 0...0.35
     static let radiusRange: ClosedRange<Double> = 0...64
@@ -127,6 +135,7 @@ nonisolated struct VideoFrameStyle: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case enabled, background, aspect, padding, cornerRadius, shadow, border
         case paddingSides, shadowSize, borderWidth, borderColor
+        case fillsCanvas, followsPointer, windowPosition
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -141,6 +150,11 @@ nonisolated struct VideoFrameStyle: Codable, Equatable, Sendable {
         shadowSize = VideoProjectLimits.clamp(c.decode(.shadowSize, or: 1), Self.shadowSizeRange, 1)
         borderWidth = VideoProjectLimits.clamp(c.decode(.borderWidth, or: 1.5), Self.borderWidthRange, 1.5)
         borderColor = c.decode(.borderColor, or: Self.standardBorderColor)
+        fillsCanvas = c.decode(.fillsCanvas, or: false)
+        followsPointer = c.decode(.followsPointer, or: true)
+        let position = c.decode(.windowPosition, or: CGPoint(x: 0.5, y: 0.5))
+        windowPosition = CGPoint(x: VideoProjectLimits.clamp(position.x, 0...1, 0.5),
+                                 y: VideoProjectLimits.clamp(position.y, 0...1, 0.5))
     }
 }
 

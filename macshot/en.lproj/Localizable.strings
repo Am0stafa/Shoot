@@ -1813,3 +1813,18 @@
 "Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed." = "Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed.";
 /* Show Keystrokes is a recording setting */
 "Typing is only known in recordings made with Show Keystrokes." = "Typing is only known in recordings made with Show Keystrokes.";
+/* r2-studio-reframe */
+/* Studio. Two ways to show a recording on a canvas of another shape, such as a wide recording in a vertical video. This one: small, with a background around it. */
+"Fit on background" = "Fit on background";
+/* The other way: the recording covers the whole canvas, and the part that shows moves with the mouse pointer. */
+"Fill and follow pointer" = "Fill and follow pointer";
+/* The same without following the pointer. */
+"Fill the canvas" = "Fill the canvas";
+/* Tooltip of the menu with these choices. */
+"How the recording is shown on this canvas" = "How the recording is shown on this canvas";
+/* Under the switch "Follow pointer". */
+"Texts, captions and the camera keep their place" = "Texts, captions and the camera keep their place";
+/* The part of the recording that shows is moved by hand. */
+"Drag the picture on the preview to move it." = "Drag the picture on the preview to move it.";
+/* About the background while the recording covers the canvas. */
+"Shows beside the camera and behind clips of another shape." = "Shows beside the camera and behind clips of another shape.";

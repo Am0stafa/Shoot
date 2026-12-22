@@ -64,17 +64,29 @@ enum VideoExportResolutionMenu {
     /// resample for no real saving.
     static let minimumReduction: CGFloat = 0.98
 
+    /// The short side a picture is enlarged to at most: 1080 x 1920 is what is
+    /// asked for in a vertical video.
+    static let enlargedShortSide: CGFloat = 1080
+
     /// - Parameters:
     ///   - canvas: Exact native canvas (`VideoSceneGeometry.nativeCanvasSize`).
     ///   - pixelsPerPoint: Video pixels per screen point, 1 when unknown.
     ///   - offersPointSize: Whether the on-screen size is a choice (GIF).
-    /// - Returns: Choices from largest to smallest, Original first.
-    static func choices(canvas: CGSize, pixelsPerPoint: CGFloat, offersPointSize: Bool) -> [Choice] {
+    ///   - enlarges: Whether sizes above the canvas's own pixels are choices, for a
+    ///     recording that fills the canvas: little of it shows, and what is drawn
+    ///     over it is as sharp as the file is large.
+    /// - Returns: Choices from largest to smallest.
+    static func choices(canvas: CGSize, pixelsPerPoint: CGFloat, offersPointSize: Bool, enlarges: Bool = false) -> [Choice] {
         let long = max(canvas.width, canvas.height)
         guard long.isFinite, long > 0 else { return [Choice(resolution: .original, scale: 1)] }
         var choices = [Choice(resolution: .original, scale: 1)]
         for target in VideoExportResolution.longEdges where CGFloat(target) < long * minimumReduction {
             choices.append(Choice(resolution: .longEdge(target), scale: CGFloat(target) / long))
+        }
+        if enlarges {
+            let largest = Self.enlargedShortSide / min(canvas.width, canvas.height) + 0.001
+            choices.insert(contentsOf: VideoExportResolution.longEdges.map { Choice(resolution: .longEdge($0), scale: CGFloat($0) / long) }
+                .filter { $0.scale * minimumReduction > 1 && $0.scale <= largest }, at: 0)
         }
         if offersPointSize, resolvedPointSize(long: long, pixelsPerPoint: pixelsPerPoint) == .pointSize {
             let point = Choice(resolution: .pointSize, scale: 1 / pixelsPerPoint)
@@ -85,11 +97,11 @@ enum VideoExportResolutionMenu {
     }
 
     /// The choice `resolution` selects on this canvas: an exact size, else
-    /// always one of `choices`. A long edge the canvas is too small for falls
-    /// back to Original.
+    /// always one of `choices`. A long edge that isn't one of them stands for the
+    /// nearest: Original where the canvas is too small for it.
     static func choice(for resolution: VideoExportResolution, canvas: CGSize, pixelsPerPoint: CGFloat,
-                       offersPointSize: Bool) -> Choice {
-        let available = choices(canvas: canvas, pixelsPerPoint: pixelsPerPoint, offersPointSize: offersPointSize)
+                       offersPointSize: Bool, enlarges: Bool = false) -> Choice {
+        let available = choices(canvas: canvas, pixelsPerPoint: pixelsPerPoint, offersPointSize: offersPointSize, enlarges: enlarges)
         if case .exact(let width, let height) = resolution, canvas.width > 0, canvas.height > 0 {
             return Choice(resolution: resolution, scale: min(CGFloat(width) / canvas.width, CGFloat(height) / canvas.height))
         }
@@ -99,7 +111,10 @@ enum VideoExportResolutionMenu {
                 ? resolvedPointSize(long: max(canvas.width, canvas.height), pixelsPerPoint: pixelsPerPoint)
                 : .original
         }
-        return available.first { $0.resolution == wanted } ?? available[0]
+        if let same = available.first(where: { $0.resolution == wanted }) { return same }
+        guard case .longEdge(let target) = wanted else { return available[0] }
+        let scale = CGFloat(target) / max(canvas.width, canvas.height)
+        return available.min { abs($0.scale - scale) < abs($1.scale - scale) } ?? available[0]
     }
 
     /// What the on-screen size amounts to on a canvas: the 1280 long edge
@@ -130,9 +145,9 @@ enum VideoExportResolutionMenu {
     /// size the canvas is too small for shows as Original, so confirming the
     /// row that is already selected must not replace what it stands for.
     static func intent(afterPicking picked: VideoExportResolution, current: VideoExportResolution,
-                       canvas: CGSize, pixelsPerPoint: CGFloat, offersPointSize: Bool) -> VideoExportResolution {
+                       canvas: CGSize, pixelsPerPoint: CGFloat, offersPointSize: Bool, enlarges: Bool = false) -> VideoExportResolution {
         let selected = choice(for: current, canvas: canvas, pixelsPerPoint: pixelsPerPoint,
-                              offersPointSize: offersPointSize)
+                              offersPointSize: offersPointSize, enlarges: enlarges)
         return selected.resolution == picked ? current : picked
     }
 
@@ -320,7 +335,7 @@ final class VideoEditorExporter {
         guard let canvas = exactCanvasSize(for: settings.format) else { return picked }
         return VideoExportResolutionMenu.intent(afterPicking: picked, current: settings.resolution, canvas: canvas,
                                                 pixelsPerPoint: document.pixelsPerPoint,
-                                                offersPointSize: settings.format == .gif)
+                                                offersPointSize: settings.format == .gif, enlarges: enlarges(settings.format))
     }
 
     /// Canvas size the export will have: the size its menu choice shows.
@@ -336,7 +351,7 @@ final class VideoEditorExporter {
         guard let canvas = exactCanvasSize(for: format) else { return [] }
         let planner = VideoRenderPlanner(document: document)
         return VideoExportResolutionMenu.choices(canvas: canvas, pixelsPerPoint: document.pixelsPerPoint,
-                                                 offersPointSize: format == .gif)
+                                                 offersPointSize: format == .gif, enlarges: enlarges(format))
             .compactMap { choice in
                 planner.layout(for: document.project, scale: choice.scale, maxDimension: format.maximumDimension)
                     .map { (choice, $0.canvasSize) }
@@ -350,7 +365,7 @@ final class VideoEditorExporter {
         }
         return VideoExportResolutionMenu.choice(for: settings.resolution, canvas: canvas,
                                                 pixelsPerPoint: document.pixelsPerPoint,
-                                                offersPointSize: settings.format == .gif)
+                                                offersPointSize: settings.format == .gif, enlarges: enlarges(settings.format))
     }
 
     /// Render scale for the settings on the current canvas. Every export and
@@ -359,6 +374,9 @@ final class VideoEditorExporter {
 
     /// Native canvas size at scale 1.
     var nativeCanvasSize: CGSize? { VideoRenderPlanner(document: document).layout(for: document.project)?.canvasSize }
+
+    /// A GIF has few colors and is large as it is.
+    private func enlarges(_ format: VideoExportSettings.Format) -> Bool { format != .gif && document.fillWindow != nil }
 
     private func exactCanvasSize(for format: VideoExportSettings.Format) -> CGSize? {
         VideoRenderPlanner(document: document).nativeCanvasSize(for: document.project, maxDimension: format.maximumDimension)

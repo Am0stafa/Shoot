@@ -136,11 +136,11 @@ extension VideoEditorWindowController {
         playback?.planner.inserts.isReadable(insert) ?? true
     }
 
-    /// Texts, blurs, drawings and pictures sit on the recording, which an
-    /// insert hides: selecting one shows it.
+    /// Texts, blurs, drawings, pictures and webcam layouts belong to the recording,
+    /// which an insert hides: selecting one shows it.
     func leaveInsertToEditSelection() {
         switch editorDocument.selection {
-        case .zoom?, .censor?, .text?, .overlay?, .annotation?: break
+        case .zoom?, .censor?, .text?, .overlay?, .annotation?, .cameraLayout?: break
         default: return
         }
         guard !playback.isPlaying, playback.currentInsert != nil else { return }

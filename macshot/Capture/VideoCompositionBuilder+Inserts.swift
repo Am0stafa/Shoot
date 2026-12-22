@@ -61,7 +61,7 @@ extension VideoCompositionBuilder {
             guard let source = asset.tracks(withMediaType: .video).first else { continue }
             let next = index + 1 < slots.count && CMTimeCompare(slots[index + 1].range.start, slot.range.end) == 0
                 ? slots[index + 1] : nil
-            let end = CMTimeAdd(slot.range.end, next.map(tail(under:)) ?? .zero)
+            let end = CMTimeAdd(slot.range.end, next.map { tail(under: $0) } ?? .zero)
             guard let track = pictures.first(where: { CMTimeCompare($0.timeRange.end, slot.range.start) <= 0 })
                     ?? composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
             else { continue }

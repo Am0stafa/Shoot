@@ -123,8 +123,8 @@ nonisolated enum VideoInsertRenderer {
 
     // MARK: Drawing
 
-    /// `scene` with the insert that plays at `time` over it. While an insert
-    /// is opaque the result doesn't refer to `scene` at all, so the recording
+    /// `scene` with the insert that plays at `time` over it. Once an insert is
+    /// all there the result doesn't refer to `scene` at all, so the recording
     /// under it isn't rendered.
     static func cover(_ scene: CIImage, at time: Double, layers: [VideoInsertLayer],
                       frames: [CMPersistentTrackID: CIImage], canvas: CGRect) -> CIImage {
@@ -139,7 +139,13 @@ nonisolated enum VideoInsertRenderer {
             below = previous
         }
         guard opacity > 0.001 else { return below }
-        return VideoSceneRenderer.withOpacity(picture, opacity).composited(over: below).cropped(to: canvas)
+        // Both change, not only the insert: where one can see through its
+        // picture, what was there before it has to go as well.
+        let dissolve = CIFilter.dissolveTransition()
+        dissolve.inputImage = below
+        dissolve.targetImage = picture
+        dissolve.time = Float(opacity)
+        return (dissolve.outputImage ?? picture).cropped(to: canvas)
     }
 
     /// Whether an insert hides all of the scene at `time`, so nothing of it has

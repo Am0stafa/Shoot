@@ -82,7 +82,7 @@ extension VideoEditorWindowController {
     /// in the same order. Those that couldn't are named once at the end:
     /// the next file's status would replace each message at once.
     func importFiles(_ urls: [URL], prefix: String, fallbackExtension: String, status: String,
-                     refusal: @escaping (VideoMediaInfo) -> String? = { _ in nil },
+                     refusal: @escaping @MainActor (VideoMediaInfo) -> String? = { _ in nil },
                      finish: @escaping ([ImportedMedia]) -> Void) {
         guard !urls.isEmpty else { return }
         var imported: [Int: ImportedMedia] = [:]
@@ -107,7 +107,7 @@ extension VideoEditorWindowController {
     /// turned the file down; then no copy stays behind, and `finish` isn't
     /// called. One import runs at a time; another one waits for it.
     func importMedia(from url: URL, prefix: String, fallbackExtension: String, status: String,
-                     refusal: @escaping (VideoMediaInfo) -> String? = { _ in nil },
+                     refusal: @escaping @MainActor (VideoMediaInfo) -> String? = { _ in nil },
                      finish: @escaping (ImportedMedia) -> Void) {
         guard canImportMedia(),
               let destination = editorDocument.mediaImportDestination(prefix: prefix, extension: url.pathExtension,

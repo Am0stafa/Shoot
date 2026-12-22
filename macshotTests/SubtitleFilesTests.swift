@@ -95,9 +95,9 @@ final class SubtitleFilesTests: XCTestCase {
         try Data("1\n00:00:01,000 --> 00:00:02,000\nHi\n".utf8).write(to: file)
         XCTAssertEqual(try CaptionImport.read(file).map(\.text), ["Hi"])
         try Data("Dear diary".utf8).write(to: file)
-        XCTAssertThrowsError(try CaptionImport.read(file)) { XCTAssertEqual($0 as? CaptionImport.Failure, .noCues) }
+        XCTAssertThrowsError(try CaptionImport.read(file)) { XCTAssertEqual($0 as? SubtitleFileError, .noCues) }
         try Data(count: CaptionImport.largestFile + 1).write(to: file)
-        XCTAssertThrowsError(try CaptionImport.read(file)) { XCTAssertEqual($0 as? CaptionImport.Failure, .tooLarge) }
+        XCTAssertThrowsError(try CaptionImport.read(file)) { XCTAssertEqual($0 as? SubtitleFileError, .tooLarge) }
         XCTAssertThrowsError(try CaptionImport.read(folder.appendingPathComponent("gone.srt")))
     }
 

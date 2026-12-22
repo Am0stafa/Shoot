@@ -143,8 +143,7 @@ final class GoogleDriveUploader: NSObject, ASWebAuthenticationPresentationContex
 
     func uploadVideo(url: URL, progress: (@MainActor @Sendable (Double) -> Void)? = nil,
                      completion: @escaping (Result<String, Error>) -> Void) {
-        upload(payload: .file(url), filename: url.lastPathComponent,
-               mimeType: url.pathExtension.lowercased() == "gif" ? "image/gif" : "video/mp4",
+        upload(payload: .file(url), filename: url.lastPathComponent, mimeType: UploadPayload.mediaType(of: url),
                progress: progress, completion: completion)
     }
 

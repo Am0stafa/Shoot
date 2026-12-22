@@ -7,6 +7,8 @@ enum PopoverHelper {
 
     private static var activePopover: NSPopover?
     private static var anchorView: NSView?
+    /// The open popover's own appearance, when it doesn't follow the toolbar's.
+    private static var fixedAppearance: NSAppearance?
     /// Created on the first popover so an open popover can follow a later HUD appearance change.
     private static let hudColorObserver: NSObjectProtocol = {
         NotificationCenter.default.addObserver(
@@ -23,15 +25,19 @@ enum PopoverHelper {
     private static var globalMouseDownMonitor: Any?
 
     /// Show a popover with the given content view, anchored relative to a rect in the given parent view.
-    static func show(_ contentView: NSView, size: NSSize, relativeTo rect: NSRect, of view: NSView, preferredEdge: NSRectEdge = .minY) {
+    /// - Parameter appearance: For content that always looks the same, as in
+    ///   the video editor; nil follows the toolbar's.
+    static func show(_ contentView: NSView, size: NSSize, relativeTo rect: NSRect, of view: NSView, preferredEdge: NSRectEdge = .minY,
+                     appearance: NSAppearance? = nil) {
         _ = hudColorObserver
         dismiss()
+        fixedAppearance = appearance
 
         let popover = NSPopover()
         popover.behavior = .semitransient
         popover.contentSize = size
         popover.animates = true
-        popover.appearance = ToolbarLayout.appearance
+        popover.appearance = appearance ?? ToolbarLayout.appearance
 
         let vc = NSViewController()
         vc.view = cursorWrapped(contentView)
@@ -80,6 +86,7 @@ enum PopoverHelper {
         if activePopover?.isShown == true { lastDismissedAt = Date() }
         activePopover?.close()
         activePopover = nil
+        fixedAppearance = nil
         removeOutsideClickMonitors()
         anchorView?.removeFromSuperview()
         anchorView = nil
@@ -109,11 +116,18 @@ enum PopoverHelper {
 
     static var isVisible: Bool { activePopover?.isShown == true }
 
+    /// The open popover follows its content, whose rows came or went.
+    static func resize(_ contentView: NSView, to size: NSSize) {
+        guard let popover = activePopover, popover.isShown, let root = popover.contentViewController?.view,
+              contentView.isDescendant(of: root) else { return }
+        popover.contentSize = size
+    }
+
     /// Repaint an open popover after the HUD appearance changes.
     static func refreshAppearanceIfNeeded() {
         guard let popover = activePopover, popover.isShown,
               let content = popover.contentViewController?.view else { return }
-        let appearance = ToolbarLayout.appearance
+        let appearance = fixedAppearance ?? ToolbarLayout.appearance
         popover.appearance = appearance
         content.appearance = appearance
         markNeedsDisplay(content)

@@ -8,7 +8,7 @@ import Foundation
 /// Vision hands back a degenerate transform when image registration fails on
 /// blank or repetitive content. Each of those reaches an `Int(...)` on a normal
 /// user path, so the conversions go through here instead.
-enum SafeNumerics {
+nonisolated enum SafeNumerics {
 
     /// Rounds to an Int, substituting `fallback` for a non-finite value and
     /// clamping anything outside Int's range.

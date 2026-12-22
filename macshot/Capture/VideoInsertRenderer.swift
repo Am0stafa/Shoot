@@ -33,7 +33,8 @@ nonisolated final class VideoInsertLayer: @unchecked Sendable {
     /// Media that brings its own shape (a logo, a window with its shadow)
     /// keeps it: no rounded corners, no shadow, no border.
     let hasAlpha: Bool
-    /// What shows around the media; black where the edit has no background.
+    /// What shows around the media: the background, black where the edit has
+    /// none, or nothing in a file with transparency.
     let backdrop: CIImage
     let compStart: Double
     let compEnd: Double

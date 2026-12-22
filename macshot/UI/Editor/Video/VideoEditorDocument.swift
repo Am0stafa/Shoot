@@ -401,11 +401,12 @@ final class VideoEditorDocument {
         return trackCache?.track
     }
 
-    /// The exact track for the current settings, computed now if needed.
-    /// Exports use this so they never freeze a stale or missing pointer.
-    func cursorTrackForExport() -> CursorTrack? {
+    /// The exact track for an edit, computed now if needed. Exports use this so
+    /// they never freeze a stale or missing pointer; one that waited for a sound
+    /// may be of an older edit than the editor's.
+    func cursorTrackForExport(of edit: VideoProject) -> CursorTrack? {
         guard let recording, !recording.isEmpty else { return nil }
-        let smoothing = project.look.cursor.smoothing
+        let smoothing = edit.look.cursor.smoothing
         if let cached = trackCache, cached.smoothing == smoothing { return cached.track }
         let track = CursorMotion.buildTrack(from: recording, smoothing: smoothing)
         trackCache = (smoothing, track)

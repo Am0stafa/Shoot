@@ -17,6 +17,9 @@ nonisolated struct VideoEditFade: Equatable, Sendable {
     let fadeIn: Double
     let fadeOut: Double
     let color: VideoRGBA
+    /// Fades to nothing instead: in a file without a background the color
+    /// would cover whatever the video is laid over.
+    let isTransparent: Bool
 
     /// The preview may stop just past the edit's end; it stays faded there.
     static let overrun: Double = 0.1
@@ -27,7 +30,7 @@ nonisolated struct VideoEditFade: Equatable, Sendable {
     ///   - duration: The trimmed edit's length on the same clock.
     /// - Returns: nil when nothing fades.
     init?(start: Double, duration: Double, fadeIn: Double, fadeOut: Double, frameDuration: Double,
-          color: VideoRGBA = .black) {
+          color: VideoRGBA = .black, isTransparent: Bool = false) {
         guard start.isFinite, duration.isFinite, frameDuration.isFinite, frameDuration > 0,
               fadeIn > 0 || fadeOut > 0 else { return nil }
         let rounding = 0.000001
@@ -42,6 +45,7 @@ nonisolated struct VideoEditFade: Equatable, Sendable {
         self.fadeIn = max(0, fadeIn) * fit
         self.fadeOut = max(0, fadeOut) * fit
         self.color = color
+        self.isTransparent = isTransparent
     }
 
     /// How much of the picture shows at a composition time: 0 is only the
@@ -61,6 +65,7 @@ nonisolated struct VideoEditFade: Equatable, Sendable {
     func apply(to image: CIImage, at time: Double) -> CIImage {
         let level = level(at: time)
         guard level < 1 else { return image }
+        if isTransparent { return VideoSceneRenderer.withOpacity(image, CGFloat(level)) }
         guard level > 0 else {
             return CIImage(color: CIColor(red: color.r, green: color.g, blue: color.b)).cropped(to: image.extent)
         }

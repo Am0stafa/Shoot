@@ -3,23 +3,30 @@ import UniformTypeIdentifiers
 
 /// The export size the user picked, kept as an intent so it means the same
 /// thing on the next canvas (another take, padding, aspect or crop): the
-/// whole canvas, the size it had on screen, or a long edge in pixels.
+/// whole canvas, the size it had on screen, a long edge in pixels, or an
+/// exact size the canvas is fitted into.
 enum VideoExportResolution: Equatable {
     case original
     /// The canvas at its on-screen (point) size, at most
     /// `pointSizeLongEdgeLimit` pixels long. GIF's default, like Record GIF.
     case pointSize
     case longEdge(Int)
+    /// Exactly these pixels, the scene centered on the project's background
+    /// and never stretched. Make one with `custom(_:_:)`.
+    case exact(width: Int, height: Int)
 
     static let longEdges = [3840, 2560, 1920, 1280, 960, 640]
     static let pointSizeLongEdgeLimit = 1280
+    /// Sides an exact size may have. Encoders fail below 32 pixels.
+    static let customSides = 64...8192
 
-    /// "original", "points" or the long edge in pixels.
+    /// "original", "points", the long edge in pixels, or "1080x1920".
     var storedValue: String {
         switch self {
         case .original: return "original"
         case .pointSize: return "points"
         case .longEdge(let pixels): return String(pixels)
+        case .exact(let width, let height): return "\(width)x\(height)"
         }
     }
 
@@ -28,9 +35,18 @@ enum VideoExportResolution: Equatable {
         case "original": self = .original
         case "points": self = .pointSize
         default:
-            guard let pixels = Int(storedValue), Self.longEdges.contains(pixels) else { return nil }
-            self = .longEdge(pixels)
+            if let pixels = Int(storedValue), Self.longEdges.contains(pixels) { self = .longEdge(pixels); return }
+            let sides = storedValue.split(separator: "x", omittingEmptySubsequences: false).map { Int($0) }
+            guard sides.count == 2, let width = sides[0], let height = sides[1], let custom = Self.custom(width, height) else { return nil }
+            self = custom
         }
+    }
+
+    /// An exact size, rounded to the even sides video has; nil when it is
+    /// too small or too large to encode.
+    static func custom(_ width: Int, _ height: Int) -> VideoExportResolution? {
+        guard customSides.contains(width), customSides.contains(height) else { return nil }
+        return .exact(width: width / 2 * 2, height: height / 2 * 2)
     }
 }
 
@@ -68,11 +84,15 @@ enum VideoExportResolutionMenu {
         return choices
     }
 
-    /// The choice `resolution` selects on this canvas; always one of
-    /// `choices`. A size the canvas is too small for falls back to Original.
+    /// The choice `resolution` selects on this canvas: an exact size, else
+    /// always one of `choices`. A long edge the canvas is too small for falls
+    /// back to Original.
     static func choice(for resolution: VideoExportResolution, canvas: CGSize, pixelsPerPoint: CGFloat,
                        offersPointSize: Bool) -> Choice {
         let available = choices(canvas: canvas, pixelsPerPoint: pixelsPerPoint, offersPointSize: offersPointSize)
+        if case .exact(let width, let height) = resolution, canvas.width > 0, canvas.height > 0 {
+            return Choice(resolution: resolution, scale: min(CGFloat(width) / canvas.width, CGFloat(height) / canvas.height))
+        }
         var wanted = resolution
         if resolution == .pointSize {
             wanted = offersPointSize
@@ -123,19 +143,39 @@ enum VideoExportResolutionMenu {
         case .original: return dimensions + "  (" + L("Original") + ")"
         case .pointSize: return dimensions + "  (" + L("On-screen size") + ")"
         case .longEdge: return dimensions
+        case .exact: return dimensions + "  (" + L("Custom") + ")"
         }
     }
 }
 
-/// Export preferences, persisted across sessions. Each format remembers its
-/// own resolution intent.
+/// Export preferences, persisted across sessions. Movies share a resolution
+/// intent, a GIF remembers its own.
 struct VideoExportSettings: Equatable {
-    enum Format: String { case mp4, gif }
+    typealias Format = VideoExportFormat
     var format: Format = .mp4
     var mp4Resolution: VideoExportResolution = .original
     var gifResolution: VideoExportResolution = .pointSize
     var quality: VideoQuality = .high
+    var frameRate: VideoExportFrameRate = .source
+    /// The most the file may take, in megabytes; nil without a limit. It
+    /// decides the quality of the formats that have one.
+    var sizeLimit: Int?
+    /// Leaves the background out of a format that keeps transparency.
+    var transparentBackground = false
     var gifFPS: Int = 15
+    var gifLoop: GIFLoop = .forever
+
+    /// Megabytes a size limit can have.
+    static let sizeLimits = 1...10_000
+    /// The limit in bytes, for a format that can keep to one. Mail and chat
+    /// apps count decimal megabytes.
+    var byteLimit: Int64? {
+        guard format.compression != nil, let sizeLimit else { return nil }
+        return Int64(sizeLimit) * 1_000_000
+    }
+
+    /// A stored GIF frame rate; 0 stands for none.
+    static func gifRate(_ stored: Int) -> Int { stored == 0 ? 15 : min(30, max(5, stored)) }
 
     /// The resolution of the current format.
     var resolution: VideoExportResolution {
@@ -150,6 +190,10 @@ struct VideoExportSettings: Equatable {
     static let qualityKey = "lastExportQuality"
     static let gifFPSKey = "gifExportFPS"
     static let formatKey = "videoEditorExportFormat"
+    static let frameRateKey = "videoExportFrameRate"
+    static let sizeLimitKey = "videoExportSizeLimit"
+    static let transparentBackgroundKey = "videoExportTransparentBackground"
+    static let gifLoopKey = "gifExportLoop"
 
     /// An old `lastExportScale` ratio is not carried over: it meant a
     /// different size on every canvas, so exports start at Original rather
@@ -165,9 +209,18 @@ struct VideoExportSettings: Equatable {
         if let raw = defaults.string(forKey: qualityKey), let quality = VideoQuality(rawValue: raw) {
             settings.quality = quality
         }
-        let fps = defaults.integer(forKey: gifFPSKey)
-        settings.gifFPS = fps == 0 ? 15 : min(30, max(5, fps))
-        if let raw = defaults.string(forKey: formatKey), let format = Format(rawValue: raw) { settings.format = format }
+        settings.gifFPS = gifRate(defaults.integer(forKey: gifFPSKey))
+        // Settings can come from another Mac, with other encoders.
+        if let raw = defaults.string(forKey: formatKey), let format = Format(rawValue: raw), Format.available.contains(format) {
+            settings.format = format
+        }
+        if let raw = defaults.string(forKey: frameRateKey), let rate = VideoExportFrameRate(storedValue: raw) {
+            settings.frameRate = rate
+        }
+        let limit = defaults.integer(forKey: sizeLimitKey)
+        settings.sizeLimit = sizeLimits.contains(limit) ? limit : nil
+        settings.transparentBackground = defaults.bool(forKey: transparentBackgroundKey)
+        if let raw = defaults.string(forKey: gifLoopKey), let loop = GIFLoop(rawValue: raw) { settings.gifLoop = loop }
         return settings
     }
 
@@ -178,6 +231,10 @@ struct VideoExportSettings: Equatable {
         defaults.set(quality.rawValue, forKey: Self.qualityKey)
         defaults.set(gifFPS, forKey: Self.gifFPSKey)
         defaults.set(format.rawValue, forKey: Self.formatKey)
+        defaults.set(frameRate.storedValue, forKey: Self.frameRateKey)
+        if let sizeLimit { defaults.set(sizeLimit, forKey: Self.sizeLimitKey) } else { defaults.removeObject(forKey: Self.sizeLimitKey) }
+        defaults.set(transparentBackground, forKey: Self.transparentBackgroundKey)
+        defaults.set(gifLoop.rawValue, forKey: Self.gifLoopKey)
     }
 }
 
@@ -190,7 +247,7 @@ final class VideoEditorExporter {
         var errorDescription: String? { "The video could not be prepared for export." }
     }
 
-    private let document: VideoEditorDocument
+    let document: VideoEditorDocument
 
     init(document: VideoEditorDocument) {
         self.document = document
@@ -198,8 +255,13 @@ final class VideoEditorExporter {
 
     /// Whether saving must render (otherwise the source file is copied as is).
     func needsRender(_ settings: VideoExportSettings) -> Bool {
-        Self.needsRender(format: settings.format, quality: settings.quality, scale: scale(for: settings),
-                         sourceSize: document.contentSize, originalSize: outputSize(scale: 1),
+        guard CMTimeCompare(frameDuration(for: settings), document.frameDuration) == 0 else { return true }
+        // A size limit decides the quality, and a source that already keeps
+        // to it can't get any better.
+        if let limit = settings.byteLimit, document.fileSize <= 0 || document.fileSize > limit { return true }
+        return Self.needsRender(format: settings.format, quality: settings.byteLimit == nil ? settings.quality : .high,
+                         scale: scale(for: settings),
+                         sourceSize: document.contentSize, originalSize: outputSize(settings),
                          sourceFileExtension: document.source.mediaURL.pathExtension,
                          sourceCodec: document.encodingSource?.codec,
                          project: document.project,
@@ -255,33 +317,37 @@ final class VideoEditorExporter {
     /// The intent after picking a row of the resolution menu for the
     /// settings' format: unchanged when that row is the one already selected.
     func resolution(afterPicking picked: VideoExportResolution, in settings: VideoExportSettings) -> VideoExportResolution {
-        guard let canvas = exactCanvasSize else { return picked }
+        guard let canvas = exactCanvasSize(for: settings.format) else { return picked }
         return VideoExportResolutionMenu.intent(afterPicking: picked, current: settings.resolution, canvas: canvas,
                                                 pixelsPerPoint: document.pixelsPerPoint,
                                                 offersPointSize: settings.format == .gif)
     }
 
     /// Canvas size the export will have: the size its menu choice shows.
-    func outputSize(_ settings: VideoExportSettings) -> CGSize? {
-        outputSize(scale: scale(for: settings))
+    func outputSize(_ settings: VideoExportSettings, limitedTo plan: VideoExportSizePlan? = nil) -> CGSize? {
+        VideoRenderPlanner(document: document)
+            .layout(for: document.project, options: options(for: settings, limitedTo: plan))?.canvasSize
     }
-
-    /// Native canvas size at scale 1.
-    var nativeCanvasSize: CGSize? { outputSize(scale: 1) }
 
     /// The resolution menu for a format on the current canvas, with the size
     /// each choice renders at.
     func resolutionChoices(for format: VideoExportSettings.Format)
         -> [(choice: VideoExportResolutionMenu.Choice, size: CGSize)] {
-        guard let canvas = exactCanvasSize else { return [] }
+        guard let canvas = exactCanvasSize(for: format) else { return [] }
+        let planner = VideoRenderPlanner(document: document)
         return VideoExportResolutionMenu.choices(canvas: canvas, pixelsPerPoint: document.pixelsPerPoint,
                                                  offersPointSize: format == .gif)
-            .compactMap { choice in outputSize(scale: choice.scale).map { (choice, $0) } }
+            .compactMap { choice in
+                planner.layout(for: document.project, scale: choice.scale, maxDimension: format.maximumDimension)
+                    .map { (choice, $0.canvasSize) }
+            }
     }
 
     /// The menu choice the settings select on the current canvas.
     func resolutionChoice(for settings: VideoExportSettings) -> VideoExportResolutionMenu.Choice {
-        guard let canvas = exactCanvasSize else { return VideoExportResolutionMenu.Choice(resolution: .original, scale: 1) }
+        guard let canvas = exactCanvasSize(for: settings.format) else {
+            return VideoExportResolutionMenu.Choice(resolution: .original, scale: 1)
+        }
         return VideoExportResolutionMenu.choice(for: settings.resolution, canvas: canvas,
                                                 pixelsPerPoint: document.pixelsPerPoint,
                                                 offersPointSize: settings.format == .gif)
@@ -291,107 +357,157 @@ final class VideoEditorExporter {
     /// the menu go through this one resolution.
     func scale(for settings: VideoExportSettings) -> CGFloat { resolutionChoice(for: settings).scale }
 
-    private var exactCanvasSize: CGSize? {
-        VideoRenderPlanner(document: document).nativeCanvasSize(for: document.project)
+    /// Native canvas size at scale 1.
+    var nativeCanvasSize: CGSize? { VideoRenderPlanner(document: document).layout(for: document.project)?.canvasSize }
+
+    private func exactCanvasSize(for format: VideoExportSettings.Format) -> CGSize? {
+        VideoRenderPlanner(document: document).nativeCanvasSize(for: document.project, maxDimension: format.maximumDimension)
     }
 
-    private func outputSize(scale: CGFloat) -> CGSize? {
-        VideoRenderPlanner(document: document).layout(for: document.project, scale: scale)?.canvasSize
+    /// How the settings render the canvas. `plan` makes the picture smaller
+    /// still, to keep to a size limit.
+    func options(for settings: VideoExportSettings, limitedTo plan: VideoExportSizePlan? = nil) -> VideoRenderPlanner.Options {
+        let reduction = plan?.scale ?? 1
+        var options = VideoRenderPlanner.Options()
+        options.maxDimension = settings.format.maximumDimension
+        options.scale = scale(for: settings) * reduction
+        if case .exact(let width, let height) = settings.resolution {
+            let fit = min(1, settings.format.maximumDimension / CGFloat(max(width, height))) * reduction
+            let (evenWidth, evenHeight) = VideoEncodingSettings.evenDimensions(width: CGFloat(width) * fit, height: CGFloat(height) * fit)
+            options.canvas = CGSize(width: evenWidth, height: evenHeight)
+        }
+        options.exactPointer = true
+        options.transparentBackground = settings.format.keepsTransparency && settings.transparentBackground
+        return options
     }
 
-    private struct Prepared {
+    struct Prepared {
         let project: VideoProject
-        let planner: VideoRenderPlanner
         let processed: VideoCompositionBuilder.Result
         let composition: AVMutableVideoComposition
     }
 
-    /// - Parameter edit: The project as it was when the export was asked for,
-    ///   with its render scale; nil takes the document's.
-    private func prepare(_ settings: VideoExportSettings, includeAudio: Bool, frameDuration: CMTime? = nil,
-                         edit: (project: VideoProject, scale: CGFloat)? = nil) throws -> Prepared {
-        guard let project = edit?.project ?? document.project.copy() else { throw ExportError.invalidSetup }
+    /// - Parameters:
+    ///   - project: The edit as it was when the export was asked for; nil
+    ///     takes the document's.
+    ///   - range: Seconds of the recording; nil for the trimmed part.
+    func prepare(_ options: VideoRenderPlanner.Options, project: VideoProject? = nil, includeAudio: Bool, frameDuration: CMTime,
+                 range: ClosedRange<Double>? = nil) throws -> Prepared {
+        guard let project = project ?? document.project.copy() else { throw ExportError.invalidSetup }
         // Exports render at full quality with their own caches.
         let planner = VideoRenderPlanner(document: document)
-        let processed = try planner.processed(project: project, from: project.trimStart, to: project.trimEnd,
-                                              includeAudio: includeAudio)
-        var options = VideoRenderPlanner.Options()
-        options.scale = edit?.scale ?? scale(for: settings)
-        options.exactPointer = true
+        let processed = try planner.processed(project: project, from: range?.lowerBound ?? project.trimStart,
+                                              to: range?.upperBound ?? project.trimEnd, includeAudio: includeAudio)
         let composition = try planner.videoComposition(project: project, processed: processed, options: options,
                                                        frameDuration: frameDuration)
-        return Prepared(project: project, planner: planner, processed: processed, composition: composition)
+        return Prepared(project: project, processed: processed, composition: composition)
     }
 
+    /// The job for every format but GIF (`gifRequest`), named for the first
+    /// of them.
     func mp4Job(_ settings: VideoExportSettings, outputURL: URL) throws -> VideoExportJob {
         guard let project = document.project.copy() else { throw ExportError.invalidSetup }
-        let edit = (project: project, scale: scale(for: settings)), sounds = document.sounds
-        guard !sounds.isReady(for: project) else { return try mp4Job(settings, edit: edit, outputURL: outputURL) }
+        let limit = try sizeLimit(settings)
+        let order = Order(project: project, settings: settings, options: options(for: settings, limitedTo: limit?.plan),
+                          frameDuration: limit?.plan.frameDuration ?? frameDuration(for: settings), limit: limit)
+        let sounds = document.sounds
+        guard !sounds.isReady(for: project) else { return try job(for: order, outputURL: outputURL) }
         // The preview starts without what is still being worked out about its
         // sounds. A file keeps what it gets, so it waits.
         return VideoExportJob(after: { progress in
             try await sounds.waitUntilReady(for: project, progress: progress)
-            return try self.mp4Job(settings, edit: edit, outputURL: outputURL)
+            return try self.job(for: order, outputURL: outputURL)
         })
     }
 
-    private func mp4Job(_ settings: VideoExportSettings, edit: (project: VideoProject, scale: CGFloat),
-                        outputURL: URL) throws -> VideoExportJob {
-        let prepared = try prepare(settings, includeAudio: true, edit: edit)
-        var videoSettings: [String: Any]?
-        if settings.quality != .high {
-            guard let plan = encodingPlan(settings, canvas: prepared.composition.renderSize, project: prepared.project) else {
-                throw ExportError.invalidSetup
-            }
-            videoSettings = plan.outputSettings
-        }
-        return try Self.mp4Job(processed: prepared.processed, composition: prepared.composition,
-                               videoSettings: videoSettings, frameDuration: document.frameDuration,
-                               sourceLease: document.source.lease, outputURL: outputURL)
+    /// Everything the editor says about an export, read when it is asked for:
+    /// a file that has to wait must not change with the edit meanwhile.
+    private struct Order {
+        let project: VideoProject
+        let settings: VideoExportSettings
+        let options: VideoRenderPlanner.Options
+        let frameDuration: CMTime
+        let limit: VideoExportJob.Limit?
     }
 
-    /// The MP4 job for a prepared timeline: AVFoundation's HighestQuality
-    /// preset when `videoSettings` is nil (High), the transcoder with those
-    /// settings otherwise. Every quality writes at most one audio track: the
-    /// timeline's tracks (none when it was built muted), mixed if several.
-    static func mp4Job(processed: VideoCompositionBuilder.Result, composition: AVMutableVideoComposition,
-                       videoSettings: [String: Any]?, frameDuration: CMTime,
-                       sourceLease: TemporaryMediaLease?, outputURL: URL) throws -> VideoExportJob {
-        let audioTracks = processed.audioTracks
-        guard let videoSettings else {
-            return VideoExportJob(timeline: .init(composition: processed.composition, sounds: audioTracks,
-                                                  audioMix: processed.audioMix, videoComposition: composition,
-                                                  metadata: VideoFrameCadence.metadata(for: frameDuration)), sourceLease: sourceLease)
+    private func job(for order: Order, outputURL: URL) throws -> VideoExportJob {
+        let format = order.settings.format
+        // `muted` silences the recording only, and the planner knows.
+        let prepared = try prepare(order.options, project: order.project, includeAudio: true, frameDuration: order.frameDuration)
+        guard format.hasPicture else { return try soundJob(prepared, outputURL: outputURL) }
+        let canvas = prepared.composition.renderSize
+        if format.isProRes {
+            var request = Self.request(prepared.processed, composition: prepared.composition,
+                                       videoSettings: format.proResSettings(size: canvas),
+                                       frameDuration: order.frameDuration, outputURL: outputURL)
+            request.fileType = .mov
+            request.soundFormat = .pcm
+            return VideoExportJob(request: request, sourceLease: document.source.lease)
+        }
+        guard let plan = order.limit.map({ $0.plan.encodingPlan(for: $0.goal) })
+                ?? encodingPlan(order.settings, canvas: canvas, project: order.project, frameDuration: order.frameDuration) else {
+            throw ExportError.invalidSetup
+        }
+        return Self.mp4Job(processed: prepared.processed, composition: prepared.composition, plan: plan,
+                           frameDuration: order.frameDuration, sourceLease: document.source.lease, outputURL: outputURL, limit: order.limit)
+    }
+
+    /// The sound alone, as long as the edit.
+    private func soundJob(_ prepared: Prepared, outputURL: URL) throws -> VideoExportJob {
+        guard !prepared.processed.audioTracks.isEmpty else {
+            throw VideoExportFailure(L("This video has no sound to export."))
         }
         var request = VideoTranscoder.Request(
+            asset: prepared.processed.composition, videoTrack: nil, audioTracks: prepared.processed.audioTracks, composition: nil,
+            timeRange: CMTimeRange(start: .zero, duration: prepared.processed.composition.duration), outputURL: outputURL,
+            videoSettings: [:], decodedSize: nil, outputTransform: .identity)
+        request.audioMix = prepared.processed.audioMix
+        request.fileType = .m4a
+        return VideoExportJob(request: request, sourceLease: document.source.lease)
+    }
+
+    /// The job for a prepared timeline, encoded as `plan` says. It writes at
+    /// most one audio track: the timeline's tracks (none when it was built
+    /// muted), mixed if several.
+    static func mp4Job(processed: VideoCompositionBuilder.Result, composition: AVMutableVideoComposition,
+                       plan: VideoExportEncodingPlan, frameDuration: CMTime,
+                       sourceLease: TemporaryMediaLease?, outputURL: URL, limit: VideoExportJob.Limit? = nil) -> VideoExportJob {
+        var request = Self.request(processed, composition: composition, videoSettings: plan.outputSettings,
+                                   frameDuration: frameDuration, outputURL: outputURL)
+        request.encodingPlan = plan
+        if let bitrate = limit?.plan.audioBitrate, bitrate > 0 { request.audioBitrate = bitrate }
+        return VideoExportJob(request: request, limit: limit, sourceLease: sourceLease)
+    }
+
+    private static func request(_ processed: VideoCompositionBuilder.Result, composition: AVMutableVideoComposition,
+                                videoSettings: [String: Any], frameDuration: CMTime, outputURL: URL) -> VideoTranscoder.Request {
+        var request = VideoTranscoder.Request(
             asset: processed.composition, videoTrack: processed.videoTrack,
-            audioTracks: audioTracks, composition: composition,
+            audioTracks: processed.audioTracks, composition: composition,
             timeRange: CMTimeRange(start: .zero, duration: processed.composition.duration),
             outputURL: outputURL, videoSettings: videoSettings, decodedSize: nil,
             outputTransform: .identity, sourceFrameDuration: frameDuration)
         request.additionalVideoTracks = Self.additionalVideoTracks(processed)
         request.audioMix = processed.audioMix
-        return VideoExportJob(request: request, sourceLease: sourceLease)
+        return request
     }
 
     func gifRequest(_ settings: VideoExportSettings, outputURL: URL) throws -> GIFExporter.Request {
-        let cadence = CMTime(value: 1, timescale: CMTimeScale(min(30, max(5, settings.gifFPS))))
-        let prepared = try prepare(settings, includeAudio: false, frameDuration: cadence)
+        let prepared = try prepare(options(for: settings), includeAudio: false, frameDuration: frameDuration(for: settings))
         var request = GIFExporter.Request(asset: prepared.processed.composition, videoTrack: prepared.processed.videoTrack,
             composition: prepared.composition,
             timeRange: CMTimeRange(start: .zero, duration: prepared.processed.composition.duration),
             outputURL: outputURL, sourceLease: document.source.lease)
         request.additionalVideoTracks = Self.additionalVideoTracks(prepared.processed)
+        request.loop = settings.gifLoop
         return request
     }
 
     /// Every track beyond the main video track the custom compositor may
     /// fetch a source frame from (`request.sourceFrame(byTrackID:)`): the
-    /// webcam, any placed video overlay and the inserted clips. The manual
-    /// reader path (medium/low MP4, GIF) must open all of them or those frames
-    /// come back nil; `AVAssetExportSession`'s own pipeline (high-quality MP4)
-    /// does this itself from `requiredSourceTrackIDs` and needs no help.
-    private static func additionalVideoTracks(_ processed: VideoCompositionBuilder.Result) -> [AVAssetTrack] {
+    /// webcam, any placed video overlay and the inserted clips. The reader
+    /// must open all of them, or those frames come back nil.
+    static func additionalVideoTracks(_ processed: VideoCompositionBuilder.Result) -> [AVAssetTrack] {
         var tracks: [AVAssetTrack] = []
         if let cameraTrack = processed.cameraTrack { tracks.append(cameraTrack) }
         for placement in processed.overlayPlacements.values {
@@ -401,7 +517,8 @@ final class VideoEditorExporter {
         return tracks
     }
 
-    private func encodingPlan(_ settings: VideoExportSettings, canvas: CGSize, project: VideoProject) -> VideoExportEncodingPlan? {
+    private func encodingPlan(_ settings: VideoExportSettings, canvas: CGSize, project: VideoProject,
+                              frameDuration: CMTime) -> VideoExportEncodingPlan? {
         let pieces = VideoRenderPlanner.pieces(project: project, from: project.trimStart, to: project.trimEnd)
         let outputDuration = pieces.reduce(0) { $0 + $1.compositionDuration }
         let consumed = max(0.001, pieces.reduce(0) { $0 + ($1.kind == .insert ? $1.compositionDuration : $1.sourceDuration) })
@@ -411,26 +528,21 @@ final class VideoEditorExporter {
         // The plan sizes output from its source; the canvas is the source here.
         source = VideoExportEncodingPlan.Source(size: canvas, averageBitrate: source.averageBitrate, codec: source.codec,
             nominalFPS: source.nominalFPS, minimumFrameDuration: source.minimumFrameDuration,
-            frameDuration: source.frameDuration)
+            frameDuration: frameDuration)
             .joined(with: project.inserts, playing: pieces)
         return VideoExportEncodingPlan.make(source: source, scale: 1, quality: settings.quality,
-                                            sourceDuration: consumed, outputDuration: max(0.001, outputDuration))
+                                            sourceDuration: consumed, outputDuration: max(0.001, outputDuration),
+                                            codec: settings.format.compression ?? .h264)
     }
 
     /// Estimated MP4 size, when a meaningful estimate exists.
     func estimatedBytes(_ settings: VideoExportSettings) -> Int64? {
         let project = document.project
-        guard settings.format == .mp4, settings.quality != .high,
+        guard settings.format == .mp4, settings.quality != .high, settings.byteLimit == nil,
               let canvas = outputSize(settings),
-              let plan = encodingPlan(settings, canvas: canvas, project: project) else { return nil }
-        // The pieces the export builds its composition from.
-        let pieces = VideoRenderPlanner.pieces(project: project, from: project.trimStart, to: project.trimEnd)
-        let audioTracks = Self.keptAudioTrackCount(audioTimeRanges: document.audioTimeRanges, pieces: pieces,
-                                                   muted: project.muted,
-                                                   addedSounds: document.sounds.addedSoundCount(project: project, pieces: pieces)
-                                                       + Self.insertSoundCount(project, pieces: pieces))
-        return plan.estimatedBytes(duration: VideoSpeeds.totalCompositionDuration(pieces),
-                                   audioBitrate: VideoTranscoder.outputAudioBitrate(trackCount: audioTracks))
+              let plan = encodingPlan(settings, canvas: canvas, project: project, frameDuration: frameDuration(for: settings)) else { return nil }
+        return plan.estimatedBytes(duration: VideoRenderPlanner.outputDuration(project: project),
+                                   audioBitrate: VideoTranscoder.outputAudioBitrate(trackCount: keptAudioTracks))
     }
 
     /// How many sounds an export mixes into its one track: the played audio

@@ -14,7 +14,8 @@ nonisolated final class CameraLayouts: @unchecked Sendable {
         let rect: CGRect
         /// Its corner radius there.
         let radius: CGFloat
-        /// The shadow on white, to be multiplied with whatever is behind.
+        /// The shadow on white, to be multiplied with whatever is behind; on
+        /// nothing for a canvas without a background.
         let shade: CIImage?
         let border: CIImage?
 
@@ -33,17 +34,22 @@ nonisolated final class CameraLayouts: @unchecked Sendable {
     }
 
     let path: CameraLayoutPath
-    /// The frame's background without the recording's shadow; `nil` is black.
+    /// The frame's background without the recording's shadow; `nil` is black,
+    /// or nothing for a canvas without a background.
     let backdrop: CIImage?
     /// The recording in its usual place.
     let framed: Tile
     let sideBySide: [CameraLook: Tiles]
 
-    init(path: CameraLayoutPath, backdrop: CIImage?, framed: Tile, sideBySide: [CameraLook: Tiles]) {
+    /// For a file with transparency: nothing shows where the background would be.
+    let isTransparent: Bool
+
+    init(path: CameraLayoutPath, backdrop: CIImage?, framed: Tile, sideBySide: [CameraLook: Tiles], isTransparent: Bool = false) {
         self.path = path
         self.backdrop = backdrop
         self.framed = framed
         self.sideBySide = sideBySide
+        self.isTransparent = isTransparent
     }
 }
 
@@ -138,7 +144,7 @@ nonisolated extension VideoSceneRenderer {
         // An opaque camera hides the recording by itself. Behind a person
         // without a room it has to make way for the background.
         let isCutOut = scene.webcam?.style.background == .remove
-        let empty = CIImage(color: .black).cropped(to: canvas)
+        let empty = CIImage(color: layouts.isTransparent ? .clear : .black).cropped(to: canvas)
         let stage = isCutOut ? layouts.backdrop ?? empty : empty
         if pose.fullness >= 1 { return stage }
         var result = image
@@ -148,7 +154,9 @@ nonisolated extension VideoSceneRenderer {
                 .composited(over: movedRecording(content, moment: moment, layouts: layouts, scene: scene, time: time))
         }
         if isCutOut, pose.fullness > 0 {
-            result = withOpacity(stage, pose.fullness).composited(over: result)
+            // A background that isn't there can't cover the recording.
+            result = layouts.isTransparent ? withOpacity(result, 1 - pose.fullness)
+                : withOpacity(stage, pose.fullness).composited(over: result)
         }
         return result.cropped(to: canvas)
     }
@@ -198,7 +206,7 @@ nonisolated extension VideoSceneRenderer {
     private static func ground(moment: CameraMoment, layouts: CameraLayouts, scene: VideoSceneSnapshot) -> CIImage {
         let canvas = CGRect(origin: .zero, size: scene.layout.canvasSize)
         let pose = moment.pose, state = moment.state
-        var result = CIImage(color: .black).cropped(to: canvas)
+        var result = CIImage(color: layouts.isTransparent ? .clear : .black).cropped(to: canvas)
         if let backdrop = layouts.backdrop {
             result = pose.backdrop == .identity ? backdrop
                 : backdrop.transformed(by: coreImageTransform(pose.backdrop.transform, height: canvas.height)).cropped(to: canvas)
@@ -206,6 +214,14 @@ nonisolated extension VideoSceneRenderer {
         func shaded(_ base: CIImage, _ a: CameraLayouts.Tile?, _ b: CameraLayouts.Tile?, at rect: CGRect, radius: CGFloat) -> CIImage {
             func shade(_ tile: CameraLayouts.Tile?) -> CIImage? {
                 tile.flatMap { artwork($0.shade, of: $0, at: $0.tucked(under: rect, radius: radius), clamped: true, canvas: canvas) }
+            }
+            guard !layouts.isTransparent else {
+                // Nothing to multiply with: the shadow itself, half of each
+                // picture's on the way from one to the other.
+                let shades = state.isSettled ? [shade(b)] : [shade(a).map { scaled($0, 1 - state.weight) }, shade(b).map { scaled($0, state.weight) }]
+                return shades.compactMap { $0 }.reduce(CIImage?.none) { sum, next in
+                    sum.map { next.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: $0]) } ?? next
+                }?.composited(over: base) ?? base
             }
             let white = CIImage(color: .white).cropped(to: canvas)
             let first = state.isSettled ? nil : shade(a), second = shade(b)

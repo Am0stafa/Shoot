@@ -177,47 +177,4 @@ nonisolated final class AudioMixdown: MediaSampleSource, @unchecked Sendable {
             presentationTimeStamp: time, packetDescriptions: nil, sampleBufferOut: &sample)
         return sample
     }
-
-    // MARK: Into a file
-
-    /// The sounds of a timeline, for `write`. The caller hands them over.
-    struct Request: @unchecked Sendable {
-        let asset: AVAsset
-        let tracks: [AVAssetTrack]
-        let mix: AVAudioMix?
-        var channels = 2
-        let timeRange: CMTimeRange
-    }
-
-    /// Mixes into an uncompressed file, for an `AVAssetExportSession`: it can
-    /// then play one plain track instead of mixing several.
-    static func write(_ request: Request, to url: URL, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
-        try Task.checkCancellation()
-        let pump: MediaExportPump = try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Result {
-                    let reader = try AVAssetReader(asset: request.asset)
-                    reader.timeRange = request.timeRange
-                    let mixdown = try AudioMixdown(tracks: request.tracks, mix: request.mix, channels: request.channels,
-                                                   timeRange: request.timeRange, reader: reader)
-                    let writer = try AVAssetWriter(outputURL: url, fileType: .caf)
-                    let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
-                        AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: request.channels,
-                        AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
-                        AVLinearPCMIsNonInterleaved: false,
-                    ])
-                    input.expectsMediaDataInRealTime = false
-                    guard writer.canAdd(input) else { throw MediaExportPump.ExportError.invalidSetup }
-                    writer.add(input)
-                    return MediaExportPump(reader: reader, writer: writer,
-                                           tracks: [.init(output: mixdown, input: input, requiresSamples: true)],
-                                           timeRange: request.timeRange, progress: progress)
-                })
-            }
-        }
-        try await withTaskCancellationHandler(operation: {
-            try Task.checkCancellation()
-            try await pump.run()
-        }, onCancel: { pump.cancel() })
-    }
 }

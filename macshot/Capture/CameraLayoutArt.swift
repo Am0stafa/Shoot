@@ -34,13 +34,15 @@ final class CameraLayoutArt {
     private var tiles: [CameraLook: (recording: VideoSceneArtCache, camera: VideoSceneArtCache)] = [:]
 
     /// `nil` for a project without camera layouts.
-    func layouts(path: CameraLayoutPath, layout: VideoSceneLayout, look: VideoLook, directory: URL?) -> CameraLayouts? {
+    /// - Parameter transparent: Leaves the background out and keeps the shadows.
+    func layouts(path: CameraLayoutPath, layout: VideoSceneLayout, look: VideoLook, directory: URL?,
+                 transparent: Bool = false) -> CameraLayouts? {
         let looks = path.looks.filter(\.isSideBySide)
         tiles = tiles.filter { looks.contains($0.key) }
         guard !path.isEmpty else { return nil }
         let movesRecording = !looks.isEmpty
         var stage: CIImage?
-        if movesRecording || look.camera.background == .remove {
+        if !transparent, movesRecording || look.camera.background == .remove {
             // Depends on the background alone: other frame settings don't redraw it.
             var plain = VideoFrameStyle()
             plain.enabled = look.frame.enabled
@@ -59,13 +61,16 @@ final class CameraLayoutArt {
             tiles[key] = caches
             let geometry = CameraStage.tiles(layout: layout, leads: leads, split: split)
             sideBySide[key] = .init(
-                recording: Self.tile(at: geometry.recording, radius: geometry.radius, layout: layout, frame: look.frame, cache: caches.recording),
-                camera: Self.tile(at: geometry.camera, radius: geometry.radius, layout: layout, frame: look.frame, cache: caches.camera))
+                recording: Self.tile(at: geometry.recording, radius: geometry.radius, layout: layout, frame: look.frame,
+                                     cache: caches.recording, transparent: transparent),
+                camera: Self.tile(at: geometry.camera, radius: geometry.radius, layout: layout, frame: look.frame,
+                                  cache: caches.camera, transparent: transparent))
         }
         let usual = movesRecording
-            ? Self.tile(at: layout.videoRect, radius: layout.cornerRadius, layout: layout, frame: look.frame, cache: framed)
+            ? Self.tile(at: layout.videoRect, radius: layout.cornerRadius, layout: layout, frame: look.frame, cache: framed,
+                        transparent: transparent)
             : .init(rect: layout.videoRect, radius: layout.cornerRadius, shade: nil, border: nil)
-        return CameraLayouts(path: path, backdrop: stage, framed: usual, sideBySide: sideBySide)
+        return CameraLayouts(path: path, backdrop: stage, framed: usual, sideBySide: sideBySide, isTransparent: transparent)
     }
 
     private static func layout(_ layout: VideoSceneLayout, videoRect: CGRect, radius: CGFloat) -> VideoSceneLayout {
@@ -73,16 +78,17 @@ final class CameraLayoutArt {
                          videoRect: videoRect, cornerRadius: radius, drawsBackground: layout.drawsBackground)
     }
 
-    /// The frame around one picture, on white.
+    /// The frame around one picture, on white or on nothing.
     private static func tile(at rect: CGRect, radius: CGFloat, layout: VideoSceneLayout, frame: VideoFrameStyle,
-                             cache: VideoSceneArtCache) -> CameraLayouts.Tile {
+                             cache: VideoSceneArtCache, transparent: Bool) -> CameraLayouts.Tile {
         guard frame.enabled else { return .init(rect: rect, radius: radius, shade: nil, border: nil) }
         var white = frame
         white.background = VideoBackgroundStyle()
         white.background.kind = .color
         white.background.color = .white
         white.background.blur = 0
-        let art = cache.art(layout: Self.layout(layout, videoRect: rect, radius: radius), frame: white, directory: nil)
+        let art = cache.art(layout: Self.layout(layout, videoRect: rect, radius: radius), frame: white, directory: nil,
+                            transparent: transparent)
         return .init(rect: rect, radius: radius, shade: frame.shadow > 0.001 ? art.background : nil, border: art.foreground)
     }
 }

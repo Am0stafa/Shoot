@@ -152,12 +152,14 @@ final class MediaExportPump: @unchecked Sendable {
         finishing = true
         activityLimit = Self.finishLimit(duration: timeRange.duration.seconds)
         noteActivity()
+        // Everything is rendered. Finishing the file has no progress of its
+        // own and takes a while for a long movie.
+        progress(1)
         writer.endSession(atSourceTime: CMTimeRangeGetEnd(timeRange))
         writer.finishWriting { [weak self] in
             guard let self else { return }
             self.control.async {
                 if self.writer.status == .completed {
-                    self.progress(1)
                     self.complete(.success(()))
                 } else {
                     self.complete(.failure(self.writer.error ?? ExportError.writerFailed))
@@ -247,7 +249,7 @@ final class MediaExportPump: @unchecked Sendable {
         guard now - lastProgress >= 0.2 else { return }
         lastProgress = now
         let elapsed = CMTimeSubtract(time, timeRange.start).seconds
-        if elapsed.isFinite { progress(min(0.99, max(0, elapsed / timeRange.duration.seconds))) }
+        if elapsed.isFinite { progress(min(0.999, max(0, elapsed / timeRange.duration.seconds))) }
     }
 
     // MARK: Any queue

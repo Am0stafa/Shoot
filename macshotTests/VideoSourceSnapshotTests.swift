@@ -125,18 +125,22 @@ final class VideoSourceSnapshotTests: XCTestCase {
             XCTAssertEqual(prepared.pixelSize, CGSize(width: 64, height: 64))
             XCTAssertEqual(prepared.duration, 2, accuracy: 1.0 / 30)
             XCTAssertEqual(asset.duration.seconds, 2, accuracy: 1.0 / 30)
-            let session = try XCTUnwrap(AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality))
-            session.outputFileType = .mp4
-            session.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 30),
-                duration: CMTime(seconds: duration, preferredTimescale: 30))
-            let job = VideoExportJob(session: session, sourceLease: source.lease)
+            let plan = try ExportFixture.plan(.high)
+            var request = VideoTranscoder.Request(asset: asset,
+                videoTrack: try XCTUnwrap(asset.tracks(withMediaType: .video).first),
+                audioTracks: asset.tracks(withMediaType: .audio), composition: nil,
+                timeRange: CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 30),
+                                       duration: CMTime(seconds: duration, preferredTimescale: 30)),
+                outputURL: publicURL, videoSettings: plan.outputSettings, decodedSize: nil, outputTransform: .identity)
+            request.encodingPlan = plan
+            let job = VideoExportJob(request: request, sourceLease: source.lease)
             let save = try AtomicMediaSave(destinationURL: publicURL)
             try await job.export(to: save.stagingURL)
             try save.commit()
             source.didSave(at: publicURL)
             let output = AVAsset(url: publicURL)
             XCTAssertEqual(output.duration.seconds, duration, accuracy: 1.0 / 30)
-            XCTAssertEqual(output.tracks(withMediaType: .audio).count, 2)
+            XCTAssertEqual(output.tracks(withMediaType: .audio).count, 1)
             let reader = try AVAssetReader(asset: output)
             let video = AVAssetReaderTrackOutput(track: try XCTUnwrap(output.tracks(withMediaType: .video).first),
                 outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])

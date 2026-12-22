@@ -12,32 +12,25 @@ final class VideoExportJobTests: XCTestCase {
 
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
 
-    private func prepare(source: URL, high: Bool, lease: TemporaryMediaLease? = nil) throws -> VideoExportJob {
+    private func prepare(source: URL, quality: VideoQuality, lease: TemporaryMediaLease? = nil) throws -> VideoExportJob {
         let asset = AVAsset(url: source)
         let range = CMTimeRange(start: CMTime(value: 1, timescale: 2), duration: CMTime(value: 1, timescale: 1))
-        if high {
-            let session = try XCTUnwrap(AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality))
-            session.outputURL = directory.appendingPathComponent("unused-high.mp4")
-            session.outputFileType = .mp4
-            session.timeRange = range
-            return VideoExportJob(session: session, sourceLease: lease)
-        }
-        let request = VideoTranscoder.Request(asset: asset,
+        let plan = try ExportFixture.plan(quality)
+        var request = VideoTranscoder.Request(asset: asset,
             videoTrack: try XCTUnwrap(asset.tracks(withMediaType: .video).first),
             audioTracks: asset.tracks(withMediaType: .audio), composition: nil,
-            timeRange: range, outputURL: directory.appendingPathComponent("unused-medium.mp4"),
-            videoSettings: VideoEncodingSettings.outputSettings(width: 64, height: 64, fps: 30,
-                                                                 codec: .h264, quality: .medium),
-            decodedSize: nil, outputTransform: .identity)
+            timeRange: range, outputURL: directory.appendingPathComponent("unused.mp4"),
+            videoSettings: plan.outputSettings, decodedSize: nil, outputTransform: .identity)
+        request.encodingPlan = plan
         return VideoExportJob(request: request, sourceLease: lease)
     }
 
-    func testBothBackendsRetainSourceAcrossDestinationSetupAndAreSingleUse() async throws {
-        for high in [false, true] {
+    func testJobsRetainSourceAcrossDestinationSetupAndAreSingleUse() async throws {
+        for quality: VideoQuality in [.medium, .high] {
             let source = try await RecordingMediaFixture.mixedMovie(in: directory)
             let cleanup = DispatchQueue(label: "VideoExportJobTests.cleanup")
             var lease: TemporaryMediaLease? = TemporaryMediaLease(url: source, cleanupQueue: cleanup)
-            var job: VideoExportJob? = try prepare(source: source, high: high, lease: lease)
+            var job: VideoExportJob? = try prepare(source: source, quality: quality, lease: lease)
             // Simulate the editor releasing its disposable source while the
             // destination is still being prepared on another queue.
             lease = nil
@@ -51,10 +44,7 @@ final class VideoExportJobTests: XCTestCase {
             try save.commit()
             let result = AVAsset(url: output)
             XCTAssertEqual(result.duration.seconds, 1, accuracy: 1.0 / 30)
-            // The transcoder mixes the fixture's two sources into one track. A
-            // bare HighestQuality session keeps both; the editor's High job
-            // adds the mix (VideoExportAudioTests).
-            XCTAssertEqual(result.tracks(withMediaType: .audio).count, high ? 2 : 1)
+            XCTAssertEqual(result.tracks(withMediaType: .audio).count, 1, "the two sources mix into one track")
             let reader = try AVAssetReader(asset: result)
             let video = AVAssetReaderTrackOutput(track: try XCTUnwrap(result.tracks(withMediaType: .video).first),
                 outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
@@ -67,8 +57,7 @@ final class VideoExportJobTests: XCTestCase {
             }
             XCTAssertEqual(reader.status, .completed)
             XCTAssertEqual(count, 30)
-            XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("unused-high.mp4").path))
-            XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("unused-medium.mp4").path))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("unused.mp4").path))
 
             let duplicate = directory.appendingPathComponent("duplicate.mp4")
             do { try await XCTUnwrap(job).export(to: duplicate); XCTFail("A prepared job ran twice") } catch {}
@@ -80,23 +69,23 @@ final class VideoExportJobTests: XCTestCase {
         }
     }
 
-    func testBothBackendsPreserveExistingDestination() async throws {
+    func testJobsPreserveExistingDestination() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory)
         let output = directory.appendingPathComponent("existing.mp4")
         let original = Data("Existing user's file".utf8)
         try original.write(to: output)
-        for high in [false, true] {
-            let job = try prepare(source: source, high: high)
+        for quality: VideoQuality in [.medium, .high] {
+            let job = try prepare(source: source, quality: quality)
             do { try await job.export(to: output); XCTFail("An existing file was replaced") } catch {}
             XCTAssertEqual(try Data(contentsOf: output), original)
             XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
         }
     }
 
-    func testBothBackendsHonorCancellationBeforeCreatingOutput() async throws {
+    func testJobsHonorCancellationBeforeCreatingOutput() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory)
-        for high in [false, true] {
-            let job = try prepare(source: source, high: high)
+        for quality: VideoQuality in [.medium, .high] {
+            let job = try prepare(source: source, quality: quality)
             let output = directory.appendingPathComponent(UUID().uuidString + ".mp4")
             let task = Task {
                 withUnsafeCurrentTask { $0?.cancel() }

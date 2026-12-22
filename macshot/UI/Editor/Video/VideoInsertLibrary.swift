@@ -68,7 +68,7 @@ final class VideoInsertLibrary {
             }
             result.append(VideoInsertLayer(
                 id: id, content: content.content, placement: content.placement, hasAlpha: content.hasAlpha,
-                backdrop: backdrop(for: insert, project: project, layout: layout),
+                backdrop: backdrop(for: insert, project: project, layout: layout, transparent: options.transparentBackground),
                 compStart: place.compStart, compEnd: place.compEnd,
                 dissolveIn: before == nil ? 0 : insert.transition,
                 dissolveOut: after == nil || shownInsert(after) ? 0 : insert.transition,
@@ -107,12 +107,14 @@ final class VideoInsertLibrary {
         }
     }
 
-    private func backdrop(for insert: VideoInsertSegment, project: VideoProject, layout: VideoSceneLayout) -> CIImage {
+    private func backdrop(for insert: VideoInsertSegment, project: VideoProject, layout: VideoSceneLayout, transparent: Bool) -> CIImage {
         let canvas = CGRect(origin: .zero, size: layout.canvasSize)
         func color(_ c: VideoRGBA) -> CIImage {
             CIImage(color: CIColor(red: CGFloat(c.r), green: CGFloat(c.g), blue: CGFloat(c.b))).cropped(to: canvas)
         }
         if insert.kind == .card, !insert.card.usesProjectBackground { return color(insert.card.background) }
+        // A file with transparency has no background here either.
+        guard !transparent else { return CIImage(color: .clear).cropped(to: canvas) }
         // Without a frame the recording fills the canvas, and what a clip of
         // another shape leaves free is black, as in any player. A card asked
         // for the project's background gets it either way.

@@ -484,6 +484,7 @@ final class VideoEditorPlayback {
         return time.isNumeric ? time.seconds : nil
     }
 
+
     /// The inverse of `compositionTime(forSource:)`, for seeking the
     /// playhead to a given overlay-local (output) time.
     func sourceTime(forComposition t: Double) -> Double { mapping.sourceTime(at: t) }

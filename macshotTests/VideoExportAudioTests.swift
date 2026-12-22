@@ -28,16 +28,10 @@ final class VideoExportAudioTests: XCTestCase {
         return (processed, composition)
     }
 
-    /// Settings the editor passes for each quality (nil = High's preset).
-    private func videoSettings(_ quality: VideoQuality) -> [String: Any]? {
-        quality == .high ? nil
-            : VideoEncodingSettings.outputSettings(width: 64, height: 64, fps: 30, codec: .h264, quality: quality)
-    }
-
     private func export(_ source: URL, quality: VideoQuality, includeAudio: Bool = true) async throws -> AVURLAsset {
         let (processed, composition) = try prepared(source, includeAudio: includeAudio)
-        let job = try VideoEditorExporter.mp4Job(processed: processed, composition: composition,
-            videoSettings: videoSettings(quality), frameDuration: processed.frameDuration, sourceLease: nil,
+        let job = VideoEditorExporter.mp4Job(processed: processed, composition: composition,
+            plan: try ExportFixture.plan(quality), frameDuration: processed.frameDuration, sourceLease: nil,
             outputURL: directory.appendingPathComponent("unused.mp4"))
         let output = directory.appendingPathComponent("\(quality.rawValue)-\(UUID().uuidString).mp4")
         try await job.export(to: output)
@@ -69,6 +63,46 @@ final class VideoExportAudioTests: XCTestCase {
             XCTAssertEqual(right[2], 0.3, accuracy: 0.06, "\(quality): system audio missing on the right")
             XCTAssertLessThan(left[2], 0.03, "\(quality): channels swapped or bled")
             XCTAssertLessThan(right[1], 0.03, "\(quality): channels swapped or bled")
+        }
+    }
+
+    /// The writer resamples a recording's only sound. What comes after an
+    /// empty stretch, and after a long freeze, has to stay with its picture.
+    func testAnOnlySoundKeepsItsPlaceAtAnyRate() async throws {
+        let picture = AVURLAsset(url: try await StudioAudioFixture.take(in: directory, seconds: 12, microphone: nil))
+        let all = CMTimeRange(start: .zero, duration: picture.duration)
+        for rate in [48_000.0, 44_100, 16_000] {
+            let sound = directory.appendingPathComponent("\(Int(rate)).mov")
+            try await StudioAudioFixture.write([(sound: StudioAudioFixture.tone(440, 0.3), start: 8, seconds: 1)], rate: rate, to: sound)
+            let both = AVMutableComposition(), late = AVURLAsset(url: sound)
+            for (asset, type) in [(picture, AVMediaType.video), (late, .audio)] {
+                try both.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)?
+                    .insertTimeRange(all, of: try XCTUnwrap(asset.tracks(withMediaType: type).first), at: .zero)
+            }
+            // A file, because a composition's frames can't be frozen.
+            let movie = directory.appendingPathComponent("\(Int(rate))-take.mov")
+            let writer = try XCTUnwrap(AVAssetExportSession(asset: both, presetName: AVAssetExportPresetPassthrough))
+            writer.outputURL = movie
+            writer.outputFileType = .mov
+            await writer.export()
+            XCTAssertEqual(writer.status, .completed, String(describing: writer.error))
+            let source = AVURLAsset(url: movie)
+            XCTAssertEqual(SoundReader.rate(of: try XCTUnwrap(source.tracks(withMediaType: .audio).first)), rate)
+            let processed = try VideoCompositionBuilder.build(asset: source, pieces: [
+                .init(kind: .normal, srcStart: 0, srcEnd: 4, compositionDuration: 4),
+                .init(kind: .freeze, srcStart: 4, srcEnd: 4, compositionDuration: 20),
+                .init(kind: .normal, srcStart: 4, srcEnd: 12, compositionDuration: 8),
+            ], includeAudio: true)
+            let composition = try VideoCompositionRendering.scaleComposition(track: processed.videoTrack,
+                renderSize: CGSize(width: 64, height: 64), duration: processed.composition.duration, frameDuration: processed.frameDuration)
+            for quality: VideoQuality in [.high, .medium] {
+                let output = directory.appendingPathComponent("\(UUID().uuidString).mp4")
+                try await VideoEditorExporter.mp4Job(processed: processed, composition: composition, plan: try ExportFixture.plan(quality),
+                                                     frameDuration: processed.frameDuration, sourceLease: nil, outputURL: output).export(to: output)
+                let samples = try StudioAudioFixture.samples(of: AVURLAsset(url: output))
+                XCTAssertEqual(try XCTUnwrap(StudioAudioFixture.start(of: 440, amplitude: 0.3, in: samples)), 28, accuracy: 0.004,
+                               "\(Int(rate)) Hz, \(quality)")
+            }
         }
     }
 

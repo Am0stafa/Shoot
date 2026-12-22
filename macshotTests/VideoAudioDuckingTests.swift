@@ -138,8 +138,15 @@ final class VideoAudioDuckingTests: XCTestCase {
         let output = directory.appendingPathComponent("waited.mp4")
         let job = try VideoEditorExporter(document: document).mp4Job(settings, outputURL: output)
         document.edit(.all) { $0.trimEnd = 1; $0.audioClips = [] }
-        var reported: [Double] = []
-        try await job.export(to: output) { reported.append($0) }
+        XCTAssertTrue(job.isWaiting)
+        XCTAssertNil(job.frames, "nobody knows yet what it writes")
+        var waited: [Double] = [], reported: [Double] = [], frames: Int?
+        try await job.export(to: output, progress: { reported.append($0) }, onStart: {
+            (frames, waited, reported) = ($0, reported, [])
+        })
+        XCTAssertEqual(frames, 90, "the edit it was asked for")
+        XCTAssertEqual(waited, waited.sorted())
+        XCTAssertLessThan(waited.last ?? 0, 1, "only a file is ever done")
         XCTAssertEqual(reported.last, 1)
         XCTAssertEqual(reported, reported.sorted(), "progress never goes back")
         let asset = AVURLAsset(url: output)
@@ -238,9 +245,12 @@ final class VideoAudioDuckingTests: XCTestCase {
         }
         most = 0
         let beforeMix = Self.footprint()
-        let output = directory.appendingPathComponent("mix.caf")
-        try await AudioMixdown.write(.init(asset: composition, tracks: [track], mix: nil,
-                                           timeRange: CMTimeRange(start: .zero, duration: composition.duration)), to: output) { _ in
+        let output = directory.appendingPathComponent("mix.m4a")
+        var request = VideoTranscoder.Request(asset: composition, videoTrack: nil, audioTracks: [track], composition: nil,
+                                              timeRange: CMTimeRange(start: .zero, duration: composition.duration), outputURL: output,
+                                              videoSettings: [:], decodedSize: nil, outputTransform: .identity)
+        request.fileType = .m4a
+        try await VideoTranscoder.export(request) { _ in
             let held = Self.footprint() - beforeMix
             DispatchQueue.main.async { most = max(most, held) }
         }

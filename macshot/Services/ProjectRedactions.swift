@@ -33,8 +33,8 @@ enum ProjectRedactions {
     }
 
     /// The image with everything on it that hides something, and the annotations
-    /// that can stay objects. Together they look as before, except that a loupe
-    /// shows what the redacted image has at its place. Nil when it can't be drawn.
+    /// that can stay objects. Together they look as before, except that a loupe now
+    /// magnifies everything that was drawn into the image. Nil when it can't be drawn.
     static func flatten(_ annotations: [Annotation], into image: NSImage) -> (image: NSImage, annotations: [Annotation])? {
         // Nothing but translated text lies under the censors.
         guard var flat = AnnotationCompositor.render(annotations.underDim, over: image) else { return nil }

@@ -68,6 +68,16 @@ struct PixelGrid {
         return Array(bytes[i..<i + 4])
     }
 
+    /// How many pixels differ from those of `other` by more than `tolerance` in
+    /// any channel. Equal images, the usual case, take no time.
+    func differences(from other: PixelGrid, by tolerance: Int = 0) -> Int {
+        guard width == other.width, height == other.height else { return .max }
+        if bytes == other.bytes { return 0 }
+        return stride(from: 0, to: bytes.count, by: 4).filter { start in
+            (start..<start + 4).contains { abs(Int(bytes[$0]) - Int(other.bytes[$0])) > tolerance }
+        }.count
+    }
+
     /// Every pixel in `columns` is the checkerboard pixel at
     /// (originX + x, originY + y): pure black or white, never shifted.
     func assertCheckerboard(originX: Int, originY: Int, columns: Range<Int>? = nil,

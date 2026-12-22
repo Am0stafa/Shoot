@@ -82,6 +82,17 @@ final class ScratchCleanupTests: XCTestCase {
         XCTAssertFalse(exists(file))
     }
 
+    /// A hold can end while the sweep is running: between the listing of the
+    /// folders and the look at this one.
+    func testADayThatStartsDuringTheSweepCounts() throws {
+        let folder = try file(in: shares, hours: 100).deletingLastPathComponent()
+        DirectorySweeper.sweepDirectories(in: folder.deletingLastPathComponent(), olderThan: 24 * 3600) { _ in
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: folder.path)
+            return true
+        }
+        XCTAssertTrue(exists(folder))
+    }
+
     /// A finished take is held on its way to the clipboard too, and it is not
     /// scratch: its folder is the user's.
     func testAHoldChangesNothingOutsideTheTemporaryFolder() throws {

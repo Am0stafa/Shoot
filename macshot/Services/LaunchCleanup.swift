@@ -79,8 +79,11 @@ enum DirectorySweeper {
         let cutoff = Date().addingTimeInterval(-ttl)
         var result = Result()
 
-        for url in contents {
+        for var url in contents {
             guard shouldDelete(url.lastPathComponent) else { continue }
+            // A share can get a new day while this runs (see ScratchHold), and the
+            // listing remembers the old one.
+            url.removeAllCachedResourceValues()
             guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isDirectoryKey]),
                   values.isDirectory == true,
                   let modified = values.contentModificationDate,

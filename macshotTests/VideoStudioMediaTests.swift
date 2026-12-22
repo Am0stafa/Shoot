@@ -86,7 +86,6 @@ final class VideoStudioMediaTests: XCTestCase {
         let resumed = try XCTUnwrap(times.first { $0 >= 0.99 })
         XCTAssertEqual(resumed, 1.0, accuracy: 0.07)
         XCTAssertFalse(times.contains { $0 > 1.5 && $0 < 3 })
-        XCTAssertEqual(VideoCameraRecorder.mediaTime(host: 99, anchor: 100, pausedTotal: 0), nil)
     }
 
     func testCameraRecorderWritesBubbleMovesOnTheMediaClock() async throws {

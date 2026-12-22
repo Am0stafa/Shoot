@@ -138,4 +138,23 @@ final class VideoInsertSegment: Codable {
 
     /// Whether the insert has what it needs to be shown.
     var isComplete: Bool { kind == .card || !fileName.isEmpty }
+
+    // MARK: Trimming
+
+    /// Sets how long it plays: to a twentieth of a second, as fine as anyone
+    /// can set it, but a clip played to its end keeps every last frame.
+    func setLength(_ seconds: Double) {
+        let step = 0.05
+        duration = seconds >= maxDuration - step / 2 ? maxDuration : max(Self.minDuration, (seconds / step).rounded() * step)
+    }
+
+    /// Lets a clip begin `seconds` into its file. Its end stays.
+    func trimHead(to seconds: Double) {
+        let end = mediaStart + duration
+        mediaStart = min(max(0, (seconds * 20).rounded() / 20), max(0, end - Self.minDuration))
+        duration = end - mediaStart
+    }
+
+    /// Lets a clip end `seconds` into its file.
+    func trimTail(to seconds: Double) { setLength(seconds - mediaStart) }
 }

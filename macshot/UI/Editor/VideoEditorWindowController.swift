@@ -266,6 +266,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if change.contains(.render) || change.contains(.timing) || change.contains(.segments) {
             if savedRevision != editorDocument.revision { savedURL = nil }
         }
+        if change.contains(.selection) { leaveInsertToEditSelection() }
     }
 
     func refreshChrome() {
@@ -287,7 +288,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func timeChanged(_ t: Double) {
-        transport.timeLabel.stringValue = VideoTransportBar.format(playback.outputTime(forSource: t))
+        transport.timeLabel.stringValue = VideoTransportBar.format(playback.currentOutputTime)
         timeline.updatePlayhead(time: t)
         if playback.isPlaying { timeline.revealPlayhead(time: t) }
         // An animated annotation/overlay's stage chrome and inspector values
@@ -383,15 +384,13 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc func previousEditAction() {
-        let now = playback.currentSourceTime
         playback.pause()
-        seekAndReveal(editBoundaries.last { $0 < now - 0.02 } ?? editorDocument.project.trimStart)
+        goTo(playback.editTimes(editBoundaries).last { $0 < playback.currentCompositionTime - 0.02 } ?? playback.editRange.lowerBound)
     }
 
     @objc func nextEditAction() {
-        let now = playback.currentSourceTime
         playback.pause()
-        seekAndReveal(editBoundaries.first { $0 > now + 0.02 } ?? editorDocument.project.trimEnd)
+        goTo(playback.editTimes(editBoundaries).first { $0 > playback.currentCompositionTime + 0.02 } ?? playback.editRange.upperBound)
     }
 
     @objc func timelineZoomIn() { timeline.zoom(by: 1.6, around: zoomAnchor) }
@@ -731,7 +730,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func finishOverlayImport(_ media: ImportedMedia, at time: Double, replacing existingID: UUID?) {
+    func finishOverlayImport(_ media: ImportedMedia, at time: Double, replacing existingID: UUID?, center: CGPoint? = nil) {
         let info = media.info
         let kind: VideoOverlaySegment.Kind = info.kind == .image ? .image : .video
         if let existingID {
@@ -752,7 +751,12 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
             let start = min(max(0, time), max(0, trimEnd - VideoOverlaySegment.minDuration))
             let duration = kind == .image ? VideoOverlaySegment.defaultImageDuration
                 : max(VideoOverlaySegment.minDuration, min(info.duration, trimEnd - start))
-            let rect = VideoOverlaySegment.defaultRect(mediaSize: info.size, contentSize: editorDocument.contentSize)
+            var rect = VideoOverlaySegment.defaultRect(mediaSize: info.size, contentSize: editorDocument.contentSize)
+            if let center {
+                // Where it was dropped, as far as the picture reaches.
+                rect.origin = CGPoint(x: min(max(0, center.x - rect.width / 2), max(0, 1 - rect.width)),
+                                      y: min(max(0, center.y - rect.height / 2), max(0, 1 - rect.height)))
+            }
             let segment = VideoOverlaySegment(kind: kind, fileName: media.fileName, displayName: media.displayName,
                                               startTime: start, duration: duration, mediaDuration: info.duration,
                                               mediaSize: info.size, rect: rect)
@@ -899,7 +903,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         case 123: mods.contains(.shift) ? seekBy(-1) : step(frames: -1); return true
         case 124: mods.contains(.shift) ? seekBy(1) : step(frames: 1); return true
         case 115: seekAndReveal(editorDocument.project.trimStart); return true
-        case 119: seekAndReveal(editorDocument.project.trimEnd); return true
+        case 119: playback.seekToEnd(); timeline.followPlayhead(time: playback.currentSourceTime); return true
         case 51 where editorDocument.selection != nil, 117 where editorDocument.selection != nil:
             editorDocument.deleteSelection(); return true
         case 53:
@@ -947,7 +951,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     func seekBy(_ seconds: Double) {
         playback.pause()
-        seekAndReveal(min(editorDocument.project.trimEnd, max(editorDocument.project.trimStart, playback.currentSourceTime + seconds)))
+        playback.move(by: seconds)
+        timeline.followPlayhead(time: playback.currentSourceTime)
     }
 
     func step(frames: Int) {
@@ -958,7 +963,11 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     private func setTrim(start: Bool) {
         let t = playback.currentSourceTime
         editorDocument.edit([.timing, .render]) { p in
+            let carried = VideoInsertPlan.inserts(at: start ? p.trimStart : p.trimEnd, in: p)
             if start { p.trimStart = min(t, p.trimEnd - 0.1) } else { p.trimEnd = max(t, p.trimStart + 0.1) }
+            // Only inserts that sat on the edge move along, not those the
+            // edge passes: they stay where they are and are trimmed away.
+            VideoInsertPlan.move(carried, to: start ? p.trimStart : p.trimEnd, in: p)
         }
     }
 
@@ -1184,7 +1193,7 @@ extension VideoEditorWindowController: VideoTimelineDelegate {
         addItem(kind, at: time)
     }
 
-    func timelineDidRequestTextEdit(_ timeline: VideoTimelineView, id: UUID) { editText(id: id) }
+    func timelineDidRequestTextEdit(_ timeline: VideoTimelineView, id: UUID) { editText(id: id); editCard(id: id) }
 
     func timelineDidRequestAnnotationEdit(_ timeline: VideoTimelineView, id: UUID) { editAnnotation(id: id) }
 
@@ -1273,10 +1282,11 @@ extension VideoEditorWindowController {
                 guard args.count > 2 else { return "no file" }
                 let file = URL(fileURLWithPath: args[2...].joined(separator: " "))
                 if args[0] == "sound" { importSound(from: file, at: t, replacing: nil) }
-                else if args[0] == "insert" { importInsert(from: file, at: t, replacing: nil) }
+                else if args[0] == "insert" { importInserts(from: [file], at: t) }
                 else { importOverlay(from: file, at: t, replacing: nil) }
             default: return "unknown item"
             }
+        case "insert", "drop": return probeInserts(command, args)
         case "frame":
             doc.edit([.render]) { p in
                 switch args.first {

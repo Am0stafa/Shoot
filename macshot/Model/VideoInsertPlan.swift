@@ -28,6 +28,41 @@ enum VideoInsertPlan {
         project.inserts.filter { abs($0.atTime - moment) <= sameMoment }.map(\.id)
     }
 
+    /// Takes inserts along to where a trim edge went.
+    static func move(_ ids: [UUID], to moment: Double, in project: VideoProject) {
+        for insert in project.inserts where ids.contains(insert.id) { insert.atTime = moment }
+    }
+
+    /// Makes an insert play first or last of all.
+    static func move(_ id: UUID, toStart: Bool, in project: VideoProject) {
+        guard let index = project.inserts.firstIndex(where: { $0.id == id }) else { return }
+        let insert = project.inserts.remove(at: index)
+        insert.atTime = toStart ? project.trimStart : project.trimEnd
+        // Those at one moment play in their order in the list.
+        project.inserts.insert(insert, at: toStart ? 0 : project.inserts.count)
+    }
+
+    /// The insert that plays right before or after another one at the same
+    /// moment, by its place in the list.
+    static func neighbour(of id: UUID, earlier: Bool, in project: VideoProject) -> Int? {
+        guard let index = project.inserts.firstIndex(where: { $0.id == id }) else { return nil }
+        let moment = project.inserts[index].atTime
+        func isThere(_ insert: VideoInsertSegment) -> Bool { abs(insert.atTime - moment) <= sameMoment }
+        return earlier ? project.inserts[..<index].lastIndex(where: isThere) : project.inserts[(index + 1)...].firstIndex(where: isThere)
+    }
+
+    /// Seconds into an insert until it has dissolved in: the picture to show
+    /// when someone goes to it.
+    static func firstWholePicture(of insert: VideoInsertSegment) -> Double { min(insert.transition, insert.duration / 2) }
+
+    /// Seconds into an insert when it starts to dissolve out: the picture to
+    /// show while its end is moved. An outro and an insert that another one
+    /// follows stay to their end.
+    static func lastWholePicture(of insert: VideoInsertSegment, in project: VideoProject) -> Double {
+        let stays = insert.atTime >= project.trimEnd - sameMoment || neighbour(of: insert.id, earlier: false, in: project) != nil
+        return stays ? insert.duration : insert.duration - firstWholePicture(of: insert)
+    }
+
     /// `pieces` with the inserts placed between them.
     /// - Parameter pieces: The recording's own timeline, over the trim (an
     ///   export) or the whole source (the preview, which can also show the

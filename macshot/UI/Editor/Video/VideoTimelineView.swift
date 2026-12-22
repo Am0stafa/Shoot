@@ -70,7 +70,7 @@ final class VideoTimelineView: NSView {
     /// Lanes shown below the clip, top to bottom, with their row counts.
     /// Layout, hints and the gutter all read this one list.
     private(set) var visibleLanes: [(lane: Lane, rows: Int)] = [(.zoom, 1), (.edits, 1), (.overlays, 1)]
-    private lazy var thumbnails = TimelineThumbnails(asset: document.asset, lease: document.source.lease,
+    private(set) lazy var thumbnails = TimelineThumbnails(asset: document.asset, lease: document.source.lease,
                                                      duration: document.duration) { [weak self] in
         guard let self else { return }
         setNeedsDisplay(laneRect(.clip))
@@ -571,16 +571,18 @@ final class VideoTimelineView: NSView {
 
     private func drawThumbnails(in clip: NSRect, dirty: NSRect) {
         guard thumbnails.count > 0, let context = NSGraphicsContext.current?.cgContext else { return }
+        let covers = document.project.censors.map(VideoCensorSnapshot.init)
         context.saveGState()
         context.interpolationQuality = .medium
         for tile in thumbnailTiles(in: dirty) {
-            guard let image = thumbnails.picture(at: tile.time) else { continue }
+            guard let frame = thumbnails.frame(at: tile.time) else { continue }
             // Flipped view: draw with a local flip so images stay upright.
             context.saveGState()
             context.translateBy(x: 0, y: tile.rect.maxY + tile.rect.minY)
             context.scaleBy(x: 1, y: -1)
-            context.draw(image, in: tile.rect)
+            context.draw(frame.image, in: tile.rect)
             context.restoreGState()
+            VideoCensorSnapshot.paint(covers, over: tile.rect, shown: frame.shown, for: frame.time, in: context)
         }
         context.restoreGState()
         // Soften thumbnails so chips and handles read clearly.

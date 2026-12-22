@@ -731,12 +731,14 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// source asset — not the (possibly cropped/zoomed) preview composition —
     /// so canvas points drawn here map directly via `VideoAnnotationSegment`.
     /// Where the webcam fills the picture, a drawing lies on the webcam.
+    /// What is covered stays covered: a blur drawn here keeps the pixels it was made of.
     private func grabFrame(at time: Double, completion: @escaping (CGImage?) -> Void) {
         guard !playback.planner.liesOnWebcam(startingAt: time) else {
             Task { completion(try? await exporter.webcamPicture(at: time)) }
             return
         }
         let input = FrameGrabInput(asset: editorDocument.asset)
+        let covers = VideoCensorSnapshot.ordered(editorDocument.project.censors.map(VideoCensorSnapshot.init))
         let lease = editorDocument.source.lease
         Task {
             let image = await Task.detached(priority: .userInitiated) { () -> CGImage? in
@@ -745,7 +747,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                 generator.requestedTimeToleranceBefore = .zero
                 generator.requestedTimeToleranceAfter = .zero
                 defer { withExtendedLifetime(lease) {} }
-                return try? generator.copyCGImage(at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil)
+                guard let frame = try? generator.copyCGImage(at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil) else { return nil }
+                return VideoCensorRenderer.covered(frame, at: time, by: covers)
             }.value
             completion(image)
         }

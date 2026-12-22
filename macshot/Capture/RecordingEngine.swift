@@ -260,9 +260,14 @@ final class RecordingEngine: NSObject {
 
     // MARK: - Setup
 
+    /// How long the take is, without its pauses. 0 again only once the take is
+    /// complete, not already while its movie is finalized.
+    var recordedSeconds: TimeInterval {
+        recordingClock.elapsed(at: ProcessInfo.processInfo.systemUptime)
+    }
+
     private func updateProgress() {
-        let elapsed = recordingClock.elapsed(at: ProcessInfo.processInfo.systemUptime)
-        onProgress?(SafeNumerics.int(elapsed.rounded(.down)))
+        onProgress?(SafeNumerics.int(recordedSeconds.rounded(.down)))
     }
 
     private func startProgressTimer() {

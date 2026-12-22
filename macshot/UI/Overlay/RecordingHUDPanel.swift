@@ -12,9 +12,8 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
     private enum Phase { case starting, recording, paused }
     private var phase = Phase.starting
     private var elapsedSeconds = 0
-    /// Discard was clicked once on a long take and waits for the second click.
-    private var confirmsDiscard = false
-    private var confirmationTimer: Timer?
+    /// Restart or Discard was asked for on a long take and waits for an answer.
+    private var question: TakeConfirmation.Question?
     fileprivate(set) var userHasDragged = false
 
     let layout = RecordingHUDLayout()
@@ -60,10 +59,11 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
             self?.phase == .paused ? L("Resume") : L("Pause")
         }
         setUp(restartButton, symbol: "arrow.counterclockwise", label: L("Restart Recording"),
-              action: #selector(restartClicked)) { L("Start over. This recording goes to the Trash.") }
+              action: #selector(restartClicked)) { [weak self] in
+            self?.instruction(for: .restart) ?? L("Start over. This recording goes to the Trash.")
+        }
         setUp(discardButton, symbol: "trash", label: L("Discard Recording"), action: #selector(discardClicked)) { [weak self] in
-            self?.confirmsDiscard == true ? L("Click again to move this recording to the Trash.")
-                : L("Stop and move this recording to the Trash.")
+            self?.instruction(for: .discard) ?? L("Stop and move this recording to the Trash.")
         }
         statusLabel.lineBreakMode = .byTruncatingTail
         containerView.addSubview(recordDot)
@@ -94,7 +94,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
     func prepareForTake() {
         phase = .starting
         elapsedSeconds = 0
-        cancelDiscardConfirmation()
+        question = nil
         hideHint()
         refresh()
     }
@@ -114,6 +114,18 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
     func update(elapsedSeconds: Int) {
         self.elapsedSeconds = elapsedSeconds
         refresh()
+    }
+
+    /// The button that was asked for turns red and stays under the pointer:
+    /// a click on it is the answer.
+    func show(_ question: TakeConfirmation.Question?) {
+        self.question = question
+        refresh()
+        if let question { showHint(question.instruction) } else { hideHint() }
+    }
+
+    private func instruction(for action: TakeAction) -> String? {
+        question?.action == action ? question?.instruction : nil
     }
 
     /// The bar and its hint line, as the take must leave them out of the
@@ -158,7 +170,6 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
     }
 
     override func close() {
-        confirmationTimer?.invalidate()
         hoverTimer?.invalidate()
         removeChildWindow(hint)
         hint.close()
@@ -251,7 +262,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
     private func applyHUDColors() {
         containerView.layer?.backgroundColor = ToolbarLayout.bgColor.withAlphaComponent(0.94).cgColor
         containerView.layer?.borderColor = ToolbarLayout.iconColor.withAlphaComponent(0.1).cgColor
-        for button in [stopButton, pauseButton, restartButton] { button.contentTintColor = ToolbarLayout.iconColor }
+        for button in [stopButton, pauseButton] { button.contentTintColor = ToolbarLayout.iconColor }
         dragHandle.contentTintColor = ToolbarLayout.iconColor.withAlphaComponent(0.35)
         statusLabel.textColor = ToolbarLayout.iconColor
         containerView.needsDisplay = true
@@ -261,7 +272,8 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
     /// Puts the bar in step with the take: one place decides what every
     /// control shows.
     private func refresh() {
-        let message: String? = confirmsDiscard ? L("Discard?") : phase == .starting ? L("Starting…") : nil
+        let message: String? = question?.title ?? (phase == .starting ? L("Starting…") : nil)
+        let asksToRestart = question?.action == .restart
         switch phase {
         case .starting: recordDot.style = .waiting
         case .recording: recordDot.style = .recording
@@ -270,11 +282,12 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         pauseButton.isEnabled = phase != .starting
         pauseButton.image = Self.symbol(phase == .paused ? "play.fill" : "pause.fill")
         pauseButton.setAccessibilityLabel(phase == .paused ? L("Resume") : L("Pause"))
-        restartButton.isHidden = message != nil
-        discardButton.contentTintColor = confirmsDiscard ? .systemRed : ToolbarLayout.iconColor
+        restartButton.isHidden = message != nil && !asksToRestart
+        restartButton.contentTintColor = asksToRestart ? .systemRed : ToolbarLayout.iconColor
+        discardButton.contentTintColor = question?.action == .discard ? .systemRed : ToolbarLayout.iconColor
 
         statusLabel.stringValue = message ?? RecordingTimeText.string(seconds: elapsedSeconds)
-        let room = message == nil ? layout.time : layout.message
+        let room = message == nil ? layout.time : layout.message(upTo: asksToRestart ? layout.restart : layout.discard)
         statusLabel.font = message.map { Self.font(for: $0, width: room.width) } ?? Self.timeFont
         statusLabel.sizeToFit()
         statusLabel.frame = NSRect(x: room.minX, y: ((room.height - statusLabel.frame.height) / 2).rounded(),
@@ -297,39 +310,11 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
     @objc private func stopClicked() { ask(.stop) }
     @objc private func pauseClicked() { ask(.togglePause) }
     @objc private func restartClicked() { ask(.restart) }
-
-    @objc private func discardClicked() {
-        guard confirmsDiscard || !TakeDisposition.discardNeedsConfirmation(recordedSeconds: elapsedSeconds) else {
-            askToConfirmDiscard()
-            return
-        }
-        ask(.discard)
-    }
+    @objc private func discardClicked() { ask(.discard) }
 
     private func ask(_ action: TakeAction) {
-        cancelDiscardConfirmation()
         hideHint()
         onAction?(action)
-    }
-
-    private func askToConfirmDiscard() {
-        confirmsDiscard = true
-        refresh()
-        showHint(L("Click again to move this recording to the Trash."))
-        let timer = Timer(timeInterval: 4, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.cancelDiscardConfirmation() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        confirmationTimer = timer
-    }
-
-    private func cancelDiscardConfirmation() {
-        confirmationTimer?.invalidate()
-        confirmationTimer = nil
-        guard confirmsDiscard else { return }
-        confirmsDiscard = false
-        hideHint()
-        refresh()
     }
 }
 

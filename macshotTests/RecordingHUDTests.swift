@@ -13,6 +13,21 @@ final class RecordingHUDTests: XCTestCase {
         return (hud, { log.actions })
     }
 
+    /// The controls of a take `seconds` long, wired like the app wires them:
+    /// what they ask for goes through the guard, which asks back in the bar.
+    private func makeGuardedHUD(recorded seconds: Int) -> (hud: RecordingHUDPanel, done: () -> [TakeAction]) {
+        let (hud, _) = makeHUD()
+        final class Log { var actions: [TakeAction] = [] }
+        let log = Log()
+        let takeGuard = TakeGuard { [weak hud] in hud?.show($0) }
+        hud.onAction = {
+            if takeGuard.allows($0, from: .click, recordedSeconds: TimeInterval(seconds), showsControls: true) { log.actions.append($0) }
+        }
+        hud.takeStarted()
+        hud.update(elapsedSeconds: seconds)
+        return (hud, { log.actions })
+    }
+
     private func button(_ label: String, in hud: RecordingHUDPanel) throws -> NSButton {
         let buttons = (hud.contentView?.subviews ?? []).compactMap { $0 as? NSButton }
         return try XCTUnwrap(buttons.first { $0.accessibilityLabel() == label }, label)
@@ -40,7 +55,8 @@ final class RecordingHUDTests: XCTestCase {
         XCTAssertEqual(layout.stop.minX, 6)
         XCTAssertEqual(layout.pause.minX, 32)
         XCTAssertTrue(layout.dragZone.contains(layout.handle))
-        XCTAssertFalse(layout.message.intersects(layout.discard), "Discard stays clickable while the bar asks")
+        XCTAssertFalse(layout.message(upTo: layout.discard).intersects(layout.discard), "clickable while the bar asks")
+        XCTAssertFalse(layout.message(upTo: layout.restart).intersects(layout.restart))
     }
 
     /// The bar never resizes during a take, so the longest time must fit.
@@ -91,47 +107,55 @@ final class RecordingHUDTests: XCTestCase {
         XCTAssertNoThrow(try button(L("Pause"), in: hud), "the new take isn't paused")
     }
 
-    // MARK: - Discard
+    // MARK: - Restart and Discard
 
-    func testAShortTakeIsDiscardedWithOneClick() throws {
-        let (hud, asked) = makeHUD()
-        defer { hud.close() }
-        hud.takeStarted()
-        hud.update(elapsedSeconds: 30)
-        try button(L("Discard Recording"), in: hud).performClick(nil)
-        XCTAssertEqual(asked(), [.discard])
+    private let givingUp: KeyValuePairs<TakeAction, (button: String, question: String)> = [
+        .restart: ("Restart Recording", "Restart?"), .discard: ("Discard Recording", "Discard?"),
+    ]
+
+    func testAShortTakeIsGivenUpWithOneClick() throws {
+        for (action, texts) in givingUp {
+            let (hud, done) = makeGuardedHUD(recorded: 30)
+            defer { hud.close() }
+            try button(L(texts.button), in: hud).performClick(nil)
+            XCTAssertEqual(done(), [action])
+        }
     }
 
     func testALongTakeAsksForASecondClickInsideTheBar() throws {
-        let (hud, asked) = makeHUD()
-        defer { hud.close() }
-        hud.takeStarted()
-        hud.update(elapsedSeconds: 31)
-        let discard = try button(L("Discard Recording"), in: hud)
-        discard.performClick(nil)
-        XCTAssertEqual(asked(), [], "31 seconds of work are not thrown away by a slip")
-        XCTAssertEqual(try status(of: hud), L("Discard?"))
-        XCTAssertNotNil(hud.hintText)
-        XCTAssertFalse(hud.canBecomeKey, "the question must not take the keyboard from the app being recorded")
+        for (action, texts) in givingUp {
+            let (hud, done) = makeGuardedHUD(recorded: 31)
+            defer { hud.close() }
+            let asked = try button(L(texts.button), in: hud)
+            let place = asked.frame
+            asked.performClick(nil)
+            XCTAssertEqual(done(), [], "31 seconds of work are not thrown away by a slip")
+            XCTAssertEqual(try status(of: hud), L(texts.question))
+            XCTAssertNotNil(hud.hintText)
+            XCTAssertFalse(hud.canBecomeKey, "the question must not take the keyboard from the app being recorded")
+            XCTAssertEqual(asked.contentTintColor, .systemRed)
+            XCTAssertFalse(asked.isHidden, "the answer is a click on the same button")
+            XCTAssertEqual(asked.frame, place)
 
-        // The clock goes on without answering for the user.
-        hud.update(elapsedSeconds: 32)
-        XCTAssertEqual(try status(of: hud), L("Discard?"))
-        discard.performClick(nil)
-        XCTAssertEqual(asked(), [.discard])
+            // The clock goes on without answering for the user.
+            hud.update(elapsedSeconds: 32)
+            XCTAssertEqual(try status(of: hud), L(texts.question))
+            asked.performClick(nil)
+            XCTAssertEqual(done(), [action])
+            XCTAssertEqual(try status(of: hud), "00:32")
+            XCTAssertNil(hud.hintText)
+        }
     }
 
     func testDoingAnythingElseTakesTheQuestionBack() throws {
-        let (hud, asked) = makeHUD()
+        let (hud, done) = makeGuardedHUD(recorded: 600)
         defer { hud.close() }
-        hud.takeStarted()
-        hud.update(elapsedSeconds: 600)
         let discard = try button(L("Discard Recording"), in: hud)
         discard.performClick(nil)
         try button(L("Pause"), in: hud).performClick(nil)
         XCTAssertEqual(try status(of: hud), "10:00")
         discard.performClick(nil)
-        XCTAssertEqual(asked(), [.togglePause], "the first click after that asks again")
+        XCTAssertEqual(done(), [.togglePause], "the first click after that asks again")
     }
 
     // MARK: - The line next to the bar

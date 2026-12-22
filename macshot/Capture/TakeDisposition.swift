@@ -6,6 +6,10 @@ import Foundation
 nonisolated enum TakeAction: CaseIterable, Equatable, Sendable {
     case stop, pause, resume, togglePause, restart, discard
 
+    /// Whether the action throws away what has been recorded so far. A long
+    /// take asks first (`TakeConfirmation`).
+    var givesUpTake: Bool { self == .restart || self == .discard }
+
     /// Whether the action makes sense for the take right now. Until the first
     /// frame is recorded there is nothing to pause or start over; the take
     /// can only be called off.
@@ -61,14 +65,6 @@ nonisolated enum TakeDisposition: Equatable, Sendable {
         case .discard: return Ending(movesToTrash: true)
         case .restart: return Ending(movesToTrash: true, recordsAgain: !quitting)
         }
-    }
-
-    /// Recorded seconds after which a click on Discard in the recording
-    /// controls asks for a second one: past this, a slip costs real work.
-    static let longTakeSeconds = 30
-
-    static func discardNeedsConfirmation(recordedSeconds: Int) -> Bool {
-        recordedSeconds > longTakeSeconds
     }
 }
 

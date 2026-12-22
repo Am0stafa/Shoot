@@ -6,7 +6,10 @@ import XCTest
 @MainActor
 final class RecordingStatusItemTests: XCTestCase {
 
-    private final class Log { var actions: [TakeAction] = [] }
+    private final class Log {
+        var actions: [TakeAction] = []
+        var sources: [TakeActionSource] = []
+    }
 
     private func color(of button: NSButton) -> NSColor? {
         guard button.attributedTitle.length > 0 else { return nil }
@@ -17,9 +20,13 @@ final class RecordingStatusItemTests: XCTestCase {
         try XCTUnwrap(menu.items.first { $0.title == title }, title)
     }
 
+    private func choose(_ item: NSMenuItem) {
+        _ = item.target?.perform(item.action, with: item)
+    }
+
     func testTheElapsedTimeShowsOnceSomethingIsRecorded() {
         let button = NSButton()
-        let item = RecordingStatusItem(button: button) { _ in }
+        let item = RecordingStatusItem(button: button) { _, _ in }
         XCTAssertEqual(button.title, "", "a running clock would say the take has begun")
         XCTAssertNotNil(button.image)
 
@@ -34,7 +41,7 @@ final class RecordingStatusItemTests: XCTestCase {
 
     func testTheTimeIsOrangeOnlyWhilePaused() {
         let button = NSButton()
-        let item = RecordingStatusItem(button: button) { _ in }
+        let item = RecordingStatusItem(button: button) { _, _ in }
         item.takeStarted()
         item.update(elapsedSeconds: 5)
         XCTAssertNotEqual(color(of: button), .systemOrange)
@@ -47,7 +54,7 @@ final class RecordingStatusItemTests: XCTestCase {
 
     func testTheMenuOffersWhatTheTakeAllowsAndAsksForIt() throws {
         let log = Log()
-        let statusItem = RecordingStatusItem(button: NSButton()) { log.actions.append($0) }
+        let statusItem = RecordingStatusItem(button: NSButton()) { action, _ in log.actions.append(action) }
 
         let starting = statusItem.makeMenu()
         XCTAssertFalse(try item(L("Pause"), in: starting).isEnabled)
@@ -58,13 +65,68 @@ final class RecordingStatusItemTests: XCTestCase {
         statusItem.takeStarted()
         let running = statusItem.makeMenu()
         XCTAssertTrue(running.items.allSatisfy { $0.isSeparatorItem || $0.isEnabled })
-        for entry in running.items where !entry.isSeparatorItem {
-            _ = entry.target?.perform(entry.action, with: entry)
-        }
+        for entry in running.items where !entry.isSeparatorItem { choose(entry) }
         XCTAssertEqual(Set(log.actions), [.stop, .togglePause, .restart, .discard])
 
         statusItem.setPaused(true)
         XCTAssertNoThrow(try item(L("Resume"), in: statusItem.makeMenu()))
+    }
+
+    /// One slip in the menu must not cost a long take: Restart and Discard
+    /// only open another row then, and that one does it.
+    func testALongTakeIsGivenUpFromTheMenuWithASecondClick() throws {
+        let log = Log()
+        let statusItem = RecordingStatusItem(button: NSButton()) { action, source in
+            log.actions.append(action)
+            log.sources.append(source)
+        }
+        statusItem.takeStarted()
+        let givingUp = [L("Restart Recording"), L("Discard Recording")]
+
+        statusItem.update(elapsedSeconds: 30)
+        let short = statusItem.makeMenu()
+        for title in givingUp {
+            let row = try item(title, in: short)
+            XCTAssertNil(row.submenu)
+            choose(row)
+        }
+        XCTAssertEqual(log.sources, [.click, .click], "it may be long by the time it is chosen, and then it asks")
+
+        log.actions = []
+        log.sources = []
+        statusItem.update(elapsedSeconds: 31)
+        let long = statusItem.makeMenu()
+        for title in givingUp {
+            let rows = try XCTUnwrap(try item(title, in: long).submenu, title).items
+            XCTAssertEqual(rows.count, 1)
+            XCTAssertTrue(rows[0].isEnabled)
+            XCTAssertEqual(rows[0].keyEquivalent, "", "one key press in the open menu must not do it")
+            choose(rows[0])
+        }
+        XCTAssertEqual(log.actions, [.restart, .discard])
+        XCTAssertEqual(log.sources, [.secondClick, .secondClick])
+        XCTAssertNil(try item(L("Stop Recording"), in: long).submenu)
+    }
+
+    /// With the controls hidden, this is where a shortcut asks.
+    func testTheItemShowsTheQuestionALongTakeAsks() throws {
+        let button = NSButton()
+        let item = RecordingStatusItem(button: button) { _, _ in }
+        item.takeStarted()
+        item.update(elapsedSeconds: 600)
+        let usual = button.toolTip
+        var confirmation = TakeConfirmation()
+        XCTAssertEqual(confirmation.decide(.discard, from: .shortcut, recordedSeconds: 600, showsControls: false, at: 0), .ask)
+        item.show(confirmation.question)
+        item.update(elapsedSeconds: 601)
+        XCTAssertEqual(button.title, " " + L("Discard?"))
+        XCTAssertEqual(color(of: button), .systemRed)
+        XCTAssertEqual(button.toolTip, confirmation.question?.instruction)
+
+        item.show(nil)
+        XCTAssertEqual(button.title, " 10:01")
+        XCTAssertNotEqual(color(of: button), .systemRed)
+        XCTAssertEqual(button.toolTip, usual)
     }
 
     /// The same button is the ordinary menu bar item again after the take.
@@ -76,7 +138,7 @@ final class RecordingStatusItemTests: XCTestCase {
         button.sendAction(on: .leftMouseDown)
         let font = button.font
 
-        let item = RecordingStatusItem(button: button) { _ in }
+        let item = RecordingStatusItem(button: button) { _, _ in }
         item.takeStarted()
         item.setPaused(true)
         item.end()

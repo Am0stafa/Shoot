@@ -10,6 +10,10 @@ protocol RecordingTakeDisplay: AnyObject {
     func takeStarted()
     func setPaused(_ paused: Bool)
     func update(elapsedSeconds: Int)
+    /// Giving up a long take waits for a second request, or no longer does.
+    /// Only one display shows it: the menu bar is part of a full-screen
+    /// recording, so its item does only while the controls are hidden.
+    func show(_ question: TakeConfirmation.Question?)
 }
 
 /// The menu bar item while a take runs: a stop button with the elapsed time
@@ -18,18 +22,20 @@ protocol RecordingTakeDisplay: AnyObject {
 @MainActor
 final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
     private let button: NSButton
-    private let onAction: (TakeAction) -> Void
+    private let onAction: (TakeAction, TakeActionSource) -> Void
     /// How the button looked and listened before the take.
     private let normal: (font: NSFont?, imagePosition: NSControl.ImagePosition, toolTip: String?, eventMask: Int)
     private let font = UIFonts.monospacedDigit(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
+    private let usualToolTip = L("Click to stop recording. Right-click for more.")
 
     private var hasStarted = false
     private var isPaused = false
     private var elapsedSeconds = 0
+    private var question: TakeConfirmation.Question?
     private weak var openMenu: NSMenu?
 
     /// Takes over `button` until `end()`.
-    init(button: NSButton, onAction: @escaping (TakeAction) -> Void) {
+    init(button: NSButton, onAction: @escaping (TakeAction, TakeActionSource) -> Void) {
         self.button = button
         self.onAction = onAction
         normal = (button.font, button.imagePosition, button.toolTip,
@@ -41,10 +47,10 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
         button.image = icon
         button.imagePosition = .imageLeading
         button.font = font
-        button.toolTip = L("Click to stop recording. Right-click for more.")
+        button.toolTip = usualToolTip
         button.target = self
         button.action = #selector(clicked)
-        showTime()
+        refresh()
     }
 
     /// Gives the button back. Its icon and action are for the caller to set.
@@ -65,37 +71,46 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
         hasStarted = false
         isPaused = false
         elapsedSeconds = 0
-        showTime()
+        question = nil
+        refresh()
     }
 
     func takeStarted() {
         hasStarted = true
-        showTime()
+        refresh()
     }
 
     func setPaused(_ paused: Bool) {
         isPaused = paused
-        showTime()
+        refresh()
     }
 
     func update(elapsedSeconds: Int) {
         self.elapsedSeconds = elapsedSeconds
-        showTime()
+        refresh()
     }
 
-    private func showTime() {
+    func show(_ question: TakeConfirmation.Question?) {
+        self.question = question
+        refresh()
+    }
+
+    private func refresh() {
         // No time until something is recorded: a running clock would say the
         // take has begun.
-        let text = hasStarted ? " " + RecordingTimeText.string(seconds: elapsedSeconds) : ""
-        if isPaused, hasStarted {
-            button.attributedTitle = NSAttributedString(string: text, attributes: [
-                .font: font, .foregroundColor: NSColor.systemOrange,
+        let text = question?.title ?? (hasStarted ? RecordingTimeText.string(seconds: elapsedSeconds) : nil)
+        let color: NSColor? = question != nil ? .systemRed : isPaused && hasStarted ? .systemOrange : nil
+        if let text, let color {
+            button.attributedTitle = NSAttributedString(string: " " + text, attributes: [
+                .font: font, .foregroundColor: color,
             ])
         } else {
             // A plain title takes the menu bar's own text color, which follows
             // the wallpaper behind it.
-            button.title = text
+            button.title = text.map { " " + $0 } ?? ""
         }
+        let toolTip = question?.instruction ?? usualToolTip
+        if button.toolTip != toolTip { button.toolTip = toolTip }
     }
 
     // MARK: - Clicks
@@ -105,7 +120,9 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
         if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
             popUpMenu()
         } else {
-            onAction(.stop)
+            // Also while a question is up: this is the stop button, and
+            // stopping keeps the take.
+            onAction(.stop, .click)
         }
     }
 
@@ -113,25 +130,42 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
     func makeMenu() -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        func add(_ title: String, _ action: TakeAction, shortcut: HotkeyManager.HotkeySlot? = nil) {
+        func row(_ title: String, _ request: TakeRequestRow) -> NSMenuItem {
             let item = NSMenuItem(title: title, action: #selector(menuItemChosen), keyEquivalent: "")
             item.target = self
-            item.representedObject = action
-            item.isEnabled = action.isAvailable(hasStarted: hasStarted, isPaused: isPaused)
-            if let shortcut { HotkeyManager.applyMenuShortcut(for: shortcut, to: item) }
+            item.representedObject = request
+            item.isEnabled = request.action.isAvailable(hasStarted: hasStarted, isPaused: isPaused)
+            return item
+        }
+        func add(_ title: String, _ action: TakeAction, shortcut: HotkeyManager.HotkeySlot? = nil,
+                 confirmation: String? = nil) {
+            let item = row(title, TakeRequestRow(action: action, source: .click))
+            if let confirmation, item.isEnabled,
+               TakeConfirmation.isNeeded(for: action, recordedSeconds: TimeInterval(elapsedSeconds)) {
+                // A long take is given up with a second click, on a row that
+                // says what happens to it.
+                let submenu = NSMenu()
+                submenu.autoenablesItems = false
+                submenu.addItem(row(confirmation, TakeRequestRow(action: action, source: .secondClick)))
+                item.submenu = submenu
+            } else if let shortcut {
+                HotkeyManager.applyMenuShortcut(for: shortcut, to: item)
+            }
             menu.addItem(item)
         }
         add(L("Stop Recording"), .stop)
         add(isPaused ? L("Resume") : L("Pause"), .togglePause, shortcut: .pauseResumeRecording)
         menu.addItem(.separator())
-        add(L("Restart Recording"), .restart, shortcut: .restartRecording)
-        add(L("Discard Recording"), .discard, shortcut: .discardRecording)
+        add(L("Restart Recording"), .restart, shortcut: .restartRecording,
+            confirmation: L("Move This Recording to the Trash and Start Over"))
+        add(L("Discard Recording"), .discard, shortcut: .discardRecording,
+            confirmation: L("Move This Recording to the Trash"))
         return menu
     }
 
     @objc private func menuItemChosen(_ item: NSMenuItem) {
-        guard let action = item.representedObject as? TakeAction else { return }
-        onAction(action)
+        guard let row = item.representedObject as? TakeRequestRow else { return }
+        onAction(row.action, row.source)
     }
 
     /// Pops the menu up on a later turn of the run loop, from a point on the
@@ -155,4 +189,10 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
             }
         }
     }
+}
+
+/// What a row of the take's menu asks for.
+private struct TakeRequestRow {
+    let action: TakeAction
+    let source: TakeActionSource
 }

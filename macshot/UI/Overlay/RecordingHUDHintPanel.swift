@@ -9,7 +9,7 @@ import Cocoa
 /// the time, because a take can only leave out windows that are there when it
 /// starts.
 final class RecordingHUDHintPanel: NSPanel {
-    static let size = NSSize(width: 440, height: 24)
+    static let size = NSSize(width: 520, height: 24)
     private let pill = NSView()
     private let label = NSTextField(labelWithString: "")
     private var hideTimer: Timer?

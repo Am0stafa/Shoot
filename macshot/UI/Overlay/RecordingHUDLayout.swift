@@ -16,10 +16,6 @@ nonisolated struct RecordingHUDLayout: Equatable, Sendable {
     let dot: CGRect
     /// Room for the time, up to 999 minutes.
     let time: CGRect
-    /// Room for the words that stand in for the time: "Starting…" before the
-    /// first frame, "Discard?" while Discard waits for its second click.
-    /// Whatever sits between the time and Discard gives way to them.
-    let message: CGRect
     let restart: CGRect
     let discard: CGRect
     let separatorX: CGFloat
@@ -36,10 +32,17 @@ nonisolated struct RecordingHUDLayout: Equatable, Sendable {
         time = CGRect(x: dot.maxX + 4, y: 0, width: 54, height: height)
         restart = button(at: time.maxX + 4)
         discard = button(at: restart.maxX + 2)
-        message = CGRect(x: time.minX, y: 0, width: discard.minX - 4 - time.minX, height: height)
         separatorX = discard.maxX + 4
         width = separatorX + 2 + Self.dragZoneWidth
         handle = CGRect(x: width - 26, y: (height - 16) / 2, width: 20, height: 16)
+    }
+
+    /// Room for the words that stand in for the time: "Starting…" before the
+    /// first frame, "Discard?" and "Restart?" while the button at `end` waits
+    /// for its second click. Whatever sits between the time and that button
+    /// gives way to them; the button itself stays where the pointer is.
+    func message(upTo end: CGRect) -> CGRect {
+        CGRect(x: time.minX, y: 0, width: end.minX - 4 - time.minX, height: Self.height)
     }
 
     var dragZone: CGRect {

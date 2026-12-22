@@ -1412,6 +1412,12 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         note.font = NSFont.systemFont(ofSize: 10)
         note.textColor = .secondaryLabelColor
         stack.addArrangedSubview(indented(note))
+        stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
+
+        let takeNote = NSTextField(wrappingLabelWithString: String(format: L("Pause, restart and discard act on a running recording. Once it is longer than %d seconds, press restart or discard twice."), TakeConfirmation.longTakeSeconds))
+        takeNote.font = NSFont.systemFont(ofSize: 10)
+        takeNote.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(indented(takeNote))
 
         // ── Undo / Redo command shortcuts ───────────────────
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
@@ -3820,11 +3826,18 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             grid.cell(atColumnIndex: 1, rowIndex: i).contentView = descLabel
         }
 
+        let takeNote = NSTextField(wrappingLabelWithString: String(format: L("Links restart or discard a recording only while it is at most %d seconds long. After that the recording controls ask, and only a click there confirms."), TakeConfirmation.longTakeSeconds))
+        takeNote.font = NSFont.systemFont(ofSize: 11)
+        takeNote.textColor = .secondaryLabelColor
+        takeNote.preferredMaxLayoutWidth = 440
+        takeNote.translatesAutoresizingMaskIntoConstraints = false
+
         let container = NSView()
         container.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(title)
         container.addSubview(subtitle)
         container.addSubview(grid)
+        container.addSubview(takeNote)
 
         let pad: CGFloat = 14
         NSLayoutConstraint.activate([
@@ -3839,7 +3852,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             grid.topAnchor.constraint(equalTo: subtitle.bottomAnchor, constant: 12),
             grid.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: pad),
             grid.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -pad),
-            grid.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -pad),
+
+            takeNote.topAnchor.constraint(equalTo: grid.bottomAnchor, constant: 12),
+            takeNote.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: pad),
+            takeNote.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -pad),
+            takeNote.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -pad),
         ])
 
         let vc = NSViewController()

@@ -975,13 +975,25 @@
 "Starting…" = "Starting…";
 /* Stands in for the elapsed time in the recording bar while the trash button waits for its second click. Keep it short. */
 "Discard?" = "Discard?";
+/* The same for the restart button. Keep it short. */
+"Restart?" = "Restart?";
 "Restart Recording" = "Restart Recording";
 "Discard Recording" = "Discard Recording";
 /* Explains the restart button of the recording bar. */
 "Start over. This recording goes to the Trash." = "Start over. This recording goes to the Trash.";
 /* Explains the trash button of the recording bar. */
 "Stop and move this recording to the Trash." = "Stop and move this recording to the Trash.";
+/* The next four appear next to the recording bar once a long recording was asked to go. */
 "Click again to move this recording to the Trash." = "Click again to move this recording to the Trash.";
+"Click again to move this recording to the Trash and start over." = "Click again to move this recording to the Trash and start over.";
+"Press the shortcut again to move this recording to the Trash." = "Press the shortcut again to move this recording to the Trash.";
+"Press the shortcut again to move this recording to the Trash and start over." = "Press the shortcut again to move this recording to the Trash and start over.";
+/* Row behind Discard Recording in the menu bar menu. */
+"Move This Recording to the Trash" = "Move This Recording to the Trash";
+/* Row behind Restart Recording in the menu bar menu. */
+"Move This Recording to the Trash and Start Over" = "Move This Recording to the Trash and Start Over";
+/* Note in Settings › Shortcuts. */
+"Pause, restart and discard act on a running recording. Once it is longer than %d seconds, press restart or discard twice." = "Pause, restart and discard act on a running recording. Once it is longer than %d seconds, press restart or discard twice.";
 "The recording was moved to the Trash." = "The recording was moved to the Trash.";
 "The recording could not be moved to the Trash: %@" = "The recording could not be moved to the Trash: %@";
 /* Name of a shortcut in Settings › Shortcuts. */
@@ -994,6 +1006,8 @@
 "Pause the recording, or resume it" = "Pause the recording, or resume it";
 "Move the current recording to the Trash and start over" = "Move the current recording to the Trash and start over";
 "Stop the current recording and move it to the Trash" = "Stop the current recording and move it to the Trash";
+/* Note below the list of macshot:// links. */
+"Links restart or discard a recording only while it is at most %d seconds long. After that the recording controls ask, and only a click there confirms." = "Links restart or discard a recording only while it is at most %d seconds long. After that the recording controls ask, and only a click there confirms.";
 /* Shown while the microphone and system audio of a finished recording are mixed into one track. */
 "Merging audio…" = "Merging audio…";
 "The audio was not merged. The microphone and system audio are on separate tracks." = "The audio was not merged. The microphone and system audio are on separate tracks.";

@@ -234,6 +234,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var currentTake: TakeRequest?
     /// What becomes of the running take once it has ended.
     private var takeDisposition = TakeDisposition.deliver
+    /// Asks before a long take is given up: in the recording controls, or in
+    /// the menu bar while those are hidden.
+    private lazy var takeGuard = TakeGuard { [weak self] question in
+        let display: RecordingTakeDisplay? = self?.recordingHUDPanel ?? self?.recordingStatusItem
+        display?.show(question)
+    }
     private var recordingScreenRect: NSRect = .zero  // screen-space capture rect
     private var recordingScreen: NSScreen?
     private var mouseHighlightOverlay: MouseHighlightOverlay?
@@ -1540,7 +1546,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// off its countdown. True when the press did one of those.
     private func recordHotkeyEndedATake() -> Bool {
         countdowns.recordHotkeyPressed(takeRunning: recordingEngine != nil) {
-            performTakeAction(.stop)
+            performTakeAction(.stop, from: .shortcut)
         }
     }
 
@@ -3140,7 +3146,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             }
         default:
             // stop-recording, pause-recording and the rest of what can be done to a take.
-            if let takeAction = TakeAction(urlAction: action) { performTakeAction(takeAction) }
+            if let takeAction = TakeAction(urlAction: action) { performTakeAction(takeAction, from: .link) }
         }
     }
 
@@ -3530,7 +3536,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
         recordingEngine = engine
         updateToastVisibility()
-        HotkeyManager.shared.holdTakeHotkeys { [weak self] in self?.performTakeAction($0) }
+        HotkeyManager.shared.holdTakeHotkeys { [weak self] in self?.performTakeAction($0, from: .shortcut) }
 
         // Always show the selection border so the user knows what area is
         // being recorded. The one put up when the take was requested is
@@ -3545,7 +3551,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             let hud = recordingHUDPanel ?? RecordingHUDPanel()
             hud.prepareForTake()
             if !hud.userHasDragged { hud.positionOnScreen(relativeTo: rect, screen: screen) }
-            hud.onAction = { [weak self] in self?.performTakeAction($0) }
+            hud.onAction = { [weak self] in self?.performTakeAction($0, from: .click) }
             hud.orderFrontRegardless()
             recordingHUDPanel = hud
         }
@@ -3660,7 +3666,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
     func overlayDidRequestStopRecording(_ controller: OverlayWindowController) {
         if recordingEngine != nil {
-            performTakeAction(.stop)
+            performTakeAction(.stop, from: .click)
         } else {
             // Recording mode was entered but capture never started — just dismiss
             dismissOverlays()
@@ -3671,7 +3677,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
     /// Everything the user can do to a take, from wherever it was asked: the
     /// recording controls, the menu bar, a shortcut or a macshot:// link.
-    private func performTakeAction(_ action: TakeAction) {
+    private func performTakeAction(_ action: TakeAction, from source: TakeActionSource) {
         guard let engine = recordingEngine else {
             // Nothing runs yet: Stop and Discard call off the countdown.
             if action == .stop || action == .discard { countdowns.stopRequestedBeforeTake() }
@@ -3679,6 +3685,10 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
         let isPaused = engine.state == .paused
         guard action.isAvailable(hasStarted: engine.hasStarted, isPaused: isPaused) else { return }
+        // A take that was already given up has nothing left to lose.
+        let recordedSeconds = takeDisposition == .deliver ? engine.recordedSeconds : 0
+        guard takeGuard.allows(action, from: source, recordedSeconds: recordedSeconds,
+                               showsControls: recordingHUDPanel != nil) else { return }
         switch action {
         case .pause: engine.pauseRecording()
         case .resume: engine.resumeRecording()
@@ -3755,7 +3765,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         // Replace the menu with a stop button and the take's elapsed time.
         statusItem.menu = nil
         recordingStatusItem = statusItem.button.map { button in
-            RecordingStatusItem(button: button) { [weak self] in self?.performTakeAction($0) }
+            RecordingStatusItem(button: button) { [weak self] in self?.performTakeAction($0, from: $1) }
         }
     }
 

@@ -331,6 +331,10 @@ nonisolated struct CursorRecording: Sendable {
 
     var isEmpty: Bool { times.isEmpty }
 
+    /// Longer than any take. A time beyond it comes from a damaged file, and what
+    /// is made of the times is as long as the last of them.
+    static let longest = 48 * 60 * 60.0
+
     /// Builds the media-clock view of raw events.
     init(header: CursorTelemetry.Header, events: [CursorTelemetry.Event]) {
         self.header = header
@@ -371,6 +375,12 @@ nonisolated struct CursorRecording: Sendable {
             }
             guard pausedSince == nil else { continue }
             func media(_ host: Double) -> Double { host - origin - pausedTotal }
+            switch event {
+            case let .move(time, _, _), let .button(time, _, _, _, _), let .shape(time, _), let .key(time, _, _, _, _):
+                guard media(time) <= Self.longest else { continue }
+            default:
+                break
+            }
             switch event {
             case let .move(time, x, y):
                 let t = media(time)

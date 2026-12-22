@@ -171,10 +171,9 @@ final class PixelExactOutputTests: XCTestCase {
         XCTAssertEqual(bitmapImage.backingCGImage?.width, 404)
     }
 
-    /// Drawn on demand (a beautified capture) or vector (PDF): no pixels of
-    /// their own, so they render exactly as AppKit renders them for the
-    /// screen. Rendering at the point size instead would halve a Retina
-    /// export with beautify on.
+    /// Drawn on demand (pinned text) or vector (PDF): no pixels of their own,
+    /// so they render exactly as AppKit renders them for the screen. Rendering
+    /// at the point size instead would halve a Retina export.
     func testImagesWithoutABitmapRenderAsBefore() throws {
         let drawn = NSImage(size: NSSize(width: 30, height: 20), flipped: false) { rect in
             NSColor.red.setFill(); rect.fill(); return true

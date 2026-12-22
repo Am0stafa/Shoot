@@ -1221,9 +1221,6 @@ extension OverlayWindowController: OverlayViewDelegate {
     }
 
     private func captureImageForSave() -> NSImage? {
-        // Before the annotation snapshot below, not only in captureRegion():
-        // the window-snap Beautify composite draws from that snapshot.
-        overlayView?.commitTextFieldIfNeeded()
         let hasEffects = overlayView?.effectsActive ?? false
         let effectsCfg = overlayView?.effectsConfig ?? ImageEffectsConfig()
         let hasBeautify = overlayView?.beautifyEnabled ?? false

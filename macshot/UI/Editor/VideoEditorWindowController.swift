@@ -1338,6 +1338,14 @@ extension VideoEditorWindowController {
             for (index, child) in children.enumerated() where !args.isEmpty {
                 guard let content = child.contentView, let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { continue }
                 content.cacheDisplay(in: content.bounds, to: rep)
+                // The window's own background is behind its views.
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                child.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    child.backgroundColor.setFill()
+                    content.bounds.fill(using: .destinationOver)
+                }
+                NSGraphicsContext.restoreGraphicsState()
                 let dir = ProcessInfo.processInfo.environment["PROBE_OUT"] ?? NSTemporaryDirectory()
                 try? rep.representation(using: .png, properties: [:])?
                     .write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(args[0])-\(index).png"))

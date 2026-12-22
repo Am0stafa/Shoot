@@ -63,7 +63,8 @@ extension VideoTimelineView {
         case .cameraLayout(let id): others = project.cameraLayouts.filter { $0.id != id }.map { ($0.startTime, $0.endTime) }
         // Their ends aren't on the recording's clock.
         case .freeze, .marker, .overlay, .audio: end = item.start
-        case .cut, .text, .censor, .annotation, .caption, .insert: break
+        case .caption(let id): others = project.captions.filter { $0.id != id }.map { ($0.startTime, $0.endTime) }
+        case .cut, .text, .censor, .annotation, .insert: break
         }
         let delta = VideoItemPlacement.room(for: seconds, from: (item.start, end), others: others, in: 0...document.duration)
         guard delta != 0 else { return }

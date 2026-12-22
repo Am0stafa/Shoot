@@ -171,20 +171,12 @@ nonisolated extension VideoCaptionSegment {
 
     // MARK: Moving
 
-    /// Gives it a new place on the recording's clock. Moved as a whole it takes
-    /// its words along; a dragged edge leaves them where they are said.
-    mutating func place(start newStart: Double, end newEnd: Double) {
-        let stays = VideoInsertPlan.sameMoment
-        let isMoved = abs((newEnd - newStart) - (endTime - startTime)) < stays
-        guard isMoved else {
-            if newStart != startTime { start = CaptionMoment(source: newStart) }
-            if newEnd != endTime { end = CaptionMoment(source: newEnd) }
-            return
-        }
+    /// Moves it as a whole: its words come along.
+    mutating func move(to newStart: Double) {
         let shift = newStart - startTime
         guard shift != 0 else { return }
-        // Away from its freeze, one that was over within it needs a length.
         let from = start
+        // Away from its freeze, one that was over within it needs a length.
         let length = end.seconds(since: from)
         let moved = words.map { word -> VideoCaptionWord in
             guard from.held > 0 || end.held > 0 else {
@@ -194,8 +186,14 @@ nonisolated extension VideoCaptionSegment {
                                     end: newStart + word.end.seconds(since: from))
         }
         start = CaptionMoment(source: newStart)
-        end = CaptionMoment(source: newStart + max(length, newEnd - newStart))
+        end = CaptionMoment(source: newStart + length)
         set(text, words: moved)
+    }
+
+    /// Drags its edges: its words stay where they are said.
+    mutating func trim(start newStart: Double, end newEnd: Double) {
+        if newStart != startTime { start = CaptionMoment(source: newStart) }
+        if newEnd != endTime { end = CaptionMoment(source: newEnd) }
     }
 }
 

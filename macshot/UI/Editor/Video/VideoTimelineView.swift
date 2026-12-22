@@ -1041,7 +1041,11 @@ final class VideoTimelineView: NSView {
                 document.relocateAnnotationFreeze(in: project, from: oldHold, to: seg.holdTime)
             case .caption(let id):
                 guard let i = project.captions.firstIndex(where: { $0.id == id }) else { return }
-                project.captions[i].place(start: start, end: end)
+                let caption = project.captions[i]
+                let others = project.captions.filter { $0.id != id }.map { ($0.startTime, $0.endTime) }
+                let (s, e) = Self.resolve(start: start, end: end, edge: edge, others: others,
+                                          fallback: (caption.startTime, caption.endTime))
+                if edge == .body { project.captions[i].move(to: s) } else { project.captions[i].trim(start: s, end: e) }
             case .overlay(let id):
                 guard let seg = project.overlays.first(where: { $0.id == id }) else { return }
                 switch edge {

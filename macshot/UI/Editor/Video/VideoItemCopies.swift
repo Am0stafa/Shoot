@@ -17,7 +17,12 @@ extension VideoZoomSegment: VideoTimedItem {}
 extension VideoSpeedSegment: VideoTimedItem {}
 extension VideoCutSegment: VideoTimedItem {}
 extension VideoCameraLayoutSegment: VideoTimedItem {}
-extension VideoCaptionSegment: VideoTimedItem {}
+extension VideoCaptionSegment: VideoTimedItem {
+    mutating func place(start: Double, end: Double) {
+        move(to: start)
+        trim(start: start, end: end)
+    }
+}
 extension VideoTextSegment: VideoTimedItem {}
 extension VideoCensorSegment: VideoTimedItem {}
 extension VideoAnnotationSegment: VideoTimedItem {}

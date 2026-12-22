@@ -1491,6 +1491,8 @@ final class VideoTimelineGutter: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
+        // The icons of lanes that are scrolled away belong nowhere.
+        NSBezierPath(rect: bounds).addClip()
         VideoEditorStyle.panel.setFill()
         bounds.fill()
         guard let timeline else { return }

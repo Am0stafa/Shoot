@@ -7,7 +7,7 @@ import os
 /// from the same rules, so nothing that was left out can come back.
 @MainActor
 final class RecordingExclusions {
-    struct Timing {
+    nonisolated struct Timing {
         /// How long to wait before each look at what could be recorded. macOS
         /// lists an app once it has a window, a moment after its launch, and
         /// can refuse to answer now and then.
@@ -33,8 +33,8 @@ final class RecordingExclusions {
     private let source: RecordingFilterSource
     private let options: CleanRecordingOptions
     private let neverRecorded: NeverRecordedApps
-    private let runningProcesses: () -> [NeverRecordedApps.Process]
-    private let frontProcess: () -> NeverRecordedApps.Process?
+    private let runningProcesses: @MainActor () -> [NeverRecordedApps.Process]
+    private let frontProcess: @MainActor () -> NeverRecordedApps.Process?
     private let hiddenWindows: () -> Set<CGWindowID>
     private let keptWindows: Set<CGWindowID>
     private let cameraWindow: CGWindowID?
@@ -82,8 +82,8 @@ final class RecordingExclusions {
     init(source: RecordingFilterSource, options: CleanRecordingOptions, region: CGRect? = nil,
          hiddenWindows: @escaping () -> Set<CGWindowID> = { [] }, keptWindows: Set<CGWindowID> = [],
          cameraWindow: CGWindowID? = nil, neverRecorded: NeverRecordedApps? = nil,
-         runningProcesses: @escaping () -> [NeverRecordedApps.Process] = NeverRecordedApps.runningProcesses,
-         frontProcess: @escaping () -> NeverRecordedApps.Process? = NeverRecordedApps.frontProcess,
+         runningProcesses: @escaping @MainActor () -> [NeverRecordedApps.Process] = NeverRecordedApps.runningProcesses,
+         frontProcess: @escaping @MainActor () -> NeverRecordedApps.Process? = NeverRecordedApps.frontProcess,
          windowList: @escaping () -> NSArray = RecordingFrameGate.windowsOnScreen, timing: Timing = Timing()) {
         self.source = source
         self.options = options

@@ -235,7 +235,7 @@ class PinWindowController {
 
     /// - Parameter present: Puts the window on screen. A pin that opens during
     ///   a take may have to be left out of it first.
-    func show(_ present: (NSWindow) -> Void = { $0.orderFrontRegardless() }) {
+    func show(_ present: @MainActor (NSWindow) -> Void = { $0.orderFrontRegardless() }) {
         if let window { present(window) }
     }
 

@@ -3,9 +3,6 @@ import AppKit
 /// Settings › Recording › Clean recording: what recordings leave out
 /// (`CleanRecordingOptions`).
 final class CleanRecordingSettingsView: NSStackView {
-    /// What the Settings window has room for beside its label column.
-    private static let width: CGFloat = 390
-
     let desktopItems = NSButton(checkboxWithTitle: L("Hide desktop icons and widgets"), target: nil, action: nil)
     let notifications = NSButton(checkboxWithTitle: L("Hide notification banners"), target: nil, action: nil)
     let previewsAndPins = NSButton(checkboxWithTitle: L("Hide macshot previews and pins"), target: nil, action: nil)
@@ -43,13 +40,21 @@ final class CleanRecordingSettingsView: NSStackView {
     }
 
     private func add(_ view: NSView, note text: String) {
+        addArrangedSubview(view)
+        setCustomSpacing(2, after: view)
+        addArrangedSubview(NSTextField.settingsNote(text))
+    }
+}
+
+extension NSTextField {
+    /// The small gray text below a setting, as wide as the Settings window has
+    /// room for beside its label column.
+    static func settingsNote(_ text: String) -> NSTextField {
         let note = NSTextField(wrappingLabelWithString: text)
         note.isSelectable = false
         note.font = NSFont.systemFont(ofSize: 10)
         note.textColor = .secondaryLabelColor
-        note.preferredMaxLayoutWidth = Self.width
-        addArrangedSubview(view)
-        setCustomSpacing(2, after: view)
-        addArrangedSubview(note)
+        note.preferredMaxLayoutWidth = 390
+        return note
     }
 }

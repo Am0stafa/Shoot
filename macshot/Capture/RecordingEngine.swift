@@ -160,6 +160,7 @@ final class RecordingEngine: NSObject {
             configuration.keystrokeMode = keystrokeMode
             configuration.keptWindows = keepWindowNumbers
             configuration.cleanRecording = .stored()
+            configuration.videoCodec = RecordingVideoFormat.codec()
         } catch {
             guard lifecycle.begin() != nil else { return }
             stopRecording(error: error)
@@ -434,6 +435,7 @@ final class RecordingEngine: NSObject {
             }
             let writer = try MP4WriterSession.make(
                 queue: recordingQueue, url: outURL, width: pixelW, height: pixelH, fps: configuration.frameRate,
+                codec: configuration.videoCodec,
                 recordSystemAudio: configuration.systemAudio, recordMicAudio: configuration.microphone,
                 onFailure: { [weak self] error in
                     DispatchQueue.main.async {

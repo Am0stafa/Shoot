@@ -21,6 +21,8 @@ struct RecordingConfiguration {
     let excludedWindows: [CGWindowID]
     /// Overlays that are part of the picture.
     var keptWindows: [CGWindowID] = []
+    /// What the user prefers. The writer can still decide for H.264.
+    var videoCodec = VideoCodec.h264
     /// What the user keeps out of recordings.
     var cleanRecording = CleanRecordingOptions()
     let filename: String

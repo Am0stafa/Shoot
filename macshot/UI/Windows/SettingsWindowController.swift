@@ -1964,6 +1964,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(labeledRow(L("Frame rate:"), controls: [recordingFPSPopup]))
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
 
+        stack.addArrangedSubview(labeledRow(L("Video codec:"), controls: [RecordingCodecPopup()]))
+        stack.setCustomSpacing(2, after: stack.arrangedSubviews.last!)
+        stack.addArrangedSubview(indented(NSTextField.settingsNote(L("Some browsers and apps can't play HEVC. The editor can still export H.264."))))
+        stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
+
         recSavePathField = NSTextField()
         recSavePathField.isEditable = false
         recSavePathField.isSelectable = false

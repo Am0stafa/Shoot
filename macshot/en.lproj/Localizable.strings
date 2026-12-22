@@ -1153,3 +1153,8 @@
 /* In the menu bar while recording, where apps aren't named. A hidden app is one that is never recorded. */
 "The sound of a hidden app can be in this recording." = "The sound of a hidden app can be in this recording.";
 "Hidden apps: %d" = "Hidden apps: %d";
+/* Label in Settings › Recording. The next two are its choices. */
+"Video codec:" = "Video codec:";
+"H.264 (most compatible)" = "H.264 (most compatible)";
+"HEVC (smaller files)" = "HEVC (smaller files)";
+"Some browsers and apps can't play HEVC. The editor can still export H.264." = "Some browsers and apps can't play HEVC. The editor can still export H.264.";

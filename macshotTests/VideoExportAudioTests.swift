@@ -66,43 +66,19 @@ final class VideoExportAudioTests: XCTestCase {
         }
     }
 
-    /// The writer resamples a recording's only sound. What comes after an
-    /// empty stretch, and after a long freeze, has to stay with its picture.
-    func testAnOnlySoundKeepsItsPlaceAtAnyRate() async throws {
-        let picture = AVURLAsset(url: try await StudioAudioFixture.take(in: directory, seconds: 12, microphone: nil))
-        let all = CMTimeRange(start: .zero, duration: picture.duration)
-        for rate in [48_000.0, 44_100, 16_000] {
-            let sound = directory.appendingPathComponent("\(Int(rate)).mov")
-            try await StudioAudioFixture.write([(sound: StudioAudioFixture.tone(440, 0.3), start: 8, seconds: 1)], rate: rate, to: sound)
-            let both = AVMutableComposition(), late = AVURLAsset(url: sound)
-            for (asset, type) in [(picture, AVMediaType.video), (late, .audio)] {
-                try both.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)?
-                    .insertTimeRange(all, of: try XCTUnwrap(asset.tracks(withMediaType: type).first), at: .zero)
-            }
-            // A file, because a composition's frames can't be frozen.
-            let movie = directory.appendingPathComponent("\(Int(rate))-take.mov")
-            let writer = try XCTUnwrap(AVAssetExportSession(asset: both, presetName: AVAssetExportPresetPassthrough))
-            writer.outputURL = movie
-            writer.outputFileType = .mov
-            await writer.export()
-            XCTAssertEqual(writer.status, .completed, String(describing: writer.error))
-            let source = AVURLAsset(url: movie)
-            XCTAssertEqual(SoundReader.rate(of: try XCTUnwrap(source.tracks(withMediaType: .audio).first)), rate)
-            let processed = try VideoCompositionBuilder.build(asset: source, pieces: [
-                .init(kind: .normal, srcStart: 0, srcEnd: 4, compositionDuration: 4),
-                .init(kind: .freeze, srcStart: 4, srcEnd: 4, compositionDuration: 20),
-                .init(kind: .normal, srcStart: 4, srcEnd: 12, compositionDuration: 8),
-            ], includeAudio: true)
-            let composition = try VideoCompositionRendering.scaleComposition(track: processed.videoTrack,
-                renderSize: CGSize(width: 64, height: 64), duration: processed.composition.duration, frameDuration: processed.frameDuration)
-            for quality: VideoQuality in [.high, .medium] {
-                let output = directory.appendingPathComponent("\(UUID().uuidString).mp4")
-                try await VideoEditorExporter.mp4Job(processed: processed, composition: composition, plan: try ExportFixture.plan(quality),
-                                                     frameDuration: processed.frameDuration, sourceLease: nil, outputURL: output).export(to: output)
-                let samples = try StudioAudioFixture.samples(of: AVURLAsset(url: output))
-                XCTAssertEqual(try XCTUnwrap(StudioAudioFixture.start(of: 440, amplitude: 0.3, in: samples)), 28, accuracy: 0.004,
-                               "\(Int(rate)) Hz, \(quality)")
-            }
+    /// A reader that is asked for another sample rate loses count of silence:
+    /// after this freeze the sound would come 8 ms early or 23 ms late.
+    func testAFreezeDoesNotMoveASoundAtAnotherSampleRate() async throws {
+        for rate in [44_100, 16_000] {
+            let source = try await ExportFixture.movie(in: directory, tones: [440], soundLength: 0.5, soundRate: rate)
+            let track = try XCTUnwrap(AVURLAsset(url: source).tracks(withMediaType: .audio).first)
+            XCTAssertEqual(track.naturalTimeScale, CMTimeScale(rate))
+            let document = try await ExportFixture.document(source, in: directory)
+            document.edit([.timing, .segments, .render]) { $0.freezes = [VideoFreezeSegment(atTime: 0, holdDuration: 6)] }
+            let output = directory.appendingPathComponent("\(rate).mp4")
+            try await VideoEditorExporter(document: document).mp4Job(VideoExportSettings(), outputURL: output).export(to: output)
+            XCTAssertEqual(try AudioTones.middle(of: AVURLAsset(url: output)),
+                           try AudioTones.middle(of: AVURLAsset(url: source)) + 6, accuracy: 0.001, "\(rate) Hz")
         }
     }
 
@@ -306,6 +282,35 @@ enum AudioTones {
             let samples = window.map { Double(interleaved[$0 * channelCount + channel]) }
             return frequencies.map { goertzelAmplitude(samples, frequency: $0, sampleRate: 48_000) }
         }
+    }
+
+    /// The middle of the asset's only sound, in seconds: where its energy is,
+    /// on average. Good to a tenth of a millisecond.
+    static func middle(of asset: AVAsset) throws -> Double {
+        let reader = try AVAssetReader(asset: asset)
+        // No sample rate: a reader that converts it moves the sound.
+        let output = AVAssetReaderTrackOutput(track: try XCTUnwrap(asset.tracks(withMediaType: .audio).first), outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false,
+        ])
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        var energy = 0.0, moment = 0.0
+        while let sample = output.copyNextSampleBuffer() {
+            let data = try XCTUnwrap(sample.dataBuffer), start = sample.presentationTimeStamp.seconds
+            var block = [Float](repeating: 0, count: CMBlockBufferGetDataLength(data) / 4)
+            block.withUnsafeMutableBytes { bytes in
+                _ = CMBlockBufferCopyDataBytes(data, atOffset: 0, dataLength: bytes.count, destination: bytes.baseAddress!)
+            }
+            let step = sample.duration.seconds / Double(max(1, block.count))
+            for (index, value) in block.enumerated() {
+                energy += Double(value * value)
+                moment += Double(value * value) * (start + Double(index) * step)
+            }
+        }
+        XCTAssertEqual(reader.status, .completed)
+        XCTAssertGreaterThan(energy, 0, "silent")
+        return moment / energy
     }
 
     static func goertzelAmplitude(_ samples: [Double], frequency: Double, sampleRate: Double) -> Double {

@@ -132,11 +132,4 @@ nonisolated final class SoundReader {
         }
         return Int(rate)
     }
-
-    /// Whether AVFoundation plays part of a timeline's sound in the wrong
-    /// place when it is left to resample it.
-    static func isMisplacedByAVFoundation(_ track: AVCompositionTrack) -> Bool {
-        guard rate(of: track) != AudioMixdown.sampleRate, let last = track.segments.lastIndex(where: { !$0.isEmpty }) else { return false }
-        return track.segments[..<last].contains { $0.isEmpty }
-    }
 }

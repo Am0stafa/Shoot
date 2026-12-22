@@ -178,6 +178,8 @@ enum VideoTranscoder {
             // A picture gives a movie its length; without one the sound does.
             audioOutput = soundAlone ? AudioTail(mixdown, timeRange: request.timeRange) : mixdown
         } else {
+            // The writer converts the sample rate. A reader that does it loses
+            // count of silence, by 1 to 4 ms for every second of a freeze.
             let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
                 AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16,
                 AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
@@ -216,7 +218,7 @@ enum VideoTranscoder {
     /// Channels an export of `track` alone writes. A mono microphone stays
     /// mono; stereo and mixed-format sources are written as stereo instead of
     /// guessing a layout.
-    nonisolated static func channelCount(of track: AVAssetTrack) -> Int {
+    nonisolated private static func channelCount(of track: AVAssetTrack) -> Int {
         let formats = track.formatDescriptions as? [CMAudioFormatDescription] ?? []
         let counts = formats.compactMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee.mChannelsPerFrame }
         return !counts.isEmpty && counts.allSatisfy { $0 == 1 } ? 1 : 2

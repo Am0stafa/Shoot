@@ -121,6 +121,34 @@ final class VideoExportSizeLimitTests: XCTestCase {
         XCTAssertNil(large.warning)
     }
 
+    /// What moves over a still screen takes bits all the time, so the plan
+    /// gives up pixels or frames sooner.
+    func testMovementOverAStillScreenNeedsMoreBits() async throws {
+        let movie = try await ExportFixture.movie(in: directory, size: CGSize(width: 1920, height: 1080))
+        let document = try await ExportFixture.document(movie, in: directory)
+        document.edit([.timing, .segments, .render]) { $0.freezes = [VideoFreezeSegment(atTime: 0.5, holdDuration: 9)] }
+        var settings = VideoExportSettings()
+        settings.sizeLimit = 1
+        let exporter = VideoEditorExporter(document: document)
+        let still = try XCTUnwrap(exporter.sizeLimit(settings)?.plan)
+        document.edit([.segments, .render]) { $0.zooms = [VideoZoomSegment(startTime: 0.1, endTime: 0.9)] }
+        let zoomed = try XCTUnwrap(exporter.sizeLimit(settings)?.plan)
+        XCTAssertLessThan(zoomed.scale / zoomed.frameDuration.seconds, still.scale / still.frameDuration.seconds)
+
+        func moves(hasCamera: Bool, _ change: (VideoProject) -> Void) -> Bool {
+            let project = VideoProject(sourceDuration: 10, look: VideoLook())
+            change(project)
+            return VideoEditorExporter.addsMovement(project, hasCamera: hasCamera)
+        }
+        XCTAssertTrue(moves(hasCamera: true) { $0.look.camera.show = true })
+        XCTAssertFalse(moves(hasCamera: false) { $0.look.camera.show = true }, "nothing to show")
+        XCTAssertFalse(moves(hasCamera: true) { $0.look.camera.show = false })
+        XCTAssertTrue(moves(hasCamera: true) {
+            $0.look.camera.show = false
+            $0.cameraLayouts = [VideoCameraLayoutSegment(startTime: 1, endTime: 3)]
+        }, "shown for a while")
+    }
+
     /// The sound gives way last, and it is still there.
     func testTheSoundOfALongVideoInASmallFile() async throws {
         for tones in [[440.0], [440, 880]] {

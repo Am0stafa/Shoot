@@ -25,10 +25,9 @@ extension VideoEditorWindowController {
         guard let coverFollower, coverFollower.coverID == nil,
               let cover = editorDocument.project.censors.first(where: { $0.id == id }) else { return }
         playback.pause()
-        let time = playback.currentSourceTime
-        let isInside = playback.currentInsert == nil && time >= cover.startTime && time < cover.endTime
+        let time = playback.startOfFollowing(cover, takeStarts: editorDocument.takeStarts)
         showStatus(L("Following…"), persist: true)
-        coverFollower.follow(id, from: isInside ? time : cover.startTime, reach: reach)
+        coverFollower.follow(id, from: time, reach: reach)
     }
 
     private func showFollowed(_ outcome: VideoCoverFollower.Outcome) {
@@ -66,7 +65,7 @@ extension VideoEditorWindowController {
 
     /// The box stays where it is in the frame that shows.
     func stopFollowing(_ id: UUID) {
-        let time = playback.currentSourceTime
+        let time = playback.shownSourceTime ?? playback.currentSourceTime
         editorDocument.edit([.segments, .render]) { project in
             guard let cover = project.censors.first(where: { $0.id == id }) else { return }
             let spot = cover.spot(at: cover.nearest(to: time))

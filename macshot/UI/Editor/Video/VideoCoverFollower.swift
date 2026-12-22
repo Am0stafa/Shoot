@@ -34,11 +34,14 @@ final class VideoCoverFollower {
     init(document: VideoEditorDocument) { self.document = document }
 
     /// Follows from the frame at `time`, in which the cover is where it has to be.
+    /// That can be a frame before the item's first one, or after its last: what
+    /// the preview shows while the playhead is in a part that is cut out.
     func follow(_ id: UUID, from time: Double, reach: Reach) {
         guard coverID == nil, let cover = document.project.censors.first(where: { $0.id == id }) else { return }
-        let time = min(max(time, cover.startTime), max(cover.startTime, cover.endTime - 0.001))
-        let start = cover.path, box = cover.spot(at: time), edges = cover.startTime...max(cover.startTime, cover.endTime)
-        let reached = cover.reachOfFollowing(from: time, in: reach == .item ? edges : 0...max(document.duration, edges.upperBound))
+        let time = time.isFinite ? min(max(0, time), document.duration) : cover.startTime
+        let start = cover.path, box = cover.spot(at: cover.nearest(to: time)), edges = cover.startTime...max(cover.startTime, cover.endTime)
+        let whole = reach == .item ? edges : 0...max(document.duration, edges.upperBound)
+        let reached = cover.reachOfFollowing(from: time, in: min(whole.lowerBound, time)...max(whole.upperBound, time))
         let span = CoverFollowing.span(reached, around: time, cuts: document.takeStarts)
         let cancellation = MediaExportCancellation()
         self.cancellation = cancellation
@@ -64,7 +67,7 @@ final class VideoCoverFollower {
             switch result {
             case .success(let found):
                 let now = self.document.project.censors.first { $0.id == id }
-                if let now, now.path == start, now.spot(at: time) == box, now.startTime...max(now.startTime, now.endTime) == edges {
+                if let now, now.path == start, now.spot(at: now.nearest(to: time)) == box, now.startTime...max(now.startTime, now.endTime) == edges {
                     self.document.edit([.segments, .render]) { project in
                         project.censors.first { $0.id == id }?.follow(found, in: span, movesEdges: reach == .whileVisible)
                     }

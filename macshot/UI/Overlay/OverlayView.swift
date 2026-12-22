@@ -10888,11 +10888,13 @@ class OverlayView: NSView {
             for ann in anns {
                 // Every censor gets a source, not just unbaked ones: moving or
                 // resizing it later re-bakes, and without a source it would drop
-                // to its translucent preview. An existing bake is kept.
+                // to its translucent preview. An existing bake is kept, but not one of
+                // Erase: older versions took some of its colors from what it covers.
                 if ann.tool == .loupe || ann.tool == .pixelate || ann.tool == .blur {
                     ann.sourceImage = img
                     ann.sourceImageBounds = bounds
                     if ann.tool == .loupe { ann.bakeLoupe() }
+                    if ann.tool == .pixelate && ann.censorMode == .erase { ann.bakedBlurNSImage = nil }
                     if ann.tool == .pixelate && ann.bakedBlurNSImage == nil { ann.bakePixelate() }
                 }
             }

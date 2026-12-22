@@ -119,4 +119,21 @@ final class CensorSecrecyTests: XCTestCase {
             }
         }
     }
+
+    /// Older versions took some of the colors of Erase from the pixels it covers,
+    /// and their covers are in the projects and captures they saved.
+    func testAStoredEraseCoverIsNotTrusted() throws {
+        let rect = Self.places[0].1
+        try withDefaults(Self.settings) {
+            let outputs = try [UInt64(7), 8].map { seed -> PixelGrid in
+                let image = Self.capture(scale: 2, seed: seed, under: rect)
+                let view = Self.canvas(EditorView(), image)
+                let censor = Self.censor(.erase, rect)
+                censor.bakedBlurNSImage = image  // as telling as a cover can be
+                view.setAnnotations([censor])
+                return try PixelGrid(try XCTUnwrap(view.captureSelectedRegion()))
+            }
+            XCTAssertEqual(outputs[0].differences(from: outputs[1]), 0)
+        }
+    }
 }

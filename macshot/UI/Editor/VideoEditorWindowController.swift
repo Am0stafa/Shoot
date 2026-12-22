@@ -53,7 +53,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         // other's edits. One still preparing shows its window when it's ready.
         let file = url.openFileIdentity
         if let editor = activeControllers.first(where: { $0.openedFile == file }) {
-            editor.window?.bringOpenEditorForward()
+            editor.window?.bringEditorForward()
             return
         }
         let controller = VideoEditorWindowController(window: nil)
@@ -141,8 +141,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         // Scripted probes must not take focus from whatever the user is doing.
         window.orderBack(nil)
         #else
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        window.bringEditorForward()
         #endif
         window.makeFirstResponder(timeline)
         return true

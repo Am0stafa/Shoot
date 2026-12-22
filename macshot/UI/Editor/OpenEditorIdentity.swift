@@ -32,9 +32,12 @@ extension URL {
 }
 
 extension NSWindow {
-    /// Shows an editor that is already open: in front, out of the Dock if it
-    /// was minimized, and with the keyboard.
-    func bringOpenEditorForward() {
+    /// Shows an editor window, new or already open: in front, out of the Dock
+    /// if it was minimized, and with the keyboard. macshot is activated first.
+    /// AppKit makes a window key reliably only in an active app, and trackpad
+    /// pinches reach only the key window: the first editor after launch
+    /// ignored them until it was clicked.
+    func bringEditorForward() {
         NSApp.activate(ignoringOtherApps: true)
         if isMiniaturized { deminiaturize(nil) }
         makeKeyAndOrderFront(nil)

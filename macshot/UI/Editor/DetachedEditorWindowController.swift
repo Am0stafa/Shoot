@@ -284,9 +284,8 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         captureCleanBaseline(view)
 
         win.contentView = container
-        win.makeKeyAndOrderFront(nil)
+        win.bringEditorForward()
         win.makeFirstResponder(view)
-        NSApp.activate(ignoringOtherApps: true)
 
         // Fit-to-window for large images: compute the magnification that makes
         // the image just fit the visible scroll viewport, capped at 1.0 so we
@@ -372,7 +371,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         // Add Capture hid the window to select an area over it, and brings it
         // back itself.
         guard let window = controller.window, controller.addCaptureHandler == nil else { return true }
-        window.bringOpenEditorForward()
+        window.bringEditorForward()
         return true
     }
 

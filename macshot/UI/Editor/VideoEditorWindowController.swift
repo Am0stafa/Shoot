@@ -308,6 +308,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         transport.durationLabel.stringValue = "/ " + VideoTransportBar.format(VideoRenderPlanner.outputDuration(project: editorDocument.project))
         let aspect = editorDocument.project.look.frame.aspect
         stageToolbar.aspectPopup.selectItem(at: VideoAspectRatio.allCases.firstIndex(of: aspect) ?? 0)
+        stageToolbar.fillPopup.show(editorDocument.fillState)
         stageToolbar.cropButton.title = stage.isCropping ? L("Done") : L("Crop")
         stageToolbar.cropButton.fill = stage.isCropping ? VideoEditorStyle.accent : VideoEditorStyle.control
         stageToolbar.cropButton.textColor = stage.isCropping ? .white : VideoEditorStyle.textPrimary
@@ -443,6 +444,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         editorDocument.rememberLook()
         stage.needsLayout = true
     }
+
+    @objc func fillChanged(_ sender: NSPopUpButton) { editorDocument.setFillsCanvas(sender.indexOfSelectedItem == 1) }
 
     @objc func toggleCrop() {
         stage.isCropping.toggle()

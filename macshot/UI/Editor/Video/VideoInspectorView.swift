@@ -365,9 +365,15 @@ final class VideoInspectorView: NSView {
 
     private func buildBackgroundPanel() {
         add(lookCard())
-        add(toggle(L("Frame the recording"), subtitle: L("Background, padding, rounded corners and shadow"),
-                   get: { [unowned self] in self.look.frame.enabled }) { p, on in p.look.frame.enabled = on })
+        fillRows().forEach { add($0) }
+        // A recording that fills the canvas has no frame. Its values stay for going back.
+        let isFramed = document.fillWindow == nil
+        if isFramed {
+            add(toggle(L("Frame the recording"), subtitle: L("Background, padding, rounded corners and shadow"),
+                       get: { [unowned self] in self.look.frame.enabled }) { p, on in p.look.frame.enabled = on })
+        }
         add(InspectorSectionHeader(L("Background")))
+        if !isFramed { add(note(L("Shows beside the camera and behind clips of another shape."))) }
         let kinds: [VideoBackgroundStyle.Kind] = [.gradient, .wallpaper, .color, .image]
         add(segments(nil, [L("Gradient"), L("Wallpaper"), L("Color"), L("Image")],
                      get: { [unowned self] in kinds.firstIndex(of: self.look.frame.background.kind) ?? 0 }) { [unowned self] p, i in
@@ -389,18 +395,20 @@ final class VideoInspectorView: NSView {
         }
         add(slider(L("Background blur"), 0...1, get: { [unowned self] in self.look.frame.background.blur },
                    format: { "\(Int(($0 * 100).rounded()))%" }) { p, v in p.look.frame.background.blur = v })
-        add(InspectorSectionHeader(L("Frame")))
-        add(InspectorCard(paddingRows() + [
-            slider(L("Corner radius"), VideoFrameStyle.radiusRange, get: { [unowned self] in self.look.frame.cornerRadius },
-                   format: { "\(Int($0.rounded())) pt" }) { p, v in p.look.frame.cornerRadius = v; p.look.frame.enabled = true },
-            slider(L("Shadow"), 0...1, get: { [unowned self] in self.look.frame.shadow },
-                   format: { "\(Int(($0 * 100).rounded()))%" }) { p, v in p.look.frame.shadow = v; p.look.frame.enabled = true },
-            shadowSizeRow(),
-            toggle(L("Edge highlight"), get: { [unowned self] in self.look.frame.border }) { [unowned self] p, on in
-                p.look.frame.border = on
-                self.rebuildSoon()
-            },
-        ] + borderRows()))
+        if isFramed {
+            add(InspectorSectionHeader(L("Frame")))
+            add(InspectorCard(paddingRows() + [
+                slider(L("Corner radius"), VideoFrameStyle.radiusRange, get: { [unowned self] in self.look.frame.cornerRadius },
+                       format: { "\(Int($0.rounded())) pt" }) { p, v in p.look.frame.cornerRadius = v; p.look.frame.enabled = true },
+                slider(L("Shadow"), 0...1, get: { [unowned self] in self.look.frame.shadow },
+                       format: { "\(Int(($0 * 100).rounded()))%" }) { p, v in p.look.frame.shadow = v; p.look.frame.enabled = true },
+                shadowSizeRow(),
+                toggle(L("Edge highlight"), get: { [unowned self] in self.look.frame.border }) { [unowned self] p, on in
+                    p.look.frame.border = on
+                    self.rebuildSoon()
+                },
+            ] + borderRows()))
+        }
         add(InspectorSectionHeader(L("Recording colors"), actionTitle: L("Reset"), target: self, action: #selector(resetRecordingColor)))
         add(recordingColorCard())
         add(InspectorSectionHeader(L("Fade")))
@@ -639,8 +647,9 @@ final class VideoInspectorView: NSView {
     }
 
     @objc private func applyZoomToAll() {
+        let level = document.defaultZoomLevel
         document.edit([.render, .segments]) { p in
-            for zoom in p.zooms { zoom.zoomLevel = CGFloat(p.look.zoom.defaultLevel) }
+            for zoom in p.zooms { zoom.zoomLevel = zoom.isAutomatic ? CGFloat(p.look.zoom.defaultLevel) : level }
         }
     }
 
@@ -755,15 +764,15 @@ final class VideoInspectorView: NSView {
             guard p.zooms.contains(where: { $0.id == id }) else { return }
             func zoom(_ project: VideoProject) -> VideoZoomSegment? { project.zooms.first { $0.id == id } }
             add(slider(L("Zoom level"), Double(VideoZoomSegment.minZoom)...Double(VideoZoomSegment.maxZoom),
-                       get: { [unowned self] in Double(zoom(self.document.project)?.zoomLevel ?? 2) },
-                       format: { String(format: "%.1f×", $0) }, change: [.render, .segments]) { p, v in
-                zoom(p)?.zoomLevel = CGFloat(v)
+                       get: { [unowned self] in Double(zoom(self.document.project)?.shownLevel(in: self.document.fillWindow) ?? 2) },
+                       format: { String(format: "%.1f×", $0) }, change: [.render, .segments]) { [unowned self] p, v in
+                zoom(p)?.set(level: CGFloat(v), in: self.document.fillWindow)
             })
             let follow = segments(L("Focus"), [L("Fixed point"), L("Follow pointer")],
                                   get: { [unowned self] in zoom(self.document.project)?.followsCursor == true ? 1 : 0 },
-                                  change: [.render, .segments]) { p, i in
+                                  change: [.render, .segments]) { [unowned self] p, i in
                 zoom(p)?.followsCursor = i == 1
-                zoom(p)?.isAutomatic = false
+                zoom(p)?.takeOver(in: self.document.fillWindow)
             }
             follow.control.setEnabled(document.hasPointerData, forSegment: 1)
             add(follow)
@@ -1296,11 +1305,11 @@ final class VideoInspectorView: NSView {
     @objc private func resetOverlaySize() {
         guard case .overlay(let id)? = document.selection else { return }
         guard let seg = document.project.overlays.first(where: { $0.id == id }) else { return }
-        let contentSize = document.contentSize
+        let rect = document.usualRect(ofMedia:)
         guard VideoKeyframeEditing.isAnimated(seg.keyframes) else {
             document.edit([.render]) { project in
                 guard let seg = project.overlays.first(where: { $0.id == id }) else { return }
-                seg.rect = VideoProjectLimits.normalizedRect(VideoOverlaySegment.defaultRect(mediaSize: seg.mediaSize, contentSize: contentSize))
+                seg.rect = rect(seg.mediaSize)
                 seg.rotation = 0
             }
             return
@@ -1312,7 +1321,7 @@ final class VideoInspectorView: NSView {
             guard let self else { return }
             self.document.edit([.render]) { project in
                 guard let seg = project.overlays.first(where: { $0.id == id }) else { return }
-                seg.rect = VideoProjectLimits.normalizedRect(VideoOverlaySegment.defaultRect(mediaSize: seg.mediaSize, contentSize: contentSize))
+                seg.rect = rect(seg.mediaSize)
                 seg.rotation = 0
                 seg.keyframes = []
             }

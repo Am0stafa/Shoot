@@ -108,13 +108,12 @@ final class CaptionListView: NSView {
         table.setAccessibilityLabel(L("Captions"))
 
         scroll.documentView = table
-        scroll.drawsBackground = false
+        scroll.backgroundColor = NSColor(white: 1, alpha: 0.045)
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
         scroll.borderType = .noBorder
         scroll.wantsLayer = true
-        scroll.layer?.backgroundColor = NSColor(white: 1, alpha: 0.045).cgColor
         scroll.layer?.cornerRadius = 10
         scroll.layer?.masksToBounds = true
 

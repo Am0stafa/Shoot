@@ -115,18 +115,22 @@ final class PinStoreTests: XCTestCase {
         try await run { board in XCTAssertEqual(board.pins.map(\.isOnScreen), [true]) }
     }
 
-    /// A take or a capture that runs at that moment is told like any other.
+    /// A capture that runs at that moment is told like any other, and a take
+    /// through `show`.
     func testARestoredPinGoesThroughTheSameDoor() async throws {
         try await run { board in
             board.add(pin())
             board.pins[0].setOptions(PinOptions(isHiddenFromCaptures: true))
         }
-        let board = PinBoard(store: PinStore(folder: folder))
-        _ = board.takeStarts()
+        var shown: [NSWindow] = []
+        let board = PinBoard(show: { shown.append($0); $0.orderFrontRegardless() }, store: PinStore(folder: folder))
+        board.captureStarts()
         await board.restorePins()
-        XCTAssertEqual(board.pins.map(\.isOnScreen), [false], "the take can't leave it out")
-        board.takeEnded()
+        XCTAssertEqual(board.pins.map(\.isOnScreen), [false], "it would be in the picture")
+        XCTAssertEqual(shown, [])
+        board.captureEnded()
         XCTAssertEqual(board.pins.map(\.isOnScreen), [true])
+        XCTAssertEqual(shown, board.pins.map(\.window))
         board.pins.forEach { $0.close() }
         await board.waitUntilIdle()
     }

@@ -110,6 +110,31 @@ final class VideoExportPanelTests: XCTestCase {
         }
     }
 
+    /// The controls stay where they are when another format needs other rows,
+    /// and are wide enough for everything they can say.
+    func testControlsKeepTheirPlace() {
+        let panel = panel()
+        let place = panel.formatMenu.convert(panel.formatMenu.bounds, to: panel)
+        XCTAssertGreaterThan(place.width, VideoExportPanel.width / 2)
+        func check(_ what: String) {
+            let now = panel.formatMenu.convert(panel.formatMenu.bounds, to: panel)
+            XCTAssertEqual(now.minX, place.minX, accuracy: 0.5, what)
+            XCTAssertEqual(now.width, place.width, accuracy: 0.5, what)
+            for menu in [panel.presetMenu, panel.formatMenu, panel.resolutionMenu, panel.frameRateMenu, panel.fileSizeMenu]
+                where !menu.isHiddenOrHasHiddenAncestor {
+                XCTAssertGreaterThanOrEqual(menu.frame.width, menu.intrinsicContentSize.width, "\(what): \(menu.titleOfSelectedItem ?? "")")
+            }
+        }
+        for format in VideoExportFormat.available {
+            pick(format.title, in: panel.formatMenu)
+            check(format.title)
+        }
+        for preset in VideoExportPresetStore.builtIns {
+            pick(preset.name, in: panel.presetMenu)
+            check(preset.name)
+        }
+    }
+
     // MARK: Settings
 
     func testPickingWhatIsShownChangesNothing() {

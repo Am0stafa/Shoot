@@ -35,6 +35,8 @@ final class VideoExportPanel: NSView, NSTextFieldDelegate {
     private enum Naming: Equatable { case save, rename(id: String) }
 
     static let width: CGFloat = 348
+    /// Labels get no more than this in any language: the menus need the rest.
+    private static let widestLabel: CGFloat = 116
     static let sizeLimits = [10, 25, 50]
     private static let qualities: [VideoQuality] = [.high, .medium, .low]
     private static let gifRates = [10, 15, 20, 25, 30]
@@ -45,6 +47,7 @@ final class VideoExportPanel: NSView, NSTextFieldDelegate {
     private let progressView = VideoExportProgressView()
     private let grid = NSGridView()
     private var rows: [Row: NSGridRow] = [:]
+    private var labels: [NSTextField] = []
 
     let presetMenu = NSPopUpButton(frame: .zero, pullsDown: false)
     let formatMenu = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -216,6 +219,8 @@ final class VideoExportPanel: NSView, NSTextFieldDelegate {
         add(.loop, L("Loop"), loop)
         add(.transparency, L("Background"), transparency, fills: false)
         grid.column(at: 1).xPlacement = .fill
+        // One width for every format, or the controls would move about.
+        grid.column(at: 0).width = min(Self.widestLabel, labels.map { ceil($0.intrinsicContentSize.width) }.max() ?? 0)
         // Notes belong to the row above them.
         for row in [Row.formatHint, .limitHint] { rows[row]?.topPadding = -3 }
         for row in [Row.name, .notice] { rows[row]?.mergeCells(in: NSRange(location: 0, length: 2)) }
@@ -236,8 +241,13 @@ final class VideoExportPanel: NSView, NSTextFieldDelegate {
         }
         view.translatesAutoresizingMaskIntoConstraints = false
         let merged = title == nil && [Row.name, .notice].contains(row)
-        let label = title.map { VideoEditorStyle.label($0, size: 12) } ?? NSGridCell.emptyContentView
-        let gridRow = grid.addRow(with: merged ? [view, NSGridCell.emptyContentView] : [label, view])
+        let label = title.map { VideoEditorStyle.label($0, size: 12) }
+        if let label {
+            label.toolTip = title
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            labels.append(label)
+        }
+        let gridRow = grid.addRow(with: merged ? [view, NSGridCell.emptyContentView] : [label ?? NSGridCell.emptyContentView, view])
         gridRow.yPlacement = .center
         if !fills { gridRow.cell(at: 1).xPlacement = .leading }
         if merged { gridRow.cell(at: 0).xPlacement = .fill }

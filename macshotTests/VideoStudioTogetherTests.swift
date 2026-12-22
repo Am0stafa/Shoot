@@ -158,7 +158,8 @@ final class VideoStudioTogetherTests: XCTestCase {
         Stretch(2...2.5, 2.5),
         Stretch(2.5...3, 3, speed: 2),   // 3 to 4 at double speed
         Stretch(3...4.5, 4),             // to the trim's end, 5.5
-    ], pictures: [2.6..<3.6])            // 3.2 plays at 2.6; it stays a second of the finished video
+    // 0.2 to 0.8, of which 0.5 on is left; 3.2 plays at 2.6 and stays a second of the finished video.
+    ], pictures: [0..<0.3, 2.6..<3.6])
 
     private func cutAndTime(_ document: VideoEditorDocument) throws {
         let picture = "overlay-red.png"
@@ -179,7 +180,7 @@ final class VideoStudioTogetherTests: XCTestCase {
             // Covers the source from 2.2 to 3.4, through the freeze.
             project.censors = [VideoCensorSegment(startTime: 2.2, endTime: 3.4, rect: CGRect(x: 0, y: 0.4, width: 0.2, height: 0.2),
                                                   style: .solid, fadeIn: 0, fadeOut: 0)]
-            project.overlays = [Self.overlay(picture, at: 3.2, for: 1)]
+            project.overlays = [Self.overlay(picture, at: 3.2, for: 1), Self.overlay(picture, at: 0.2, for: 0.6)]
         }
     }
 

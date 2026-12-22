@@ -137,6 +137,25 @@ enum VideoOverlayEditing {
     }
 }
 
+extension VideoOverlaySegment {
+    /// Shows another file in place of this one, at the same time and in the
+    /// same place: as large as its shape fits there. A shorter movie ends the
+    /// overlay earlier; until then it moves as it did.
+    func replaceMedia(with info: VideoMediaInfo, fileName: String, displayName: String, contentSize: CGSize) {
+        self.fileName = fileName
+        self.displayName = displayName
+        kind = info.kind == .image ? .image : .video
+        mediaDuration = info.duration
+        mediaSize = info.size
+        mediaStart = 0
+        duration = min(max(Self.minDuration, duration), maxDuration)
+        keyframes = VideoKeyframes.trimmed(keyframes, to: duration)
+        let aspect = VideoOverlayEditing.normalizedAspect(mediaSize: info.size, canvasSize: contentSize)
+        let width = min(rect.width, rect.height * aspect), height = width / aspect
+        rect = Self.clampedRect(CGRect(x: rect.midX - width / 2, y: rect.midY - height / 2, width: width, height: height))
+    }
+}
+
 // MARK: - Keyframe editing (auto-keying, navigator)
 
 /// Pure helpers for auto-keying transform edits and for navigating

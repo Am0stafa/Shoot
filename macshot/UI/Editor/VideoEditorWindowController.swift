@@ -782,16 +782,10 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         let info = media.info
         let kind: VideoOverlaySegment.Kind = info.kind == .image ? .image : .video
         if let existingID {
+            let contentSize = editorDocument.contentSize
             editorDocument.edit([.segments, .render, .timing]) { project in
                 guard let seg = project.overlays.first(where: { $0.id == existingID }) else { return }
-                seg.fileName = media.fileName
-                seg.displayName = media.displayName
-                seg.kind = kind
-                seg.mediaDuration = info.duration
-                seg.mediaSize = info.size
-                seg.mediaStart = 0
-                let cap = kind == .image ? .greatestFiniteMagnitude : max(VideoOverlaySegment.minDuration, info.duration)
-                seg.duration = min(max(VideoOverlaySegment.minDuration, seg.duration), cap)
+                seg.replaceMedia(with: info, fileName: media.fileName, displayName: media.displayName, contentSize: contentSize)
             }
             editorDocument.select(.overlay(existingID))
         } else {

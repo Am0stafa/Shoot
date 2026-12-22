@@ -470,6 +470,12 @@ nonisolated enum VideoProjectLimits {
         guard value.isFinite else { return fallback }
         return min(range.upperBound, max(range.lowerBound, value))
     }
+    /// `rect` moved into the picture at its full size, as far as it fits. A text
+    /// or a blur moved past an edge used to lose what reached over it.
+    static func movedInside(_ rect: CGRect) -> CGRect {
+        let width = min(1, rect.width), height = min(1, rect.height)
+        return CGRect(x: min(max(0, rect.minX), 1 - width), y: min(max(0, rect.minY), 1 - height), width: width, height: height)
+    }
     static func normalizedRect(_ rect: CGRect) -> CGRect {
         let values = [rect.minX, rect.minY, rect.width, rect.height]
         guard values.allSatisfy({ $0.isFinite }) else { return CGRect(x: 0, y: 0, width: 1, height: 1) }

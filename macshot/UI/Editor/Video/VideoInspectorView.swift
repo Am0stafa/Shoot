@@ -1200,7 +1200,7 @@ final class VideoInspectorView: NSView {
                     s.keyframes = VideoKeyframeEditing.autoKeyed(s.keyframes, at: t) { $0.scale = newScale }
                 } else {
                     let factor = CGFloat(v) / max(0.0001, s.rect.height)
-                    s.rect = VideoProjectLimits.normalizedRect(VideoOverlayEditing.scaledRect(s.rect, by: factor))
+                    s.rect = VideoOverlaySegment.clampedRect(VideoOverlayEditing.scaledRect(s.rect, by: factor))
                 }
             },
             slider(L("Rotation"), -180...180, get: { [unowned self] in
@@ -1288,7 +1288,7 @@ final class VideoInspectorView: NSView {
             let sampled = seg.transform(atLocal: self.overlayLocalTime(seg))
             self.document.edit([.render]) { project in
                 guard let seg = project.overlays.first(where: { $0.id == id }) else { return }
-                seg.rect = VideoProjectLimits.normalizedRect(VideoOverlayEditing.transformedRect(seg.rect, offset: sampled.offset, scale: sampled.scale))
+                seg.rect = VideoOverlaySegment.clampedRect(VideoOverlayEditing.transformedRect(seg.rect, offset: sampled.offset, scale: sampled.scale))
                 seg.rotation = sampled.rotation
                 seg.keyframes = []
             }
@@ -1303,7 +1303,7 @@ final class VideoInspectorView: NSView {
         guard VideoKeyframeEditing.isAnimated(seg.keyframes) else {
             document.edit([.render]) { project in
                 guard let seg = project.overlays.first(where: { $0.id == id }) else { return }
-                seg.rect = VideoProjectLimits.normalizedRect(VideoOverlaySegment.defaultRect(mediaSize: seg.mediaSize, contentSize: contentSize))
+                seg.rect = VideoOverlaySegment.clampedRect(VideoOverlaySegment.defaultRect(mediaSize: seg.mediaSize, contentSize: contentSize))
                 seg.rotation = 0
             }
             return
@@ -1315,7 +1315,7 @@ final class VideoInspectorView: NSView {
             guard let self else { return }
             self.document.edit([.render]) { project in
                 guard let seg = project.overlays.first(where: { $0.id == id }) else { return }
-                seg.rect = VideoProjectLimits.normalizedRect(VideoOverlaySegment.defaultRect(mediaSize: seg.mediaSize, contentSize: contentSize))
+                seg.rect = VideoOverlaySegment.clampedRect(VideoOverlaySegment.defaultRect(mediaSize: seg.mediaSize, contentSize: contentSize))
                 seg.rotation = 0
                 seg.keyframes = []
             }

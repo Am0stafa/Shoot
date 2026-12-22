@@ -139,21 +139,42 @@ final class VideoRenderPlanner {
     ///   by the mix, so that muting never swaps the player item.
     func processed(project: VideoProject, from start: Double, to end: Double,
                    includeAudio: Bool, isPreview: Bool = false) throws -> VideoCompositionBuilder.Result {
+        let underWay = overlaysUnderWay(project: project, at: start)
         var result = try VideoCompositionBuilder.build(asset: document.asset, pieces: Self.pieces(project: project, from: start, to: end),
                                                        includeAudio: includeAudio && (isPreview || !project.muted),
                                                        sourceFrameDuration: document.frameDuration,
-                                                       camera: cameraAsset, overlays: videoOverlayInputs(project: project),
+                                                       camera: cameraAsset, overlays: videoOverlayInputs(project: project, underWay: underWay),
                                                        holdsCameraEnds: holdsCameraEnds(project),
                                                        inserts: inserts.inputs(for: project), insertAudio: includeAudio,
                                                        microphone: document.sounds.cleanedMicrophone(for: project)?.tracks.first)
+        result.overlaysUnderWay = underWay
         if includeAudio { document.sounds.addSounds(to: &result, project: project, isPreview: isPreview) }
+        return result
+    }
+
+    /// The overlays that begin before `start` and are still on screen then,
+    /// like a logo that a later trim start cuts into, each with when it began
+    /// on the clock of a timeline from `start` on: before 0. The preview's
+    /// timeline holds the whole recording and shows them, so a file has to.
+    private func overlaysUnderWay(project: VideoProject, at start: Double) -> [UUID: Double] {
+        let earlier = project.overlays.filter { $0.startTime < start }
+        guard !earlier.isEmpty else { return [:] }
+        let whole = VideoSoundPlacement.timeMap(of: Self.pieces(project: project, from: 0, to: document.duration))
+        let begin = VideoTimelineMapping(entries: whole).compositionTime(at: start)
+        var result: [UUID: Double] = [:]
+        for overlay in earlier {
+            // Nil: its start was cut out, and it isn't shown at all.
+            guard let time = VideoCompositionBuilder.compositionTime(forSource: overlay.startTime, timeMap: whole, afterInserts: true),
+                  time < begin, begin - time < overlay.duration else { continue }
+            result[overlay.id] = time - begin
+        }
         return result
     }
 
     /// Loads (and caches) each video-kind overlay's own media as an asset,
     /// the way `cameraAsset` is loaded once from `document.cameraURL`. Image
     /// overlays don't need a composition track, so they're excluded here.
-    private func videoOverlayInputs(project: VideoProject) -> [VideoCompositionBuilder.OverlayInput] {
+    private func videoOverlayInputs(project: VideoProject, underWay: [UUID: Double]) -> [VideoCompositionBuilder.OverlayInput] {
         var live = Set<UUID>()
         var inputs: [VideoCompositionBuilder.OverlayInput] = []
         for segment in project.overlays where segment.kind == .video {
@@ -167,7 +188,7 @@ final class VideoRenderPlanner {
                 overlayAssets[segment.id] = (segment.fileName, asset)
             }
             inputs.append(.init(id: segment.id, asset: asset, startTime: segment.startTime,
-                                duration: segment.duration, mediaStart: segment.mediaStart))
+                                duration: segment.duration, mediaStart: segment.mediaStart, earlierStart: underWay[segment.id]))
         }
         for key in Array(overlayAssets.keys) where !live.contains(key) { overlayAssets.removeValue(forKey: key) }
         return inputs
@@ -182,7 +203,8 @@ final class VideoRenderPlanner {
         }
         let scene = snapshot(project: project, layout: layout, options: options,
                              webcamTrackID: processed.cameraTrack?.trackID, timeMap: processed.timeMap,
-                             overlayPlacements: processed.overlayPlacements, onTrackReady: onTrackReady)
+                             overlayPlacements: processed.overlayPlacements, overlaysUnderWay: processed.overlaysUnderWay,
+                             onTrackReady: onTrackReady)
         scene.inserts = inserts.layers(for: project, layout: layout, placements: processed.insertPlacements, options: options)
         let censors = project.censors.filter { $0.endTime > $0.startTime }.sorted { $0.startTime < $1.startTime }
             .map(VideoCensorSnapshot.init)
@@ -232,6 +254,7 @@ final class VideoRenderPlanner {
                   webcamTrackID: CMPersistentTrackID?,
                   timeMap: [EffectsCompositionInstruction.TimeMapEntry] = [],
                   overlayPlacements: [UUID: VideoCompositionBuilder.OverlayPlacement] = [:],
+                  overlaysUnderWay: [UUID: Double] = [:],
                   onTrackReady: @escaping () -> Void = {}) -> VideoSceneSnapshot {
         let track = options.exactPointer ? document.cursorTrackForExport(of: project) : document.cursorTrack(onReady: onTrackReady)
         var webcam: VideoWebcamLayer?
@@ -242,7 +265,7 @@ final class VideoRenderPlanner {
                                       uprightTransform: upright.coreImageTransform, uprightSize: upright.uprightSize,
                                       placement: document.cameraPlacement, matte: matte(for: project, options: options))
         }
-        let overlays = overlayLayers(project: project, timeMap: timeMap, overlayPlacements: overlayPlacements)
+        let overlays = overlayLayers(project: project, timeMap: timeMap, overlayPlacements: overlayPlacements, underWay: overlaysUnderWay)
         // Crop and spatial editing show the recording in its usual place.
         let cameraLayouts = webcam == nil || options.suspendCamera && !options.keepsCameraLayouts || options.showUncropped ? nil
             : cameraArt.layouts(path: CameraLayoutPath(project: project, camera: cameraTime?.range), layout: layout,
@@ -297,7 +320,8 @@ final class VideoRenderPlanner {
     /// the same `timeMap` the compositor uses the other direction. Either
     /// kind missing its mapping is simply left out — never fails the scene.
     private func overlayLayers(project: VideoProject, timeMap: [EffectsCompositionInstruction.TimeMapEntry],
-                               overlayPlacements: [UUID: VideoCompositionBuilder.OverlayPlacement]) -> [VideoOverlayLayer] {
+                               overlayPlacements: [UUID: VideoCompositionBuilder.OverlayPlacement],
+                               underWay: [UUID: Double]) -> [VideoOverlayLayer] {
         var liveImages = Set<String>()
         var result: [VideoOverlayLayer] = []
         for segment in project.overlays {
@@ -313,8 +337,8 @@ final class VideoRenderPlanner {
                     duration: segment.duration, opacity: segment.opacity, fadeIn: segment.fadeIn, fadeOut: segment.fadeOut,
                     rotation: segment.rotation, keyframes: segment.keyframes, startTime: segment.startTime))
             case .image:
-                guard let compStart = VideoCompositionBuilder.compositionTime(forSource: segment.startTime, timeMap: timeMap,
-                                                                              afterInserts: true),
+                guard let compStart = underWay[segment.id] ?? VideoCompositionBuilder.compositionTime(forSource: segment.startTime, timeMap: timeMap,
+                                                                                                      afterInserts: true),
                       let url = document.overlayURL(for: segment) else { continue }
                 liveImages.insert(segment.fileName)
                 let image: CIImage

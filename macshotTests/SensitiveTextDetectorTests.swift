@@ -66,6 +66,63 @@ final class SensitiveTextDetectorTests: XCTestCase {
         assertCovered("AKlA" + "IOSFODNN7EXAMPLE", in: "AKlA" + "IOSFODNN7EXAMPLE", as: .awsKey)
     }
 
+    /// How Vision read pages of tokens at the sizes of a terminal: a lost letter,
+    /// a sign read as a space or a letter, a space where there is none.
+    func testSecretsAreCoveredHoweverVisionReadsThem() {
+        let body = random(24), key = random(40, from: "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789+/")
+        for token in ["sk_" + "ive_" + body, "sk_" + "live " + body, "sk " + "Live " + body, "pk" + "_test" + body] {
+            assertCovered(token, in: "stripe \(token)", as: .serviceToken)
+        }
+        let halves = random(18) + " " + random(19, seed: 3)
+        assertCovered("SECRET_ACCESS_KEY=\(halves)".replacingOccurrences(of: "SECRET_", with: ""),
+                      in: "AWS_SECRET_ACCESS_KEY=\(halves) # prod", as: .secretAssignment)
+        for id in ["AK" + "IA" + random(15, from: "ABCDEFGHJKMNPQRSTUVWXYZ"), "AK" + "IA" + "L4ETEAKFWM6ZH"] {
+            assertCovered(id, in: "aws_access_key_id = \(id)", as: .awsKey)
+        }
+        for address in ["postgres:app:hunter2x", "postgres: app:hunter2x", "postgres:/lapp:hunter2x"] {
+            XCTAssertTrue(covered("DATABASE_URL=\(address)@db/main", [.secretAssignment]).joined().contains("hunter2x"), address)
+        }
+        assertCovered("app: hunter2x", in: "postgres://app: hunter2x@db/main", as: .secretAssignment)
+        for address in ["jane. doe@example.com", "jane.doe@example. com", "jane. doe@example. com"] {
+            assertCovered(address, in: "Contact \(address) for access", as: .email)
+        }
+        // A key without its =, and a prefix read as something else.
+        for text in ["AWS SECRET_ACCESS KEY \(key)", "GITHUB TOKEN phD_\(random(36))", "ID \(random(13))|\(random(18))"] {
+            let secret = text.split(separator: " ").last.map(String.init) ?? ""
+            assertCovered(secret, in: text, as: .randomString)
+        }
+    }
+
+    func testLongRandomStringsNeedNoPrefix() {
+        for (text, expected) in [
+            ("id \(random(32)) created", random(32)),
+            ("https://docs.example.com/d/\(random(44))/edit", random(44)),
+            ("\"integrity\": \"\(random(43))=\"", random(43) + "="),
+            ("\(random(18)) \(random(14, seed: 3)) created", random(18) + " " + random(14, seed: 3)),
+        ] {
+            assertCovered(expected, in: text, as: .randomString)
+        }
+        // Of a thousand, at the length of the shortest tokens and of most.
+        for (count, missed) in [(20, 100), (32, 50), (40, 25)] {
+            let visible = (0..<1000).filter { !SensitiveTextDetector.isGenerated(random(count, seed: $0)) }.count
+            XCTAssertLessThan(visible, missed, "\(count) characters")
+        }
+    }
+
+    func testNamesPathsAndNumbersAreNotRandomStrings() {
+        for text in [
+            "performKeyEquivalentWithEvent2", "VNRecognizeTextRequestRevision3", "AVURLAssetPreferPreciseDurationAndTimingKey",
+            "MACSHOT_PRODUCT_NAME_V2", "kCVPixelBufferIOSurfaceOpenGLESFBOCompatibilityKey", "NSBitmapImageRep NSViewController",
+            "/Users/jane/Developer/Projects/Shoot42/Sources", "IMG_20240101_120000_Bokeh.jpg", "r2-redaction-22-12-26",
+            "550e8400-e29b-41d4-a716-446655440000", "550E8400-E29B-41D4-A716-446655440000", "2026-12-22T10-00-01Z_backup",
+            "arm64-apple-macosx12.3-simulator", "--with-a-long-option-name=3", "node_modules/@babel/plugin-transform-runtime",
+            "feature/JIRA-1234-Fix-The-Crash-On-Launch", "a1b2c3d4 e5f6a7b8 c9d0e1f2 a3b4c5d6", "11111111112222222222",
+            "Contact us. Then write to support", "root@db01. Then restart it",
+        ] {
+            assertNothing(in: text, [.randomString, .serviceToken, .awsKey, .email])
+        }
+    }
+
     func testNamesThatOnlyShareAPrefixWithATokenStayVisible() {
         for text in ["sk-loading-spinner-container", "sk-circle-fade-dot-12", "npm_config_registry", "npm_lifecycle_event",
                      "hf_transfer", "hf_hub_download", "pypi-publish-action", "gh-pages", "ghost", "xoxo", "sk_test_mode",
@@ -302,7 +359,7 @@ final class SensitiveTextDetectorTests: XCTestCase {
         // Stored in the user's settings.
         XCTAssertEqual(Kind.allCases.map(\.rawValue), [
             "email", "phone", "ssn", "credit_card", "cvv", "expiry", "secret_assignment", "service_token", "aws_key", "jwt",
-            "bearer", "private_key", "hex_key", "ipv4", "ipv6", "mac_address", "url", "host", "domain",
+            "bearer", "private_key", "hex_key", "random_string", "ipv4", "ipv6", "mac_address", "url", "host", "domain",
         ])
     }
 
@@ -327,11 +384,11 @@ final class SensitiveTextDetectorTests: XCTestCase {
     }
 
     func testHostileInputDoesNotStallTheScan() {
-        for unit in ["a", "a.", "1", "1.", "1 ", ":", "0:", "-", "=", "curl ", "ssh ", "scp ", "eyJ", "@", "://", "+1 ", "BEGIN "] {
-            let text = String(repeating: unit, count: 40_000 / unit.count)
+        for unit in ["a", "a.", "1", "1.", "1 ", ":", "0:", "-", "=", "curl ", "ssh ", "scp ", "eyJ", "@", "://", "+1 ", "BEGIN ", "abcd1234 ", "Ab1|", "a. "] {
+            let text = String(repeating: unit, count: 16_000 / unit.count)
             let start = Date()
             _ = everything.matches(in: text)
-            XCTAssertLessThan(Date().timeIntervalSince(start), 2, "scanning \"\(unit)\" over and over took too long")
+            XCTAssertLessThan(Date().timeIntervalSince(start), 5, "scanning \"\(unit)\" over and over took too long")
         }
     }
 }

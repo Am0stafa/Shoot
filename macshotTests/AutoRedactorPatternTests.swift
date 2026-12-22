@@ -156,6 +156,7 @@ final class AutoRedactorPatternTests: XCTestCase {
             "hex_key": "d41d8cd98f00b204e9800998ecf8427e",
             "bearer": "Bearer abc123",
             "service_token": "ghp" + "_0123456789abcdef",
+            "random_string": "x7Rk2mQ9vT4bLw8sZ3nFhY6d",
             "jwt": "eyJhbGciOiJIUzI1NiJ9",
             "private_key": "BEGIN PRIVATE KEY",
             "ipv6": "fe80::1",

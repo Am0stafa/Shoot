@@ -91,7 +91,7 @@ nonisolated enum SecretContinuation {
     /// The lines under a token that runs up to the end of its own line.
     private static func rest(of match: Match, in lines: [Line]) -> [Match] {
         switch match.kind {
-        case .serviceToken, .jwt, .bearer, .hexKey, .secretAssignment: break
+        case .serviceToken, .jwt, .bearer, .hexKey, .randomString, .secretAssignment: break
         default: return []
         }
         guard lines.indices.contains(match.lineIndex), isUsable(lines[match.lineIndex].bounds) else { return [] }

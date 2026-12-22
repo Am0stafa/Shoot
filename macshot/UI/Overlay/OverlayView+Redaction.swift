@@ -17,6 +17,7 @@ extension SensitiveTextDetector.Kind {
         case .bearer: return L("Bearer Tokens")
         case .privateKey: return L("Private Keys")
         case .hexKey: return L("Hex Keys")
+        case .randomString: return L("Long Random Strings")
         case .ipv4: return L("IPv4 Addresses")
         case .ipv6: return L("IPv6 Addresses")
         case .macAddress: return L("MAC Addresses")

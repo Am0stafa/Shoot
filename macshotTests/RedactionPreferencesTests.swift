@@ -47,7 +47,7 @@ final class RedactionPreferencesTests: XCTestCase {
         // A list of what was on; the kinds that came later have their default.
         withChoices(["enabledRedactTypes": ["email", "ipv4"]]) {
             XCTAssertEqual(RedactionPreferences.enabledKinds,
-                           [.email, .ipv4, .serviceToken, .jwt, .privateKey, .ipv6, .macAddress])
+                           [.email, .ipv4, .serviceToken, .jwt, .privateKey, .randomString, .ipv6, .macAddress])
         }
         // One key per type, written after the list.
         withChoices(["enabledRedactTypes": ["email", "ipv4"], "email": false, "phone": true]) {

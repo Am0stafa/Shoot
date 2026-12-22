@@ -1332,10 +1332,18 @@ extension VideoEditorWindowController {
             NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: timelineScroll)
             return "scroll \(timeline.probeFollowDescription) scrollY=\(String(format: "%.1f", clip.bounds.minY))"
         case "windows":
-            // Child windows of the editor (an export's progress panel) and the app's visible panels.
-            let children = window?.childWindows?.map { "\($0.title)@\($0.isVisible)" } ?? []
+            // windows [png name]: child windows of the editor (an export's progress panel), drawn
+            // to <name>-<number>.png, and the app's visible panels.
+            let children = window?.childWindows ?? []
+            for (index, child) in children.enumerated() where !args.isEmpty {
+                guard let content = child.contentView, let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { continue }
+                content.cacheDisplay(in: content.bounds, to: rep)
+                let dir = ProcessInfo.processInfo.environment["PROBE_OUT"] ?? NSTemporaryDirectory()
+                try? rep.representation(using: .png, properties: [:])?
+                    .write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(args[0])-\(index).png"))
+            }
             let panels = NSApp.windows.filter { $0 is NSPanel && $0.isVisible }.map(\.title)
-            return "windows children=\(children) visible-panels=\(panels)"
+            return "windows children=\(children.map { "\($0.title)@\($0.isVisible)" }) visible-panels=\(panels)"
         case "wheel":
             // wheel <points>: a sideways scroll-wheel event handed to the timeline.
             guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0,

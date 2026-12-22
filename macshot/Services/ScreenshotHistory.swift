@@ -20,6 +20,15 @@ struct HistoryEntry {
         entries.max { $0.timestamp < $1.timestamp }
     }
 
+    private static let captureDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = .autoupdatingCurrent
+        formatter.calendar = .autoupdatingCurrent
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.dateFormat = "MMM d, HH:mm"
+        return formatter
+    }()
+
     var timeAgoString: String {
         guard timestamp.timeIntervalSinceReferenceDate.isFinite,
               timestamp >= .distantPast, timestamp <= .distantFuture else { return "-" }
@@ -30,9 +39,7 @@ struct HistoryEntry {
         if minutes < 60 { return String(format: L("%dm ago"), minutes) }
         let hours = minutes / 60
         if hours < 24 { return String(format: L("%dh ago"), hours) }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMM d, HH:mm"
-        return formatter.string(from: timestamp)
+        return Self.captureDateFormatter.string(from: timestamp)
     }
 }
 
@@ -43,7 +50,12 @@ final class ScreenshotHistory {
     private(set) var entries: [HistoryEntry] = []
     private let historyDir: URL
     private let storage: HistoryStorage
-    private var committedRecords: [HistoryRecord]
+    private var committedRecords: [HistoryRecord] {
+        didSet { indexCommittedRecords() }
+    }
+    /// `committedRecords` by id: a menu or panel looks up every row it shows.
+    private var recordsByID: [String: HistoryRecord] = [:]
+    private let thumbnails = NSCache<NSURL, NSImage>()
     private var pendingRecords: [String: HistoryRecord] = [:]
     private var hiddenIDs: [String: UUID] = [:]
     private var activeWrites = 0
@@ -54,7 +66,7 @@ final class ScreenshotHistory {
     private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     var hasPendingWrites: Bool { activeWrites > 0 }
     func containsEntry(id: String) -> Bool {
-        hiddenIDs[id] == nil && (pendingRecords[id] != nil || committedRecords.contains { $0.id == id })
+        hiddenIDs[id] == nil && (pendingRecords[id] != nil || recordsByID[id] != nil)
     }
 
     var maxEntries: Int {
@@ -87,6 +99,8 @@ final class ScreenshotHistory {
         }
         storage = HistoryStorage(directory: root, records: committedRecords, queue: writeQueue,
                                  beforeIndexPublication: beforeIndexPublication)
+        indexCommittedRecords()
+        thumbnails.countLimit = 64
         publishEntries()
         let indexedIDs = complete.map { Set($0.map(\.id)) }
         let cutoff = Date()
@@ -120,7 +134,7 @@ final class ScreenshotHistory {
     func updateEntry(id: String, compositedImage: NSImage, rawImage: NSImage?, annotations: [Annotation]?,
                      editState: CaptureEditState? = nil, completion: ((Bool) -> Void)? = nil) {
         guard maxEntries > 0, hiddenIDs[id] == nil,
-              let previous = pendingRecords[id] ?? committedRecords.first(where: { $0.id == id }) else {
+              let previous = pendingRecords[id] ?? recordsByID[id] else {
             completion?(false); return
         }
         do {
@@ -202,6 +216,11 @@ final class ScreenshotHistory {
         ImageSaveService.reportFailure(L("Could not save the screenshot to history.") + " " + error.localizedDescription)
     }
 
+    /// Loading removes duplicate rows; one that got past it must not trap here.
+    private func indexCommittedRecords() {
+        recordsByID = Dictionary(committedRecords.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     private func publishEntries() {
         entries = HistoryStorage.ordered(committedRecords, byEdit: Self.orderByLastEdit)
             .filter { hiddenIDs[$0.id] == nil }.map {
@@ -237,7 +256,7 @@ final class ScreenshotHistory {
     }
 
     private func record(for entry: HistoryEntry) -> HistoryRecord {
-        committedRecords.first(where: { $0.id == entry.id }) ?? HistoryRecord(id: entry.id,
+        recordsByID[entry.id] ?? HistoryRecord(id: entry.id,
             fileExtension: entry.fileExtension, timestamp: entry.timestamp, pixelWidth: entry.pixelWidth,
             pixelHeight: entry.pixelHeight, hasAnnotations: entry.hasAnnotations,
             lastEditedAt: entry.lastEditedAt, revision: entry.revision)
@@ -293,8 +312,16 @@ final class ScreenshotHistory {
         } else { editState = nil }
         return EditableCapture(rawImage: rawImage, annotations: annotations, editState: editState)
     }
+    /// The small image Recent Captures shows. Reopening the menu reads no file
+    /// again: an edit is written to a new folder, so what is cached for a file
+    /// never goes out of date.
     func loadThumbnail(for entry: HistoryEntry) -> NSImage? {
-        image(at: sidecarURL(for: entry, suffix: "_thumb.png"))
+        guard containsEntry(id: entry.id) else { return nil }
+        let url = sidecarURL(for: entry, suffix: "_thumb.png")
+        if let cached = thumbnails.object(forKey: url as NSURL) { return cached }
+        guard let thumbnail = image(at: url) else { return nil }
+        thumbnails.setObject(thumbnail, forKey: url as NSURL)
+        return thumbnail
     }
     func loadPreview(for entry: HistoryEntry) -> NSImage? {
         guard let pixels = HistoryImageSnapshot.preview(at: previewURLs(for: entry)) else { return nil }

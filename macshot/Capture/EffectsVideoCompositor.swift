@@ -33,6 +33,12 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         /// pass-through. 2.0 means the range plays at 2× (2s of source
         /// in 1s of composition); 0.5 means half speed.
         let factor: Double
+        /// The `VideoInsertSegment` playing during this piece, if any.
+        var insertID: UUID? = nil
+        /// Source time of the frame the recording holds under an insert,
+        /// when it isn't `sourceStart` (`VideoSpeeds.Piece.heldTime`): the
+        /// scene has to be drawn for the frame that is really there.
+        var heldTime: Double? = nil
 
         /// Convenience for call sites that still think in terms of a
         /// scalar offset (used for pure cuts where factor == 1).
@@ -49,6 +55,8 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         for overlay in scene?.overlays ?? [] {
             if let trackID = overlay.trackID { ids.append(NSNumber(value: trackID)) }
         }
+        // Clips share a few tracks, so most of these repeat.
+        for trackID in Set((scene?.inserts ?? []).compactMap(\.trackID)) { ids.append(NSNumber(value: trackID)) }
         return ids
     }
     let passthroughTrackID: CMPersistentTrackID = kCMPersistentTrackID_Invalid
@@ -325,7 +333,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
         // happen in practice, but keeps rendering sensible instead of black).
         let assetTime: Double = {
             for entry in instruction.timeMap where compTime >= entry.compStart && compTime < entry.compEnd {
-                return entry.sourceStart + (compTime - entry.compStart) * entry.factor
+                return entry.heldTime ?? entry.sourceStart + (compTime - entry.compStart) * entry.factor
             }
             // Clamp to last entry if we're past its end by a tiny epsilon so
             // zoom/censor ramps at the tail don't suddenly snap back to 0.
@@ -459,12 +467,18 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
             guard let trackID = overlay.trackID, let buffer = request.sourceFrame(byTrackID: trackID) else { continue }
             overlayFrames[overlay.id] = CIImage(cvPixelBuffer: buffer).transformed(by: overlay.uprightTransform)
         }
+        var insertFrames: [CMPersistentTrackID: CIImage] = [:]
+        for trackID in Set(scene.inserts.compactMap(\.trackID)) {
+            guard let buffer = request.sourceFrame(byTrackID: trackID) else { continue }
+            insertFrames[trackID] = CIImage(cvPixelBuffer: buffer)
+        }
         let compTime = instruction.compositionTime(of: request)
         var image = VideoSceneRenderer.render(content: content, time: assetTime, scene: scene,
                                               censors: instruction.censorSegments, texts: instruction.textSnapshots,
                                               compositionTime: compTime, overlayFrames: overlayFrames,
                                               annotationLayers: instruction.annotationLayers,
-                                              webcamFrame: webcamFrame)
+                                              webcamFrame: webcamFrame,
+                                              insertFrames: insertFrames)
         let canvas = scene.layout.canvasSize
         let outW = CGFloat(CVPixelBufferGetWidth(outBuf)), outH = CGFloat(CVPixelBufferGetHeight(outBuf))
         if abs(outW - canvas.width) > 0.5 || abs(outH - canvas.height) > 0.5, canvas.width > 0, canvas.height > 0 {

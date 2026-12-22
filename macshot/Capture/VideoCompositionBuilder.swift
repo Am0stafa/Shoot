@@ -54,6 +54,9 @@ enum VideoCompositionBuilder {
         /// segment id. An overlay missing here was skipped (cut out, past the
         /// trim, or its media couldn't be read) — never fails the whole build.
         var overlayPlacements: [UUID: OverlayPlacement] = [:]
+        /// Where each insert plays, and the track a clip's frames come from
+        /// (none when its file couldn't be read).
+        var insertPlacements: [UUID: InsertPlacement] = [:]
         var duration: Double { composition.duration.seconds }
     }
 
@@ -70,9 +73,13 @@ enum VideoCompositionBuilder {
 
     /// Constructs a privately owned composition. Every insert either succeeds
     /// or throws; a partial timeline must never be presented as a valid export.
+    /// - Parameter insertAudio: Whether inserted clips are heard; as the
+    ///   recording when nil. Muting the recording leaves them their sound.
     static func build(asset: AVAsset, pieces: [VideoSpeeds.Piece], includeAudio: Bool,
                       sourceFrameDuration: CMTime? = nil, camera: AVAsset? = nil,
-                      overlays: [OverlayInput] = []) throws -> Result {
+                      overlays: [OverlayInput] = [],
+                      inserts: [InsertInput] = [],
+                      insertAudio: Bool? = nil) throws -> Result {
         guard let sourceVideo = asset.tracks(withMediaType: .video).first else { throw BuildError.missingVideo }
         guard !pieces.isEmpty else { throw BuildError.invalidTimeline }
         let composition = AVMutableComposition()
@@ -118,6 +125,7 @@ enum VideoCompositionBuilder {
         if let cameraSource { cameraTrack?.preferredTransform = cameraSource.preferredTransform }
         var cursor = CMTime.zero
         var map: [EffectsCompositionInstruction.TimeMapEntry] = []
+        var insertSlots: [InsertSlot] = []
         for piece in pieces {
             guard piece.srcStart.isFinite, piece.srcEnd.isFinite, piece.compositionDuration.isFinite,
                   piece.srcStart >= 0, piece.srcEnd >= piece.srcStart, piece.compositionDuration > 0,
@@ -127,9 +135,9 @@ enum VideoCompositionBuilder {
             }
             var duration = CMTime(seconds: piece.compositionDuration, preferredTimescale: timeScale)
             guard duration.isNumeric, duration.value > 0 else { throw BuildError.invalidTimeline }
-            let start = CMTime(seconds: piece.srcStart, preferredTimescale: timeScale)
+            let start = CMTime(seconds: piece.heldTime ?? piece.srcStart, preferredTimescale: timeScale)
             let sourceRange: CMTimeRange
-            if piece.kind == .freeze {
+            if piece.holdsSource {
                 guard piece.srcStart == piece.srcEnd else { throw BuildError.invalidTimeline }
                 sourceRange = try frameRange(at: start, in: sourceVideo, fallbackDuration: frameDuration)
             } else {
@@ -165,14 +173,14 @@ enum VideoCompositionBuilder {
             if let cameraSource, let cameraTrack {
                 // A freeze holds the camera's own frame at that instant; the
                 // screen frame's interval can span many camera frames.
-                let cameraRange = piece.kind == .freeze
+                let cameraRange = piece.holdsSource
                     ? (try? frameRange(at: start, in: cameraSource, fallbackDuration: CMTime(value: 1, timescale: 30)))
                     : nil
                 appendCamera(source: cameraSource, destination: cameraTrack, range: cameraRange ?? sourceRange,
                              at: cursor, scaledDuration: duration)
             }
             for (source, destination) in zip(sourceAudio, audio) {
-                if piece.kind == .freeze {
+                if piece.holdsSource {
                     destination.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: duration))
                 } else {
                     try appendAudio(source: source, destination: destination, range: sourceRange,
@@ -183,7 +191,9 @@ enum VideoCompositionBuilder {
             guard end.isNumeric else { throw BuildError.invalidTimeline }
             map.append(.init(compStart: cursor.seconds, compEnd: end.seconds,
                              sourceStart: piece.srcStart,
-                             factor: piece.kind == .freeze ? 0 : sourceRange.duration.seconds / duration.seconds))
+                             factor: piece.holdsSource ? 0 : sourceRange.duration.seconds / duration.seconds,
+                             insertID: piece.insertID, heldTime: piece.heldTime))
+            InsertSlot.add(piece.insertID, CMTimeRange(start: cursor, end: end), to: &insertSlots)
             cursor = end
         }
         // A track holding only empty edits (e.g. a trim that starts after the
@@ -204,7 +214,8 @@ enum VideoCompositionBuilder {
         // `overlayPlacements`; it never fails the whole build.
         var overlayPlacements: [UUID: OverlayPlacement] = [:]
         for overlay in overlays {
-            guard overlay.duration > 0, let compStart = compositionTime(forSource: overlay.startTime, timeMap: map),
+            guard overlay.duration > 0,
+                  let compStart = compositionTime(forSource: overlay.startTime, timeMap: map, afterInserts: true),
                   let overlaySource = overlay.asset.tracks(withMediaType: .video).first else { continue }
             let head = max(0, overlay.mediaStart)
             let requested = CMTimeRange(start: CMTime(seconds: head, preferredTimescale: overlaySource.naturalTimeScale),
@@ -222,9 +233,12 @@ enum VideoCompositionBuilder {
                 composition.removeTrack(oTrack)
             }
         }
-        return Result(composition: composition, videoTrack: video, sounds: sounds,
+        let inserted = place(inserts, in: insertSlots, of: composition, timeScale: timeScale,
+                             frameDuration: frameDuration, includeAudio: insertAudio ?? includeAudio)
+        return Result(composition: composition, videoTrack: video, sounds: sounds + inserted.sounds,
                       timeMap: map, frameDuration: frameDuration, cameraTrack: cameraTrack,
-                      overlayPlacements: overlayPlacements)
+                      overlayPlacements: overlayPlacements,
+                      insertPlacements: inserted.placements)
     }
 
     /// Composition-clock time at which `sourceTime` plays, or `nil` if it
@@ -234,9 +248,13 @@ enum VideoCompositionBuilder {
     /// this single composition instant and then runs on the output clock —
     /// this is the one place that instant is computed, from the same
     /// `timeMap` the compositor uses to go the other direction.
+    /// - Parameter afterInserts: Skips an insert at that very moment. Music
+    ///   starts with an intro, but a picture placed over the recording would
+    ///   be hidden under it.
     static func compositionTime(forSource sourceTime: Double,
-                                timeMap: [EffectsCompositionInstruction.TimeMapEntry]) -> Double? {
-        for entry in timeMap {
+                                timeMap: [EffectsCompositionInstruction.TimeMapEntry],
+                                afterInserts: Bool = false) -> Double? {
+        for entry in timeMap where !(afterInserts && entry.insertID != nil) {
             if entry.factor == 0 {
                 // Freeze: a single held source instant spanning `compEnd - compStart`.
                 if abs(sourceTime - entry.sourceStart) < 0.0001 { return entry.compStart }
@@ -328,7 +346,7 @@ enum VideoCompositionBuilder {
     /// Locate the whole presentation interval of one actual frame, including
     /// VFR and non-keyframes. Stretching a guessed 1/600-second slice could
     /// straddle the next frame or fail to contain a sample at all.
-    private static func frameRange(at time: CMTime, in track: AVAssetTrack,
+    static func frameRange(at time: CMTime, in track: AVAssetTrack,
                                     fallbackDuration: CMTime) throws -> CMTimeRange {
         // Source seconds originate in UI/model Doubles. Snap a sub-nanosecond
         // conversion error at an exact frame boundary to that frame.

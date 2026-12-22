@@ -85,11 +85,21 @@ enum VideoSpeeds {
     /// Immutable source-to-output mapping. A freeze consumes no source time;
     /// the composition builder separately locates the frame to repeat.
     struct Piece: Sendable {
-        enum Kind: Int, Sendable { case normal, speed, freeze }
+        enum Kind: Int, Sendable { case normal, speed, freeze, insert }
         let kind: Kind
         let srcStart: Double
         let srcEnd: Double
         let compositionDuration: Double
+        /// The `VideoInsertSegment` an `.insert` piece plays.
+        var insertID: UUID? = nil
+        /// The moment whose frame the recording holds meanwhile, when it
+        /// isn't `srcStart`: an insert inside a cut waits between two frames,
+        /// neither of them at its own moment, which was cut away.
+        var heldTime: Double? = nil
+
+        /// Uses no source time: the recording waits on one frame, silent.
+        /// Everything that walks the source clock skips such a piece.
+        nonisolated var holdsSource: Bool { kind == .freeze || kind == .insert }
 
         nonisolated var factor: Double {
             guard compositionDuration > 0 else { return 1 }

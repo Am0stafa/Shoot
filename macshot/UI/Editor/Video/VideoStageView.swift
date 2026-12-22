@@ -12,6 +12,8 @@ final class VideoStageView: NSView {
     let overlay: VideoStageOverlay
     private var observerID: UUID?
     private var lastCanvasAspect: CGFloat = 0
+    /// Around the canvas while files are dragged over it.
+    let dropFrame = CALayer()
 
     /// Crop editing mode shows the full recording and a crop box.
     var isCropping = false {
@@ -45,6 +47,7 @@ final class VideoStageView: NSView {
         addSubview(canvasView)
         overlay.stage = self
         addSubview(overlay)
+        acceptDroppedFiles()
 
         observerID = document.observe { [weak self] change in
             guard let self else { return }
@@ -246,6 +249,8 @@ final class VideoStageOverlay: NSView {
         if mode == .crop {
             return EditedItem(rect: document.project.crop, color: VideoEditorStyle.accent, label: L("Crop"), rotation: nil)
         }
+        // An insert covers the recording and everything on it.
+        if stagePlayback?.currentInsert != nil { return nil }
         let p = document.project
         switch document.selection {
         case .zoom(let id)?:

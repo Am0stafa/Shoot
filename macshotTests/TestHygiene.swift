@@ -12,6 +12,11 @@ nonisolated final class TestHygiene: NSObject, XCTestObservation {
 
     private var domain: String?
     private var snapshot: [String: Any]?
+    /// Made in the real Application Support by the Google Drive uploader as
+    /// soon as it looks for its token, here without anything to put in it.
+    private let supportFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("com.sw33tlie.macshot", isDirectory: true)
+    private var hadSupportFolder = true
 
     override init() {
         super.init()
@@ -19,15 +24,15 @@ nonisolated final class TestHygiene: NSObject, XCTestObservation {
     }
 
     func testBundleWillStart(_ testBundle: Bundle) {
+        hadSupportFolder = FileManager.default.fileExists(atPath: supportFolder.path)
         guard let domain = Bundle.main.bundleIdentifier else { return }
         self.domain = domain
         snapshot = UserDefaults.standard.persistentDomain(forName: domain)
     }
 
     func testBundleDidFinish(_ testBundle: Bundle) {
-        // cfprefsd can flush an emptied suite's plist after `discard`
-        // deleted it, so sweep every scratch suite once more at the end.
-        ScratchDefaults.discardAll()
+        // rmdir takes only an empty folder.
+        if !hadSupportFolder { rmdir(supportFolder.path) }
         guard let domain else { return }
         if let snapshot {
             UserDefaults.standard.setPersistentDomain(snapshot, forName: domain)
@@ -38,31 +43,23 @@ nonisolated final class TestHygiene: NSObject, XCTestObservation {
     }
 }
 
-/// A throwaway preferences suite for tests that need their own defaults.
-/// `removePersistentDomain` empties a suite but leaves its plist behind in
-/// ~/Library/Preferences, one file per test, so `discard` deletes the file too.
+/// A throwaway preferences suite for tests that need their own defaults. A
+/// suite named by a path is kept there, in the temporary folder: emptying one
+/// in ~/Library/Preferences leaves its plist behind, and cfprefsd can write a
+/// deleted one again after the run.
 nonisolated enum ScratchDefaults {
 
-    private static let lock = NSLock()
-    private nonisolated(unsafe) static var created: Set<String> = []
-
     static func make(prefix: String) throws -> (defaults: UserDefaults, name: String) {
-        let name = "\(prefix)-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        lock.lock(); created.insert(name); lock.unlock()
-        return (defaults, name)
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(prefix)-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = folder.appendingPathComponent("defaults").path
+        return (try XCTUnwrap(UserDefaults(suiteName: name)), name)
     }
 
     static func discard(_ name: String) {
         UserDefaults.standard.removePersistentDomain(forName: name)
         CFPreferencesAppSynchronize(name as CFString)
-        let file = URL(fileURLWithPath: NSHomeDirectory())
-            .appendingPathComponent("Library/Preferences/\(name).plist")
-        try? FileManager.default.removeItem(at: file)
-    }
-
-    static func discardAll() {
-        lock.lock(); let names = created; lock.unlock()
-        names.forEach(discard)
+        try? FileManager.default.removeItem(at: URL(fileURLWithPath: name).deletingLastPathComponent())
     }
 }

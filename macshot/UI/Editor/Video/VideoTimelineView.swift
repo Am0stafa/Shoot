@@ -942,17 +942,24 @@ final class VideoTimelineView: NSView {
             switch edge {
             case .body:
                 let length = originalEnd - originalStart
+                // The pointer can be past the end of the recording, where an
+                // item that reaches there may be held.
+                let wanted = time(for: p.x) - grab
                 // Freezes, inserts and markers are moments: only where they
                 // start is a place on the recording.
                 // How far a sound reaches there depends on where it starts.
                 let isMoment = Self.isMoment(selection) || Self.isSound(selection)
-                start = snap(t - grab, excluding: selection)
+                start = snap(wanted, excluding: selection)
                 let snappedEnd = isMoment ? start + length : snap(start + length, excluding: selection)
                 if !isMoment, abs(snappedEnd - (start + length)) > 0.0001,
-                   abs(snappedEnd - (start + length)) < abs(start - (t - grab)) + 0.0001 {
+                   abs(snappedEnd - (start + length)) < abs(start - wanted) + 0.0001 {
                     start = snappedEnd - length
                 }
-                start = min(max(0, start), isMoment ? document.duration : max(0, document.duration - length))
+                var latest = isMoment ? document.duration : max(0, document.duration - length)
+                // A picture added near the end reaches past it. Kept before it, the
+                // item jumped away as soon as it was touched.
+                if case .overlay = selection { latest = max(0, document.duration - VideoOverlaySegment.minDuration) }
+                start = min(max(0, start), latest)
                 end = start + length
             case .start:
                 start = min(snap(t, excluding: selection), end - Self.minDragLength(for: selection))

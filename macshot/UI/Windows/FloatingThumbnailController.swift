@@ -321,13 +321,30 @@ enum ThumbnailDismissGesture {
     case scroll
 }
 
+/// How far a swipe or drag has to move a floating preview to dismiss it.
+nonisolated enum ThumbnailDismissMetrics {
+    /// Far enough that a slight sideways scroll over the card doesn't close it.
+    static func completionThreshold(forWidth width: CGFloat) -> CGFloat {
+        min(max(width * 0.15, 24), 48)
+    }
+
+    /// The distance over which the card fades.
+    static func progressDistance(forWidth width: CGFloat) -> CGFloat {
+        completionThreshold(forWidth: width) * 1.4
+    }
+
+    static func shouldDismiss(offset: CGFloat, width: CGFloat) -> Bool {
+        offset >= completionThreshold(forWidth: width)
+    }
+}
+
 @MainActor
 class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
 
     private var window: NSPanel?
     private var dismissTask: DispatchWorkItem?
     private(set) var image: NSImage
-    private var thumbnailView: ThumbnailView?
+    private(set) var thumbnailView: ThumbnailView?
     private var corner: FloatingThumbnailCorner = .bottomRight
     /// History entry ID — used to match and update the thumbnail when the editor saves.
     var historyEntryID: String?
@@ -339,6 +356,9 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     private var dismissDragStartFrame: NSRect?
     private var isInteractiveDismissActive = false
     private var isScrollDismissHostActive = false
+    /// True while `window` is widened for a swipe, also while the card still
+    /// slides back after a cancelled one.
+    private var isWindowExpandedForScrollHost = false
     private var quickLookURL: URL?
     var onDismiss: (() -> Void)?
     /// Editors opened from this preview, and whether it waits off the stack.
@@ -363,6 +383,8 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     var mayAppearOnScreen: Bool { !isSuspended && !isHeldOffScreen }
     /// Whether it is on screen right now.
     var isOnScreen: Bool { window?.isVisible == true }
+    /// Whether it leaves by itself after a while.
+    var isCountingDown: Bool { dismissTask != nil }
 
     // Action callbacks
     var onCopy:     (() -> Void)?
@@ -580,6 +602,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         dismissTask = nil
         isInteractiveDismissActive = false
         isScrollDismissHostActive = false
+        isWindowExpandedForScrollHost = false
         dismissDragStartFrame = nil
         window?.orderOut(nil)
         window?.close()
@@ -734,6 +757,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         guard let window = window else { return }
         guard !isInteractiveDismissActive else { return }
         guard targetFrame.origin != origin else { return }
+        restoreRestingFrame()
         let newFrame = NSRect(x: origin.x, y: origin.y, width: targetFrame.width, height: targetFrame.height)
         targetFrame = newFrame
         NSAnimationContext.runAnimationGroup { ctx in
@@ -786,12 +810,12 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         return corner.isLeft ? screenFrame.minX - frame.width - 10 : screenFrame.maxX + 10
     }
 
-    private func dismissCompletionThreshold(for frame: NSRect) -> CGFloat {
-        min(max(frame.width * 0.05, 8), 16)
-    }
-
-    private func dismissProgressDistance(for frame: NSRect) -> CGFloat {
-        dismissCompletionThreshold(for: frame) * 1.4
+    /// Ends the widening of the window for a swipe at once.
+    private func restoreRestingFrame() {
+        guard isWindowExpandedForScrollHost else { return }
+        isWindowExpandedForScrollHost = false
+        window?.setFrame(targetFrame, display: true, animate: false)
+        thumbnailView?.resetDismissContentPosition()
     }
 
     private func beginDismissDrag(kind: ThumbnailDismissGesture) {
@@ -799,6 +823,9 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         dismissTask?.cancel()
         dismissTask = nil
         isInteractiveDismissActive = true
+        // The card may still slide back from the last swipe: this one starts
+        // from its place, not from the widened window.
+        if !isScrollDismissHostActive { restoreRestingFrame() }
 
         if dismissDragStartFrame == nil {
             let currentFrame = window.frame
@@ -818,7 +845,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         }
         let startFrame = dismissDragStartFrame ?? window.frame
         let clampedOffset = max(0, offset)
-        let progress = min(1, clampedOffset / dismissProgressDistance(for: startFrame))
+        let progress = min(1, clampedOffset / ThumbnailDismissMetrics.progressDistance(forWidth: startFrame.width))
 
         if isScrollDismissHostActive {
             thumbnailView?.dismissContentOffsetX = clampedOffset * dismissDirection
@@ -838,7 +865,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
 
     private func endDismissDrag(offset: CGFloat) {
         let startFrame = dismissDragStartFrame ?? targetFrame
-        if offset >= dismissCompletionThreshold(for: startFrame) {
+        if ThumbnailDismissMetrics.shouldDismiss(offset: offset, width: startFrame.width) {
             dismissDragStartFrame = nil
             animateOut()
         } else {
@@ -853,6 +880,9 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         dismissDragStartFrame = nil
         isInteractiveDismissActive = false
         isScrollDismissHostActive = false
+        // The swipe stopped the countdown. Under the pointer it starts again
+        // when the pointer leaves.
+        if thumbnailView?.isHovering != true { scheduleAutoDismiss() }
 
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.18
@@ -866,10 +896,9 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         }, completionHandler: { [weak self] in
             guard let self = self else { return }
             Task { @MainActor [self] in
-                if wasScrollDismissHostActive, let window = self.window {
-                    window.setFrame(self.targetFrame, display: true, animate: false)
-                    self.thumbnailView?.resetDismissContentPosition()
-                }
+                // A new swipe has taken over.
+                guard !self.isInteractiveDismissActive else { return }
+                self.restoreRestingFrame()
             }
         })
     }
@@ -888,6 +917,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         )
 
         isScrollDismissHostActive = true
+        isWindowExpandedForScrollHost = true
         window.setFrame(hostFrame, display: true, animate: false)
         thumbnailView?.dismissContentBaseX = startFrame.minX - hostFrame.minX
         thumbnailView?.dismissContentOffsetX = 0
@@ -1245,6 +1275,7 @@ class ThumbnailView: NSView {
     // MARK: - Mouse events
 
     override func mouseDown(with event: NSEvent) {
+        cancelScrollDismiss()
         dragStartScreenPoint = screenPoint(for: event)
         dismissDragOffset = 0
         let point = convert(event.locationInWindow, from: nil)
@@ -1324,8 +1355,9 @@ class ThumbnailView: NSView {
         guard sample.isTrackpadLike else { return }
 
         if sample.didBegin {
+            // The last swipe never ended: its card would stay where it was.
+            cancelScrollDismiss()
             scrollDismissOffset = 0
-            isScrollDismissing = false
             scrollGestureStartedOnButton = isOverButton ?? false
             scrollDismissEndTask?.cancel()
             scrollDismissEndTask = nil
@@ -1458,6 +1490,13 @@ class ThumbnailView: NSView {
 
     private func scrollDismissFallbackDelay(for sample: ScrollDismissSample) -> TimeInterval {
         sample.hasGesturePhase ? 0.8 : 0.45
+    }
+
+    /// Puts the card back when something else interrupts a swipe.
+    private func cancelScrollDismiss() {
+        guard isScrollDismissing else { return }
+        scrollDismissOffset = 0
+        finishScrollDismiss()
     }
 
     func finishScrollDismiss() {

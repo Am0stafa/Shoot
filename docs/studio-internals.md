@@ -49,6 +49,10 @@ hard to see.
 | `CaptionClock.swift`, `CaptionSegmenter.swift` | Pure: when a caption shows and which word is lit; words into captions a reader can follow |
 | `CaptionArtwork.swift`, `VideoSceneRenderer+Captions.swift` | Lines, pages, fonts and pixels of captions |
 | `CaptionImport.swift`, `SubtitleFormat.swift` | SubRip and WebVTT files, in and out |
+| `Transcription/SpeechEngine.swift`, `SpeechServices.swift` | Pure: which recognizer hears which language; everything taken from macOS, behind a protocol |
+| `Transcription/AnalyzerSpeech.swift`, `SpeechHearing.swift` | `SpeechAnalyzer` of macOS 26: its models, its answers as they come; pure: phrases and guesses into words |
+| `Transcription/SpeechSound.swift`, `SpeechAligner.swift` | A track read as one gapless channel; pure: words put where the voice is |
+| `VideoCaptionTranscriber.swift` | `SFSpeechRecognizer`, for older systems and for languages the newer recognizers don't know |
 | `VideoInsertRenderer.swift`, `VideoInsertCardText.swift` | The insert that is playing; a card's text |
 | `VideoEditFade.swift` | Fade of the whole edit |
 | `CameraLayoutPath.swift`, `CameraStage.swift` | Pure: which look the webcam has at a moment, and where recording and webcam are in it |
@@ -91,6 +95,7 @@ hard to see.
 | `VideoFrameAnnotator.swift`, `VideoFrameCanvas.swift`, `VideoEditorExporter+Drawing.swift` | The window for drawing on a frame, what it offers, and the picture that is drawn on |
 | `VideoEditorPlayback+Overlays.swift` | An overlay's own time during freezes and inserts, and the way back |
 | `CaptionListView.swift` | The captions as a list to correct |
+| `CaptionTranscription.swift` | The job behind Generate Captions and Remove Pauses: language, progress, what was heard |
 | `VideoProjectFolder.swift` | Which files beside a movie are edits, and which copies none of them uses |
 | `CameraLayoutArt.swift` | Background, shadow and border of pictures a layout moves |
 
@@ -257,6 +262,16 @@ With zero tolerance it returns the frame that shows at that time.
 - Lines are laid out once, on a canvas whose short side is 1080, never at the preview's
   size: fonts are spaced differently at other sizes, and an export would break its lines
   elsewhere.
+- **Nothing that is said leaves the Mac or reaches the log.** macOS downloads a language's
+  model from Apple (`AssetInventory`), and only after Generate Captions; Remove Pauses
+  never starts a download.
+- `SpeechSupport.engines(for:)` decides which recognizer hears a language, best first, and
+  the next one is tried when one fails. macOS's own `supportedLocale(equivalentTo:)` gives
+  another region every time.
+- The recognizers' times are up to half a second early, so every transcript goes through
+  `SpeechAligner`: 84 to 92 % of the words start within 0.1 s then, before it 38 to 47 %.
+- While captions are being made their list can't be edited, and nothing is in the project
+  until they are done: Cancel leaves everything as it was.
 
 ## Sound
 
@@ -277,8 +292,12 @@ With zero tolerance it returns the frame that shows at that time.
 - AVFoundation honors volumes above 1, but slows any change down to full scale in
   25 ms. Set ramps from the last to the first: it searches all later ones for
   each, which takes seconds in a long talk. A new `audioMix` on a playing item is
-  heard about 0.2 s later without a gap, as long as it carries the item's own
-  limiter tap; another tap interrupts the sound.
+  heard about 0.2 s later without a gap.
+- **No processing tap in the preview.** With one on the mix of all sounds the
+  player's clock ran up to seconds ahead after a seek and then stood still until
+  the sound was there (macOS 27, seen with AirPods, never with a Mac's own
+  speakers). So the peak limiter is only in exports: a mix that is too loud
+  crackles in the preview and not in the file.
 - The preview matches exports only with `audioTimePitchAlgorithm = .spectral` and
   `allowedAudioSpatializationFormats = []`.
 - Added tracks keep their file's sample rate as `naturalTimeScale` and never reach
@@ -372,8 +391,7 @@ With zero tolerance it returns the frame that shows at that time.
 
 - No Studio export uses `AVAssetExportSession`. Every movie goes `VideoTranscoder` →
   `MediaExportPump` → writer. The session hung for good twice in about 4,000 exports,
-  and its best preset halves the frame rate of 60 fps above 1080p. (Captions still use
-  one to extract sound for speech recognition.)
+  and its best preset halves the frame rate of 60 fps above 1080p.
 - `MediaExportPump` reads every track on its own queue; never read two outputs of one
   reader on one queue. 60 s without a sample (`stallLimit`) fail the export, and a
   stuck read is left behind after 5 s. So anything slow must be ready before the pump
@@ -480,6 +498,8 @@ UserDefaults, all exported with the settings:
   source's), `videoExportSizeLimit` (MB, missing = none),
   `videoExportTransparentBackground`, `gifExportLoop` (forever, once, threeTimes),
   `videoExportCustomPresets` (JSON).
+- Panels: `captionLanguage` (missing = the Mac's first language), `videoSpeedUpFactor`
+  (Speed Up Idle Time and Typing, missing = 4).
 
 ## Tests and probes
 

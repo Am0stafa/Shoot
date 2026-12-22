@@ -59,8 +59,8 @@ an editor window is open, minimized ones included.
 | Microphone | narration in recordings | first recording with the microphone on |
 | Camera | the webcam bubble | first recording with the camera on |
 | Input Monitoring | click highlights and keystroke overlays while recording | first recording that uses them |
-| Accessibility | scroll capture, and snapping to buttons and other parts of a window | the first time you use either |
-| Speech Recognition | captions and removing pauses in Studio, on this Mac only | the first time you use either |
+| Accessibility | scroll capture, and snapping to buttons and other parts of a window. macOS 27 calls it **Device Control and Data Access** | the first time you use either |
+| Speech Recognition | captions and removing pauses in Studio, on this Mac only. Not needed from macOS 26 on, except for a few languages | the first time you use either |
 
 **Settings › Permissions** shows which of them macshot has. The button beside
 each asks macOS, or opens its page in System Settings when only you can turn it
@@ -115,18 +115,24 @@ you picked them in an editor window.
 
 A capture delay (3, 5, 10 or 30 seconds) is in the menu bar menu. Your app
 stays in front while it counts down, so you can open a menu or hover over
-something for the screenshot. **Esc** calls it off from any app.
+something for the screenshot. It is in the picture then, also when you click the
+window it belongs to. **Esc** calls it off from any app.
 
 ### Capturing a window
 
-A click on a window captures just that window. Its rounded corners stay
-transparent, nothing that covers it or lies behind it is in the picture, and it
-keeps its macOS shadow. To leave the shadow out, turn off **Settings › Capture ›
-Include shadow in window captures**.
+A click on a window captures just that window, as you see it on the frozen screen. A
+menu, popover or tooltip that was open is in the picture where it lies on the window,
+although it closes when the overlay appears. Other apps' windows are never in it, the
+rounded corners stay transparent, and the window keeps its macOS shadow. To leave the
+shadow out, turn off **Settings › Capture › Include shadow in window captures**.
 
+- A window that something covers is captured whole. macshot takes that picture just after
+  your click, so a video in it may have moved on.
 - A JPEG can't be transparent: there the shadow lies on white.
-- The mouse pointer is never in a window's own capture, even with **Capture
-  mouse cursor in screenshot** on.
+- A see-through window shows what you saw through it, or stays see-through when something
+  covered it. What you redact in it can't be read in either.
+- With **Capture mouse cursor in screenshot** on, the pointer is in the picture when it was
+  on the window. When something covered the window, it isn't.
 - A window that hangs off the screen, or lies on two displays, is captured
   whole, although the overlay shows only the part on its display. Check the
   rest with **Open in Editor Window** before you share it. The automatic

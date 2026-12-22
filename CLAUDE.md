@@ -45,6 +45,7 @@ macshot/
 ├── Model/
 │   ├── Annotation.swift                # Data model + drawing for all annotation types
 │   ├── MeasureCalibration.swift        # Measure scale (mm/cm/m/in/ft), length parser + formatter
+│   ├── PictureSize.swift               # A picture's size in pixels and the others it can be given, in its proportions
 │   └── LenientDecoding.swift           # Backward/forward-compatible Codable helpers
 │
 ├── Capture/
@@ -54,6 +55,8 @@ macshot/
 │   ├── FrontmostWindowSelection.swift / FrontmostWindowResolver.swift  # Which window "the active window" is (pure) / reads the window list for it
 │   ├── SnappedWindowCompositor.swift   # Pure: a snapped window's own capture + its sheets and popovers, put into the frozen screen
 │   ├── WindowShadowGeometry.swift      # Pure: a window inside its shadow: trimming, shape, mask
+│   ├── FrozenWindow.swift / FrozenContent.swift  # Pure: the window as the frozen screen showed it: what covered it, its sheets and menus / whether the window's own capture looks the same there
+│   ├── WindowOutline.swift             # Pure: a window's rounded corners, for covers that are opaque up to its edge
 │   ├── CapturePixelGrid.swift          # Pure: point on the canvas ↔ pixel of the capture
 │   ├── RecordingEngine.swift           # Screen recording to durable MP4 originals
 │   ├── RecordingConfiguration.swift    # A take's fixed settings; area snapped to whole pixels (capturedRect)
@@ -88,10 +91,12 @@ macshot/
 │   ├── VideoSceneGeometry.swift       # Canvas/frame layout, camera path (zooms), auto-zoom planner
 │   ├── VideoSceneRenderer.swift       # Per-frame Core Image scene: frame, camera, cursor, overlays, webcam
 │   ├── VideoSceneBuilder.swift        # Main-actor snapshot builder: background art, sprites
-│   ├── KeystrokeTimeline.swift        # Keystroke labels + caption segmentation/SRT
+│   ├── KeystrokeTimeline.swift        # Keystroke labels; which caption is up, SubRip text
 │   ├── VideoCameraRecorder.swift      # Separate webcam file aligned to the screen clock
 │   ├── CameraPlacementTrack.swift     # Webcam bubble moves/resizes during a take, replayed by the editor
-│   ├── VideoCaptionTranscriber.swift  # On-device speech → caption words (+ chunks it gave up on)
+│   ├── Transcription/                 # Speech → words with times: which recognizer of macOS hears a language, its models, the sound it gets, the words put onto it
+│   ├── VideoCaptionTranscriber.swift  # The recognizer from before macOS 26, and for languages the newer ones don't know
+│   ├── PrivateInfo/                   # Studio's covers that follow what they hide: frames read back, compared, followed; pure but for reading the movie
 │   ├── PauseTrimmer.swift             # Pure: Remove Pauses cuts, per-language hesitations, what must stay
 │   ├── ScreenChangeDetector.swift     # Frames that visibly change (luma thumbnails vs recent states)
 │   └── Camera…, Sound…, Voice…, VideoExport…, VideoInsert…  # The rest of Studio: every file is in docs/studio-internals.md
@@ -109,6 +114,7 @@ macshot/
 │   ├── RedactedCapturePolicy.swift / ProjectRedactions.swift  # What history and projects may keep of a redacted capture
 │   ├── ScreenCaptureMetadata.swift     # The extended attribute that marks saved images as screenshots
 │   ├── MovedAreas.swift                # Move Area: pixels cut out of the picture, the hole they leave, and what stays hidden in both
+│   ├── PictureResampler.swift          # Gives a picture another number of pixels without a dark or clear line along its edges
 │   ├── PinStore.swift                  # Pins on disk for the next launch: one PNG and one lenient PinRecord each
 │   ├── ClipboardMoment.swift           # Whether the clipboard is still what it was when something slow was asked for
 │   ├── TranslationOverlay.swift        # OCR → translate → overlay annotations
@@ -168,6 +174,7 @@ macshot/
 │   │   ├── RecordingStatusItem.swift   # Menu bar item during a take: elapsed time, click to stop, right-click menu
 │   │   ├── SelectionBorderOverlay.swift  # Click-through border around the recorded area
 │   │   ├── TakeWindowRole.swift        # NSWindow.takeRole: what a window of macshot's is to a take
+│   │   ├── PreSelectionPresetButton.swift  # The active ratio or size, named before there is a selection
 │   │   ├── RecordingHiddenAppsView.swift / HoverObserver.swift  # How many never-recorded apps are open / hover for a background app
 │   │   ├── MouseHighlightOverlay.swift # Click highlights during a recording
 │   │   ├── KeystrokeOverlay.swift      # Pressed keys during a recording (event tap)
@@ -192,6 +199,7 @@ macshot/
 │   │   ├── EditorTopBarView.swift      # NSView with crop, rotate, flip, zoom buttons
 │   │   ├── OpenEditorIdentity.swift    # Which open editor shows a history entry; the last capture for Edit Last Capture
 │   │   ├── QuarterTurn.swift           # A quarter turn of the picture and of each annotation type
+│   │   ├── PictureResize.swift / ResizedLabel.swift  # Another size for the picture and everything drawn on it / labels, which keep their lines
 │   │   ├── EditorFit.swift             # The one fit of the picture between the editor's toolbars
 │   │   ├── EditorDragHandleView.swift  # Top-bar handle: drag the edited image out as a file, click to copy
 │   │   ├── CenteringClipView.swift     # NSClipView subclass that centers document when smaller than clip
@@ -229,6 +237,7 @@ macshot/
 │   │   ├── ColorPickerView.swift       # Custom color picker: swatches, HSB gradient, opacity, custom slots, hex entry
 │   │   ├── ListPickerView.swift        # Reusable list picker with checkmark selection
 │   │   ├── EmojiPickerView.swift       # Emoji grid with category tabs
+│   │   ├── ResizeImagePopoverView.swift  # Width, height or percent for the editor's picture
 │   │   ├── GradientPickerView.swift    # Beautify gradient style swatch grid
 │   │   └── MeasureScalePopoverView.swift  # Measure tool "Set Scale" popover
 │   │
@@ -240,6 +249,7 @@ macshot/
 │       ├── SettingsWindowController.swift     # Settings: General, Capture, Shortcuts, Tools, Recording, Uploads, Permissions, About
 │       ├── PermissionSettingsView.swift / MissingPermission.swift  # Settings › Permissions: only reads, again while it is on screen / the one alert for something a missing permission stops
 │       ├── CopyDiagnosticsView.swift          # The button in Settings › About
+│       ├── SaveOptionsView.swift              # A size for this one file, in every save panel for a picture
 │       ├── OCRResultController.swift          # Text recognition results window with translation
 │       ├── RedactionSettings.swift            # The redaction rows of Settings
 │       ├── CleanRecordingSettingsView.swift / NeverRecordedAppsView.swift / RecordingFormatSettings.swift  # Rows of Settings › Recording: what recordings leave out, the app list, codec and size
@@ -284,7 +294,7 @@ The core canvas view. Handles selection state machine, annotation rendering, inp
 
 **Toolbars:** Real NSView-based toolbar strips (`ToolbarStripView` + `ToolbarButtonView`) positioned by OverlayView. Tool-specific options in `ToolOptionsRowView` with real NSSlider/NSSegmentedControl/NSButton controls. Popovers use `NSPopover` via `PopoverHelper`.
 
-**Editor mode (EditorView subclass):** `EditorView` is a subclass of `OverlayView` that overrides behavior via clean override points. Uses NSScrollView for zoom/pan/centering. The old `isDetached` flag is removed — use `isEditorMode` computed property instead.
+**Editor mode (EditorView subclass):** `EditorView` is a subclass of `OverlayView` that overrides behavior via clean override points. Uses NSScrollView for zoom/pan/centering. The old `isDetached` flag is removed — use `isEditorMode` computed property instead. `VideoFrameCanvas`, the canvas for drawing on a video frame, subclasses `EditorView` in turn: `offers(_:)`, `canvasGrows` and `placeForAddedImage(of:)` are its override points.
 
 **CRITICAL — Overlay vs Editor coordinate rules:**
 - **Never use `bounds` for image-to-pixel mapping.** Always use `captureDrawRect` (returns `bounds` in overlay, `selectionRect` in editor).
@@ -389,7 +399,7 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 
 ### Undo/Redo
 
-`UndoEntry` enum: `.added(Annotation)`, `.deleted(Annotation, Int)`, `.propertyChange(...)`, `.imageTransform(...)`, `.measureCalibration(...)`, `.annotationsChange(...)` (several annotations moved together, e.g. a multi-selection drag or nudge: one step). An image transform that moves annotations (crop, flip, canvas growth) must store `annotationSnapshots` taken before it moves them; undo/redo restore them with the image. Stacks: `undoStack` / `redoStack`. Batch undo via `groupID` (e.g. auto-redact creates multiple annotations with same groupID, all undone together).
+`UndoEntry` enum: `.added(Annotation)`, `.deleted(Annotation, Int)`, `.propertyChange(...)`, `.imageTransform(...)`, `.measureCalibration(...)`, `.annotationsChange(...)` (several annotations moved together, e.g. a multi-selection drag or nudge: one step), `.replaced(_:by:)` (one annotation in the place of another, e.g. an Erase censor where a moved area is deleted). An image transform that moves annotations (crop, flip, turn, resize, canvas growth) must store `annotationSnapshots` taken before it moves them; undo/redo restore them with the image. Stacks: `undoStack` / `redoStack`. Batch undo via `groupID` (e.g. auto-redact creates multiple annotations with same groupID, all undone together). The options row changes the selected annotation at once and stores one step for it later: whatever pushes an entry of its own calls `commitOptionChange()` first, or the two are undone in the wrong order.
 
 **CRITICAL — transient `NSTextView` undo ownership:** `UndoManager` keeps undo-operation targets unowned. A disposable editable `NSTextView` that obtains the window's shared undo manager through the responder chain can therefore leave `_undoRedoTextOperation:` entries pointing at a deallocated view; the next Cmd+Z may crash in `_NSUndoStack popAndInvoke`. Every editable app-created text view with `allowsUndo = true` must use `ScopedUndoTextView` (or subclass it), never a plain `NSTextView`. Call `discardUndoHistory()` before removing and releasing an editing session. Read-only text views that cannot register editing actions are exempt. Do not move transient text editing back onto a window-level undo manager.
 
@@ -416,6 +426,7 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 - Redaction: `censorMode` (0 pixelate, 1 blur, 2 solid, 3 erase, 4 scramble; missing = solid), `autoRedactCensorMode` (same values, a choice of its own), `redactTypeChoices` (kind → on/off, only what the user changed; the older forms are still read)
 - Magnifier: `magnifierMode` (0 off, 1 press Option, 2 always; missing = 1), `magnifierColorFormat`
 - Tools: `enabledTools`, `knownToolRawValues`
+- Studio's panels: `captionLanguage` (spoken language of the captions, missing = the Mac's), `videoSpeedUpFactor` (Speed Up Idle Time and Typing, missing = 4)
 - Features: `imgbbAPIKey`, `beautifyEnabled`, `beautifyStyleIndex`, `beautifyMode`, `beautifyPadding`, `beautifyCornerRadius`, `beautifyShadowRadius`, `beautifyBackgroundEnabled` (missing = on), `pencilSmoothEnabled`, `loupeSize`, `stampSize`, `translateTargetLang`
 - Toolbar look: `hudAppearance` (dark/light/system, missing = dark), `toolbarAccentColor`, `toolbarIconColor`, `toolbarBgColor`
 - Styles: `currentLineStyle`, `currentArrowStyle`, `currentRectFillStyle`, `currentRectCornerRadius`
@@ -483,7 +494,7 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 - `[weak self]` in all closures to avoid retain cycles
 - Tear down overlay windows and images promptly after capture
 - UserDefaults for all preferences (no Core Data, no plist files)
-- Annotation is a class (reference type) for mutation during drag/resize — use `clone()` for safe copies. **When adding new properties to Annotation, update four places:** the property declaration, `clone()`, `CodableAnnotation` in `AnnotationCodable.swift` (the struct field, `toCodable`, `fromCodable`, and a line in its `init(from:)`), and the census in `macshotTests/AnnotationPersistenceTests.swift`. The compiler won't catch a missing field — annotations silently lose data on clone or history reload — but the census test will: it reflects over every stored property and fails naming the new one.
+- Annotation is a class (reference type) for mutation during drag/resize — use `clone()` for safe copies. **When adding new properties to Annotation, update four places:** the property declaration, `clone()`, `CodableAnnotation` in `AnnotationCodable.swift` (the struct field, `toCodable`, `fromCodable`, and a line in its `init(from:)`), and the census in `macshotTests/AnnotationPersistenceTests.swift`. The compiler won't catch a missing field — annotations silently lose data on clone or history reload — but the census test will: it reflects over every stored property and fails naming the new one. One with a position or a size must also follow the picture when it is turned (`turn(_:on:)`), mirrored and resized (`resize(x:y:pixel:)`).
 - **Persisted models must decode leniently.** Swift's synthesized `init(from:)` requires a key for every non-optional property *even when it has a default value*, so adding a field silently breaks every file written by an older build. Any `Codable` type that is written to disk or UserDefaults needs a hand-written `init(from:)` using `decode(_:or:)` / `decodeOptional(_:)` from `Model/LenientDecoding.swift`, and arrays of them should decode through `LenientArrayDecoder` so one corrupt entry doesn't discard the file. This applies to `CodableAnnotation`, `CaptureEditState`, `ScreenshotHistory.IndexEntry`, and anything new that joins them.
 - **History cleanup is conservative.** Missing or salvaged indexes do not establish orphanhood. `HistoryFileCleanup` only reclaims old unreferenced thumbnails/previews using a captured cutoff; captures, raw images, annotations and edit state remain for recovery. Explicit retention/deletion owns those files. Index identifiers must remain UUIDs, extensions must be recognized image types, and duplicate rows must be removed before enforcing retention.
 - **History writes are transactions.** `HistoryImageSnapshot` owns composited/raw pixels and serialized annotations before enqueueing. `HistoryStorage` serializes saves, deletion and retention; a new immutable revision becomes current only after atomic index publication. Do not publish unwritten rows or delete the previous revision before success. Resolve preview URLs on the main actor, decode bounded pixels in ImageIO on the worker, and discard obsolete preview completions. Quit drains pending history writes.
@@ -498,7 +509,8 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 - **Report failures the user can't otherwise see.** A capture that fails to save or a recording that produces no file used to disappear silently (a `#if DEBUG` log at most). Anything that can lose a user's capture must surface: `ImageSaveService.onFailure` is wired to `AppDelegate.showFailureToast(_:)` at launch, and the recording completion handler reports its error the same way. Never swallow such a failure into an ignored `false` completion.
 - **Log through `Log`, never `Logger`, `OSLog`, `NSLog` or `print`.** `Log.<category>` (`capture`, `recording`, `export`, `ocr`, `hotkeys`, `history`, `ui`, `lifecycle`) uses the bundle id as subsystem, and Copy Diagnostics collects those lines. Mark a value `.public` only when it can't name the user, a file or anything typed or captured: errors as `Log.describe(error)` (domain and code; `localizedDescription` quotes file names), somebody else's text as `Log.scrub(text)`. `LogTests` reads the sources and fails on a line that breaks this.
 - **Copy Diagnostics names nobody.** People paste it into public issues. A setting gets in only by being added to `DiagnosticsSettings`, as a switch, a number or one of its known choices; a folder, a device or a free text is `presence`, which only says "set". `DiagnosticsReport` takes numbers, enums and fixed words, and names the commit, never the branch. Never read `composedMessage` for it: macOS hands a process its own private log values in the clear.
-- **Reading a permission never asks for it.** `AppPermission.currentState` uses only calls that can't prompt; `ask()` belongs to a click. A new permission is an `AppPermission` case, a new "needs a permission" alert a `MissingPermission` case. `RunRecord.end()` stays the last statement of `applicationWillTerminate`.
+- **Reading a permission never asks for it.** `AppPermission.currentState` uses only calls that can't prompt; `ask()` belongs to a click. A new permission is an `AppPermission` case, a new "needs a permission" alert a `MissingPermission` case. System Settings has its own names for some (macOS 27 calls Accessibility "Device Control and Data Access"): texts that send the user there say `whereInSettings`. `RunRecord.end()` stays the last statement of `applicationWillTerminate`.
+- **Whatever lets an image out waits for its redactions.** A new way to copy, save, share, pin, upload or open a capture starts with `waitsForRedactions`, and whatever swaps the canvas image calls `remakeCovers()` ([docs/capture-internals.md](docs/capture-internals.md), Redaction).
 - **A Screen Recording refusal ends the capture.** Never fall back to `CGWindowListCreateImage` after ScreenCaptureKit refuses (`ScreenRecordingPermission.classify`: `userDeclined`, or any failure while the preflight says no and nothing was captured yet in that attempt): without the grant it returns only the wallpaper and menu bar (gray on macOS 27). `performCapture` dismisses the overlays, clears `isReadyForScreenCapture` and shows onboarding, which asks for a relaunch instead of polling. Later captures open onboarding without asking ScreenCaptureKit again until the user goes back to Settings from onboarding (which allows another attempt) or relaunches. A ScreenCaptureKit capture that succeeds proves the grant (`screenCaptureKitProvedTheGrant`): it forgets the refusal and, if captures were still waiting for the grant, closes onboarding as granted and marks capture ready. Don't add a hard preflight gate to `canStartCapture`: the preflight can lag behind a grant the capture accepts (e4329e3).
 - **A take is set up on the live screen and counts down once.** `OverlayWindowController.enterRecordingMode()` clears the frozen screenshot as scroll capture does (#206); the overlay dims outside the selection with `OverlayView.selectionScrimAlpha`. `SelectionBorderOverlay` draws the same scrim and border for the countdown and the take (it is excluded from the stream, but a screen share shows it, so with "Hide recording controls" the scrim goes when the take starts and only the border stays); it goes up before the overlay is dismissed and is reused, never rebuilt, so the dimming never blinks off. Capture Delay counts down before the freeze for screenshots only; Record Area and Record Screen skip it and count down once, right before the take (`CountdownPlan`), keeping the webcam preview and "Hide recording controls" (`TakeRequest`).
 - **One countdown, never dropped.** `AppDelegate.countdowns` (`CaptureCountdownCoordinator`) owns the only countdown (`CaptureCountdown`, kind `.screenshot` or `.recording`) and routes all that can end it: Escape, a click, a record hotkey, `macshot://stop-recording` and Quit. `canStartCapture` is false while it exists; the record hotkeys toggle (`RecordHotkeyAction`: stop the take, or call off its countdown). It ends in exactly one of its two closures: a dropped countdown would keep its Escape binding and timer. Cancelling a screenshot countdown runs `abandonPendingCapture()` (pending flags, stashed windows, previews); cancelling a take's runs `abandonPendingTake()`.
@@ -559,7 +571,7 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 - Pixel-exactness helpers live in `macshotTests/PixelTestSupport.swift`: `Checkerboard` (a 1-px black/white fixture: resampling turns it gray, a 1-px shift swaps every pixel) and `PixelGrid` (reads an output's own bitmap; asking an `NSImage` for a CGImage with no hints can return a copy re-rendered for the main screen).
 - Logic that is worth testing but buried in a permission-gated class should be extracted rather than left untested — see `ScrollFrameAnalyzer` and `RecordingEngine.cropRect(for:displayBounds:)`.
 - `.github/workflows/tests.yml` (upstream's, Xcode 26) runs the suite plus a Release build of both variants on pushes to `main` and on every PR. The Release build is what catches strict-concurrency errors that Debug builds let through.
-- `.github/workflows/fork-ci.yml` runs only in this fork, on `production-ready` pushes and PRs, weekly and on demand: the suite for both variants on Xcode 27.2 / macOS 27, `scripts/test-build-local.sh`, `scripts/build-local.sh --build-only` for both variants, shellcheck/actionlint, and a pinned-team guard.
+- `.github/workflows/fork-ci.yml` runs only in this fork, on `production-ready` pushes and PRs, weekly and on demand: the suite for both variants on Xcode 27.2 / macOS 27 (a job each), `scripts/test-build-local.sh`, `scripts/build-local.sh --build-only` for both variants, shellcheck/actionlint, and a pinned-team guard.
 - `scripts/test-build-local.sh` tests `build-local.sh` without a build: it sources the script (which then only defines functions) and stubs xcodebuild, lsappinfo, osascript, lsregister and open. Its `test_main_*` tests run `main` itself in a subshell, with test bundle ids and scratch build and install folders, and check the order of building, quitting, installing, LaunchServices and reopening through an event log. It never touches LaunchServices, the keychain or a running app. Run it after changing `build-local.sh`.
 
 ## Build & Run

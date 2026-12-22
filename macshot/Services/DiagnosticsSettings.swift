@@ -71,6 +71,7 @@ enum DiagnosticsSettings {
         number("videoExportSizeLimit"), flag("videoExportTransparentBackground"),
         number("gifExportFPS"), choice("gifExportLoop", GIFLoop.self), number("videoSpeedUpFactor"),
         flag("videoAutoZoomNewRecordings"), presence("videoDefaultLookPreset"),
+        choice(CaptionTranscription.languageKey, among: Locale.availableIdentifiers),
     ]
 
     private static let looks: [Setting] = [

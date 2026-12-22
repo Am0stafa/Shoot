@@ -101,9 +101,6 @@ extension VideoInspectorView {
         guard let shown = clip(document.project) else { return }
         let isMissing = document.sounds.media(named: shown.fileName) == nil
         add(fileRow(symbol: shown.kind == .voiceover ? "mic" : "music.note", name: shown.displayName, missing: isMissing))
-        if isMissing {
-            add(note(L("The sound file is missing or can't be read. Replace it to bring the sound back."), symbol: "exclamationmark.triangle"))
-        }
         add(actionButton(L("Replace Sound…"), symbol: "arrow.triangle.2.circlepath") { [weak self] in self?.controller?.replaceSound(id: id) })
 
         // A fade can't be longer than what it fades.

@@ -17,7 +17,7 @@ extension VideoEditorWindowController {
         playback.pause()
         let time = playback.currentSourceTime, heardFrom = playback.soundStartTime, center = contentPoint(at: place)
         importFiles(files.media, prefix: "overlay", fallbackExtension: "mov", status: L("Importing overlay..."),
-                    refusal: Self.pictureRefusal) { [weak self] media in self?.addOverlays(media, at: time, center: center) }
+                    refusal: { Self.pictureRefusal($0) }) { [weak self] media in self?.addOverlays(media, at: time, center: center) }
         importSounds(from: files.sounds, at: heardFrom)
     }
 

@@ -1245,7 +1245,6 @@
 /* Slider: how far music is turned down while someone speaks */
 "Lower music while speaking" = "Lower music while speaking";
 "Replace Sound…" = "Replace Sound…";
-"The sound file is missing or can't be read. Replace it to bring the sound back." = "The sound file is missing or can't be read. Replace it to bring the sound back.";
 /* Slider: how many seconds at the start of a sound file are left out */
 "Skip at the start" = "Skip at the start";
 /* Switch and menu item: play a sound over and over */

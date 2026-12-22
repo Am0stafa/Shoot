@@ -108,7 +108,8 @@ final class RedactionPreferencesTests: XCTestCase {
     }
 
     func testTheChoicesAreInExportedSettings() {
-        for key in [RedactionPreferences.typesKey, RedactionPreferences.coverKey, RedactedCapturePolicy.keepsEditableKey] {
+        for key in [RedactionPreferences.typesKey, RedactionPreferences.coverKey, RedactedCapturePolicy.keepsEditableKey,
+                    ScreenCaptureMetadata.userDefaultsKey] {
             XCTAssertTrue(SettingsPortability.isPortable(key), key)
         }
     }

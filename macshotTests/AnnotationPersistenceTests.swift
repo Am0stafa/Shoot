@@ -65,7 +65,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         "isCaptureStamp": .persisted,
         // Censor / loupe
         "bakedBlurNSImage": .persisted,
-        "hiddenSurroundings": .clonedOnly,
+        "coverSurroundings": .clonedOnly,
         "censorMode": .persisted,
         "loupeMagnification": .persisted,
         "loupeSourceRect": .persisted,
@@ -134,7 +134,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         ann.stampImage = ImageProbe.quadrantImage(width: 32, height: 32)
         ann.isCaptureStamp = true
         ann.bakedBlurNSImage = ImageProbe.quadrantImage(width: 24, height: 24)
-        ann.hiddenSurroundings = [NSRect(x: 8, y: 9, width: 10, height: 11)]
+        ann.coverSurroundings = .init(hidden: [NSRect(x: 8, y: 9, width: 10, height: 11)], visible: NSRect(x: 1, y: 2, width: 3, height: 4))
         ann.censorMode = .erase
         ann.loupeMagnification = 3.5
         ann.loupeSourceRect = NSRect(x: 5, y: 6, width: 70, height: 70)

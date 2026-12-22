@@ -6,11 +6,19 @@ import CoreGraphics
 /// the same cover.
 nonisolated enum CensorFill {
 
+    /// What is around a censor and must not get into its cover.
+    struct Surroundings: Equatable {
+        /// Covered by other redactions: this cover would show their colors.
+        var hidden: [CGRect] = []
+        /// The part of the canvas that is in the picture. Nil when the censor isn't
+        /// near its edge.
+        var visible: CGRect?
+    }
+
     /// The colors at the censor's edges, fading into each other across it.
-    /// `hidden` are places that other redactions cover. They are not read either:
-    /// this cover would show the colors of what the others hide.
-    static func erase(_ rect: CGRect, of image: CGImage, in bounds: CGRect, hidden: [CGRect] = []) -> CGImage? {
-        guard let border = Border(around: rect, of: image, in: bounds, hidden: hidden) else { return nil }
+    static func erase(_ rect: CGRect, of image: CGImage, in bounds: CGRect,
+                      surroundings: Surroundings = Surroundings()) -> CGImage? {
+        guard let border = Border(around: rect, of: image, in: bounds, surroundings) else { return nil }
         return draw(border) { border.color(column: $0, row: $1) }
     }
 
@@ -18,8 +26,8 @@ nonisolated enum CensorFill {
     /// lighter or darker. The seed alone decides their pattern: a censor looks
     /// the same in every output and when its project is opened again.
     static func scramble(_ rect: CGRect, of image: CGImage, in bounds: CGRect, seed: UInt32,
-                         hidden: [CGRect] = []) -> CGImage? {
-        guard let border = Border(around: rect, of: image, in: bounds, hidden: hidden) else { return nil }
+                         surroundings: Surroundings = Surroundings()) -> CGImage? {
+        guard let border = Border(around: rect, of: image, in: bounds, surroundings) else { return nil }
         let columns = tiles(along: rect.width, pixels: border.width)
         let rows = tiles(along: rect.height, pixels: border.height)
         let colors = (0..<rows * columns).map { index -> Border.Color in
@@ -33,20 +41,26 @@ nonisolated enum CensorFill {
         }
     }
 
-    /// The part of `image` around `rect` with everything `hidden` erased, for the
-    /// effects that spread pixels: they would bring back what others hide.
-    static func erasing(_ hidden: [CGRect], near rect: CGRect, of image: CGImage,
-                        in bounds: CGRect) -> AutoRedactor.Region? {
-        guard let part = AutoRedactor.Region(image: image, rect: bounds).cropped(to: rect.insetBy(dx: -4, dy: -4)),
-              let context = CGContext(data: nil, width: part.image.width, height: part.image.height,
+    /// The part of `image` that Pixelate and Blur are made from: the pixels around
+    /// `rect` that are in the picture, with everything hidden erased. They spread
+    /// what they are made from, and would bring back what others hide.
+    static func source(for rect: CGRect, of image: CGImage, in bounds: CGRect,
+                       surroundings: Surroundings) -> AutoRedactor.Region? {
+        // A rounding error must not let in a pixel from outside the picture.
+        let visible = (surroundings.visible ?? bounds).insetBy(dx: 1e-6, dy: 1e-6)
+        let area = rect.insetBy(dx: -4, dy: -4).intersection(visible)
+        guard !area.isEmpty, let part = AutoRedactor.Region(image: image, rect: bounds).cropped(to: area) else { return nil }
+        let hidden = surroundings.hidden.map { $0.intersection(part.rect) }.filter { !$0.isEmpty }
+        if hidden.isEmpty { return part }
+        guard let context = CGContext(data: nil, width: part.image.width, height: part.image.height,
                                       bitsPerComponent: 8, bytesPerRow: 0, space: image.rgbaContextColorSpace,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         context.interpolationQuality = .none
         context.draw(part.image, in: CGRect(x: 0, y: 0, width: part.image.width, height: part.image.height))
         context.scaleBy(x: CGFloat(part.image.width) / part.rect.width, y: CGFloat(part.image.height) / part.rect.height)
         context.translateBy(x: -part.rect.minX, y: -part.rect.minY)
-        for area in hidden where area.intersects(part.rect) {
-            guard let cover = erase(area, of: image, in: bounds, hidden: hidden) else { return nil }
+        for area in hidden {
+            guard let cover = erase(area, of: image, in: bounds, surroundings: surroundings) else { return nil }
             context.draw(cover, in: context.wholePixels(touchedBy: area))
         }
         return context.makeImage().map { AutoRedactor.Region(image: $0, rect: part.rect) }
@@ -111,7 +125,7 @@ private nonisolated struct Border {
     /// The covered pixels: every one that the rectangle touches.
     let width: Int, height: Int
     let colorSpace: CGColorSpace
-    /// One color per covered row, from the top. Nil where the image ends.
+    /// One color per covered row, from the top. Nil where the picture ends.
     private let left: [Color?], right: [Color?]
     /// One color per covered column, from the left.
     private let top: [Color?], bottom: [Color?]
@@ -120,7 +134,14 @@ private nonisolated struct Border {
     /// How far out the colors are averaged, in pixels.
     private static let depth: CGFloat = 3
 
-    init?(around rect: CGRect, of image: CGImage, in bounds: CGRect, hidden: [CGRect]) {
+    /// The pixels that may be read: those in `area` which nothing hides.
+    private struct Source {
+        let image: CGImage
+        let area: CGRect
+        let hidden: [CGRect]
+    }
+
+    init?(around rect: CGRect, of image: CGImage, in bounds: CGRect, _ surroundings: CensorFill.Surroundings) {
         guard bounds.width > 0, bounds.height > 0, rect.width > 0, rect.height > 0 else { return nil }
         let scaleX = CGFloat(image.width) / bounds.width, scaleY = CGFloat(image.height) / bounds.height
         func pixels(_ rect: CGRect) -> CGRect {
@@ -133,9 +154,11 @@ private nonisolated struct Border {
         height = Int(covered.height)
         colorSpace = image.rgbaContextColorSpace
 
-        let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-        let hidden = hidden.map { pixels($0).intersection(whole) }.filter { !$0.isEmpty }
-        let sides = Self.sides(of: covered, in: image, hidden: hidden)
+        var area = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        if let visible = surroundings.visible { area = area.intersection(pixels(visible)) }
+        let hidden = surroundings.hidden.map { pixels($0).intersection(area) }.filter { !$0.isEmpty }
+        let source = Source(image: image, area: area, hidden: hidden)
+        let sides = Self.sides(of: covered, in: source)
         (left, right, top, bottom) = sides
         var colors = (left + right + top + bottom).compactMap { $0 }
         // With other redactions on every side, the closest colors are beyond them.
@@ -145,24 +168,24 @@ private nonisolated struct Border {
             let larger = hidden.filter { $0.intersects(around) }.reduce(outer) { $0.union($1) }
             guard larger != outer else { break }
             outer = larger
-            let sides = Self.sides(of: outer, in: image, hidden: hidden)
+            let sides = Self.sides(of: outer, in: source)
             colors = (sides.left + sides.right + sides.top + sides.bottom).compactMap { $0 }
         }
-        // A censor over the whole image has no surroundings.
+        // A censor over the whole picture has no surroundings.
         average = colors.isEmpty ? Color(repeating: 0.5) : colors.reduce(.zero, +) / Float(colors.count)
     }
 
-    private static func sides(of rect: CGRect, in image: CGImage, hidden: [CGRect])
+    private static func sides(of rect: CGRect, in source: Source)
         -> (left: [Color?], right: [Color?], top: [Color?], bottom: [Color?]) {
-        (rows(of: rect.offsetBy(dx: -depth, dy: 0).with(width: depth), in: image, hidden: hidden),
-         rows(of: rect.offsetBy(dx: rect.width, dy: 0).with(width: depth), in: image, hidden: hidden),
-         columns(of: rect.offsetBy(dx: 0, dy: -depth).with(height: depth), in: image, hidden: hidden),
-         columns(of: rect.offsetBy(dx: 0, dy: rect.height).with(height: depth), in: image, hidden: hidden))
+        (rows(of: rect.offsetBy(dx: -depth, dy: 0).with(width: depth), in: source),
+         rows(of: rect.offsetBy(dx: rect.width, dy: 0).with(width: depth), in: source),
+         columns(of: rect.offsetBy(dx: 0, dy: -depth).with(height: depth), in: source),
+         columns(of: rect.offsetBy(dx: 0, dy: rect.height).with(height: depth), in: source))
     }
 
     /// The color here if those on the two sides, and those above and below,
-    /// faded into each other. A side without a color, past the image's edge or under
-    /// another redaction, leaves it to the others.
+    /// faded into each other. A side without a color, past the picture's edge or
+    /// under another redaction, leaves it to the others.
     func color(column: Int, row: Int) -> Color {
         let across = Self.fade(left[row], right[row], Float(column) / Float(max(1, width - 1)))
         let down = Self.fade(top[column], bottom[column], Float(row) / Float(max(1, height - 1)))
@@ -175,28 +198,28 @@ private nonisolated struct Border {
         return start + (end - start) * position
     }
 
-    private static func rows(of strip: CGRect, in image: CGImage, hidden: [CGRect]) -> [Color?] {
-        averages(of: strip, count: Int(strip.height), in: image, hidden: hidden) { $1 }
+    private static func rows(of strip: CGRect, in source: Source) -> [Color?] {
+        averages(of: strip, count: Int(strip.height), in: source) { $1 }
     }
 
-    private static func columns(of strip: CGRect, in image: CGImage, hidden: [CGRect]) -> [Color?] {
-        averages(of: strip, count: Int(strip.width), in: image, hidden: hidden) { column, _ in column }
+    private static func columns(of strip: CGRect, in source: Source) -> [Color?] {
+        averages(of: strip, count: Int(strip.width), in: source) { column, _ in column }
     }
 
     /// The average color of each line of `strip`. Only the strip is cut out of
     /// the image and drawn, pixel for pixel: nothing next to it can blend in.
-    private static func averages(of strip: CGRect, count: Int, in image: CGImage, hidden: [CGRect],
+    private static func averages(of strip: CGRect, count: Int, in source: Source,
                                  line: (_ column: Int, _ row: Int) -> Int) -> [Color?] {
-        let inside = strip.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        guard inside.width >= 1, inside.height >= 1, let pixels = image.cropping(to: inside),
+        let inside = strip.intersection(source.area)
+        guard inside.width >= 1, inside.height >= 1, let pixels = source.image.cropping(to: inside),
               let context = CGContext(data: nil, width: pixels.width, height: pixels.height, bitsPerComponent: 8,
-                                      bytesPerRow: pixels.width * 4, space: image.rgbaContextColorSpace,
+                                      bytesPerRow: pixels.width * 4, space: source.image.rgbaContextColorSpace,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
               let data = context.data else { return Array(repeating: nil, count: count) }
         context.interpolationQuality = .none
         context.draw(pixels, in: CGRect(x: 0, y: 0, width: pixels.width, height: pixels.height))
 
-        let hidden = hidden.map { $0.intersection(inside) }.filter { !$0.isEmpty }
+        let hidden = source.hidden.map { $0.intersection(inside) }.filter { !$0.isEmpty }
         var sums = [SIMD4<Float>](repeating: .zero, count: count)
         let first = line(Int(inside.minX - strip.minX), Int(inside.minY - strip.minY))
         var pixel = data.assumingMemoryBound(to: UInt8.self)

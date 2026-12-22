@@ -1957,9 +1957,11 @@ class OverlayView: NSView {
         super.draw(dirtyRect)
 
         guard let context = NSGraphicsContext.current else { return }
-        // The covers the outputs will have. A dragged censor is only a tint until it
-        // is dropped, so that the user sees what they aim at.
-        if screenshotImage != nil, !isDraggingAnnotation, !isResizingAnnotation, !isRotatingAnnotation { sealCensors() }
+        // The covers the outputs will have, but not during a drag: a dragged censor is
+        // only a tint until it is dropped, so that the user sees what they aim at.
+        let isDragging = isDraggingAnnotation || isResizingAnnotation || isRotatingAnnotation
+            || isDraggingSelection || isResizingSelection
+        if screenshotImage != nil, !isDragging { sealCensors() }
 
         // In editor mode: dark background, draw image centered at natural size (no stretch).
         // selectionRect stays at (0, 0, imgW, imgH) — annotations always use image-relative coords.
@@ -3925,6 +3927,7 @@ class OverlayView: NSView {
             }
         }
         rebindEffectSourcesToCanvas()
+        remakeCovers()
 
         cachedCompositedImage = nil
         needsDisplay = true
@@ -3978,6 +3981,7 @@ class OverlayView: NSView {
             }
         }
         rebindEffectSourcesToCanvas()
+        remakeCovers()
 
         cachedCompositedImage = nil
         needsDisplay = true
@@ -4240,6 +4244,7 @@ class OverlayView: NSView {
         screenshotImage = invertedScreenshot
         if invertedSnapped != nil { snappedWindowImage = invertedSnapped }
         rebindEffectSourcesToCanvas()
+        remakeCovers()
         cachedCompositedImage = nil
         cachedEffectsScreenshot = nil
         needsDisplay = true
@@ -4985,6 +4990,7 @@ class OverlayView: NSView {
         // Update selectionRect to match new image size
         selectionRect = NSRect(origin: .zero, size: croppedPointSize)
         rebindEffectSourcesToCanvas()
+        remakeCovers()
 
         cachedCompositedImage = nil
 
@@ -10465,6 +10471,7 @@ class OverlayView: NSView {
                 layoutEditorDocument(forImageSize: previousImage.size)
             }
             rebindEffectSourcesToCanvas()
+            if snapshots.isEmpty { remakeCovers() }
             cachedCompositedImage = nil
             resetZoom()
         case .measureCalibration(let previous, let snapshots):
@@ -10553,6 +10560,7 @@ class OverlayView: NSView {
                 layoutEditorDocument(forImageSize: redoImage.size)
             }
             rebindEffectSourcesToCanvas()
+            if snapshots.isEmpty { remakeCovers() }
             cachedCompositedImage = nil
             if !isInsideScrollView { resetZoom() }
         case .measureCalibration(let next, let snapshots):

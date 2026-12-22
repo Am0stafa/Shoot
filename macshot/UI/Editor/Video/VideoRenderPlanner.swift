@@ -184,8 +184,7 @@ final class VideoRenderPlanner {
                              webcamTrackID: processed.cameraTrack?.trackID, timeMap: processed.timeMap,
                              overlayPlacements: processed.overlayPlacements, onTrackReady: onTrackReady)
         scene.inserts = inserts.layers(for: project, layout: layout, placements: processed.insertPlacements, options: options)
-        let censors = project.censors.filter { $0.endTime > $0.startTime }.sorted { $0.startTime < $1.startTime }
-            .map(VideoCensorSnapshot.init)
+        let censors = VideoCensorSnapshot.ordered(project.censors.filter { $0.endTime > $0.startTime }.map(VideoCensorSnapshot.init))
         let texts = textSnapshots(project: project, layout: layout, hidden: options.hiddenTextID, camera: scene.camera)
         let annotations = annotationLayers(project: project, layout: layout, hidden: options.hiddenAnnotationID, camera: scene.camera)
         return try VideoCompositionRendering.sceneComposition(asset: processed.composition, track: processed.videoTrack,
@@ -207,8 +206,7 @@ final class VideoRenderPlanner {
         }
         let scene = snapshot(project: project, layout: layout, options: options, webcamTrackID: nil,
                              timeMap: timeMap, onTrackReady: onTrackReady)
-        let censors = project.censors.filter { $0.endTime > $0.startTime }.sorted { $0.startTime < $1.startTime }
-            .map(VideoCensorSnapshot.init)
+        let censors = VideoCensorSnapshot.ordered(project.censors.filter { $0.endTime > $0.startTime }.map(VideoCensorSnapshot.init))
         let texts = textSnapshots(project: project, layout: layout, hidden: options.hiddenTextID, camera: scene.camera)
         let annotations = annotationLayers(project: project, layout: layout, hidden: options.hiddenAnnotationID, camera: scene.camera)
         return try VideoCompositionRendering.sceneComposition(asset: document.asset, track: track,

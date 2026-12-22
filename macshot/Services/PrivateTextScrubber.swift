@@ -1,0 +1,185 @@
+import Foundation
+import SystemConfiguration
+
+/// Takes everything out of a text that could name the user, a file, an
+/// account or a device. It is for text macshot didn't write itself, such as
+/// what a system error or a server says, in whatever language.
+///
+/// It goes by shape and rather removes too much than too little:
+/// - whatever stands in quotation marks: macOS quotes the names of files,
+///   folders, disks and servers;
+/// - links, e-mail and network addresses, paths and file names;
+/// - long runs of letters and digits: keys, tokens, identifiers;
+/// - the exact `names` it was given, such as the account's and the Mac's.
+nonisolated struct PrivateTextScrubber: Sendable {
+    var names: [String] = []
+
+    func scrub(_ text: String) -> String {
+        text.components(separatedBy: .newlines)
+            .map { removingNames(from: Self.removingShapes(from: Self.removingQuotations(from: $0))) }
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    // MARK: - Quotations
+
+    /// The marks that can end a quotation, by the mark that began it.
+    private static let enders: [Character: Set<Character>] = [
+        "“": ["”"], "„": ["“", "”"], "”": ["”"], "\"": ["\""],
+        "‘": ["’"], "‚": ["‘", "’"], "’": ["’"], "'": ["'"], "`": ["`"],
+        "«": ["»"], "»": ["«", "»"], "‹": ["›"], "›": ["‹", "›"],
+        "「": ["」"], "『": ["』"], "《": ["》"], "〈": ["〉"],
+    ]
+    private static let marks = Set(enders.keys).union(enders.values.flatMap { $0 })
+    /// These are mostly something else, such as an apostrophe: they begin a
+    /// quotation only at the start of a word, and when something ends it.
+    private static let rarelyQuotes: Set<Character> = ["'", "’", "`"]
+
+    private enum Role { case begins, ends, stray }
+
+    /// What stands in quotation marks becomes "…". A quotation that never
+    /// ends takes the rest of the text with it.
+    static func removingQuotations(from text: String) -> String {
+        let characters = Array(text)
+        guard characters.contains(where: marks.contains) else { return text }
+        var kept: [Character] = []
+        /// The marks that wait for their ends: names hold quotations too.
+        var open: [Character] = []
+        /// Where the last "…" ends in `kept`.
+        var lastQuotation: Int?
+        for (index, character) in characters.enumerated() {
+            switch role(at: index, in: characters, open: open.last) {
+            case nil:
+                if open.isEmpty { kept.append(character) }
+            case .begins:
+                if open.isEmpty {
+                    kept += [character, "…"]
+                    lastQuotation = kept.count
+                }
+                open.append(character)
+            case .ends:
+                open.removeLast()
+                if open.isEmpty { kept.append(character) }
+            case .stray:
+                guard open.isEmpty else { continue }
+                // Nothing began it: the name went on after the mark that
+                // seemed to end it, as in "5"-screen.png".
+                if let lastQuotation { kept.removeSubrange(lastQuotation...) }
+                kept.append(character)
+            }
+        }
+        return String(kept)
+    }
+
+    /// The same mark begins a quotation in one language and ends it in
+    /// another, so its place decides first: at the start of a word it begins,
+    /// at the end of one it ends.
+    private static func role(at index: Int, in text: [Character], open: Character?) -> Role? {
+        let mark = text[index]
+        guard marks.contains(mark) else { return nil }
+        let before = index > 0 ? text[index - 1] : nil
+        let after = index + 1 < text.count ? text[index + 1] : nil
+        let startsWord = isEdge(before) && !isEdge(after)
+        let endsWord = !isEdge(before) && isEdge(after)
+        // An apostrophe, as in couldn’t. Other scripts put an ending right
+        // after a quotation, so only Latin letters count.
+        if rarelyQuotes.contains(mark), !isEdge(before), let after, after.isLetter,
+           let scalar = after.unicodeScalars.first, scalar.value < 0x250 { return nil }
+
+        let canBegin = enders[mark] != nil
+        if let open, enders[open]?.contains(mark) == true, !(startsWord && canBegin) { return .ends }
+        if rarelyQuotes.contains(mark) {
+            let isEnded = text[(index + 1)...].contains { enders[mark]?.contains($0) == true }
+            return startsWord && isEnded ? .begins : nil
+        }
+        return canBegin && !endsWord ? .begins : .stray
+    }
+
+    private static func isEdge(_ character: Character?) -> Bool {
+        guard let character else { return true }
+        return character.isWhitespace || character.isPunctuation || character.isSymbol
+    }
+
+    // MARK: - Shapes
+
+    private static let fileExtensions = [
+        "png", "apng", "jpe?g", "heic", "heif", "webp", "avif", "gif", "tiff?", "bmp", "ico", "icns", "svg", "pdf",
+        "psd", "ai", "eps", "sketch", "fig", "mp4", "mov", "m4v", "webm", "mkv", "avi", "mpe?g", "m4a", "mp3", "wav",
+        "aiff?", "aac", "caf", "flac", "ogg", "srt", "vtt", "txt", "md", "rtfd?", "docx?", "xlsx?", "pptx?", "csv",
+        "key", "pages", "numbers", "json", "xml", "html?", "plist", "log", "macshot", "mstl", "zip", "dmg", "pkg", "app",
+        "webloc", "eml", "ics", "vcf", "raw", "dng", "indd", "epub", "7z", "rar", "bak", "tmp",
+    ].joined(separator: "|")
+
+    private static let shapes: [(pattern: NSRegularExpression, replacement: String)] = [
+        // https://…, file:///…, s3://…
+        (#"\b[a-z][a-z0-9+.-]*:/{1,3}[^\s/]\S*"#, "<link>"),
+        (#"\bwww\.\S+"#, "<link>"),
+        // Amazon's name for an account, a user or a bucket.
+        (#"\barn:\S+"#, "<id>"),
+        (#"[^\s@<>(),;:]+@[^\s@<>(),;:]+\.[^\s@<>(),;:]+"#, "<e-mail>"),
+        // A path can hold spaces, so nothing says where it ends but the
+        // extension of a file. Without one, the rest of the line goes too.
+        (#"(?:^|(?<=[\s(\[{<=:,;]))~?/[^\s/](?:.*\.(?:\#(fileExtensions))\b|.*)"#, "<path>"),
+        // A file name on its own. It may have begun any number of words
+        // earlier, so what stands before it since the last pause goes too.
+        (#"[^\s:;,<>]\#(#"[^:;,<>]*"#)\.(?:\#(fileExtensions))\b"#, "<file>"),
+        (#"\b\d{1,3}(?:\.\d{1,3}){3}\b"#, "<address>"),
+        (#"\b(?:AKIA|ASIA)[A-Z0-9]{8,}\b"#, "<id>"),
+        // 20 or more letters and digits with at least one of each, or 40 of
+        // either: no word or type name looks like that.
+        (#"(?<![\w+=-])(?=[\w+=-]*\d)(?=[\w+=-]*[a-z])[\w+=-]{20,}"#, "<id>"),
+        (#"[\w+=-]{40,}"#, "<id>"),
+    ].map { (try! NSRegularExpression(pattern: $0, options: [.caseInsensitive]), $1) }
+
+    /// "I/O", "N/A" and "MP4/GIF" are words. A longer run with a slash is a
+    /// part of a path or a key.
+    private static let slashed = try! NSRegularExpression(pattern: #"[^\s<>,;:()]+/[^\s<>,;:()]+"#)
+
+    static func removingShapes(from text: String) -> String {
+        var text = text
+        for (pattern, replacement) in shapes {
+            text = pattern.stringByReplacingMatches(
+                in: text, range: NSRange(text.startIndex..., in: text), withTemplate: replacement)
+        }
+        for match in slashed.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            guard let range = Range(match.range, in: text),
+                  text[range].split(separator: "/", omittingEmptySubsequences: false).contains(where: { $0.count > 3 })
+            else { continue }
+            text.replaceSubrange(range, with: "<path>")
+        }
+        return text
+    }
+
+    // MARK: - Names
+
+    /// A long name goes wherever it stands, also as part of another word: a
+    /// Mac is called "annas-macbook". A short one only as a word of its own,
+    /// or "Max" would take a piece out of "maximum".
+    private func removingNames(from text: String) -> String {
+        var text = text
+        for name in Set(names.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+            .filter({ $0.count > 1 }).sorted(by: { ($0.count, $0) > ($1.count, $1) }) {
+            let literal = NSRegularExpression.escapedPattern(for: name)
+            let pattern = name.count > 4 ? literal : #"(?<![\p{L}\p{N}])\#(literal)(?![\p{L}\p{N}])"#
+            guard let expression = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+            text = expression.stringByReplacingMatches(
+                in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "<name>")
+        }
+        return text
+    }
+
+    /// The names of the account and of this Mac, which often is its owner's.
+    static let ownNames: [String] = {
+        let fullName = NSFullUserName()
+        var names = [NSUserName(), fullName] + fullName.split(separator: " ").map(String.init)
+        if let computer = SCDynamicStoreCopyComputerName(nil, nil) as String? { names.append(computer) }
+        // The name on the network, "annas-macbook.local". Asking Foundation
+        // for it can wait for a name server.
+        var buffer = [CChar](repeating: 0, count: 256)
+        if gethostname(&buffer, buffer.count - 1) == 0 {
+            let host = String(cString: buffer)
+            names += [host, String(host.prefix { $0 != "." })]
+        }
+        return names
+    }()
+}

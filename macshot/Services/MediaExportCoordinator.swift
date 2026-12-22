@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// A cancellation request and publication compete for one lock. Once atomic
 /// publication begins, Cancel cannot report a saved file as cancelled.
@@ -103,6 +104,7 @@ final class MediaExportCoordinator {
                 result = .success(())
             } catch {
                 result = .failure(job.cancellation.isCancelled ? CancellationError() : error)
+                if !job.cancellation.isCancelled { Log.export.error("A file was not written: \(Log.describe(error), privacy: .public)") }
             }
             job.finish()
             completion(result)

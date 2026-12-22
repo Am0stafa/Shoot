@@ -3,6 +3,7 @@ import AppKit
 import AVFoundation
 import ScreenCaptureKit
 import CoreGraphics
+import os
 
 // Callback types
 typealias RecordingProgressCallback = (_ seconds: Int) -> Void
@@ -592,6 +593,7 @@ final class RecordingEngine: NSObject {
         storedSession = nil
         finishedTake = stored
         let mediaExists = stored.map { FileManager.default.fileExists(atPath: $0.mediaURL.path) } ?? false
+        Log.recording.notice("The take ended: finished=\(url != nil) movie=\(mediaExists) error=\(error.map(Log.describe) ?? "none", privacy: .public)")
         if let stored = stored {
             // A movie that never reaches the user (Quit, or a finalization
             // failure) stays on offer for the next launch, and so does one

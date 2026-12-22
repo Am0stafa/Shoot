@@ -1,4 +1,5 @@
 import Cocoa
+import os
 
 struct HistoryEntry {
     let id: String           // UUID filename (without extension)
@@ -213,6 +214,7 @@ final class ScreenshotHistory {
     }
 
     private func report(_ error: Error) {
+        Log.history.error("History was not saved: \(Log.describe(error), privacy: .public)")
         ImageSaveService.reportFailure(L("Could not save the screenshot to history.") + " " + error.localizedDescription)
     }
 

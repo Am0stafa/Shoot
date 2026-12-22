@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // MARK: - DirectorySweeper
 //
@@ -194,11 +195,9 @@ enum LaunchCleanup {
         DispatchQueue.global(qos: .utility).async {
             for cleaner in cleaners {
                 let result = cleaner.sweep()
-                #if DEBUG
                 if result.removed > 0 {
-                    print("[\(cleaner.name)] removed \(result.removed) files, freed \(result.bytesFreed) bytes")
+                    Log.lifecycle.info("\(cleaner.name, privacy: .public) removed \(result.removed) files, \(result.bytesFreed) bytes")
                 }
-                #endif
             }
         }
     }

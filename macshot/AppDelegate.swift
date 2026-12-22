@@ -92,9 +92,7 @@ enum CaptureMenuItemID: String, CaseIterable {
     }
 }
 
-import os.log
-
-private let timingLog = OSLog(subsystem: "com.sw33tlie.macshot.macshot", category: "capture-timing")
+import os
 
 // MARK: - Signal-safe diagnostic logging
 
@@ -145,7 +143,7 @@ private final class CaptureTimingTrace: @unchecked Sendable {
     init(startAbsoluteTime: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) {
         self.startTime = startAbsoluteTime
         self.lastTime = startAbsoluteTime
-        os_log("=== TRACE START ===", log: timingLog, type: .info)
+        Log.capture.info("=== TRACE START ===")
     }
 
     func mark(_ label: String) {
@@ -159,9 +157,7 @@ private final class CaptureTimingTrace: @unchecked Sendable {
         entries.append(entry)
         lastTime = now
         lock.unlock()
-        os_log("%{public}.1fms (+%{public}.1f) [%{public}@] %{public}@",
-               log: timingLog, type: .info,
-               entry.elapsed * 1000, entry.delta * 1000, entry.thread, label)
+        Log.capture.info("\(entry.elapsed * 1000, format: .fixed(precision: 1))ms (+\(entry.delta * 1000, format: .fixed(precision: 1))) [\(entry.thread, privacy: .public)] \(label, privacy: .public)")
     }
 
     func measure<T>(_ label: String, _ work: () -> T) -> T {
@@ -771,7 +767,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     func applicationWillTerminate(_ aNotification: Notification) {
-        os_log(.fault, log: timingLog, "macshot terminating — thermalState=%d", ProcessInfo.processInfo.thermalState.rawValue)
+        Log.lifecycle.notice("Quitting, thermalState=\(ProcessInfo.processInfo.thermalState.rawValue)")
         // Normal quit drains the recording writer and coordinated exports.
         // A force quit leaves the durable take in place.
         // A pending countdown gives its Escape binding back before the hotkeys
@@ -1243,7 +1239,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         let stamp: () -> Void = { [weak self] in
             let now = CFAbsoluteTimeGetCurrent()
             self?.pendingCaptureEntryTime = now
-            os_log("HOTKEY CALLBACK FIRED at abs=%{public}.6f", log: timingLog, type: .info, now)
+            Log.hotkeys.info("HOTKEY CALLBACK FIRED at abs=\(now, format: .fixed(precision: 6))")
         }
         HotkeyManager.shared.registerAll(
             captureArea: { [weak self] in
@@ -2132,6 +2128,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         markInteractive: Bool = true
     ) {
         if captures.isEmpty {
+            Log.capture.error("No display was captured")
             captureTimingTrace?.mark("no captures returned — bailing out")
             // This accepted capture is ending without a selection, so nothing
             // consumes the remaining pending flags. Clear them here so they don't
@@ -2183,7 +2180,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // Fires every 50ms for 3 seconds, then auto-cancels.
         if let trace = captureTimingTrace {
             let report = trace.report(finalLabel: "INTERACTIVE-checkpoint")
-            os_log("=== TRACE @ INTERACTIVE ===\n%{public}@", log: timingLog, type: .info, report)
+            Log.capture.info("=== TRACE @ INTERACTIVE ===\n\(report, privacy: .public)")
             startRunloopBeacon()
         }
     }
@@ -2378,7 +2375,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         captureTimingTrace?.mark("dismissOverlays completed")
         if refocusPreviousApp, let trace = captureTimingTrace {
             let report = trace.report(finalLabel: "OVERLAY DISMISSED")
-            os_log("=== FINAL TRACE ===\n%{public}@", log: timingLog, type: .info, report)
+            Log.capture.info("=== FINAL TRACE ===\n\(report, privacy: .public)")
             Self.appendTimingReport(report)
             captureTimingTrace = nil
         }
@@ -2414,7 +2411,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 try entry.write(to: url, atomically: true, encoding: .utf8)
             }
         } catch {
-            os_log("appendTimingReport failed: %{public}@", log: timingLog, type: .error, "\(error)")
+            Log.capture.error("The timing report was not written: \(Log.describe(error), privacy: .public)")
         }
     }
 
@@ -2882,6 +2879,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// Reports a failure the user needs to know about. Losing a capture without
     /// any indication is worse than any error message.
     func showFailureToast(_ message: String) {
+        Log.ui.error("Shown to the user: \(Log.scrub(message), privacy: .public)")
         failureToastQueue.postFailure()
         putUpFailureToast(message)
     }
@@ -3936,7 +3934,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         case .failure(let error):
             // The system's reason names the take by its folder's ID, which
             // tells the user nothing.
-            os_log(.error, "A take was not moved to the Trash: %{public}@", error.localizedDescription)
+            Log.recording.error("A take was not moved to the Trash: \(Log.describe(error), privacy: .public)")
             showFailureToast(L("The recording could not be moved to the Trash. It is still in the recordings folder."))
         }
     }

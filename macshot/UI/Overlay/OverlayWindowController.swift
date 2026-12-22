@@ -1,5 +1,6 @@
 import Cocoa
 import CoreImage
+import os
 import UniformTypeIdentifiers
 import Vision
 
@@ -1092,9 +1093,7 @@ extension OverlayWindowController: OverlayViewDelegate {
                     self.overlayDelegate?.overlayDidConfirm(self, capturedImage: finalNSImage, annotationData: nil)
                 }
             } catch {
-                #if DEBUG
-                    print("Vision background removal error: \(error.localizedDescription)")
-                #endif
+                Log.capture.error("The background was not removed: \(Log.describe(error), privacy: .public)")
                 DispatchQueue.main.async {
                     // As for OCR: the capture may be over, and this overlay in use for
                     // the next one.

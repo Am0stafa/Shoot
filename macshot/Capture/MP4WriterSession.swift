@@ -309,7 +309,7 @@ final class MP4WriterSession: @unchecked Sendable {
         do {
             try FileManager.default.removeItem(at: url)
         } catch {
-            Self.log.error("A take without frames left its file: \(error.localizedDescription, privacy: .public)")
+            Self.log.error("A take without frames left its file: \(Log.describe(error), privacy: .public)")
         }
     }
 
@@ -753,7 +753,7 @@ final class MP4WriterSession: @unchecked Sendable {
         var overflowSeconds = 0.0
     }
     private var audioStats = AudioStats()
-    private static let log = Logger(subsystem: "com.sw33tlie.macshot", category: "RecordingWriter")
+    private static let log = Log.recording
 
     private func adjustedTime(_ time: CMTime) -> CMTime { CMTimeSubtract(time, pauseOffset) }
 }

@@ -1,8 +1,6 @@
 import Cocoa
 import Carbon
-import os.log
-
-private let hotkeyLog = OSLog(subsystem: "com.sw33tlie.macshot.macshot", category: "hotkey-timing")
+import os
 
 class HotkeyManager {
 
@@ -220,8 +218,7 @@ class HotkeyManager {
             hotKeyRefs[slot] = ref
         } else {
             registrationFailures[slot] = status == noErr ? OSStatus(eventInternalErr) : status
-            os_log("RegisterEventHotKey refused slot=%{public}d key=%{public}u modifiers=%{public}u status=%{public}d",
-                   log: hotkeyLog, type: .error, slot.rawValue, keyCode, modifiers, status)
+            Log.hotkeys.error("RegisterEventHotKey refused slot=\(slot.rawValue) key=\(keyCode) modifiers=\(modifiers) status=\(status)")
         }
     }
 
@@ -276,18 +273,13 @@ class HotkeyManager {
                     return noErr
                 }
                 if let slot = HotkeySlot(rawValue: Int(hotkeyID.id)), let callback = mgr.callbacks[slot] {
-                    os_log("CARBON HANDLER ENTERED slot=%{public}d abs=%{public}.6f isMain=%{public}@",
-                           log: hotkeyLog, type: .info,
-                           slot.rawValue, CFAbsoluteTimeGetCurrent(),
-                           Thread.isMainThread ? "YES" : "NO")
+                    Log.hotkeys.info("CARBON HANDLER ENTERED slot=\(slot.rawValue) abs=\(CFAbsoluteTimeGetCurrent(), format: .fixed(precision: 6)) isMain=\(Thread.isMainThread)")
                     if NSApp.modalWindow != nil {
                         NSApp.stopModal()
                         NSApp.modalWindow?.close()
                     }
                     callback()
-                    os_log("CARBON HANDLER RETURNED slot=%{public}d abs=%{public}.6f",
-                           log: hotkeyLog, type: .info,
-                           slot.rawValue, CFAbsoluteTimeGetCurrent())
+                    Log.hotkeys.info("CARBON HANDLER RETURNED slot=\(slot.rawValue) abs=\(CFAbsoluteTimeGetCurrent(), format: .fixed(precision: 6))")
                 }
                 return noErr
             },

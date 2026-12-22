@@ -242,7 +242,9 @@ final class VideoEditorDocument {
     /// Applies one edit. Outside a gesture it becomes its own undo step.
     func edit(_ change: VideoEditChange, _ body: (VideoProject) -> Void) {
         let before = gestureDepth > 0 ? nil : project.encoded()
+        let places = VideoPicturePlaces(of: project, contentSize: contentSize)
         body(project)
+        places.keep(in: project, contentSize: contentSize)
         if let before, project.encoded() != before {
             pushUndo(before)
         }

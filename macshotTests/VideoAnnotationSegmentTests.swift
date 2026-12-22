@@ -58,6 +58,30 @@ final class VideoAnnotationSegmentTests: XCTestCase {
         XCTAssertEqual(segment.opacity(at: segment.holdTime), 1, accuracy: 1e-6)
     }
 
+    private func items(_ count: Int) throws -> Data {
+        try XCTUnwrap(AnnotationSerializer.encode((0..<count).map {
+            Annotation(tool: .line, startPoint: NSPoint(x: 40, y: 20 + $0 * 8), endPoint: NSPoint(x: 280, y: 20 + $0 * 8), color: .red, strokeWidth: 6)
+        }))
+    }
+
+    /// Studio stays usable while a drawing is open in its window. What Done
+    /// brought back for one deleted there meanwhile was dropped.
+    func testADrawingDeletedWhileItWasOpenComesBack() throws {
+        let drawing = VideoAnnotationSegment(startTime: 1, endTime: 3, canvasSize: CGSize(width: 320, height: 180), annotationData: try items(1))
+        let project = VideoProject(sourceDuration: 5, look: VideoLook())
+        project.annotations = [drawing]
+        XCTAssertTrue(project.drawing(drawing) === drawing)
+        // An undo replaces the project's segments with copies.
+        let undone = try XCTUnwrap(project.copy())
+        XCTAssertTrue(undone.drawing(drawing) === undone.annotations[0])
+        XCTAssertFalse(undone.annotations[0] === drawing)
+        XCTAssertEqual(undone.annotations.count, 1)
+        project.annotations = []
+        XCTAssertTrue(project.drawing(drawing) === drawing)
+        XCTAssertEqual(project.annotations.map(\.id), [drawing.id])
+        XCTAssertEqual(project.annotations.map(\.startTime), [1])
+    }
+
     func testRetinaRecordingsGetPointSizedCanvases() {
         XCTAssertEqual(VideoAnnotationSegment.canvasSize(forContent: CGSize(width: 3024, height: 1964)),
                        CGSize(width: 1512, height: 982))

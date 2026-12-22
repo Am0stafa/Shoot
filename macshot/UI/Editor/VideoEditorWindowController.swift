@@ -45,6 +45,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// True while a frame grab or the annotator window is up, so a second
     /// "Annotate" press (menu, shortcut, or edit) can't open a second window.
     private var isAnnotatorOpen = false
+    /// Its window, once the frame is read.
+    weak var annotator: VideoFrameAnnotator?
     /// Files on their way into the project, one at a time.
     let imports = VideoImportQueue()
     /// The voice-over being recorded, and what covers the window meanwhile.
@@ -633,7 +635,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                 self.showStatus(L("Couldn't capture this frame"), isError: true)
                 return
             }
-            VideoFrameAnnotator.open(frame: cgImage, canvasSize: canvasSize, annotations: [], title: L("Annotate Frame")) { [weak self] result in
+            self.annotator = VideoFrameAnnotator.open(frame: cgImage, canvasSize: canvasSize, annotations: [], title: L("Annotate Frame")) { [weak self] result in
                 guard let self else { return }
                 self.isAnnotatorOpen = false
                 guard let result, !result.isEmpty else { return }
@@ -642,7 +644,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func appendAnnotationSegment(_ annotations: [Annotation], canvasSize: CGSize, at t: Double) {
+    func appendAnnotationSegment(_ annotations: [Annotation], canvasSize: CGSize, at t: Double) {
         let trimEnd = editorDocument.project.trimEnd
         var start = t
         let end = min(start + VideoAnnotationSegment.defaultDuration, trimEnd)
@@ -656,6 +658,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                                              entrance: defaults.entrance, exit: defaults.exit, stagger: defaults.stagger)
         editorDocument.edit([.segments, .render]) { $0.annotations.append(segment) }
         editorDocument.select(.annotation(segment.id))
+        showFinished(segment)
     }
 
     /// Re-opens an existing drawing for editing. Grabs the frame at the
@@ -696,16 +699,16 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                 self.showStatus(L("Couldn't capture this frame"), isError: true)
                 return
             }
-            VideoFrameAnnotator.open(frame: cgImage, canvasSize: canvasSize, annotations: startingAnnotations,
-                                     title: L("Annotate Frame")) { [weak self] result in
+            self.annotator = VideoFrameAnnotator.open(frame: cgImage, canvasSize: canvasSize, annotations: startingAnnotations,
+                                                      title: L("Annotate Frame")) { [weak self] result in
                 guard let self else { return }
                 self.isAnnotatorOpen = false
                 guard let result else { return }
                 self.editorDocument.edit([.segments, .render, .timing]) { project in
                     if result.isEmpty {
                         project.annotations.removeAll { $0.id == id }
-                    } else if let data = VideoAnnotationSegment.data(for: result),
-                              let seg = project.annotations.first(where: { $0.id == id }) {
+                    } else if let data = VideoAnnotationSegment.data(for: result) {
+                        let seg = project.drawing(segment)
                         seg.offset = .zero
                         // The annotation count feeds into `holdTime` (stagger
                         // multiplies by count - 1), so adding or removing
@@ -717,6 +720,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                     }
                 }
                 if result.isEmpty, self.editorDocument.selection == .annotation(id) { self.editorDocument.select(nil) }
+                if let drawing = self.editorDocument.project.annotations.first(where: { $0.id == id }) { self.showFinished(drawing) }
             }
         }
     }

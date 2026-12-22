@@ -79,11 +79,11 @@ final class VideoFrameAnnotatorTests: XCTestCase {
     func testClosingDuringASearchAsksFirst() {
         withDefaults(settings) {
             let session = Session()
-            XCTAssertFalse(session.annotator.closeNeedsConfirmation, "nothing drawn yet")
+            XCTAssertFalse(session.annotator.closeNeedsConfirmation(), "nothing drawn yet")
             session.view.performAutoRedact()
-            XCTAssertTrue(session.annotator.closeNeedsConfirmation)
+            XCTAssertTrue(session.annotator.closeNeedsConfirmation())
             session.view.cancelRedactions()
-            XCTAssertFalse(session.annotator.closeNeedsConfirmation)
+            XCTAssertFalse(session.annotator.closeNeedsConfirmation())
         }
     }
 
@@ -247,6 +247,89 @@ final class VideoFrameAnnotatorTests: XCTestCase {
         }
         XCTAssertEqual(mark(160, 70), .blue, "the picture, in the middle of the frame")
         XCTAssertEqual(mark(10, 20), .black, "what is left of the dragged box")
+    }
+
+    // MARK: Closing
+
+    private func mouseClick(_ point: NSPoint, in view: OverlayView) {
+        view.mouseDown(with: mouse(.leftMouseDown, point))
+        view.mouseUp(with: mouse(.leftMouseUp, point))
+    }
+
+    /// Types a text on the canvas and leaves its box open.
+    private func type(_ text: String, in view: OverlayView) throws {
+        view.currentTool = .text
+        mouseClick(NSPoint(x: 60, y: 90), in: view)
+        try XCTUnwrap(view.textEditView).insertText(text, replacementRange: NSRange(location: 0, length: 0))
+    }
+
+    private func draw(in view: OverlayView) {
+        let arrow = box(NSRect(x: 40, y: 40, width: 50, height: 50), .arrow)
+        view.annotations.append(arrow)
+        view.undoStack.append(.added(arrow))
+    }
+
+    /// Closed with nothing else drawn, a text went without a question.
+    func testATextStillBeingTypedIsAskedAbout() throws {
+        try withDefaults(settings) {
+            let session = Session()
+            try type("Step 1", in: session.view)
+            XCTAssertTrue(session.annotator.closeNeedsConfirmation())
+            session.done()
+            XCTAssertEqual(session.results.first??.map(\.text), ["Step 1"])
+        }
+    }
+
+    /// The editor closed and left this window open. Done then added nothing.
+    func testTheEditorStaysOpenForADrawing() throws {
+        try withDefaults(settings) {
+            let editor = VideoEditorWindowController(window: nil)
+            XCTAssertTrue(editor.windowShouldClose(NSWindow()), "nothing is being drawn")
+
+            let untouched = Session()
+            editor.annotator = untouched.annotator
+            XCTAssertTrue(editor.windowShouldClose(NSWindow()))
+            XCTAssertEqual(untouched.results.count, 1, "closed as well")
+            XCTAssertNil(untouched.results.first ?? nil)
+
+            for isTyped in [false, true] {
+                let session = Session()
+                editor.annotator = session.annotator
+                if isTyped { try type("Step 1", in: session.view) } else { draw(in: session.view) }
+                XCTAssertFalse(editor.windowShouldClose(NSWindow()))
+                XCTAssertTrue(session.results.isEmpty)
+                session.done()
+                XCTAssertEqual(session.results.first??.map(\.tool), [isTyped ? .text : .arrow], "and Done still adds it")
+                XCTAssertTrue(editor.windowShouldClose(NSWindow()))
+            }
+        }
+    }
+
+    /// Quit asks nothing, and dropped it.
+    func testQuitKeepsWhatWasDrawn() throws {
+        try withDefaults(settings) {
+            let session = Session()
+            session.annotator.macshotWillQuit()
+            XCTAssertTrue(session.results.isEmpty, "nothing drawn")
+            draw(in: session.view)
+            try type("Step 1", in: session.view)
+            session.annotator.macshotWillQuit()
+            XCTAssertEqual(session.results.first??.map(\.tool), [.arrow, .text])
+            session.annotator.macshotWillQuit()
+            XCTAssertEqual(session.results.count, 1)
+
+            let searching = Session()
+            draw(in: searching.view)
+            searching.view.performAutoRedact()
+            searching.annotator.macshotWillQuit()
+            XCTAssertTrue(searching.results.isEmpty, "never without the covers it waits for")
+
+            let emptied = Session()
+            draw(in: emptied.view)
+            emptied.view.annotations = []
+            emptied.annotator.macshotWillQuit()
+            XCTAssertTrue(emptied.results.isEmpty, "the drawing it was stays")
+        }
     }
 
     // MARK: Loupes

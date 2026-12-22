@@ -1792,6 +1792,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         CATransaction.flush()
     }
 
+    /// The editor's Add Capture takes a screenshot of its own. A pin that is
+    /// hidden from screenshots isn't in that one either.
+    func addCaptureStarts() {
+        pinBoard.captureStarts()
+        CATransaction.flush()
+    }
+
+    func addCaptureEnded() { pinBoard.captureEnded() }
+
     /// Capture Delay. The countdown never activates macshot, so the app being
     /// captured keeps its hover states, open menus and active window chrome
     /// until the screen freezes.

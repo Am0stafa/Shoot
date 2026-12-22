@@ -569,6 +569,26 @@ final class VideoSceneLookTests: XCTestCase {
         XCTAssertEqual(image.rgba(5, 5)[3], 255)
     }
 
+    /// Turning "Custom gradient" on starts from the built-in one picked before it.
+    func testACustomGradientStartsLikeTheBuiltInOne() throws {
+        var compared = 0
+        for (index, style) in BeautifyRenderer.styles.enumerated() {
+            let id = VideoGradientCatalog.id(forStyleIndex: index)
+            // Mesh gradients have no direction to start from, only colors, and
+            // the one with five colors loses one.
+            guard id.hasPrefix("linear"), style.stops.count <= VideoCustomGradient.stopCount.upperBound else { continue }
+            var frame = frame { $0.background.kind = .gradient; $0.background.gradientID = id; $0.shadow = 0; $0.padding = 0.3 }
+            let layout = try layout(CGSize(width: 320, height: 180), frame)
+            let builtIn = picture(try XCTUnwrap(VideoSceneArtCache().art(layout: layout, frame: frame, directory: nil).background))
+            frame.background.gradientID = VideoCustomGradient.id
+            frame.background.customGradient = VideoCustomGradient(like: style)
+            let own = picture(try XCTUnwrap(VideoSceneArtCache().art(layout: layout, frame: frame, directory: nil).background))
+            XCTAssertLessThan(own.difference(from: builtIn), 12, id)
+            compared += 1
+        }
+        XCTAssertGreaterThan(compared, 25)
+    }
+
     private func draw(_ gradient: VideoCustomGradient, _ size: CGSize, flipped: Bool = false) throws -> Picture {
         let context = try XCTUnwrap(CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
                                               space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))

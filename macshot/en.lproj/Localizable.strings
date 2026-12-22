@@ -1062,3 +1062,25 @@
 "Delete a Preset" = "Delete a Preset";
 "Auto Zoom new recordings" = "Auto Zoom new recordings";
 "Place zooms automatically the first time a recording opens" = "Place zooms automatically the first time a recording opens";
+"Add a color" = "Add a color";
+"Angle" = "Angle";
+"Another color for right clicks" = "Another color for right clicks";
+"Below 0% the recording runs off that edge" = "Below 0% the recording runs off that edge";
+"Bottom" = "Bottom";
+"Custom gradient" = "Custom gradient";
+"Edge color" = "Edge color";
+"Edge width" = "Edge width";
+/* The pointer in a video, while the picture is zoomed in. */
+"Keep size when zooming" = "Keep size when zooming";
+"Padding for each side" = "Padding for each side";
+/* A soft circle that shows a click in a video. */
+"Pulse" = "Pulse";
+/* A gradient that spreads from its center. */
+"Radial" = "Radial";
+/* Brightness, contrast and saturation of the recording. */
+"Recording colors" = "Recording colors";
+"Remove this color" = "Remove this color";
+"Reverse the colors" = "Reverse the colors";
+"Right-click color" = "Right-click color";
+"Shadow size" = "Shadow size";
+"Top" = "Top";

@@ -1,0 +1,335 @@
+import AVFoundation
+import ImageIO
+import UniformTypeIdentifiers
+import XCTest
+
+/// Many edits in one project, through the editor's own path: a take with a
+/// webcam, its document, the exported file. Every feature has tests of its
+/// own; these catch what only shows when they meet, above all picture, webcam
+/// and sound drifting apart after a cut, a speed change or a freeze.
+@MainActor
+final class VideoStudioTogetherTests: XCTestCase {
+    private var directory: URL!
+
+    override func setUpWithError() throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+    override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
+
+    // MARK: The take
+
+    private static let screen = CGSize(width: 320, height: 192), webcam = CGSize(width: 192, height: 192)
+    /// Source times of the middle of a short blip, by turns in the microphone
+    /// track and in the system audio track.
+    private static let blips: [Double] = stride(from: 7, to: 180, by: 15).map { (Double($0) + 0.5) / 30 }
+
+    /// A frame that carries its number as eight black or white blocks.
+    private func numbered(_ index: Int, size: CGSize, block: (Int) -> CGRect) throws -> CVPixelBuffer {
+        let pixels = try RecordingMediaFixture.pixels(width: Int(size.width), height: Int(size.height))
+        CVPixelBufferLockBaseAddress(pixels, [])
+        defer { CVPixelBufferUnlockBaseAddress(pixels, []) }
+        let bytes = try XCTUnwrap(CVPixelBufferGetBaseAddress(pixels)).assumingMemoryBound(to: UInt8.self)
+        let stride = CVPixelBufferGetBytesPerRow(pixels)
+        for bit in 0..<8 {
+            let value: UInt8 = index & (1 << bit) == 0 ? 0 : 255, area = block(bit)
+            for y in Int(area.minY)..<Int(area.maxY) {
+                for x in Int(area.minX)..<Int(area.maxX) {
+                    for component in 0..<3 { bytes[y * stride + x * 4 + component] = value }
+                }
+            }
+        }
+        return pixels
+    }
+
+    /// The screen's number runs across its top quarter.
+    private static func screenBlock(_ bit: Int) -> CGRect { CGRect(x: 40 * bit, y: 0, width: 40, height: 48) }
+    /// The webcam's sits in its middle, clear of the bubble's rounded corners.
+    private static func webcamBlock(_ bit: Int) -> CGRect { CGRect(x: 48 + 24 * (bit % 4), y: 48 + 48 * (bit / 4), width: 24, height: 48) }
+
+    private func write(_ url: URL, size: CGSize, sound: Bool, block: (Int) -> CGRect) async throws {
+        let queue = DispatchQueue(label: "macshot.tests.together")
+        let writer = try MP4WriterSession.make(queue: queue, url: url, width: Int(size.width), height: Int(size.height), fps: 30,
+                                               recordSystemAudio: sound, recordMicAudio: sound)
+        for tick in 0..<180 {
+            let pixels = try numbered(tick, size: size, block: block)
+            let time = CMTime(value: Int64(4_800_000 + tick * 1600), timescale: 48_000)
+            let deadline = ProcessInfo.processInfo.systemUptime + 10
+            while !queue.sync(execute: { writer.handleFrame(pixelBuffer: pixels, presentationTime: time) }) {
+                if ProcessInfo.processInfo.systemUptime > deadline { throw CocoaError(.fileWriteUnknown) }
+                try await Task.sleep(nanoseconds: 1_000_000)
+            }
+            guard sound else { continue }
+            let mic = try RecordingMediaFixture.audio(samples: 1600, pts: time, frequency: 1000, phaseSample: tick * 1600,
+                                                      amplitude: tick % 30 == 7 ? 0.5 : 0)
+            let system = try RecordingMediaFixture.audio(samples: 1600, pts: time, frequency: 2000, phaseSample: tick * 1600,
+                                                         amplitude: tick % 30 == 22 ? 0.5 : 0, rightFrequency: 2000)
+            queue.sync { writer.handleMicSample(mic); writer.handleSystemAudioSample(system) }
+        }
+        writer.requestStop(atSourceTime: CMTime(value: 3180, timescale: 30))
+        try await writer.finish()
+    }
+
+    /// A 6 s take as the recorder leaves it, opened by the editor.
+    private func document() async throws -> VideoEditorDocument {
+        let library = directory.appendingPathComponent("Recordings"), take = library.appendingPathComponent("take")
+        try FileManager.default.createDirectory(at: take, withIntermediateDirectories: true)
+        let movie = take.appendingPathComponent("Recording.mp4")
+        try await write(movie, size: Self.screen, sound: true, block: Self.screenBlock)
+        try await write(take.appendingPathComponent(VideoCameraRecorder.filename), size: Self.webcam, sound: false, block: Self.webcamBlock)
+        let snapshot = try VideoSourceSnapshot.prepare(url: movie, deleteOnClose: false,
+            workspaceRoot: directory.appendingPathComponent("working"), recordingRoot: library,
+            cleanupQueue: DispatchQueue(label: "macshot.tests.together-cleanup"))
+        let prepared = try await PreparedVideoSource.load(snapshot)
+        let document = VideoEditorDocument(prepared: prepared, asset: try XCTUnwrap(prepared.asset),
+                                           externalProjectsRoot: directory.appendingPathComponent("projects"), recordingsRoot: library)
+        XCTAssertNotNil(document.cameraURL, "the take's webcam is part of the edit")
+        document.edit([.render]) { project in
+            project.look = VideoLook()
+            project.look.camera.shape = .roundedSquare
+            project.look.camera.size = 0.5
+            project.look.camera.mirror = false
+        }
+        return document
+    }
+
+    // MARK: The edit, and what it must show
+
+    /// One stretch of the finished video: the source it plays, and how fast. A
+    /// freeze holds one moment (speed 0).
+    private struct Stretch { let output: ClosedRange<Double>, source: Double, speed: Double }
+
+    /// Written out by hand, so nothing the app computes decides what is right.
+    private static let expected = [
+        Stretch(output: 0...1, source: 0.5, speed: 1),       // trimmed to 0.5
+        Stretch(output: 1...1.5, source: 2, speed: 1),       // 1.5 to 2 cut
+        Stretch(output: 1.5...2, source: 2.5, speed: 0),     // half a second frozen
+        Stretch(output: 2...2.5, source: 2.5, speed: 1),
+        Stretch(output: 2.5...3, source: 3, speed: 2),       // 3 to 4 at double speed
+        Stretch(output: 3...4.5, source: 4, speed: 1),       // to the trim's end, 5.5
+    ]
+    private static let duration = 4.5
+
+    private func edit(_ document: VideoEditorDocument) throws {
+        let picture = "overlay-red.png"
+        let context = try XCTUnwrap(CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+        let url = try XCTUnwrap(document.projectMediaURL(picture))
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        document.edit([.timing, .segments, .render]) { project in
+            project.trimStart = 0.5
+            project.trimEnd = 5.5
+            project.cuts = [VideoCutSegment(startTime: 1.5, endTime: 2)]
+            project.freezes = [VideoFreezeSegment(atTime: 2.5, holdDuration: 0.5)]
+            project.speeds = [VideoSpeedSegment(startTime: 3, endTime: 4, speedFactor: 2)]
+            // Covers the source from 2.2 to 3.4, through the freeze.
+            project.censors = [VideoCensorSegment(startTime: 2.2, endTime: 3.4, rect: CGRect(x: 0, y: 0.4, width: 0.2, height: 0.2),
+                                                  style: .solid, fadeIn: 0, fadeOut: 0)]
+            // Comes in at the source's 3.2 and stays one second of the finished video.
+            project.overlays = [VideoOverlaySegment(kind: .image, fileName: picture, displayName: picture, startTime: 3.2, duration: 1,
+                mediaDuration: 0, mediaSize: CGSize(width: 16, height: 16), rect: CGRect(x: 0.25, y: 0.4, width: 0.15, height: 0.25),
+                fadeIn: 0, fadeOut: 0)]
+        }
+    }
+
+    private static func source(at output: Double) -> Double {
+        let stretch = expected.last { output >= $0.output.lowerBound - 1e-9 } ?? expected[0]
+        return stretch.source + (output - stretch.output.lowerBound) * stretch.speed
+    }
+
+    /// Where a source moment is heard, nil when it was edited away.
+    private static func output(of source: Double) -> Double? {
+        for stretch in expected where stretch.speed > 0 {
+            let length = (stretch.output.upperBound - stretch.output.lowerBound) * stretch.speed
+            if source >= stretch.source, source < stretch.source + length {
+                return stretch.output.lowerBound + (source - stretch.source) / stretch.speed
+            }
+        }
+        return nil
+    }
+
+    // MARK: Reading pictures and sound back
+
+    private struct Picture {
+        let width: Int, height: Int, bytes: [UInt8]
+
+        init(_ image: CGImage) throws {
+            width = image.width
+            height = image.height
+            var bytes = [UInt8](repeating: 0, count: width * height * 4)
+            let context = try XCTUnwrap(CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            self.bytes = bytes
+        }
+
+        init(_ pixels: CVPixelBuffer) throws {
+            CVPixelBufferLockBaseAddress(pixels, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+            width = CVPixelBufferGetWidth(pixels)
+            height = CVPixelBufferGetHeight(pixels)
+            let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(pixels)).assumingMemoryBound(to: UInt8.self)
+            let stride = CVPixelBufferGetBytesPerRow(pixels)
+            var bytes = [UInt8](repeating: 0, count: width * height * 4)
+            for y in 0..<height {
+                for x in 0..<width {
+                    let from = y * stride + x * 4, to = (y * width + x) * 4
+                    bytes[to] = base[from + 2]; bytes[to + 1] = base[from + 1]; bytes[to + 2] = base[from]; bytes[to + 3] = 255
+                }
+            }
+            self.bytes = bytes
+        }
+
+        /// Red, green and blue at a place given in the canvas's own pixels (from the top left).
+        func color(_ x: CGFloat, _ y: CGFloat) -> [Int] {
+            let px = min(width - 1, Int(x / screen.width * CGFloat(width))), py = min(height - 1, Int(y / screen.height * CGFloat(height)))
+            return (0..<3).map { Int(bytes[(py * width + px) * 4 + $0]) }
+        }
+
+        private func number(_ block: (Int) -> CGPoint) -> Int {
+            (0..<8).reduce(0) { let at = block($1); return color(at.x, at.y)[1] > 128 ? $0 | 1 << $1 : $0 }
+        }
+        var screenNumber: Int { number { CGPoint(x: screenBlock($0).midX, y: screenBlock($0).midY) } }
+        func webcamNumber(in bubble: CGRect) -> Int {
+            number { CGPoint(x: bubble.minX + webcamBlock($0).midX / webcam.width * bubble.width,
+                             y: bubble.minY + webcamBlock($0).midY / webcam.height * bubble.height) }
+        }
+        var isCensored: Bool { color(20, 96).allSatisfy { $0 < 60 } }
+        var showsPicture: Bool { let c = color(104, 100); return c[0] > 180 && c[1] < 90 }
+    }
+
+    /// The bubble from the top left, on the canvas (which is the recording's size here).
+    private func bubble(_ document: VideoEditorDocument) throws -> CGRect {
+        let layout = try XCTUnwrap(VideoRenderPlanner(document: document).layout(for: document.project))
+        XCTAssertEqual(layout.canvasSize, Self.screen)
+        let rect = VideoSceneRenderer.webcamRect(style: document.project.look.camera, placement: nil, layout: layout, zoom: 1, time: 0)
+        return CGRect(x: rect.minX, y: Self.screen.height - rect.maxY, width: rect.width, height: rect.height)
+    }
+
+    private func check(_ picture: Picture, at time: Double, bubble: CGRect, _ name: String) {
+        let source = Self.source(at: time), frame = min(179, Int((source * 30 + 0.001).rounded(.down)))
+        XCTAssertEqual(picture.screenNumber, frame, "\(name): screen at \(time) s")
+        XCTAssertEqual(picture.webcamNumber(in: bubble), frame, "\(name): webcam at \(time) s")
+        // A censor also covers the frame at its very end.
+        XCTAssertEqual(picture.isCensored, source >= 2.2 - 0.001 && source <= 3.4 + 0.001, "\(name): censor at \(time) s")
+        // 3.2 plays at 2.6; the picture then runs on the finished video's clock.
+        XCTAssertEqual(picture.showsPicture, time >= 2.6 - 0.001 && time < 3.6 - 0.001, "\(name): picture at \(time) s")
+    }
+
+    private func pictures(_ asset: AVAsset) throws -> [(time: Double, picture: Picture)] {
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: try XCTUnwrap(asset.tracks(withMediaType: .video).first),
+            outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        var result: [(Double, Picture)] = []
+        while let sample = output.copyNextSampleBuffer() {
+            try autoreleasepool { result.append((sample.presentationTimeStamp.seconds, try Picture(try XCTUnwrap(sample.imageBuffer)))) }
+        }
+        XCTAssertEqual(reader.status, .completed)
+        return result
+    }
+
+    /// The middle of each blip in the asset's one sound track. A changed speed and
+    /// the encoder soften a blip's edges, so its energy says where it is.
+    private func heard(_ asset: AVAsset) throws -> [Double] {
+        let tracks = asset.tracks(withMediaType: .audio)
+        XCTAssertEqual(tracks.count, 1)
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: try XCTUnwrap(tracks.first), outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false])
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        var samples: [Float] = []
+        while let sample = output.copyNextSampleBuffer() {
+            let data = try XCTUnwrap(sample.dataBuffer)
+            var block = [Float](repeating: 0, count: CMBlockBufferGetDataLength(data) / 4)
+            block.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(data, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!) }
+            samples += block
+        }
+        XCTAssertEqual(reader.status, .completed)
+        var middles: [Double] = [], energy = 0.0, moment = 0.0, quiet = 0
+        for start in stride(from: 0, to: samples.count, by: 96) { // 2 ms steps
+            let loudness = samples[start..<min(samples.count, start + 96)].reduce(0.0) { $0 + Double($1 * $1) } / 96
+            quiet = loudness > 0.000_1 ? 0 : quiet + 1
+            if quiet == 0 { energy += loudness; moment += loudness * (Double(start) + 48) / 48_000 }
+            if energy > 0, quiet == 25 || start + 96 >= samples.count { middles.append(moment / energy); energy = 0; moment = 0 }
+        }
+        return middles
+    }
+
+    // MARK: Tests
+
+    func testPictureWebcamAndSoundStayTogetherInEveryExport() async throws {
+        let document = try await document()
+        defer { document.saveNow(synchronously: true) }
+        try edit(document)
+        let bubble = try bubble(document)
+        let blips = Self.blips.compactMap(Self.output(of:)).sorted()
+        XCTAssertEqual(blips.count, 9, "one of twelve was cut and two trimmed away")
+        for quality: VideoQuality in [.high, .medium] {
+            var settings = VideoExportSettings()
+            settings.quality = quality
+            let url = directory.appendingPathComponent("\(quality.rawValue).mp4")
+            try await VideoEditorExporter(document: document).mp4Job(settings, outputURL: url).export(to: url)
+            let movie = AVURLAsset(url: url)
+            XCTAssertEqual(movie.duration.seconds, Self.duration, accuracy: 0.03, "\(quality)")
+            let frames = try pictures(movie)
+            XCTAssertEqual(frames.count, Int(Self.duration * 30), "\(quality)")
+            for frame in frames { check(frame.picture, at: frame.time, bubble: bubble, "\(quality)") }
+            let sounds = try heard(movie)
+            XCTAssertEqual(sounds.count, blips.count, "\(quality): heard at \(sounds), expected \(blips)")
+            for (sound, blip) in zip(sounds, blips) { XCTAssertEqual(sound, blip, accuracy: 0.01, "\(quality)") }
+        }
+    }
+
+    func testAGIFShowsTheSameEdit() async throws {
+        let document = try await document()
+        defer { document.saveNow(synchronously: true) }
+        try edit(document)
+        let bubble = try bubble(document)
+        var settings = VideoExportSettings()
+        settings.format = .gif
+        settings.gifResolution = .original
+        settings.gifFPS = 10
+        let url = directory.appendingPathComponent("edit.gif")
+        try await GIFExporter.export(try VideoEditorExporter(document: document).gifRequest(settings, outputURL: url))
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+        var time = 0.0
+        for index in 0..<CGImageSourceGetCount(source) {
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+            let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+            let picture = try Picture(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, index, nil)))
+            check(picture, at: time, bubble: bubble, "GIF")
+            time += try XCTUnwrap(gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double)
+        }
+        XCTAssertEqual(time, Self.duration, accuracy: 0.02)
+    }
+
+    /// The preview plays the whole take, trimmed parts included, so its clock
+    /// starts at the source's beginning: half a second before the export's.
+    func testThePreviewShowsWhatTheExportSaves() async throws {
+        let document = try await document()
+        defer { document.saveNow(synchronously: true) }
+        try edit(document)
+        let bubble = try bubble(document), project = document.project
+        let planner = VideoRenderPlanner(document: document)
+        let timeline = try planner.processed(project: project, from: 0, to: document.duration, includeAudio: true)
+        var options = VideoRenderPlanner.Options()
+        options.exactPointer = true
+        let generator = AVAssetImageGenerator(asset: timeline.composition)
+        generator.videoComposition = try planner.videoComposition(project: project, processed: timeline, options: options)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        for frame in stride(from: 1, to: Int(Self.duration * 30), by: 9) {
+            let time = Double(frame) / 30
+            let image = try generator.copyCGImage(at: CMTime(value: CMTimeValue(frame + 15), timescale: 30), actualTime: nil)
+            check(try Picture(image), at: time, bubble: bubble, "preview")
+        }
+    }
+}

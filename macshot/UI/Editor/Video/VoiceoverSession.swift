@@ -302,6 +302,7 @@ final class VoiceoverSession {
                        duration: length, mediaStart: timing.head ?? 0, mediaDuration: fileLength)
     }
 
-    /// The voice-over is in the project, and the project is saved.
-    func forget() { note.remove() }
+    /// The voice-over is in the project. Unless that could be saved, its note
+    /// stays: whoever opens the project next gets it back through that.
+    func handedOver(isSaved: Bool) { isSaved ? note.remove() : note.leave() }
 }

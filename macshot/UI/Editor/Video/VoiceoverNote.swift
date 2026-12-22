@@ -1,9 +1,9 @@
 import AVFoundation
 
 /// A file beside a voice-over that is being recorded, saying where it belongs.
-/// It is gone once the voice-over is in the project; one that is still there
-/// when the project opens belongs to a recording that a crash, or quitting,
-/// cut off.
+/// It is gone once the voice-over is in the saved project; one that is still there
+/// when the project opens belongs to a recording that a crash, or quitting, or a
+/// full disk cut off.
 @MainActor
 struct VoiceoverNote {
     private let url: URL
@@ -24,6 +24,9 @@ struct VoiceoverNote {
         Self.running.remove(url.lastPathComponent)
         try? FileManager.default.removeItem(at: url)
     }
+
+    /// The recording is over and the note is still needed.
+    func leave() { Self.running.remove(url.lastPathComponent) }
 
     /// The voice-overs of a project's folder that were cut off, as long as
     /// their files turned out to be, and what forgets them. `known` are files

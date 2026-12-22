@@ -425,15 +425,18 @@ final class VideoEditorDocument {
 
     /// Writes the project atomically on a serial queue. A failed write keeps
     /// the project dirty so the next change or close retries it.
-    func saveNow(synchronously: Bool = false) {
+    /// - Returns: Whether it is on disk now; one that is still being written
+    ///   isn't.
+    @discardableResult
+    func saveNow(synchronously: Bool = false) -> Bool {
         autosaveWork?.cancel()
         autosaveWork = nil
-        guard let url = projectURL else { return }
+        guard let url = projectURL else { return false }
         let data = project.encoded()
         let exists = FileManager.default.fileExists(atPath: url.path)
-        guard data != savedState || (!exists && data != initialState) else { return }
+        guard data != savedState || (!exists && data != initialState) else { return true }
         // A project never changed from its initial state needs no file.
-        if data == initialState && !exists { return }
+        if data == initialState && !exists { return true }
         let write = { () -> Bool in
             do {
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -444,8 +447,9 @@ final class VideoEditorDocument {
             }
         }
         if synchronously {
-            if Self.saveQueue.sync(execute: write) { savedState = data }
-            return
+            let isWritten = Self.saveQueue.sync(execute: write)
+            if isWritten { savedState = data }
+            return isWritten
         }
         Self.saveQueue.async { [weak self] in
             let ok = write()
@@ -455,6 +459,7 @@ final class VideoEditorDocument {
                 if self.project.encoded() == data { self.savedState = data }
             }
         }
+        return false
     }
 
     // MARK: Imported media

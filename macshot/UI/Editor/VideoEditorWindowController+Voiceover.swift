@@ -73,8 +73,7 @@ extension VideoEditorWindowController {
             editorDocument.edit([.segments, .render, .timing]) { $0.audioClips.append(clip) }
             editorDocument.select(.audio(clip.id))
             // Only then does the project hold it, whatever happens next.
-            editorDocument.saveNow(synchronously: true)
-            session.forget()
+            session.handedOver(isSaved: editorDocument.saveNow(synchronously: true))
         }
         let message = Self.message(for: ending, isKept: clip != nil)
         switch ending {
@@ -104,8 +103,8 @@ extension VideoEditorWindowController {
         let cutOff = VoiceoverNote.unfinished(in: directory, known: Set(editorDocument.project.audioClips.map(\.fileName)))
         guard !cutOff.isEmpty else { return }
         editorDocument.edit([.segments, .render, .timing]) { $0.audioClips += cutOff.map(\.clip) }
-        editorDocument.saveNow(synchronously: true)
-        cutOff.forEach { $0.forget() }
+        // Unless that worked, they are found again the next time.
+        if editorDocument.saveNow(synchronously: true) { cutOff.forEach { $0.forget() } }
         showStatus(L("A voiceover that was cut off has been restored"))
     }
 

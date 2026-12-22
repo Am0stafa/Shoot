@@ -177,6 +177,33 @@ final class RecordingHUDTests: XCTestCase {
         }
     }
 
+    /// Nobody can have read the question in the middle of a double-click.
+    func testADoubleClickAsksAndDoesNotAnswer() throws {
+        for (action, texts) in givingUp {
+            let (hud, done) = makeGuardedHUD(recorded: 31)
+            defer { hud.close() }
+            let asked = try button(L(texts.button), in: hud)
+            let place = asked.convert(NSPoint(x: asked.bounds.midX, y: asked.bounds.midY), to: nil)
+            func press(_ clicks: Int) throws {
+                func event(_ type: NSEvent.EventType) throws -> NSEvent {
+                    try XCTUnwrap(NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                     windowNumber: hud.windowNumber, context: nil, eventNumber: clicks, clickCount: clicks, pressure: 1))
+                }
+                // A button waits for the release, which is on its way already.
+                NSApplication.shared.postEvent(try event(.leftMouseUp), atStart: false)
+                asked.mouseDown(with: try event(.leftMouseDown))
+                NSApplication.shared.discardEvents(matching: .any, before: nil)
+            }
+            try press(1)
+            XCTAssertEqual(try status(of: hud), L(texts.question))
+            try press(2)
+            XCTAssertEqual(done(), [])
+            XCTAssertEqual(try status(of: hud), L(texts.question), "it still waits for an answer")
+            try press(1)
+            XCTAssertEqual(done(), [action])
+        }
+    }
+
     func testDoingAnythingElseTakesTheQuestionBack() throws {
         let (hud, done) = makeGuardedHUD(recorded: 600)
         defer { hud.close() }

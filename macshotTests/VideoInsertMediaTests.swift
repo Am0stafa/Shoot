@@ -345,6 +345,29 @@ final class VideoInsertMediaTests: XCTestCase {
         }
     }
 
+    /// The background may be a picture one can see through. Beside a narrow
+    /// insert the recording goes with the dissolve; it doesn't stay as it was
+    /// until the insert is all there, to vanish at once.
+    func testTheRecordingDissolvesAwayOverASeeThroughBackground() async throws {
+        let document = try await InsertFixture.document(in: directory, frames: 60)
+        defer { document.saveNow(synchronously: true) }
+        let tall = try InsertFixture.still(.red, in: document, at: 1, for: 1, size: CGSize(width: 90, height: 180))
+        tall.transition = 0.4
+        let clear = CIImage(color: .clear).cropped(to: CGRect(x: 0, y: 0, width: 32, height: 18))
+        try CIContext().writePNGRepresentation(of: clear, to: try XCTUnwrap(document.projectMediaURL("clear.png")),
+                                               format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+        use([tall], in: document) { project in
+            project.look.frame.enabled = true
+            project.look.frame.background.kind = .image
+            project.look.frame.background.imageName = "clear.png"
+        }
+        // A place on the recording, left of the insert.
+        let greens = try preview(document, at: [0.5, 1.2, 1.5]).map { $0.color(0.2, 0.7)[1] }
+        XCTAssertEqual(greens[0], 170, accuracy: 12, "\(greens)")
+        XCTAssertTrue((60...140).contains(greens[1]), "about half of it halfway: \(greens)")
+        XCTAssertLessThan(greens[2], 12, "nothing of it once the insert is there: \(greens)")
+    }
+
     /// Everything that belongs to the recording waits while an insert plays.
     func testNothingOfTheRecordingShowsOverAnInsert() async throws {
         let document = try await InsertFixture.document(in: directory, frames: 30)

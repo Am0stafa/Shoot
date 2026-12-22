@@ -156,6 +156,18 @@ final class ImageEncoderTests: XCTestCase {
         XCTAssertEqual(red.greenComponent, 0, accuracy: 0.01)
     }
 
+    /// Scaled down, the outermost pixels must not be mixed with the nothing around the picture.
+    func testASmallerCopyIsCleanToItsEdges() throws {
+        let white = ImageProbe.solidImage(width: 200, height: 120, color: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        white.size = NSSize(width: 100, height: 60)
+        let data = try encode(format: .png, downscale: true, image: white)
+        let grid = try PixelGrid(XCTUnwrap(NSImage(data: data)))
+        XCTAssertEqual([grid.width, grid.height], [100, 60])
+        for (x, y) in [(0, 0), (99, 0), (0, 59), (99, 59), (50, 0), (0, 30), (50, 30)] {
+            XCTAssertEqual(grid.rgba(x, y), [255, 255, 255, 255], "\(x), \(y)")
+        }
+    }
+
     func testEveryAvailableFormatCanEncodePreparedPixelsOnAWorker() async throws {
         let source = ImageProbe.quadrantImage(width: 32, height: 24)
         for format in ImageEncoder.availableFormats {

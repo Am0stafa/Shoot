@@ -3,7 +3,7 @@ import Cocoa
 /// Floating recording control bar: stop, pause/resume, mark, elapsed time,
 /// the microphone, restart, discard and a drag handle. One bar serves a take
 /// and its restarts. Sits at `.statusBar + 2` so it's above all recording
-/// overlays; the take leaves `captureExcludedWindowIDs` out of the recording.
+/// overlays, and no recording ever shows it.
 final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
 
     /// A button was used. The bar only asks; it shows what it is told.
@@ -63,6 +63,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         ignoresMouseEvents = false
         becomesKeyOnlyIfNeeded = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        takeRole = .never
 
         containerView.wantsLayer = true
         containerView.layer?.cornerRadius = 10
@@ -183,12 +184,6 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         markedTimer = timer
     }
 
-    /// The bar and its hint line, as the take must leave them out of the
-    /// recording. Ask once the bar is on screen: a window has no number before.
-    var captureExcludedWindowIDs: [CGWindowID] {
-        [self, hint].filter { $0.windowNumber > 0 }.map { CGWindowID($0.windowNumber) }
-    }
-
     /// Position relative to a screen-space rect. Tries above the rect first,
     /// falls back to below if it would go off screen.
     func positionOnScreen(relativeTo screenRect: NSRect, screen: NSScreen?) {
@@ -218,8 +213,8 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
 
     override func orderFrontRegardless() {
         super.orderFrontRegardless()
-        // The hint line comes along from the start, still empty: only windows
-        // on screen when the take starts can be left out of it.
+        // The hint line comes along from the start, still empty: a window that
+        // opens during a take has to wait until the take leaves it out.
         if hint.parent == nil { addChildWindow(hint, ordered: .above) }
         placeHint()
     }

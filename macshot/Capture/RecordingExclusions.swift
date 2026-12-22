@@ -51,6 +51,7 @@ final class RecordingExclusions {
     private var blockingApps: [String] = []
     private var audibleApps: [String] = []
     private var showsNotifications = false
+    private var withholdsWindow = false
 
     private var recordsSystemAudio = false
     private var hasCameraFailed = false
@@ -145,17 +146,21 @@ final class RecordingExclusions {
         lookForAWhile()
     }
 
-    /// Waits until no frame can show these windows of macshot's, because the
-    /// filter leaves them out or the take is over. False when that can't be
-    /// done.
+    /// Waits until no frame can show those of these windows that have to stay
+    /// out: the filter leaves them out, or the take is over. False when that
+    /// can't be done.
     func leaveOut(_ windows: Set<CGWindowID>) async -> Bool {
+        let windows = windows.intersection(hiddenWindows())
+        guard !windows.isEmpty else { return true }
         if !isRunning, !hasEnded { await withCheckedContinuation { waitingForStart.append($0) } }
         for delay in timing.looks.prefix(3) where !areLeftOut(windows) {
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             await refresh()
         }
         if isMissingSomething { lookForAWhile() }
-        return areLeftOut(windows)
+        withholdsWindow = !areLeftOut(windows)
+        publish()
+        return !withholdsWindow
     }
 
     private func areLeftOut(_ windows: Set<CGWindowID>) -> Bool {
@@ -304,7 +309,8 @@ final class RecordingExclusions {
 
     private func publish() {
         let next = TakeExclusionState(hiddenApps: NeverRecordedApps.names(of: matches), blockingApps: blockingApps,
-                                      audibleApps: audibleApps, showsNotifications: showsNotifications)
+                                      withholdsWindow: withholdsWindow, audibleApps: audibleApps,
+                                      showsNotifications: showsNotifications)
         guard next != state else { return }
         state = next
         onChange?(next)

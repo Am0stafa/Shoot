@@ -88,9 +88,6 @@ final class RecordingEngine: NSObject {
     // MARK: - What the take leaves out
 
     private var exclusions: RecordingExclusions?
-    /// The windows of macshot's own that must stay out, besides those in the
-    /// configuration. Asked for whenever something changes what is left out.
-    var hiddenWindows: () -> Set<CGWindowID> = { [] }
     /// What the take's controls should tell about it, whenever that changes.
     var onExclusions: ((TakeExclusionState) -> Void)?
 
@@ -330,8 +327,10 @@ final class RecordingEngine: NSObject {
                                 source: RecordingFilterSource) -> RecordingExclusions {
         let exclusions = RecordingExclusions(
             source: source, options: configuration.cleanRecording, region: configuration.pointerRegion,
-            hiddenWindows: { [weak self] in
-                Set(configuration.excludedWindows).union(self?.hiddenWindows() ?? [])
+            hiddenWindows: {
+                Set(configuration.excludedWindows).union(TakeWindowRole.leftOutWindows(
+                    among: NSApplication.shared.windows,
+                    hidesPreviewsAndPins: configuration.cleanRecording.hidesPreviewsAndPins))
             },
             keptWindows: Set(configuration.keptWindows), cameraWindow: configuration.cameraWindowID)
         exclusions.onChange = { [weak self] in self?.onExclusions?($0) }

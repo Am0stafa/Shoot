@@ -9,15 +9,20 @@ nonisolated struct TakeExclusionState: Equatable, Sendable {
 
     /// - Parameters:
     ///   - blockingApps: See `BlockedTake`.
+    ///   - withholdsWindow: A window of macshot's that opened during the take
+    ///     can't be left out of it, so it isn't shown.
     ///   - audibleApps: Never-recorded apps that run without being listed among
     ///     what can be recorded. `RecordingFrameGate` keeps their windows out
     ///     of the picture, but no sound can be told from another.
     ///   - showsNotifications: Banners should be hidden, but macOS doesn't run
     ///     the app that is known to show them.
-    init(hiddenApps: [String] = [], blockingApps: [String] = [], audibleApps: [String] = [], showsNotifications: Bool = false) {
+    init(hiddenApps: [String] = [], blockingApps: [String] = [], withholdsWindow: Bool = false,
+         audibleApps: [String] = [], showsNotifications: Bool = false) {
         self.hiddenApps = hiddenApps
         if !blockingApps.isEmpty {
             warning = String(format: L("Paused: %@ can't be left out of the recording. Hide it, then resume."), Self.quoted(blockingApps))
+        } else if withholdsWindow {
+            warning = L("The new window can't be left out of the recording. It opens when the recording ends.")
         } else if !audibleApps.isEmpty {
             warning = String(format: L("The sound of %@ can be in this recording."), Self.quoted(audibleApps))
         } else if showsNotifications {

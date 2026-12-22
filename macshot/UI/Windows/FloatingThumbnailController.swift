@@ -425,6 +425,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary]
+        panel.takeRole = .previewOrPin
         panel.acceptsMouseMovedEvents = true
 
         let view = ThumbnailView(image: image, thumbSize: thumbSize)

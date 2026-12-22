@@ -202,6 +202,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     // Snapshot before Sparkle starts and can mark this as a previous launch.
     private let hasUsedMacshotBefore = PermissionOnboardingController.isReturningUser()
     private var pinControllers: [PinWindowController] = []
+    private let leftOutWindows = LeftOutWindowPresenter()
     private var thumbnailControllers: [FloatingThumbnailController] = []
     private var ocrController: OCRResultController?
     private var historyMenu: NSMenu?
@@ -1308,10 +1309,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var backgroundWindowRestoreObserver: NSObjectProtocol?
     private var stashedWindowCloseObserver: NSObjectProtocol?
 
+    /// A take is counting down or recording.
+    private var hasTake: Bool { recordingScreen != nil || recordingEngine != nil }
+
     /// macshot is showing its overlay, counting down to a recording, or
     /// recording: whatever it puts on screen now would be in the way or in the take.
     private var isCapturingOrRecording: Bool {
-        isCapturing || recordingScreen != nil || recordingEngine != nil
+        isCapturing || hasTake
     }
 
     /// Toasts stay out of every screenshot and recording: hidden from the
@@ -2190,7 +2194,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     /// `restoreThumbnails: false` keeps the floating previews hidden: a take
-    /// is about to start, and anything macshot shows would be recorded.
+    /// is about to start, and says itself whether they may be in it
+    /// (`settlePreviewsForTake`).
     private func dismissOverlays(refocusPreviousApp: Bool = true, restoreThumbnails: Bool = true) {
         captureTimingTrace?.mark("dismissOverlays entered refocus=\(refocusPreviousApp)")
         autoreleasepool {
@@ -2524,6 +2529,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         thumbnailControllers.append(controller)
         controller.show(at: NSPoint(x: xOrigin, y: yOrigin), corner: corner)
+        if hasTake { settlePreviewsForTake() }
     }
 
     private func saveAllThumbnailsToFolder() {
@@ -2779,8 +2785,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     func showPin(image: NSImage) {
         let pin = PinWindowController(image: image)
         pin.delegate = self
-        pin.show()
+        pin.show(showOutsideTake)
         pinControllers.append(pin)
+    }
+
+    /// Shows a window that a running take may have to leave out.
+    private func showOutsideTake(_ window: NSWindow) {
+        let engine = recordingEngine
+        leftOutWindows.show(window, leavingOut: engine.map { engine in { await engine.leaveOut($0) } })
     }
 
     #if !OFFLINE
@@ -3358,10 +3370,9 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         // dismissOverlays with refocus → returnFocusIfNeeded, which activates
         // the previous app. This reliably transfers focus AND mouse event
         // routing. The recording UI is all non-activating panels, so it
-        // appears without stealing focus back. Floating previews stay hidden
-        // until the take ends: they would be recorded.
+        // appears without stealing focus back.
         dismissOverlays(restoreThumbnails: false)
-        for tc in thumbnailControllers { tc.holdOffScreen() }
+        settlePreviewsForTake()
         previousApp = nil
 
         // Started right away: a capture must not slip in before the countdown
@@ -3369,6 +3380,20 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         if countDown(to: take) { return }
         DispatchQueue.main.async { [weak self] in
             self?.beginRecording(take)
+        }
+    }
+
+    /// Floating previews are off screen from the setup of a take to its end,
+    /// unless the user wants them in recordings.
+    private func settlePreviewsForTake() {
+        let hidesPreviews = CleanRecordingOptions.stored().hidesPreviewsAndPins
+        for preview in thumbnailControllers {
+            if hidesPreviews {
+                preview.holdOffScreen()
+            } else {
+                preview.releaseOffScreenHold()
+                preview.showWindow()
+            }
         }
     }
 
@@ -3452,6 +3477,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         let rect = RecordingConfiguration.capturedRect(for: rect, displayBounds: screen.frame,
                                                        backingScale: screen.backingScaleFactor) ?? rect
         recordingScreenRect = rect
+        // Again for a take that starts over: the setting can have changed.
+        settlePreviewsForTake()
         let engine = RecordingEngine()
         let output = pendingRecordingOutput
         pendingRecordingOutput = RecordingOutput()
@@ -3628,38 +3655,33 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         // Turn menu bar icon into a stop button (ensure it's visible even if user hid it)
         enterRecordingMenuBarMode()
 
-        // Collect window IDs of UI chrome to exclude from the recording
-        // (selection border + HUD). Webcam, mouse highlight, and keystroke
-        // overlays are captured, unless the take opens in the video editor
-        // with an editable pointer: then the editor renders the pointer,
-        // clicks and keystrokes from recorded data, restyleable afterwards.
-        var excludeIDs: [CGWindowID] = []
-        if let w = selectionBorderOverlay { excludeIDs.append(CGWindowID(w.windowNumber)) }
-        if let hud = recordingHUDPanel { excludeIDs += hud.captureExcludedWindowIDs }
+        // Every window of macshot's says for itself whether it is recorded
+        // (`NSWindow.takeRole`), except these overlays. They are part of the
+        // picture, unless the take opens in the video editor with an editable
+        // pointer: then the editor draws the clicks, keystrokes and camera
+        // from recorded data, restyleable afterwards.
+        func ids(_ windows: NSWindow?...) -> [CGWindowID] { windows.compactMap { $0.map { CGWindowID($0.windowNumber) } } }
+        let inputOverlays = ids(mouseHighlightOverlay, keystrokeOverlay)
         let editable = opensInEditor && Self.recordsEditablePointer
-        if editable {
-            if let w = mouseHighlightOverlay { excludeIDs.append(CGWindowID(w.windowNumber)) }
-            if let w = keystrokeOverlay { excludeIDs.append(CGWindowID(w.windowNumber)) }
-            // The camera records to its own file when its frames can be
-            // tapped; otherwise it stays in the pixels as before.
-            if let webcam = webcamOverlay {
-                let recorder = VideoCameraRecorder()
-                if webcam.startFrameTap({ sample, host in recorder.append(sample, hostTime: host) }) {
-                    engine.cameraRecorder = recorder
-                    // Moves and resizes during the take are replayed by the editor (#425).
-                    recorder.recordPlacement(frame: webcam.frame, in: rect)
-                    webcam.onFrameChanged = { [weak recorder] frame in
-                        recorder?.recordPlacement(frame: frame, in: rect)
-                    }
-                    engine.onCameraFinished = { [weak webcam] in
-                        webcam?.onFrameChanged = nil
-                        webcam?.stopFrameTap()
-                    }
-                    excludeIDs.append(CGWindowID(webcam.windowNumber))
+        // The camera records to its own file when its frames can be tapped;
+        // otherwise it stays in the pixels as before.
+        if editable, let webcam = webcamOverlay {
+            let recorder = VideoCameraRecorder()
+            if webcam.startFrameTap({ sample, host in recorder.append(sample, hostTime: host) }) {
+                engine.cameraRecorder = recorder
+                // Moves and resizes during the take are replayed by the editor (#425).
+                recorder.recordPlacement(frame: webcam.frame, in: rect)
+                webcam.onFrameChanged = { [weak recorder] frame in
+                    recorder?.recordPlacement(frame: frame, in: rect)
+                }
+                engine.onCameraFinished = { [weak webcam] in
+                    webcam?.onFrameChanged = nil
+                    webcam?.stopFrameTap()
                 }
             }
         }
-        let cameraWindowID = engine.cameraRecorder != nil ? webcamOverlay.map { CGWindowID($0.windowNumber) } : nil
+        let recordsCamera = engine.cameraRecorder != nil
+        let camera = ids(webcamOverlay)
         engine.onTelemetryStarted = { [weak self] telemetry in
             guard editable else { return }
             self?.keystrokeOverlay?.onKey = { [weak telemetry] code, mods, text in
@@ -3668,9 +3690,11 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
 
         // Start recording
-        engine.startRecording(rect: rect, screen: screen, fpsOverride: fpsOverride, excludeWindowNumbers: excludeIDs,
-                              editablePointer: editable, cameraWindowID: cameraWindowID, appName: output.appName,
-                              keystrokeMode: keystrokeMode, microphone: microphone)
+        engine.startRecording(rect: rect, screen: screen, fpsOverride: fpsOverride,
+                              excludeWindowNumbers: editable ? inputOverlays : [],
+                              keepWindowNumbers: (editable ? [] : inputOverlays) + (recordsCamera ? [] : camera),
+                              editablePointer: editable, cameraWindowID: recordsCamera ? camera.first : nil,
+                              appName: output.appName, keystrokeMode: keystrokeMode, microphone: microphone)
     }
 
     func overlayDidRequestStopRecording(_ controller: OverlayWindowController) {
@@ -4047,6 +4071,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         exitRecordingMenuBarMode()
         // The floating previews held off screen for the take come back.
         for tc in thumbnailControllers { tc.releaseOffScreenHold() }
+        leftOutWindows.takeEnded()
         updateToastVisibility()
     }
 

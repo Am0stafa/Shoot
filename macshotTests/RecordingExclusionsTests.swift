@@ -214,13 +214,28 @@ final class RecordingExclusionsTests: XCTestCase {
         hidden.insert(42)
         let refused = await exclusions.leaveOut([42])
         XCTAssertFalse(refused)
+        XCTAssertEqual(exclusions.state, TakeExclusionState(withholdsWindow: true), "the user asked for it and is told")
+        XCTAssertNotNil(exclusions.state.warning)
+
+        desktop.refusesFilters = false
+        let isLeftOut = await exclusions.leaveOut([42])
+        XCTAssertTrue(isLeftOut)
+        XCTAssertNil(exclusions.state.warning)
         exclusions.end()
         let ended = await exclusions.leaveOut([42])
         XCTAssertTrue(ended, "no take is left to show it")
     }
 
+    /// Nothing to wait for, though the take is still starting.
+    func testAWindowThatMayBeRecordedOpensAtOnce() async {
+        let isFree = await exclusions().leaveOut([Desktop.editor.id])
+        XCTAssertTrue(isFree)
+        XCTAssertEqual(states, [])
+    }
+
     /// Whoever waits for a take that never starts must not wait for good.
     func testATakeThatEndsEarlyLetsWindowsOpen() async {
+        hidden.insert(42)
         let exclusions = exclusions()
         let opened = Task { await exclusions.leaveOut([42]) }
         await Task.yield()
@@ -341,8 +356,10 @@ final class RecordingExclusionsTests: XCTestCase {
     }
 
     func testTheMostUrgentWarningIsShown() {
-        let all = TakeExclusionState(blockingApps: ["Mail"], audibleApps: ["Chat"], showsNotifications: true)
+        let all = TakeExclusionState(blockingApps: ["Mail"], withholdsWindow: true, audibleApps: ["Chat"], showsNotifications: true)
         XCTAssertEqual(all.warning, TakeExclusionState(blockingApps: ["Mail"]).warning)
+        let running = TakeExclusionState(withholdsWindow: true, audibleApps: ["Chat"], showsNotifications: true)
+        XCTAssertEqual(running.warning, TakeExclusionState(withholdsWindow: true).warning)
         XCTAssertNotEqual(all.warning, TakeExclusionState(audibleApps: ["Chat"]).warning)
         XCTAssertNil(TakeExclusionState(hiddenApps: ["Mail"]).warning)
         XCTAssertEqual(TakeExclusionState.quoted(["Mail", "Chat"]), "“Mail”, “Chat”")

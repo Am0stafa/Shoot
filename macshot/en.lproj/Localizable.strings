@@ -1121,5 +1121,7 @@
 "Paused: %@ can't be left out of the recording. Hide it, then resume." = "Paused: %@ can't be left out of the recording. Hide it, then resume.";
 "The sound of %@ can be in this recording." = "The sound of %@ can be in this recording.";
 "Notification banners can be in this recording." = "Notification banners can be in this recording.";
+/* Next to the recording bar: the user opened a pin or the speaker notes, which recordings must not show. */
+"The new window can't be left out of the recording. It opens when the recording ends." = "The new window can't be left out of the recording. It opens when the recording ends.";
 /* Why a recording didn't start. %@ is the names of apps the user never records. */
 "%@ can't be left out of the recording. Quit it or try again." = "%@ can't be left out of the recording. Quit it or try again.";

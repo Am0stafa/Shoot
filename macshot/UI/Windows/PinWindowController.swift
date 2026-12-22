@@ -89,6 +89,7 @@ class PinWindowController {
         panel.isMovableByWindowBackground = true
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.takeRole = .previewOrPin
         panel.contentAspectRatio = size
         // Allow scroll/magnify events to reach the view even when panel is not key
         panel.becomesKeyOnlyIfNeeded = true
@@ -232,8 +233,10 @@ class PinWindowController {
         pinView?.zoomPercent = 100
     }
 
-    func show() {
-        window?.orderFrontRegardless()
+    /// - Parameter present: Puts the window on screen. A pin that opens during
+    ///   a take may have to be left out of it first.
+    func show(_ present: (NSWindow) -> Void = { $0.orderFrontRegardless() }) {
+        if let window { present(window) }
     }
 
     func close() {

@@ -1537,3 +1537,6 @@
 "Larger text" = "Larger text";
 "Press Esc when done." = "Press Esc when done.";
 "The notes can't get any longer." = "The notes can't get any longer.";
+/* r2-previews-pins */
+/* Tooltip of the dots at the end of a toolbar */
+"Drag to move · Double-click to reset" = "Drag to move · Double-click to reset";

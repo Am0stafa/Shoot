@@ -7,6 +7,8 @@ class ToolbarStripView: NSView {
     enum Orientation { case horizontal, vertical }
 
     let orientation: Orientation
+    /// Moves the strip (`ToolbarMover`). At the start of the strip.
+    let dragHandle = ToolbarDragHandleView()
     private(set) var buttonViews: [ToolbarButtonView] = []
     /// Set to true in editor mode so gap clicks pass through to the image beneath.
     var passesThrough = false
@@ -26,10 +28,13 @@ class ToolbarStripView: NSView {
 
     private let padding: CGFloat = 4
     private let spacing: CGFloat = 2
+    private let gripLength: CGFloat = 16
 
     init(orientation: Orientation) {
         self.orientation = orientation
         super.init(frame: .zero)
+        dragHandle.vertical = orientation == .vertical
+        addSubview(dragHandle)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -47,9 +52,13 @@ class ToolbarStripView: NSView {
         addTrackingArea(ta)
         stripTracking = ta
     }
-    override func mouseEntered(with event: NSEvent) { NSCursor.arrow.set() }
-    override func mouseMoved(with event: NSEvent) { NSCursor.arrow.set() }
-    override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
+    override func mouseEntered(with event: NSEvent) { setCursor(for: event) }
+    override func mouseMoved(with event: NSEvent) { setCursor(for: event) }
+    override func cursorUpdate(with event: NSEvent) { setCursor(for: event) }
+    private func setCursor(for event: NSEvent) {
+        let isOnGrip = dragHandle.frame.contains(convert(event.locationInWindow, from: nil))
+        (isOnGrip ? dragHandle.cursor : .arrow).set()
+    }
     override func mouseExited(with event: NSEvent) {
         clearInteractionState(clearPressed: !suppressesHover)
     }
@@ -99,6 +108,9 @@ class ToolbarStripView: NSView {
         for (i, data) in buttons.enumerated() where i < buttonViews.count {
             buttonViews[i].configure(with: data)
         }
+        // The toolbar colors may be what changed.
+        needsDisplay = true
+        dragHandle.needsDisplay = true
     }
 
     private func layoutButtons() {
@@ -111,20 +123,23 @@ class ToolbarStripView: NSView {
 
         switch orientation {
         case .horizontal:
-            let w = count * btnSize + max(0, count - 1) * spacing + padding * 2
+            let w = count * btnSize + max(0, count - 1) * spacing + padding * 2 + gripLength
             let h = btnSize + padding * 2
             frame.size = NSSize(width: w, height: h)
+            dragHandle.frame = NSRect(x: padding, y: padding, width: gripLength, height: btnSize)
             // Left-align buttons
             for (i, bv) in buttonViews.enumerated() {
-                bv.frame.origin = NSPoint(x: padding + CGFloat(i) * (btnSize + spacing), y: padding)
+                bv.frame.origin = NSPoint(x: padding + gripLength + CGFloat(i) * (btnSize + spacing), y: padding)
             }
         case .vertical:
             let w = btnSize + padding * 2
-            let h = count * btnSize + max(0, count - 1) * spacing + padding * 2
+            let h = count * btnSize + max(0, count - 1) * spacing + padding * 2 + gripLength
             frame.size = NSSize(width: w, height: h)
+            dragHandle.frame = NSRect(x: padding, y: h - padding - gripLength,
+                                      width: btnSize, height: gripLength)
             for (i, bv) in buttonViews.enumerated() {
                 // First button at top
-                bv.frame.origin = NSPoint(x: padding, y: h - padding - btnSize - CGFloat(i) * (btnSize + spacing))
+                bv.frame.origin = NSPoint(x: padding, y: h - padding - gripLength - btnSize - CGFloat(i) * (btnSize + spacing))
             }
         }
     }

@@ -322,6 +322,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         ImageSaveService.onFailure = { [weak self] message in
             self?.showFailureToast(message)
         }
+        FloatingHintPanel.mayAppear = { [weak self] in self?.isCapturingOrRecording != true }
 
         // Disable App Nap. macshot is LSUIElement with no visible windows
         // when idle, so macOS can add wake-up latency to global hotkey
@@ -1792,6 +1793,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             for tc in thumbnailControllers { tc.hideWindow() }
         }
         updateToastVisibility()
+        // Otherwise they leave the screen at the end of this turn, and the
+        // first display may be captured before that.
+        CATransaction.flush()
     }
 
     /// Capture Delay. The countdown never activates macshot, so the app being

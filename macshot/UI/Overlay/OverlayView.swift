@@ -121,7 +121,9 @@ class OverlayView: NSView {
     /// When true, NSScrollView handles zoom/pan/centering. Coordinate transforms become identity.
     var isInsideScrollView: Bool { false }
     /// When in scroll view mode, toolbar strips are added to this view (window content) instead of self.
-    weak var chromeParentView: NSView?
+    weak var chromeParentView: NSView? {
+        didSet { toolbarMover.container = chromeParentView }
+    }
 
     var screenshotImage: NSImage? {
         didSet {
@@ -517,6 +519,23 @@ class OverlayView: NSView {
     private var bottomStripView: ToolbarStripView?
     private var rightStripView: ToolbarStripView?
     private var toolOptionsRowView: ToolOptionsRowView?
+    /// Moves both strips by their grips, for this capture or editor only.
+    private lazy var toolbarMover: ToolbarMover = {
+        let mover = ToolbarMover()
+        mover.onBegin = { PopoverHelper.dismiss() }
+        mover.onLayoutChange = { [weak self] in
+            self?.repositionToolbars()
+            self?.updateResolutionBox()
+            self?.needsDisplay = true
+        }
+        mover.onHover = { [weak self] grip in
+            guard let self, !self.isToolbarMoveDragActive else { return }
+            self.hoveredTooltip = grip == nil ? nil : ToolbarDragHandleView.explanation
+            self.hoveredTooltipButtonView = grip
+            self.needsDisplay = true
+        }
+        return mover
+    }()
 
     /// Intended overlay-space rect of the options row. .zero when the row is hidden.
     private var optionsRowRect: NSRect = .zero
@@ -813,7 +832,8 @@ class OverlayView: NSView {
 
     // Instant tooltip for hovered toolbar button
     private var hoveredTooltip: String?
-    private var hoveredTooltipButtonView: ToolbarButtonView?
+    /// The button, or the grip of a strip, that the tooltip explains.
+    private var hoveredTooltipButtonView: NSView?
     private var isToolbarMoveDragActive = false
     private var isKeyboardMoveSelectionActive = false
     private var keyboardMoveSelectionOffset: NSPoint = .zero
@@ -1548,6 +1568,12 @@ class OverlayView: NSView {
         // Arrow cursor when mouse is over an open popover
         if PopoverHelper.isMouseInsidePopover {
             NSCursor.arrow.set()
+            return
+        }
+
+        // A hand over the grip of a toolbar strip, and while one is held.
+        if let cursor = toolbarMover.cursor(at: convert(point, to: nil)) {
+            cursor.set()
             return
         }
 
@@ -5744,11 +5770,13 @@ class OverlayView: NSView {
             let strip = ToolbarStripView(orientation: .horizontal)
             parent.addSubview(strip)
             bottomStripView = strip
+            toolbarMover.attach(to: strip)
         }
         if rightStripView == nil {
             let strip = ToolbarStripView(orientation: .vertical)
             parent.addSubview(strip)
             rightStripView = strip
+            toolbarMover.attach(to: strip)
         }
 
         // Update existing buttons if count matches, rebuild only if structure changed
@@ -5801,6 +5829,14 @@ class OverlayView: NSView {
 
         repositionToolbars()
         updateResolutionBox()
+    }
+
+    /// Where a strip can be moved: anywhere on the display, or in the part
+    /// of an editor window below its top bar.
+    private var toolbarArea: NSRect {
+        guard let parent = chromeParentView else { return bounds }
+        guard let scrollView = enclosingScrollView else { return parent.bounds }
+        return parent.convert(scrollView.frame, from: scrollView.superview)
     }
 
     /// Reposition toolbar strips based on current selection/bounds. Cheap — safe to call from draw().
@@ -6045,35 +6081,34 @@ class OverlayView: NSView {
             rightStrip.frame.origin = NSPoint(x: rx, y: ry)
         }
 
+        // The options row goes above the bottom bar in the editor, below it in
+        // the overlay. It is as wide as the bar, or wider if it needs to be.
+        let optionsRow = toolOptionsRowView.flatMap { $0.isHidden ? nil : $0 }
+        let optionsSize = optionsRow.map {
+            NSSize(width: max(bottomStrip.frame.width, $0.contentWidth), height: $0.frame.height)
+        } ?? .zero
+
+        // A strip the user moved stays there, whatever the automatic layout says.
+        let notch = isEditorMode ? [] : screenTopObstructionRects()
+        let movedTools = toolbarMover.group(for: bottomStrip, optionsSize: optionsSize,
+                                            optionsAbove: isEditorMode, bounds: toolbarArea, obstructions: notch)
+        if let movedTools { bottomStrip.frame.origin = movedTools.bar.origin }
+        if let movedActions = toolbarMover.group(for: rightStrip, bounds: toolbarArea, obstructions: notch) {
+            rightStrip.frame.origin = movedActions.bar.origin
+        }
+
         // bottomBarRect is the intended OVERLAY-space rect. Build it from the
         // strip's size + the origin we just set (rather than reading back the
         // live frame, which is panel-local when the strip is glass-panel-hosted).
         bottomBarRect = NSRect(origin: bottomStrip.frame.origin, size: bottomStrip.frame.size)
         rightBarRect = rightStrip.frame
 
-        // Position options row — above bottom bar in editor, below in overlay
-        if let row = toolOptionsRowView, !row.isHidden {
-            // Use the wider of the bottom bar and the row's natural content width
-            let rowW = max(bottomBarRect.width, row.contentWidth)
-            row.frame.size.width = rowW
-            let rowY: CGFloat
-            if isEditorMode {
-                // In editor mode, center the options row the same way as the bottom bar
-                let cb = chromeParentView?.bounds ?? bounds
-                let rowX = max(4, cb.midX - rowW / 2)
-                row.frame.origin = NSPoint(x: rowX, y: bottomBarRect.maxY + 2)
-                row.autoresizingMask = [.minXMargin, .maxXMargin, .maxYMargin]
-            } else {
-                // Center the options row relative to the bottom bar, clamped to view bounds
-                var rowX = bottomBarRect.midX - rowW / 2
-                rowX = max(4, min(rowX, bounds.maxX - rowW - 4))
-                rowY = bottomBarRect.minY - row.frame.height - 2
-                row.frame.origin = NSPoint(x: rowX, y: rowY)
-            }
-            optionsRowRect = NSRect(origin: row.frame.origin, size: row.frame.size)
-        } else {
-            optionsRowRect = .zero
+        if let optionsRow {
+            optionsRow.frame = movedTools?.options ?? ToolbarPlacement.optionsFrame(
+                size: optionsSize, bar: bottomBarRect, above: isEditorMode, bounds: chromeParentView?.bounds ?? bounds)
+            if isEditorMode { optionsRow.autoresizingMask = [.minXMargin, .maxXMargin, .maxYMargin] }
         }
+        optionsRowRect = optionsRow?.frame ?? .zero
     }
 
     /// Liquid Glass: lift each toolbar surface (bottom strip, right strip, tool
@@ -8482,23 +8517,13 @@ class OverlayView: NSView {
         }
         // The button is hosted in a strip; find which strip via the panel chain.
         let isBottomBar = isButton(btn, inStrip: bottomStripView)
-        let tipRect: NSRect
-
-        if isBottomBar {
-            // Above bottom bar, or below if no room
-            var tipY = bottomBarRect.maxY + 4
-            if tipY + tipH > bounds.maxY - 2 { tipY = bottomBarRect.minY - tipH - 4 }
-            tipRect = NSRect(x: btnFrame.midX - tipW / 2, y: tipY, width: tipW, height: tipH)
-        } else {
-            // Left of right bar
-            tipRect = NSRect(x: btnFrame.minX - tipW - 6, y: btnFrame.midY - tipH / 2, width: tipW, height: tipH)
-        }
-
-        // Clamp to bounds
-        let clamped = NSRect(
-            x: max(bounds.minX + 2, min(tipRect.minX, bounds.maxX - tipW - 2)),
-            y: max(bounds.minY + 2, min(tipRect.minY, bounds.maxY - tipH - 2)),
-            width: tipW, height: tipH)
+        // Drawn below every strip, so it has to keep clear of the other one too.
+        let tools = optionsRowRect.isEmpty ? bottomBarRect : bottomBarRect.union(optionsRowRect)
+        let own = isBottomBar ? tools : rightBarRect
+        let others = resolutionBoxAvoidanceRects().filter { !$0.intersects(own) }
+        let clamped = ToolbarPlacement.tooltipFrame(
+            size: NSSize(width: tipW, height: tipH), item: btnFrame, strip: own, isVertical: !isBottomBar,
+            bounds: bounds, obstructions: screenTopObstructionRects() + others)
 
         ToolbarLayout.bgColor.setFill()
         NSBezierPath(roundedRect: clamped, xRadius: 4, yRadius: 4).fill()
@@ -8534,21 +8559,9 @@ class OverlayView: NSView {
 
         let btnFrame = btn.convert(btn.bounds, to: parent)
         let isBottomBar = btn.superview === bottomStripView
-        let tipRect: NSRect
-
-        if isBottomBar {
-            let stripFrame = bottomStripView?.frame ?? .zero
-            var tipY = stripFrame.maxY + 4
-            if tipY + tipH > parent.bounds.maxY - 2 { tipY = stripFrame.minY - tipH - 4 }
-            tipRect = NSRect(x: btnFrame.midX - tipW / 2, y: tipY, width: tipW, height: tipH)
-        } else {
-            tipRect = NSRect(x: btnFrame.minX - tipW - 6, y: btnFrame.midY - tipH / 2, width: tipW, height: tipH)
-        }
-
-        let clamped = NSRect(
-            x: max(parent.bounds.minX + 2, min(tipRect.minX, parent.bounds.maxX - tipW - 2)),
-            y: max(parent.bounds.minY + 2, min(tipRect.minY, parent.bounds.maxY - tipH - 2)),
-            width: tipW, height: tipH)
+        let clamped = ToolbarPlacement.tooltipFrame(
+            size: NSSize(width: tipW, height: tipH), item: btnFrame, strip: btn.superview?.frame ?? btnFrame,
+            isVertical: !isBottomBar, bounds: parent.bounds)
 
         let tip: TooltipBackgroundView
         if let existing = editorTooltipView as? TooltipBackgroundView {
@@ -11161,6 +11174,7 @@ class OverlayView: NSView {
         cancelRedactions()
         presetSession = PresetSession()
         frozenScreenUnderSnappedWindow = nil  // the image goes away, don't put it back
+        toolbarMover.reset()
         state = .idle
         selectionRect = .zero
         selectionIsWindowSnap = false

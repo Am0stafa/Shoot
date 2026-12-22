@@ -75,6 +75,20 @@ nonisolated enum VideoFrameGrab {
         return image
     }
 
+    /// The pixels of `image` at `rect`, from the top left. A cropped recording
+    /// reaches beyond its canvas: black there.
+    static func part(_ rect: CGRect, of image: CGImage) -> CGImage? {
+        let place = CGRect(x: rect.minX.rounded(), y: rect.minY.rounded(), width: rect.width.rounded(), height: rect.height.rounded())
+        guard !CGRect(x: 0, y: 0, width: image.width, height: image.height).contains(place) else { return image.cropping(to: place) }
+        guard place.width >= 1, place.height >= 1,
+              let space = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: Int(place.width), height: Int(place.height), bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) else { return nil }
+        context.draw(image, in: CGRect(x: -place.minX, y: place.maxY - CGFloat(image.height),
+                                       width: CGFloat(image.width), height: CGFloat(image.height)))
+        return context.makeImage()
+    }
+
     /// A PNG that opens at the size the take had on screen.
     static func png(_ image: CGImage, pointSize: CGSize) -> Data? { encode(image, as: "public.png", pointSize: pointSize) }
 

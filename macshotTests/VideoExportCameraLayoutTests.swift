@@ -304,6 +304,48 @@ final class VideoExportCameraLayoutTests: XCTestCase {
     }
 
     /// Dragging a layout must stay as smooth as dragging a zoom.
+    /// Someone draws over the webcam where it fills the picture. What they see
+    /// then is what the video shows there, in the same place.
+    func testADrawingOnTheWebcamIsDrawnOverTheWebcam() async throws {
+        let take = try await CameraTakeFixture.make(in: directory)
+        let document = take.document
+        defer { document.saveNow(synchronously: true) }
+        let planner = VideoRenderPlanner(document: document)
+        XCTAssertFalse(planner.liesOnWebcam(startingAt: 1))
+        for (crop, padding) in [(CGRect(x: 0, y: 0, width: 1, height: 1), 0.0), (CGRect(x: 0, y: 0, width: 1, height: 1), 0.1),
+                                (CGRect(x: 0.25, y: 0.2, width: 0.5, height: 0.6), 0)] {
+            document.edit([.render, .segments, .timing]) { project in
+                project.crop = crop
+                project.look.frame.enabled = padding > 0
+                project.look.frame.padding = padding
+                project.cameraLayouts = [VideoCameraLayoutSegment(startTime: 0.5, endTime: 1.8, layout: .fullScreen, transition: 0.2)]
+                // Neither moves what the webcam shows at a time of the recording.
+                project.cuts = [VideoCutSegment(startTime: 0.1, endTime: 0.3)]
+                project.speeds = [VideoSpeedSegment(startTime: 0.6, endTime: 0.8, speedFactor: 2)]
+                project.fadeIn = 1.5
+            }
+            XCTAssertFalse(planner.liesOnWebcam(startingAt: 0.4))
+            XCTAssertTrue(planner.liesOnWebcam(startingAt: 0.5))
+            XCTAssertFalse(planner.liesOnWebcam(startingAt: 1.9))
+            let exporter = VideoEditorExporter(document: document), layout = try XCTUnwrap(planner.layout(for: document.project))
+            let place = layout.canvasRect(forContent: CGRect(x: 0, y: 0, width: 1, height: 1))
+            let picture = RenderedFrame(try await exporter.webcamPicture(at: 40.0 / 30))
+            XCTAssertEqual([picture.width, picture.height], [Int(place.width.rounded()), Int(place.height.rounded())])
+            document.edit([.render, .timing]) { $0.fadeIn = 0 }
+            // 0.2 s cut and 0.1 s saved before it.
+            let time = 40.0 / 30 - 0.3, end = VideoRenderPlanner.outputDuration(project: document.project)
+            let shown = RenderedFrame(try await VideoFrameGrab.image(
+                try exporter.frameRequest(at: time, trim: 0...end, settings: VideoExportSettings())))
+            for (x, y) in [(0.5, 0.5), (0.3, 0.3), (0.7, 0.65), (0.27, 0.5)] {
+                let p = CGPoint(x: x * Double(picture.width), y: y * Double(picture.height))
+                let there = CGPoint(x: place.minX.rounded() + p.x, y: place.minY.rounded() + p.y)
+                XCTAssertEqual(picture[p][1], shown[there][1], accuracy: 1, "at \(x), \(y), crop \(crop), padding \(padding)")
+            }
+            XCTAssertEqual(picture[picture.width / 2, picture.height / 2][1], take.cameraLevels[40], accuracy: 6, "the webcam's frame")
+            if crop.width < 1 { XCTAssertEqual(picture[2, 2], [0, 0, 0], "beyond the canvas") }
+        }
+    }
+
     func testLayoutsOnlyRedrawThePreview() async throws {
         let whole = try await CameraTakeFixture.make(in: directory)
         let late = try await CameraTakeFixture.make(in: directory, camera: 2..<60)

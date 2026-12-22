@@ -216,7 +216,7 @@ nonisolated extension VideoSceneRenderer {
                 tile.flatMap { artwork($0.shade, of: $0, at: $0.tucked(under: rect, radius: radius), clamped: true, canvas: canvas) }
             }
             guard !layouts.isTransparent else {
-                // Nothing to multiply with: the shadow itself, half of each
+                // Nothing to multiply with: the shadow itself, part of each
                 // picture's on the way from one to the other.
                 let shades = state.isSettled ? [shade(b)] : [shade(a).map { scaled($0, 1 - state.weight) }, shade(b).map { scaled($0, state.weight) }]
                 return shades.compactMap { $0 }.reduce(CIImage?.none) { sum, next in

@@ -258,7 +258,7 @@ final class VideoRenderPlanner {
 
     /// Whether what is selected lies on the webcam instead of the recording.
     var selectionLiesOnWebcam: Bool {
-        guard cameraAsset != nil, let selection = document.selection else { return false }
+        guard let selection = document.selection else { return false }
         let project = document.project, start: Double?
         switch selection {
         case .text(let id): start = project.texts.first { $0.id == id }?.startTime
@@ -266,8 +266,14 @@ final class VideoRenderPlanner {
         case .annotation(let id): start = project.annotations.first { $0.id == id }?.startTime
         default: start = nil
         }
-        guard let start, !project.cameraLayouts.isEmpty else { return false }
-        return CameraLayoutPath(project: project, camera: cameraTime?.range).look(at: start) == .fullScreen
+        return start.map(liesOnWebcam(startingAt:)) ?? false
+    }
+
+    /// Whether what starts at a source time lies on the webcam instead of the
+    /// recording (`VideoSceneSnapshot.liesOnWebcam`).
+    func liesOnWebcam(startingAt time: Double) -> Bool {
+        guard cameraAsset != nil, !document.project.cameraLayouts.isEmpty else { return false }
+        return CameraLayoutPath(project: document.project, camera: cameraTime?.range).look(at: time) == .fullScreen
     }
 
     private func matte(for project: VideoProject, options: Options) -> CameraMatte? {

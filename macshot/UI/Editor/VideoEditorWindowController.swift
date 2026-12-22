@@ -712,7 +712,12 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// Grabs the exact upright, uncropped frame at `time` from the untouched
     /// source asset — not the (possibly cropped/zoomed) preview composition —
     /// so canvas points drawn here map directly via `VideoAnnotationSegment`.
+    /// Where the webcam fills the picture, a drawing lies on the webcam.
     private func grabFrame(at time: Double, completion: @escaping (CGImage?) -> Void) {
+        guard !playback.planner.liesOnWebcam(startingAt: time) else {
+            Task { completion(try? await exporter.webcamPicture(at: time)) }
+            return
+        }
         let input = FrameGrabInput(asset: editorDocument.asset)
         let lease = editorDocument.source.lease
         Task {

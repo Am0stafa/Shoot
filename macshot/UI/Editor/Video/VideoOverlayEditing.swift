@@ -119,13 +119,13 @@ enum VideoOverlayEditing {
 
     /// An ImageIO properties dictionary (`CGImageSourceCopyPropertiesAtIndex`)
     /// says whether the image has an alpha channel without decoding pixels.
-    static func hasAlpha(imageProperties: [CFString: Any]) -> Bool {
+    nonisolated static func hasAlpha(imageProperties: [CFString: Any]) -> Bool {
         (imageProperties[kCGImagePropertyHasAlpha] as? Bool) ?? false
     }
 
     /// ProRes 4444/4444 XQ structurally carry an alpha channel; anything else
     /// (notably HEVC) declares it with the `ContainsAlphaChannel` extension.
-    static func hasAlpha(formatDescriptions: [CMFormatDescription]) -> Bool {
+    nonisolated static func hasAlpha(formatDescriptions: [CMFormatDescription]) -> Bool {
         for format in formatDescriptions {
             let subtype = CMFormatDescriptionGetMediaSubType(format)
             if subtype == kCMVideoCodecType_AppleProRes4444 || subtype == kCMVideoCodecType_AppleProRes4444XQ { return true }

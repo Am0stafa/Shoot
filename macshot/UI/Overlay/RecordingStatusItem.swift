@@ -244,7 +244,8 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
     /// `AppDelegate.showStatusBarMenu`).
     private func popUpMenu() {
         guard openMenu == nil, let window = button.window else { return }
-        let menu = makeMenu()
+        // `RunLoop.main` runs the block below on this thread.
+        nonisolated(unsafe) let menu = makeMenu()
         openMenu = menu
         let leading = NSApp.userInterfaceLayoutDirection == .rightToLeft ? button.bounds.maxX : button.bounds.minX
         let bottom = button.isFlipped ? button.bounds.maxY : button.bounds.minY

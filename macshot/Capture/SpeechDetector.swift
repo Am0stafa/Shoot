@@ -82,8 +82,8 @@ nonisolated enum SpeechDetector {
 
     /// Where spans of an inserted clip's file are heard. A clip plays at its own
     /// pace from where it starts in its file, and only what fits its place.
-    static func spans(_ spans: [ClosedRange<Double>], in clip: VideoInsertSegment,
-                      through timeMap: [EffectsCompositionInstruction.TimeMapEntry]) -> [ClosedRange<Double>] {
+    @MainActor static func spans(_ spans: [ClosedRange<Double>], in clip: VideoInsertSegment,
+                                 through timeMap: [EffectsCompositionInstruction.TimeMapEntry]) -> [ClosedRange<Double>] {
         guard let plays = VideoTimelineMapping(entries: timeMap).range(ofInsert: clip.id) else { return [] }
         let offset = plays.lowerBound - clip.mediaStart
         return spans.compactMap { span in

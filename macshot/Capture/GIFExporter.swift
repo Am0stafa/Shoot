@@ -50,7 +50,7 @@ enum GIFExporter {
                 }
             }, onCancel: { cancellation.cancel() })
         } catch let failed as FailedCheck {
-            throw await VideoExportFailure(failed.problem)
+            throw VideoExportFailure(failed.problem)
         }
     }
 

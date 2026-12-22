@@ -185,8 +185,8 @@ enum LaunchCleanup {
     /// files it works on can be older than any limit, for example after a
     /// weekend with the lid closed.
     static func sweepWhenIdle(_ cleaners: [LaunchCleaner] = periodic,
-                              work: MediaExportCoordinator = .shared) -> Bool {
-        guard !work.hasActiveJobs else { return false }
+                              work: MediaExportCoordinator? = nil) -> Bool {
+        guard !(work ?? .shared).hasActiveJobs else { return false }
         ClipboardFile.releaseIfReplaced()
         run(cleaners)
         return true

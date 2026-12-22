@@ -645,7 +645,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     private func appendAnnotationSegment(_ annotations: [Annotation], canvasSize: CGSize, at t: Double) {
         let trimEnd = editorDocument.project.trimEnd
         var start = t
-        var end = min(start + VideoAnnotationSegment.defaultDuration, trimEnd)
+        let end = min(start + VideoAnnotationSegment.defaultDuration, trimEnd)
         if end - start < VideoAnnotationSegment.minDuration {
             start = max(0, end - VideoAnnotationSegment.minDuration)
         }

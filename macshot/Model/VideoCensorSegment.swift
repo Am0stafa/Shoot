@@ -75,7 +75,7 @@ final class VideoCensorSegment: Codable {
 
     func opacity(at t: Double) -> CGFloat {
         VideoEffectTiming.opacity(at: t, start: startTime, end: endTime,
-                                  fadeIn: fadeIn, fadeOut: fadeOut)
+                                  fadeIn: fadeIn, fadeOut: fadeOut, coversEnd: true)
     }
 
     /// Keep the rect fully inside the normalized video bounds and prevent

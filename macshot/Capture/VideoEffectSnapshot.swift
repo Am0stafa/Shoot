@@ -8,10 +8,17 @@ enum VideoEffectTiming {
         return min(max(fade, 0), max(0, duration / 2 - 0.001))
     }
 
+    /// How much of an effect shows at `time`. `end` belongs to what comes next:
+    /// two texts placed back to back, or one that ends where a cut ends, never
+    /// share a frame. Times get here through conversions between clocks, so a
+    /// rounding error must not decide whether a frame counts.
+    /// - Parameter coversEnd: Whether the frame exactly at `end` still shows the
+    ///   effect. Censors do, so none ever uncovers something a frame early.
     nonisolated static func opacity(at time: Double, start: Double, end: Double,
-                                    fadeIn: Double, fadeOut: Double) -> CGFloat {
-        guard time.isFinite, start.isFinite, end.isFinite,
-              time >= start, time <= end, end > start else { return 0 }
+                                    fadeIn: Double, fadeOut: Double, coversEnd: Bool = false) -> CGFloat {
+        let slack = 0.000_001
+        guard time.isFinite, start.isFinite, end.isFinite, end > start, time >= start - slack,
+              coversEnd ? time <= end + slack : time < end - slack else { return 0 }
         let incoming = effectiveFade(fadeIn, duration: end - start)
         let outgoing = effectiveFade(fadeOut, duration: end - start)
         let progress: Double
@@ -85,6 +92,6 @@ struct VideoCensorSnapshot: Sendable {
 
     nonisolated func opacity(at time: Double) -> CGFloat {
         VideoEffectTiming.opacity(at: time, start: startTime, end: endTime,
-                                  fadeIn: fadeIn, fadeOut: fadeOut)
+                                  fadeIn: fadeIn, fadeOut: fadeOut, coversEnd: true)
     }
 }

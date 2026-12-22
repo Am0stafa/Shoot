@@ -190,6 +190,12 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         }
     }
 
+    /// When a requested frame plays, kept inside the timeline: a request for the
+    /// very end shows the last moment, with everything that runs to the end.
+    nonisolated func compositionTime(of request: AVAsynchronousVideoCompositionRequest) -> Double {
+        min(CMTimeGetSeconds(request.compositionTime), (timeMap.last?.compEnd ?? .infinity) - 0.000_01)
+    }
+
     init(timeRange: CMTimeRange,
          videoTrackID: CMPersistentTrackID,
          naturalSize: CGSize,
@@ -308,7 +314,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
                          instruction: EffectsCompositionInstruction,
                          sourceBuffer: CVPixelBuffer,
                          outBuf: CVPixelBuffer) {
-        let compTime = CMTimeGetSeconds(request.compositionTime)
+        let compTime = instruction.compositionTime(of: request)
         // Map composition time → source-asset time via the segmented time map.
         // `sourceTime = entry.sourceStart + (compTime - entry.compStart) * factor`.
         // Falls back to `compTime` unchanged if no entry matches (shouldn't
@@ -449,7 +455,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
             guard let trackID = overlay.trackID, let buffer = request.sourceFrame(byTrackID: trackID) else { continue }
             overlayFrames[overlay.id] = CIImage(cvPixelBuffer: buffer).transformed(by: overlay.uprightTransform)
         }
-        let compTime = CMTimeGetSeconds(request.compositionTime)
+        let compTime = instruction.compositionTime(of: request)
         var image = VideoSceneRenderer.render(content: content, time: assetTime, scene: scene,
                                               censors: instruction.censorSegments, texts: instruction.textSnapshots,
                                               compositionTime: compTime, overlayFrames: overlayFrames,

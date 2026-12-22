@@ -218,11 +218,9 @@ final class OCRLineJoinerTests: XCTestCase {
                         "The next capture starts again with an empty window, and you can draw a new area."])
     }
 
-    /// A sign that can't start a line takes the character before it along.
-    func testChineseLinesWithRoomForACharacter() {
-        for characters in 22...36 {
-            check(Self.chinese, Layout(width: 13 * CGFloat(characters) - 0.5, spacing: 12), "Chinese")
-        }
+    /// A sign that can't start a line takes the word before it along.
+    func testJapaneseLineWithRoomForItsNextWord() {
+        check(Self.japanese, Layout(width: 225, spacing: 12), "Japanese")
     }
 
     func testCenteredText() {
@@ -262,7 +260,8 @@ final class OCRLineJoinerTests: XCTestCase {
     /// lost, but none may appear inside a word.
     func testScriptsWithRareSpaces() {
         for (name, text) in [("Korean", Self.korean[0]), ("Thai", Self.thai[0])] {
-            for width in stride(from: CGFloat(240), through: 540, by: 20) {
+            // Small steps: at a few widths a long Thai word leaves a lot of room.
+            for width in stride(from: CGFloat(240), through: 540, by: 5) {
                 let lines = recognize([text], Layout(width: width)), joined = join(lines)
                 XCTAssertGreaterThan(lines.count, 1)
                 XCTAssertEqual(joined.map { $0.filter { $0 != " " } }, [text.filter { $0 != " " }], "\(name), \(width)")

@@ -35,6 +35,19 @@ final class FloatingPreviewTakeHoldTests: XCTestCase {
         }
     }
 
+    /// The capture starts in the same moment. A card that fades out would
+    /// still be in it.
+    func testAPreviewLeavesTheScreenAtOnce() throws {
+        try withShownPreview { preview in
+            let id = try XCTUnwrap(preview.windowNumber)
+            CATransaction.flush()
+            try XCTSkipUnless(WindowServerProbe.shows(id), "windows can't be shown in this environment")
+            preview.hideWindow()
+            CATransaction.flush()
+            XCTAssertFalse(WindowServerProbe.shows(id))
+        }
+    }
+
     /// The overlay's teardown shows the previews it hid for the capture.
     func testShowingThePreviewsAgainDoesNotShowAHeldOne() throws {
         try withShownPreview { preview in

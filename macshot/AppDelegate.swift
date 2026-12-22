@@ -1768,6 +1768,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             for tc in thumbnailControllers { tc.hideWindow() }
         }
         updateToastVisibility()
+        // Otherwise they leave the screen at the end of this turn, and the
+        // first display may be captured before that.
+        CATransaction.flush()
     }
 
     /// Capture Delay. The countdown never activates macshot, so the app being

@@ -448,6 +448,8 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary]
         panel.acceptsMouseMovedEvents = true
+        // A window that fades out is still in a capture that starts right away.
+        panel.animationBehavior = .none
         panel.allowsToolTipsWhenApplicationIsInactive = true
 
         let view = ThumbnailView(image: image, thumbSize: thumbSize)

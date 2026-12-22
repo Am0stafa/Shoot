@@ -64,6 +64,17 @@ final class ScrollStitchEndTests: XCTestCase {
         assertSamePixels(image, page.whole(), rows: 0..<min(image.height, page.length))
     }
 
+    /// Past the reach of a match nothing is certain. Next to the right place
+    /// letters are still found in part, so its very edge would look like it.
+    func testAPageThatWentJustTooFarIsNotPlacedAtTheEdge() {
+        let page = page(length: 1400)
+        for far in [162, 164, 166, 170] {
+            let stitcher = ScrollStitcher(firstFrame: page.frame(at: 80))
+            XCTAssertEqual(stitcher.add(page.frame(at: 80 + far)), .noMatch, "\(far) pixels further")
+            XCTAssertEqual(stitcher.length, viewport)
+        }
+    }
+
     /// After coming back to where it lost the page the capture goes on, and the
     /// hole is filled.
     func testScrollingBackAfterAGapJoinsOnWithoutASeam() {
@@ -89,6 +100,17 @@ final class ScrollStitchEndTests: XCTestCase {
         assertSamePixels(image, page.whole(), rows: 0..<min(image.height, page.length))
     }
 
+    /// A page that loads more after it sprang back goes on from its last row.
+    func testACaptureGoesOnAfterTheOverscrollWasTakenBack() {
+        let short = page(length: viewport + 100), long = page(length: 900)
+        let stitcher = stitcher(short, [0, 60, 100, 150, 100])
+        XCTAssertTrue(stitcher.dropOverscroll())
+        for offset in [160, 220] { stitcher.add(long.frame(at: offset)) }
+        let image = stitcher.finish()
+        XCTAssertEqual(image.height, 220 + viewport)
+        assertSamePixels(image, long.whole(), rows: 0..<min(image.height, long.length))
+    }
+
     /// Rows are only beyond the end when the page went back by itself a little,
     /// and never those of the first frame.
     func testNothingElseIsTakenForOverscroll() {
@@ -101,5 +123,15 @@ final class ScrollStitchEndTests: XCTestCase {
         let above = stitcher(page, [100, 130, 100, 60])
         XCTAssertFalse(above.dropOverscroll(), "above the first frame")
         XCTAssertEqual(above.finish().height, 30 + viewport)
+    }
+
+    /// In a table or a log only a few digits tell the rows apart. Placed a row
+    /// off, whole rows are missing or there twice.
+    func testATableIsCapturedWithEveryRowOnce() {
+        // Unequal steps, none known before, and a short one at the end.
+        let page = page(length: viewport + 262, content: .rows)
+        let image = stitcher(page, [0, 44, 95, 161, 227, 262]).finish()
+        XCTAssertEqual(image.height, page.length)
+        assertSamePixels(image, page.whole(), rows: 0..<min(image.height, page.length))
     }
 }

@@ -137,6 +137,17 @@ nonisolated enum ScrollFrameMatcher {
         }
         if !centers.contains(0) { centers.append(0) }
         if (-maximumBackShift...maximumShift).contains(hint), centers.allSatisfy({ abs($0 - hint) > 3 }) { centers.append(hint) }
+        // Rows are looked for a little past the range as well: thick letters are
+        // found in part next to the right shift, so a page that went just past
+        // it would seem to match at its edge.
+        let range = -maximumBackShift...maximumShift, reach = ScrollRowMatcher.reach
+        let rowMatcher = ScrollRowMatcher(previous: previous, current: current, pinnedBottom: pinnedBottom)
+        var rows = rowMatcher.match(in: (range.lowerBound - reach)...(range.upperBound + reach), expected: hint)
+        if let found = rows, !range.contains(found.shift) {
+            if found.isConclusive { return nil }
+            rows = nil
+        }
+        if let rows, centers.allSatisfy({ abs($0 - rows.shift) > 2 }) { centers.append(rows.shift) }
         let (unexplained, mismatch) = unexplainedBlocks(prev: prev, cur: cur, centers: centers, groups: groups, level: level)
         var maskedShifts: [Int] = []
         for center in centers {
@@ -151,6 +162,17 @@ nonisolated enum ScrollFrameMatcher {
             chosen = robust
             scored = masked
         }
+        // Rows found again to the last sample say how far the page went. That
+        // beats the rules below, which weigh up shifts that explain the frames
+        // about equally well.
+        var isCertain = false
+        if let rows {
+            let entry = scored.first { $0.shift == rows.shift } ?? (rows.shift, rows.isConclusive ? 0 : .infinity)
+            if rows.isConclusive || (entry.cost <= chosen.cost + max(0.02 * level, chosen.cost * 0.08) && entry.cost <= 0.45 * level) {
+                chosen = entry
+                isCertain = true
+            }
+        }
         // A jump far beyond the recent motion across a thin overlap is how a
         // full-width playing video or look-alike content fools the search
         // (Reddit: +1420 px between two 50 ms grabs). If a shift in line with
@@ -161,7 +183,7 @@ nonisolated enum ScrollFrameMatcher {
         // then skipped as already seen). Either keeps to the steady motion if
         // that explains the frames nearly as well; otherwise a jump back is
         // refused, and a jump ahead must match clearly.
-        if hint > 0 {
+        if hint > 0, !isCertain {
             let plausible = 2 * hint + height / 6
             if chosen.shift > plausible || chosen.shift < -height / 6 {
                 if let steady = scored.filter({ (0...plausible).contains($0.shift) }).min(by: { $0.cost < $1.cost }),
@@ -174,7 +196,7 @@ nonisolated enum ScrollFrameMatcher {
         }
         // Thresholds scale with how much there is to align on: sparse text and
         // dense photos produce very different absolute differences.
-        if chosen.cost > 0.45 * level,
+        if !isCertain, chosen.cost > 0.45 * level,
            let narrowed = withoutDivergentSides(prev: prev, cur: cur, chosen: chosen, groups: groups,
                                                 unexplained: unexplained, mismatch: mismatch, level: level) {
             // A side of the band moving at its own rate (GitHub's file tree
@@ -183,24 +205,35 @@ nonisolated enum ScrollFrameMatcher {
             // is then filled like any sidebar that diverges.
             chosen = narrowed
         }
-        guard chosen.cost <= 0.45 * level else { return nil }
+        // Without rows to go by, a thin overlap has to match clearly. And the best
+        // shift at the very edge of the range proves nothing: a better one may lie
+        // just past it.
+        let isThin = chosen.shift > height / 2
+        let isAtTheEdge = chosen.shift > range.upperBound - 4 || chosen.shift < range.lowerBound + 4
+        guard isCertain || (chosen.cost <= (isThin ? 0.25 : 0.45) * level && !isAtTheEdge) else { return nil }
         // Repetitive content (identical list rows) can score several shifts
         // almost equally; prefer the one that continues the current motion.
         let tolerance = max(0.02 * level, chosen.cost * 0.08)
         let ties = scored.filter { $0.cost <= chosen.cost + tolerance && abs($0.shift - chosen.shift) > 3 }
-        if !ties.isEmpty {
+        if !ties.isEmpty, !isCertain {
             let all = ties + [chosen]
             chosen = all.min { abs($0.shift - hint) < abs($1.shift - hint) }!
         }
-        if chosen.shift != 0,
+        if chosen.shift != 0, !isCertain,
            let still = scored.first(where: { $0.shift == 0 })?.cost
                 ?? bodyCost(prev: prev, cur: cur, shift: 0, rowStep: 1, level: level),
            still < chosen.cost + 0.1 * level {
             // Not moving explains the frames about as well: don't invent a scroll.
+            guard isBelievable(0, rows: rowMatcher, costs: blockCosts(prev: prev, cur: cur, shift: 0, groups: groups),
+                               cur: cur, groups: groups, level: level, pinnedBottom: pinnedBottom) else { return nil }
             return Match(shift: 0, band: band, staticBottomRows: 0, fixedSides: [])
         }
-        let bottom = chosen.shift > 0 ? pinnedBottomRows(previous, current, band: band, shift: chosen.shift) : 0
         let atShift = blockCosts(prev: prev, cur: cur, shift: chosen.shift, groups: groups)
+        guard rows?.isConclusive == true
+                || isBelievable(chosen.shift, rows: rowMatcher, costs: atShift, cur: cur, groups: groups, level: level,
+                                pinnedBottom: pinnedBottom)
+        else { return nil }
+        let bottom = chosen.shift > 0 ? pinnedBottomRows(previous, current, band: band, shift: chosen.shift) : 0
         let edges = edgeBands(atShift, groups: groups.count, level: level)
         // Sidebars are judged on the rows that follow the scroll: a sticky
         // header at the top (GitHub's file header) stays put in every column
@@ -273,6 +306,35 @@ nonisolated enum ScrollFrameMatcher {
                                                pixelColumn: pixelColumn, sampleWidth: sampleWidth)
         }
         return result
+    }
+
+    /// Whether to believe a shift that the rows don't settle.
+    private static func isBelievable(_ shift: Int, rows: ScrollRowMatcher, costs: [Float?], cur: Features,
+                                     groups: [Range<Int>], level: Float, pinnedBottom: Int) -> Bool {
+        let verdict = shift == 0 ? .silent : rows.verdict(at: shift)
+        guard verdict == .silent else { return verdict == .confirmed }
+        // Blank fits anywhere. Most of what there is to see has to fit; for a
+        // page that didn't move, something: the rest of it can be playing.
+        // A pinned banner doesn't, nor what it covered before.
+        let end = pinnedBottom > 0 ? cur.height - pinnedBottom - max(0, shift) : .max
+        var detailed = 0, fitting = 0
+        for (block, cost) in costs.enumerated() {
+            let row = block / groups.count, columns = groups[block % groups.count]
+            guard let cost, (row + 1) * blockRows <= end else { continue }
+            var sum: Float = 0, count = 0
+            for y in (row * blockRows)..<min(cur.height, (row + 1) * blockRows) {
+                for column in columns { sum += abs(cur.values[y * cur.width + column]) }
+                count += columns.count
+            }
+            let detail = sum / Float(max(1, count))
+            guard detail >= 0.25 * level else { continue }
+            detailed += 1
+            if cost <= 0.35 * detail { fitting += 1 }
+        }
+        if fitting > 0, shift == 0 || fitting * 2 > detailed { return true }
+        // A video, or a banner seen for the first time, can fill most of the window.
+        // Then whole lines of text have to be there again.
+        return shift != 0 && rows.lines(at: shift).showThePlace
     }
 
     // MARK: - Blocks

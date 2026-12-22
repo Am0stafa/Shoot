@@ -40,6 +40,20 @@ nonisolated enum BuildOrigin {
         nonEmptyInfoValue(sourceRevisionKey, in: bundle)
     }
 
+    /// The commit alone, "19fd309b2e" or "19fd309b2e-dirty". A branch can be named
+    /// after anything, so what leaves this Mac or goes into a log uses this.
+    static func sourceCommit(of bundle: Bundle) -> String? {
+        sourceRevision(of: bundle)?.split(separator: "@").last.map(String.init)
+    }
+
+    /// "5.2.0 (1058)", or "5.2.0 (1058, 19fd309b2e)" for a build made from
+    /// source: those share their version and build number.
+    static func versionText(of bundle: Bundle) -> String {
+        let numbers = [nonEmptyInfoValue("CFBundleVersion", in: bundle) ?? "?", sourceCommit(of: bundle)]
+        return (nonEmptyInfoValue("CFBundleShortVersionString", in: bundle) ?? "?")
+            + " (" + numbers.compactMap { $0 }.joined(separator: ", ") + ")"
+    }
+
     /// The build number as About shows it, inside "Version %@ (%@)": "1058"
     /// for a release, "1058, production-ready@19fd309b2e" for a build made
     /// from source.

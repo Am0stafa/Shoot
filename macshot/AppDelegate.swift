@@ -230,6 +230,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             return
         }
 
+        RunRecord.shared.begin(otherPIDs: otherPIDs, launched: launchDate, version: BuildOrigin.versionText(of: .main))
+
         // Clear image-effect state written by a pre-June-2026 build, which
         // otherwise leaves Vivid silently applied to every capture (#345).
         EffectsMigration.runIfNeeded()
@@ -714,6 +716,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             close(macshotSignalLogFd)
             macshotSignalLogFd = -1
         }
+        // Last: whatever goes wrong before this is not a normal end.
+        RunRecord.shared.end()
     }
 
     // MARK: - Signal Handlers
@@ -722,10 +726,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// The fd is used by the signal handler (which can only call
     /// async-signal-safe functions; os_log is NOT safe in that context).
     private func setupSignalHandlers() {
-        let logDir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("Logs/macshot", isDirectory: true)
-        try? FileManager.default.createDirectory(at: logDir, withIntermediateDirectories: true)
-        let logPath = logDir.appendingPathComponent("termination.log")
+        let logPath = RunRecord.terminationLogURL
+        try? FileManager.default.createDirectory(at: logPath.deletingLastPathComponent(), withIntermediateDirectories: true)
         macshotSignalLogFd = open(logPath.path, O_WRONLY | O_CREAT | O_APPEND, 0o644)
         signal(SIGTERM, sigtermHandler)
     }

@@ -15,6 +15,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     private(set) var editorDocument: VideoEditorDocument!
     private(set) var playback: VideoEditorPlayback!
     var exporter: VideoEditorExporter!
+    private(set) var coverFollower: VideoCoverFollower?
     var inspector: VideoInspectorView!
     var stage: VideoStageView!
     private var stageToolbar: VideoStageToolbar!
@@ -133,6 +134,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         self.editorDocument = editorDocument
         playback = VideoEditorPlayback(document: editorDocument)
         exporter = VideoEditorExporter(document: editorDocument)
+        coverFollower = makeCoverFollower()
 
         let visible = screen.visibleFrame
         let width = min(visible.width * 0.9, max(1100, visible.width * 0.84))
@@ -356,6 +358,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         voiceover?.session.finishNow()
         captionTask?.cancel()
         cancelPauseRun()
+        coverFollower?.tearDown()
         // Commit an in-progress inline text edit before the final save.
         stage?.tearDown()
         editorDocument?.saveNow(synchronously: true)
@@ -889,6 +892,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                     self?.editorDocument.edit([.render, .segments]) { $0.censors.first { $0.id == id }?.style = style }
                 }
             }
+            addCoverMenuItems(id: id, to: menu, add: add)
         case .text(let id):
             add(L("Edit Text"), "character.cursor.ibeam") { [weak self] in self?.editText(id: id) }
         case .annotation(let id):

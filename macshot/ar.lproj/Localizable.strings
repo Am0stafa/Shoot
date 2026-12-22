@@ -239,7 +239,6 @@
 "Snap selection edges to image boundaries" = "محاذاة حواف التحديد إلى حدود الصورة";
 "Capture mouse cursor in screenshot" = "التقاط مؤشر الفأرة في لقطة الشاشة";
 "Show capture overlay only on the display under the pointer" = "إظهار طبقة الالتقاط على الشاشة التي تحت المؤشر فقط";
-"Double-click selection to copy" = "النقر المزدوج على التحديد للنسخ";
 "Hide capture instructions" = "إخفاء تعليمات الالتقاط";
 "Disable shadow outside selection" = "تعطيل الظل خارج التحديد";
 "Show shortcuts in tooltips" = "عرض الاختصارات في التلميحات";
@@ -974,3 +973,7 @@
 "%d kept for on-screen activity or your edits" = "أُبقي على %d بسبب نشاط على الشاشة أو تعديلاتك";
 /* r2-editor-history */
 "Edit Last Capture" = "تحرير آخر لقطة";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "انقر نقرًا مزدوجًا على التحديد لإنهاء الالتقاط";
+"  Double-click action:" = "  إجراء النقر المزدوج:";
+"Same as Enter" = "مثل مفتاح Enter";

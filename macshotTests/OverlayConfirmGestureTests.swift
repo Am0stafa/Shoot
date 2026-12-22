@@ -10,7 +10,19 @@ final class OverlayConfirmGestureTests: XCTestCase {
     private let settings: [String: Any?] = [
         "captureSnapMode": OverlayView.SnapMode.off.rawValue,
         "doubleClickToCopy": true,
+        DoubleClickAction.userDefaultsKey: nil,
     ]
+
+    /// For the places where a double-click must not deliver the capture at
+    /// all, whatever it is set to do.
+    private func withEitherAction(_ extra: [String: Any?] = [:], _ body: () -> Void) {
+        for action in DoubleClickAction.allCases {
+            withDefaults(settings.merging(extra) { $1 }) {
+                DoubleClickAction.current = action
+                body()
+            }
+        }
+    }
 
     private func makeSelectedOverlay() -> (OverlayView, RecordingOverlayDelegate) {
         let view = OverlayView()
@@ -52,7 +64,7 @@ final class OverlayConfirmGestureTests: XCTestCase {
     /// mouse-down arrives with clickCount 2. Every arrow drawn that way used
     /// to copy the capture and stack another floating thumbnail.
     func testDoubleTapDragDrawsAnAnnotationInsteadOfCopying() {
-        withDefaults(settings) {
+        withEitherAction {
             let (view, delegate) = makeSelectedOverlay()
             view.currentTool = .arrow
             let tap = NSPoint(x: 100, y: 100), end = NSPoint(x: 220, y: 180)
@@ -64,6 +76,7 @@ final class OverlayConfirmGestureTests: XCTestCase {
             view.mouseUp(with: mouse(.leftMouseUp, at: end, clickCount: 2))
 
             XCTAssertEqual(delegate.confirms, 0, "a drag is not a double-click")
+            XCTAssertEqual(delegate.quickSaveRequests, 0, "a drag is not a double-click")
             XCTAssertEqual(view.annotations.count, 1)
             XCTAssertEqual(view.annotations.first?.tool, .arrow)
         }
@@ -130,7 +143,7 @@ final class OverlayConfirmGestureTests: XCTestCase {
     /// The whole canvas is the selection in the editor, so a double-click on a
     /// shape used to copy the image (and close the editor after copying).
     func testDoubleClickInTheEditorNeverCopies() {
-        withDefaults(settings) {
+        withEitherAction {
             let editor = EditorView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
             editor.screenshotImage = ImageProbe.quadrantImage(width: 400, height: 300)
             editor.applySelection(NSRect(x: 0, y: 0, width: 400, height: 300))
@@ -141,6 +154,110 @@ final class OverlayConfirmGestureTests: XCTestCase {
                 doubleClick(editor, at: NSPoint(x: 100, y: 100))
             }
             XCTAssertEqual(delegate.confirms, 0, "a double-click in the editor acts on what is under it")
+            XCTAssertEqual(delegate.quickSaveRequests, 0, "a double-click in the editor acts on what is under it")
+        }
+    }
+
+    // MARK: - What a double-click delivers (#512)
+
+    func testMissingOrUnknownActionKeepsCopyOnlyEvenWhenEnterSaves() {
+        for value: Any? in [nil, 99, "sameAsEnter"] {
+            withDefaults(settings.merging([
+                DoubleClickAction.userDefaultsKey: value,
+                QuickCaptureMode.userDefaultsKey: QuickCaptureMode.saveAndCopyImage.rawValue,
+            ], uniquingKeysWith: { _, new in new })) {
+                let (view, delegate) = makeSelectedOverlay()
+                doubleClick(view, at: NSPoint(x: 100, y: 100))
+                XCTAssertEqual(DoubleClickAction.current, .copyImage)
+                XCTAssertEqual(delegate.confirms, 1)
+                XCTAssertEqual(delegate.quickSaveRequests, 0)
+            }
+        }
+    }
+
+    /// The view only asks for the Return action. Which Quick Capture mode
+    /// applies is decided by the delegate, in the same code Return runs.
+    func testSameAsEnterRequestsTheReturnAction() {
+        withDefaults(settings) {
+            DoubleClickAction.current = .sameAsEnter
+            let (view, delegate) = makeSelectedOverlay()
+            view.currentTool = .number
+            doubleClick(view, at: NSPoint(x: 100, y: 100))
+            XCTAssertEqual(delegate.quickSaveRequests, 1)
+            XCTAssertEqual(delegate.confirms, 0)
+            XCTAssertTrue(view.annotations.isEmpty, "rewind the first click before delivering")
+
+            let (returnView, returnDelegate) = makeSelectedOverlay()
+            returnView.keyDown(with: TestKeyEvent.keyDown(characters: "\r", keyCode: TestKeyEvent.Code.returnKey))
+            XCTAssertEqual(returnDelegate.quickSaveRequests, 1)
+            XCTAssertEqual(returnDelegate.confirms, 0)
+        }
+    }
+
+    func testOutsideSelectionDoubleClickUsesTheConfiguredAction() {
+        for action in DoubleClickAction.allCases {
+            withDefaults(settings) {
+                DoubleClickAction.current = action
+                let (view, delegate) = makeSelectedOverlay()
+                view.mouseDown(with: mouse(.leftMouseDown, at: NSPoint(x: 5, y: 150), clickCount: 2))
+                XCTAssertEqual(delegate.confirms, action == .copyImage ? 1 : 0)
+                XCTAssertEqual(delegate.quickSaveRequests, action == .sameAsEnter ? 1 : 0)
+            }
+        }
+    }
+
+    func testDisabledDoubleClickNeverDeliversTheEnterAction() {
+        withEitherAction(["doubleClickToCopy": false]) {
+            let (view, delegate) = makeSelectedOverlay()
+            view.currentTool = .select
+            doubleClick(view, at: NSPoint(x: 100, y: 100))
+            XCTAssertEqual(delegate.quickSaveRequests, 0)
+            XCTAssertEqual(delegate.confirms, 0)
+        }
+    }
+
+    func testDoubleClickingALabelLeavesItToBeEdited() {
+        withEitherAction {
+            let (view, delegate) = makeSelectedOverlay()
+            view.currentTool = .text
+            let annotation = Annotation(tool: .text, startPoint: NSPoint(x: 100, y: 100),
+                                        endPoint: NSPoint(x: 220, y: 150), color: .red, strokeWidth: 3)
+            annotation.text = "Existing text"
+            annotation.textDrawRect = NSRect(x: 100, y: 100, width: 120, height: 50)
+            view.annotations = [annotation]
+            let point = NSPoint(x: annotation.textDrawRect.midX, y: annotation.textDrawRect.midY)
+            doubleClick(view, at: point)
+            XCTAssertEqual(delegate.quickSaveRequests, 0)
+            XCTAssertEqual(delegate.confirms, 0)
+            // Direct headless dispatch has no NSApp.currentEvent to enter edit
+            // mode, but must leave the existing annotation intact.
+            XCTAssertTrue(view.annotations.first === annotation)
+            XCTAssertEqual(view.annotations.count, 1)
+        }
+    }
+
+    func testDoubleClickingAWordWhileTypingDoesNotFinish() throws {
+        try withDefaults(settings) {
+            DoubleClickAction.current = .sameAsEnter
+            let (view, delegate) = makeSelectedOverlay()
+            view.currentTool = .text
+            let start = NSPoint(x: 100, y: 100)
+            view.mouseDown(with: mouse(.leftMouseDown, at: start, timestamp: 10))
+            view.mouseUp(with: mouse(.leftMouseUp, at: start, timestamp: 10.1))
+            let editor = try XCTUnwrap(view.textEditView)
+            editor.string = "Editing text"
+            let frame = try XCTUnwrap(editor.enclosingScrollView).frame
+            let point = NSPoint(x: frame.midX, y: frame.midY)
+            // A later word-selection double-click is not the initial text-tool
+            // placement gesture that #247 permits to finish a capture.
+            view.mouseDown(with: mouse(.leftMouseDown, at: point, timestamp: 20))
+            view.mouseUp(with: mouse(.leftMouseUp, at: point, timestamp: 20.1))
+            view.mouseDown(with: mouse(.leftMouseDown, at: point, clickCount: 2, timestamp: 20.2))
+            view.mouseUp(with: mouse(.leftMouseUp, at: point, clickCount: 2, timestamp: 20.3))
+            XCTAssertEqual(delegate.quickSaveRequests, 0)
+            XCTAssertEqual(delegate.confirms, 0)
+            XCTAssertTrue(view.textEditView === editor)
+            XCTAssertEqual(editor.string, "Editing text")
         }
     }
 
@@ -164,7 +281,7 @@ final class OverlayConfirmGestureTests: XCTestCase {
     /// selecting the screen) finishes the selection and enters recording
     /// setup. The second click used to copy a screenshot and drop the take.
     func testADoubleClickThatEntersRecordingSetupDoesNotCopy() {
-        withDefaults(settings.merging(recordingSetup) { $1 }) {
+        withEitherAction(recordingSetup) {
             let (view, delegate) = makeIdleOverlay()
             delegate.onEnterRecordingMode = { [unowned view] in view.isRecording = true }
             view.autoEnterRecordingMode = true
@@ -173,6 +290,7 @@ final class OverlayConfirmGestureTests: XCTestCase {
             XCTAssertEqual(delegate.enterRecordingRequests, 1)
             XCTAssertTrue(view.isRecording, "still setting up the take")
             XCTAssertEqual(delegate.confirms, 0, "the second click must not turn the take into a screenshot")
+            XCTAssertEqual(delegate.quickSaveRequests, 0, "nor save one")
         }
     }
 
@@ -186,12 +304,13 @@ final class OverlayConfirmGestureTests: XCTestCase {
     }
 
     func testDoubleClicksDuringRecordingSetupNeverCopy() {
-        withDefaults(settings.merging(recordingSetup) { $1 }) {
+        withEitherAction(recordingSetup) {
             let (view, delegate) = makeSelectedOverlay()
             view.isRecording = true
             doubleClick(view, at: NSPoint(x: 100, y: 100))   // inside the selection
             doubleClick(view, at: NSPoint(x: 10, y: 10))     // outside it
             XCTAssertEqual(delegate.confirms, 0)
+            XCTAssertEqual(delegate.quickSaveRequests, 0)
             XCTAssertTrue(view.isRecording)
             XCTAssertEqual(view.state, .selected)
         }
@@ -200,7 +319,7 @@ final class OverlayConfirmGestureTests: XCTestCase {
     /// Entering recording setup between the second press and its release
     /// drops the pending copy.
     func testAPendingCopyIsDroppedWhenRecordingSetupBegins() {
-        withDefaults(settings.merging(recordingSetup) { $1 }) {
+        withEitherAction(recordingSetup) {
             let (view, delegate) = makeSelectedOverlay()
             let point = NSPoint(x: 100, y: 100)
             view.mouseDown(with: mouse(.leftMouseDown, at: point))
@@ -209,15 +328,17 @@ final class OverlayConfirmGestureTests: XCTestCase {
             view.isRecording = true
             view.mouseUp(with: mouse(.leftMouseUp, at: point, clickCount: 2))
             XCTAssertEqual(delegate.confirms, 0)
+            XCTAssertEqual(delegate.quickSaveRequests, 0)
         }
     }
 
     func testDoubleClickDuringScrollCaptureDoesNotCopy() {
-        withDefaults(settings) {
+        withEitherAction {
             let (view, delegate) = makeSelectedOverlay()
             view.isScrollCapturing = true
             doubleClick(view, at: NSPoint(x: 100, y: 100))
             XCTAssertEqual(delegate.confirms, 0)
+            XCTAssertEqual(delegate.quickSaveRequests, 0)
         }
     }
 

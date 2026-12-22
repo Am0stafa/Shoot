@@ -239,7 +239,6 @@
 "Snap selection edges to image boundaries" = "چسباندن لبه‌های انتخاب به مرزهای تصویر";
 "Capture mouse cursor in screenshot" = "ضبط نشانگر موس در تصویر صفحه";
 "Show capture overlay only on the display under the pointer" = "نمایش لایه ضبط فقط روی نمایشگر زیر نشانگر";
-"Double-click selection to copy" = "دوبار کلیک روی انتخاب برای کپی";
 "Hide capture instructions" = "پنهان کردن راهنمای تصویربرداری";
 "Disable shadow outside selection" = "غیرفعال کردن سایه خارج از انتخاب";
 "Show shortcuts in tooltips" = "نمایش میانبرها در راهنمای ابزار";
@@ -974,3 +973,7 @@
 "%d kept for on-screen activity or your edits" = "%d مورد به‌خاطر فعالیت روی صفحه یا ویرایش‌های شما نگه داشته شد";
 /* r2-editor-history */
 "Edit Last Capture" = "ویرایش آخرین تصویر";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "برای پایان گرفتن تصویر روی انتخاب دوبار کلیک کنید";
+"  Double-click action:" = "  عمل دوبار کلیک:";
+"Same as Enter" = "همانند Enter";

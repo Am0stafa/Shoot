@@ -239,7 +239,6 @@
 "Snap selection edges to image boundaries" = "Ajustar les vores de la selecció als límits de la imatge";
 "Capture mouse cursor in screenshot" = "Capturar el cursor del ratolí a la captura";
 "Show capture overlay only on the display under the pointer" = "Mostra la capa de captura només a la pantalla sota el punter";
-"Double-click selection to copy" = "Doble clic a la selecció per copiar";
 "Hide capture instructions" = "Amagar les instruccions de captura";
 "Disable shadow outside selection" = "Desactivar l'ombra fora de la selecció";
 "Show shortcuts in tooltips" = "Mostrar dreceres als consells d'eina";
@@ -974,3 +973,7 @@
 "%d kept for on-screen activity or your edits" = "%d conservades per activitat a la pantalla o per les teves edicions";
 /* r2-editor-history */
 "Edit Last Capture" = "Edita l'última captura";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "Doble clic a la selecció per acabar la captura";
+"  Double-click action:" = "  Acció del doble clic:";
+"Same as Enter" = "Igual que Retorn";

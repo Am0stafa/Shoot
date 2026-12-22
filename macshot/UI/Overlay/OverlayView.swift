@@ -7332,7 +7332,7 @@ class OverlayView: NSView {
                 // Outside selection: no drawing occurred — just confirm.
                 doubleClickUndoBaseline = nil
                 textToolDoubleClickCopyDeadline = 0
-                overlayDelegate?.overlayViewDidConfirm()
+                performDoubleClickAction()
                 return true
             }
             // Cancel any in-progress annotation from this second click, and
@@ -7375,7 +7375,16 @@ class OverlayView: NSView {
         // Clear caches so the confirm renders without the popped annotations.
         cachedCompositedImage = nil
         cachedAnnotationLayer = nil
-        overlayDelegate?.overlayViewDidConfirm()
+        performDoubleClickAction()
+    }
+
+    /// Copies, unless the user chose "Same as Enter": then the capture is
+    /// saved, copied or both, as Return is set to do.
+    private func performDoubleClickAction() {
+        switch DoubleClickAction.current {
+        case .copyImage: overlayDelegate?.overlayViewDidConfirm()
+        case .sameAsEnter: overlayDelegate?.overlayViewDidRequestQuickSave()
+        }
     }
 
     /// The second click moved: replay it as an ordinary single click so the

@@ -238,7 +238,6 @@
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "在元素模式下构建目标应用的辅助功能树。如果浏览器或 Electron 应用变慢或出现输入问题，请关闭此选项。";
 "Capture mouse cursor in screenshot" = "在截图中捕获鼠标指针";
 "Show capture overlay only on the display under the pointer" = "仅在指针所在的显示器上显示截图遮罩";
-"Double-click selection to copy" = "双击选区以复制";
 "Hide capture instructions" = "隐藏截图操作提示";
 "Use window title in saved filename" = "在保存文件名中使用窗口标题";
 "Hide menu bar icon" = "隐藏菜单栏图标";
@@ -972,3 +971,7 @@
 "%d kept for on-screen activity or your edits" = "因屏幕活动或你的编辑保留了 %d 处";
 /* r2-editor-history */
 "Edit Last Capture" = "编辑上次截图";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "双击选区完成截图";
+"  Double-click action:" = "  双击操作：";
+"Same as Enter" = "与 Enter 相同";

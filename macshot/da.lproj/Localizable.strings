@@ -252,7 +252,6 @@
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Opbygger m\U00E5lappens tilg\U00E6ngelighedstr\U00E6 i Element-tilstand. Deaktiv\U00E9r dette, hvis en browser- eller Electron-app bliver langsom eller har input-problemer.";
 "Capture mouse cursor in screenshot" = "Inkluder musemark\U00F8r i sk\U00E6rmbillede";
 "Show capture overlay only on the display under the pointer" = "Vis optagelsesoverlay kun på skærmen under markøren";
-"Double-click selection to copy" = "Dobbeltklik p\U00E5 markeringen for at kopiere";
 "Hide capture instructions" = "Skjul vejledning ved optagelse";
 "Use window title in saved filename" = "Brug vinduets titel i gemt filnavn";
 "Hide menu bar icon" = "Skjul menulinjeikon";
@@ -968,3 +967,7 @@
 "%d kept for on-screen activity or your edits" = "%d bevaret på grund af aktivitet på skærmen eller dine redigeringer";
 /* r2-editor-history */
 "Edit Last Capture" = "Rediger seneste optagelse";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "Dobbeltklik på markeringen for at afslutte optagelsen";
+"  Double-click action:" = "  Handling ved dobbeltklik:";
+"Same as Enter" = "Samme som Enter";

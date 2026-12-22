@@ -244,7 +244,6 @@
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Construye el árbol de accesibilidad de la app objetivo en modo Elemento. Desactívalo si un navegador o app de Electron se vuelve lento o tiene problemas de entrada.";
 "Capture mouse cursor in screenshot" = "Capturar cursor del mouse en la captura";
 "Show capture overlay only on the display under the pointer" = "Mostrar la capa de captura solo en la pantalla bajo el puntero";
-"Double-click selection to copy" = "Doble clic en la selección para copiar";
 "Hide capture instructions" = "Ocultar instrucciones de captura";
 "Disable shadow outside selection" = "Desactivar la sombra fuera de la selección";
 "Show shortcuts in tooltips" = "Mostrar atajos en las descripciones emergentes";
@@ -972,3 +971,7 @@
 "%d kept for on-screen activity or your edits" = "%d conservadas por actividad en pantalla o por tus ediciones";
 /* r2-editor-history */
 "Edit Last Capture" = "Editar última captura";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "Doble clic en la selección para finalizar la captura";
+"  Double-click action:" = "  Acción del doble clic:";
+"Same as Enter" = "Igual que Intro";

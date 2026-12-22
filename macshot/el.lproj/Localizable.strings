@@ -251,7 +251,6 @@
 "Snap selection edges to image boundaries" = "Κούμπωμα των άκρων επιλογής στα όρια της εικόνας";
 "Capture mouse cursor in screenshot" = "Λήψη δρομέα ποντικιού στο στιγμιότυπο";
 "Show capture overlay only on the display under the pointer" = "Εμφάνιση επικάλυψης λήψης μόνο στην οθόνη κάτω από τον δείκτη";
-"Double-click selection to copy" = "Διπλό κλικ στην επιλογή για αντιγραφή";
 "Hide capture instructions" = "Απόκρυψη οδηγιών λήψης";
 "Disable shadow outside selection" = "Απενεργοποίηση σκιάς εκτός επιλογής";
 "Show shortcuts in tooltips" = "Εμφάνιση συντομεύσεων στις επεξηγήσεις";
@@ -974,3 +973,7 @@
 "%d kept for on-screen activity or your edits" = "Διατηρήθηκαν %d λόγω δραστηριότητας στην οθόνη ή των επεξεργασιών σας";
 /* r2-editor-history */
 "Edit Last Capture" = "Επεξεργασία τελευταίας λήψης";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "Διπλό κλικ στην επιλογή για ολοκλήρωση της λήψης";
+"  Double-click action:" = "  Ενέργεια διπλού κλικ:";
+"Same as Enter" = "Ίδια με το Enter";

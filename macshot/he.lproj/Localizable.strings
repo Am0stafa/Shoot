@@ -239,7 +239,6 @@
 "Snap selection edges to image boundaries" = "הצמד את קצות הבחירה לגבולות התמונה";
 "Capture mouse cursor in screenshot" = "לכוד סמן עכבר בצילום מסך";
 "Show capture overlay only on the display under the pointer" = "הצג את שכבת הלכידה רק במסך שמתחת לסמן";
-"Double-click selection to copy" = "לחיצה כפולה על הבחירה להעתקה";
 "Hide capture instructions" = "הסתר הוראות צילום";
 "Disable shadow outside selection" = "השבת הצללה מחוץ לבחירה";
 "Show shortcuts in tooltips" = "הצג קיצורים בתיאורי כלים";
@@ -974,3 +973,7 @@
 "%d kept for on-screen activity or your edits" = "%d נשמרו בגלל פעילות על המסך או העריכות שלך";
 /* r2-editor-history */
 "Edit Last Capture" = "ערוך את הצילום האחרון";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "לחיצה כפולה על הבחירה לסיום הלכידה";
+"  Double-click action:" = "  פעולת לחיצה כפולה:";
+"Same as Enter" = "כמו Enter";

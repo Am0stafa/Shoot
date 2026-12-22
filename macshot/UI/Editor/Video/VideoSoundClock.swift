@@ -56,6 +56,15 @@ struct VideoSoundClock {
         max(0, edit.upperBound - start(at: sourceTime))
     }
 
+    /// Where something that starts at a moment of the recording, or at the
+    /// next one the edit keeps, lands on the edit's clock. Nil when the edit
+    /// is over by then.
+    func place(from sourceTime: Double) -> VoiceoverSession.Place? {
+        VideoSoundPlacement.nextKeptMoment(from: max(sourceTime, trimStart), in: timeMap).flatMap { moment in
+            moment.composition < edit.upperBound ? .init(source: moment.source, preview: moment.composition, end: edit.upperBound) : nil
+        }
+    }
+
     /// A part of the recording during which a sound is heard.
     struct Stretch: Equatable {
         var source: ClosedRange<Double>

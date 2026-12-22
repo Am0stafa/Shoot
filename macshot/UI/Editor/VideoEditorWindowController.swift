@@ -17,7 +17,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     var stage: VideoStageView!
     private var stageToolbar: VideoStageToolbar!
     var topBar: VideoEditorTopBar!
-    private var transport: VideoTransportBar!
+    var transport: VideoTransportBar!
     var timeline: VideoTimelineView!
     private var timelineScroll: NSScrollView!
     private var gutter: VideoTimelineGutter!
@@ -45,6 +45,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// True while a file is copied into the project and probed, so a second
     /// import can't start meanwhile.
     var isImportingMedia = false
+    /// The voice-over being recorded, and what covers the window meanwhile.
+    var voiceover: (session: VoiceoverSession, overlay: VoiceoverOverlayView)?
     /// What the clean-up last said in the status line.
     var cleanupStatus = ""
 
@@ -243,6 +245,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         playback.onError = { [weak self] message in self?.showStatus(message, isError: true) }
         observerID = editorDocument.observe { [weak self] change in self?.documentChanged(change) }
         observeCleanup()
+        restoreVoiceovers()
         topBar.titleLabel.stringValue = window.title
         refreshChrome()
         timeChanged(0)
@@ -323,6 +326,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Window lifecycle
 
     func windowWillClose(_ notification: Notification) {
+        voiceover?.session.finishNow()
         captionTask?.cancel()
         cancelPauseRun()
         // Commit an in-progress inline text edit before the final save.
@@ -888,6 +892,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     /// Handles editor shortcuts; returns false to let the event continue.
     func handleKeyDown(_ event: NSEvent) -> Bool {
+        if let handled = handleVoiceoverKey(event) { return handled }
         if let responder = window?.firstResponder as? NSTextView, responder.isEditable { return false }
         let mods = KeyboardShortcutMatcher.modifiers(in: event)
         // Arrows already play/scrub the video (below) at this same window
@@ -932,6 +937,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func handleKeyEquivalent(_ event: NSEvent) -> Bool {
+        if let handled = handleVoiceoverKeyEquivalent(event) { return handled }
         if let responder = window?.firstResponder as? NSTextView, responder.isEditable { return false }
         // A popover's text field over the editor (e.g. a color picker's hex
         // code): ⌘C must copy the typed text, not the video.
@@ -1242,6 +1248,7 @@ extension VideoEditorWindowController {
                                                               "captions": .captions]
             if let s = map[args.first ?? ""] { inspector.show(section: s) }
         case "audio": return probeAudio(args)
+        case "voiceover": return probeVoiceover(args)
         case "autozoom": autoZoom()
         case "deselect": doc.select(nil)
         case "select":
@@ -1539,6 +1546,13 @@ extension VideoEditorWindowController {
                     }
                 }
             }
+        }
+        if let count = voiceover?.overlay.count, !count.isHidden, let layer = count.layer {
+            let place = count.convert(count.bounds, to: content)
+            ctx.saveGState()
+            ctx.translateBy(x: place.minX, y: place.minY)
+            layer.render(in: ctx)
+            ctx.restoreGState()
         }
         guard let image = ctx.makeImage() else { return false }
         let rep = NSBitmapImageRep(cgImage: image)

@@ -11,8 +11,6 @@ extension VideoEditorWindowController {
         addSound(at: editorDocument.sounds.clock.secondsLeft(from: time) < 0.5 ? editorDocument.project.trimStart : time)
     }
 
-    @objc func recordVoiceoverAction() {}
-
     func addSound(at time: Double) {
         pickMedia(Self.soundContentTypes + Self.movieContentTypes) { [weak self] url in
             self?.importSound(from: url, at: time, replacing: nil)

@@ -1084,3 +1084,25 @@
 "Cleaning up audio... %d%%" = "Cleaning up audio... %d%%";
 "Audio cleaned up" = "Audio cleaned up";
 "The audio couldn't be cleaned up. The original sound plays instead." = "The audio couldn't be cleaned up. The original sound plays instead.";
+/* Name of a recorded voice-over; %d counts them */
+"Voiceover %d" = "Voiceover %d";
+"Waiting for the microphone..." = "Waiting for the microphone...";
+/* Shown with the 3, 2, 1 before a voice-over is recorded */
+"Get ready to speak" = "Get ready to speak";
+"Recording voiceover" = "Recording voiceover";
+/* Checkbox: plays the video's own sound while a voice-over is recorded */
+"Hear the video" = "Hear the video";
+"Use headphones, or the microphone records the video's sound too." = "Use headphones, or the microphone records the video's sound too.";
+"No sound from the microphone" = "No sound from the microphone";
+"Voiceover added" = "Voiceover added";
+"Voiceover discarded" = "Voiceover discarded";
+"The voiceover was too short to keep." = "The voiceover was too short to keep.";
+"The microphone couldn't be started. Check that it is connected, or choose another one when you set up a recording." = "The microphone couldn't be started. Check that it is connected, or choose another one when you set up a recording.";
+"The microphone sent only silence. Check that it isn't muted, then try again." = "The microphone sent only silence. Check that it isn't muted, then try again.";
+"The microphone stopped working. What you said until then was kept." = "The microphone stopped working. What you said until then was kept.";
+"The microphone stopped working before anything was recorded." = "The microphone stopped working before anything was recorded.";
+"The disk is full. What you said until then was kept." = "The disk is full. What you said until then was kept.";
+"The voiceover couldn't be saved to the project's folder." = "The voiceover couldn't be saved to the project's folder.";
+"The video stopped playing. What you said until then was kept." = "The video stopped playing. What you said until then was kept.";
+"The video couldn't be played, so nothing was recorded." = "The video couldn't be played, so nothing was recorded.";
+"A voiceover that was cut off has been restored" = "A voiceover that was cut off has been restored";

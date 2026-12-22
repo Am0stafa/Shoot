@@ -22,6 +22,11 @@ final class VideoEditorPlayback {
     /// Shortest time between two item swaps while a gesture is changing the
     /// timeline's structure. Each swap rebuilds the compositor and seeks.
     var gestureSwapInterval: TimeInterval = 0.15
+    /// Keeps the current item whatever changes, and catches up afterwards: a
+    /// voice-over that is being recorded counts on its clock.
+    var keepsItem = false {
+        didSet { if !keepsItem { scheduleRebuild() } }
+    }
     /// Bumped by every player item swap (tests watch it).
     private(set) var itemGeneration = 0
     /// Rate of the preview player, independent of timeline speed edits.
@@ -197,6 +202,7 @@ final class VideoEditorPlayback {
         // new item for every step.
         holdsSoundChange = !pictureChanged && soundKey != soundTopology && document.isInGesture
         let needsItem = pictureChanged || (soundKey != soundTopology && !holdsSoundChange)
+        if needsItem, !forceItem, keepsItem, player.currentItem != nil { return }
         if needsItem, !forceItem, player.currentItem != nil, document.isInGesture {
             let wait = lastItemSwap + gestureSwapInterval - ProcessInfo.processInfo.systemUptime
             if wait > 0 {
@@ -410,6 +416,14 @@ final class VideoEditorPlayback {
     /// keyframes animate on (`VideoOverlaySegment`'s doc comment). Exposed
     /// for `VideoKeyframeEditing.overlayLocalTime`.
     func compositionTime(forSource t: Double) -> Double { mapping.compositionTime(at: t) }
+
+    /// What the preview is at when the host's clock shows `host` seconds, on the
+    /// composition's clock; nil while it doesn't run.
+    func compositionTime(atHost host: Double) -> Double? {
+        guard let timebase = player.currentItem?.timebase, CMTimebaseGetRate(timebase) > 0 else { return nil }
+        let time = CMSyncConvertTime(CMTime(seconds: host, preferredTimescale: 1_000_000_000), from: CMClockGetHostTimeClock(), to: timebase)
+        return time.isNumeric ? time.seconds : nil
+    }
 
     /// The inverse of `compositionTime(forSource:)`, for seeking the
     /// playhead to a given overlay-local (output) time.

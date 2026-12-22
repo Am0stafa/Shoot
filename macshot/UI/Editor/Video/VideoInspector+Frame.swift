@@ -123,7 +123,7 @@ extension VideoInspectorView {
                 p.look.frame.enabled = true
             }
         }
-        return [choice, pair(side(L("Top"), \.top), side(L("Bottom"), \.bottom)), pair(side(L("Left"), \.left), side(L("Right"), \.right))]
+        return [choice, pair(side(L("Top"), \.top), side(L("Bottom"), \.bottom)), pair(side(L("Left Side"), \.left), side(L("Right Side"), \.right))]
     }
 
     func shadowSizeRow() -> NSView {

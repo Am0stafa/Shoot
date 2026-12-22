@@ -1039,6 +1039,8 @@
 "Mute the recording" = "Mute the recording";
 "Name" = "Name";
 "Fill the Frame" = "Fill";
+"Left Side" = "Left";
+"Right Side" = "Right";
 "Side by Side" = "Side by Side";
 "Sound" = "Sound";
 "Sound…" = "Sound…";
@@ -1424,7 +1426,7 @@
 "The finished file lasts %@ instead of %@." = "The finished file lasts %@ instead of %@.";
 "The finished file has %d frames instead of %d." = "The finished file has %d frames instead of %d.";
 /* Both are sizes in pixels: "1920 × 1080 instead of 3840 × 2160" */
-"The finished file is %@ instead of %@." = "The finished file is %@ instead of %@.";
+"The finished file measures %@ instead of %@." = "The finished file measures %@ instead of %@.";
 "The finished file has the wrong format." = "The finished file has the wrong format.";
 "The sound of the finished file is missing or wrong." = "The sound of the finished file is missing or wrong.";
 /* An export waits for a sound that is still being prepared: noise is removed, or speech is looked for */
@@ -1473,6 +1475,7 @@
 /* File size: as large as the quality needs */
 "No limit" = "No limit";
 "Gives up quality first, then frame rate and resolution, until the file fits." = "Gives up quality first, then frame rate and resolution, until the file fits.";
+"GIF Plays" = "Plays";
 "Forever" = "Forever";
 "Once" = "Once";
 "3 times" = "3 times";
@@ -1561,8 +1564,6 @@
 /* Name of the permission in System Settings › Privacy & Security, as macOS translates it. */
 "Input Monitoring" = "Input Monitoring";
 "Shows mouse clicks and pressed keys in recordings." = "Shows mouse clicks and pressed keys in recordings.";
-/* Name of the permission in System Settings › Privacy & Security, as macOS translates it. */
-"Microphone" = "Microphone";
 "Adds your voice to recordings." = "Adds your voice to recordings.";
 "Adds your webcam to recordings." = "Adds your webcam to recordings.";
 /* Name of the permission in System Settings › Privacy & Security, as macOS translates it. */

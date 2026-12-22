@@ -137,9 +137,9 @@ enum VideoOverlayEditing {
     }
 }
 
-// MARK: - Keyframe editing (auto-keying, navigator, trim-shift)
+// MARK: - Keyframe editing (auto-keying, navigator)
 
-/// Pure helpers for auto-keying transform edits and for navigating/trimming
+/// Pure helpers for auto-keying transform edits and for navigating
 /// keyframes, shared by the stage, inspector and timeline so "animated" —
 /// `keyframes` non-empty — means the same thing everywhere, and so a partial
 /// edit (e.g. a move) never clobbers scale/rotation/opacity keyframed
@@ -256,28 +256,6 @@ enum VideoKeyframeEditing {
         var result = keyframes
         if let i = result.firstIndex(where: { $0.id == target.id }) { result[i].easing = easing }
         return result
-    }
-
-    // MARK: Trim shift
-
-    /// Trimming a segment's start edge by `delta` seconds (positive = the
-    /// segment now starts `delta` later) keeps every keyframe at the same
-    /// *absolute* moment: subtract `delta` from each local time, and drop
-    /// any that now fall before the new start.
-    static func shiftedForStartTrim(_ keyframes: [VideoKeyframe], delta: Double) -> [VideoKeyframe] {
-        guard delta != 0 else { return keyframes }
-        return keyframes.compactMap { kf in
-            let t = kf.time - delta
-            guard t >= -VideoKeyframes.timeTolerance else { return nil }
-            var shifted = kf
-            shifted.time = max(0, t)
-            return shifted
-        }
-    }
-
-    /// Trimming a segment's end edge drops keyframes past the new duration.
-    static func trimmedForEndTrim(_ keyframes: [VideoKeyframe], newDuration: Double) -> [VideoKeyframe] {
-        keyframes.filter { $0.time <= newDuration + VideoKeyframes.timeTolerance }
     }
 }
 

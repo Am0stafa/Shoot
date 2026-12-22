@@ -988,6 +988,9 @@ final class VideoInspectorView: NSView {
             add(note(L("Stagger only applies when the drawing has more than one item.")))
         }
         add(note(L("Draw In traces lines, arrows, freehand strokes and shape outlines as they enter; other items pop in.")))
+        if seg.annotations.contains(where: \.isRedaction) {
+            add(note(L("Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit."), symbol: "eye.slash"))
+        }
 
         let holdRow = InspectorSwitchRow(title: L("Hold video while shown"), isOn: existingFreeze(atHoldOf: seg) != nil) { [weak self] on in
             self?.setFreeze(forAnnotationID: id, on: on)

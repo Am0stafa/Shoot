@@ -26,7 +26,10 @@ nonisolated struct VideoKeyframe: Codable, Equatable, Sendable {
     var id: UUID
     var time: Double
     var value: VideoTransformValue
-    var easing: Easing
+    var easing: Easing { didSet { if easing != oldValue { easedFrom = 0; easedTo = 1 } } }
+    /// The part of `easing` this motion has left, 0…1. A trim that cuts into a
+    /// motion keeps the rest of its curve, so what is left still moves as it did.
+    private(set) var easedFrom = 0.0, easedTo = 1.0
 
     init(id: UUID = UUID(), time: Double, value: VideoTransformValue, easing: Easing = .easeInOut) {
         self.id = id
@@ -36,7 +39,7 @@ nonisolated struct VideoKeyframe: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, time, offset, scale, rotation, opacity, easing
+        case id, time, offset, scale, rotation, opacity, easing, easedFrom, easedTo
     }
 
     init(from decoder: Decoder) throws {
@@ -52,6 +55,8 @@ nonisolated struct VideoKeyframe: Codable, Equatable, Sendable {
             rotation: rotation.isFinite ? rotation : 0,
             opacity: opacity.isFinite ? min(1, max(0, opacity)) : 1)
         easing = c.decode(.easing, or: .easeInOut)
+        let from = VideoProjectLimits.unit(c.decode(.easedFrom, or: 0.0)), to = VideoProjectLimits.unit(c.decode(.easedTo, or: 1.0))
+        if from < to { (easedFrom, easedTo) = (from, to) }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -63,6 +68,15 @@ nonisolated struct VideoKeyframe: Codable, Equatable, Sendable {
         try c.encode(value.rotation, forKey: .rotation)
         try c.encode(value.opacity, forKey: .opacity)
         try c.encode(easing, forKey: .easing)
+        if easedFrom > 0 { try c.encode(easedFrom, forKey: .easedFrom) }
+        if easedTo < 1 { try c.encode(easedTo, forKey: .easedTo) }
+    }
+
+    /// Keeps only the part of the motion between two moments on the way to
+    /// the next keyframe, 0…1.
+    fileprivate mutating func keepMotion(from: Double = 0, to: Double = 1) {
+        let whole = easedTo - easedFrom
+        (easedFrom, easedTo) = (easedFrom + whole * from, easedFrom + whole * to)
     }
 }
 
@@ -85,7 +99,7 @@ nonisolated enum VideoKeyframes {
         let a = sorted[nextIndex - 1], b = sorted[nextIndex]
         let span = b.time - a.time
         guard span > 0 else { return b.value }
-        let p = ease(a.easing, (time - a.time) / span)
+        let p = ease(a.easing, (time - a.time) / span, from: a.easedFrom, to: a.easedTo)
         return interpolate(a.value, b.value, p)
     }
 
@@ -98,6 +112,14 @@ nonisolated enum VideoKeyframes {
         case .easeInOut: return t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
         case .hold: return 0
         }
+    }
+
+    /// The part of the curve from `from` to `to`, stretched to run from 0 to 1.
+    static func ease(_ easing: VideoKeyframe.Easing, _ x: Double, from: Double, to: Double) -> Double {
+        let start = ease(easing, from), whole = ease(easing, to) - start
+        // Only `hold` stays where it is.
+        guard whole > 0 else { return 0 }
+        return (ease(easing, from + (to - from) * min(1, max(0, x))) - start) / whole
     }
 
     static func interpolate(_ a: VideoTransformValue, _ b: VideoTransformValue, _ p: Double) -> VideoTransformValue {
@@ -123,8 +145,49 @@ nonisolated enum VideoKeyframes {
         return result.sorted { $0.time < $1.time }
     }
 
-    /// Keyframes decoded from a segment, dropping any past `duration`.
+    /// The keyframes of the part of an item from `start` to `end`, in seconds
+    /// from where it used to begin; from the new beginning in the result. What
+    /// is left of the item moves exactly as it did: where a motion is cut, the
+    /// keyframe beyond the cut moves onto it, with the value shown there.
+    /// Keyframes used to be dropped with what was cut off, and the item stood
+    /// still, or jumped, for the rest of the motion.
+    static func trimmed(_ keyframes: [VideoKeyframe], from start: Double = 0, to end: Double) -> [VideoKeyframe] {
+        var keys = keyframes.sorted { $0.time < $1.time }
+        if let beyond = keys.firstIndex(where: { $0.time > end + timeTolerance }) {
+            keys.removeSubrange((beyond + 1)...)
+            if let last = keys.dropLast().last, last.time >= end - timeTolerance {
+                keys.removeLast()
+            } else {
+                let shown = sample(keys, at: end)
+                if beyond > 0 {
+                    let previous = keys[beyond - 1].time
+                    keys[beyond - 1].keepMotion(to: (end - previous) / (keys[beyond].time - previous))
+                }
+                keys[beyond].value = shown ?? keys[beyond].value
+                keys[beyond].time = end
+            }
+        }
+        if let before = keys.lastIndex(where: { $0.time < start - timeTolerance }) {
+            keys.removeSubrange(..<before)
+            if keys.count > 1, keys[1].time <= start + timeTolerance {
+                keys.removeFirst()
+            } else {
+                let shown = sample(keys, at: start)
+                if keys.count > 1 {
+                    keys[0].keepMotion(from: (start - keys[0].time) / (keys[1].time - keys[0].time))
+                }
+                keys[0].value = shown ?? keys[0].value
+                keys[0].time = start
+            }
+        }
+        for i in keys.indices { keys[i].time = max(0, keys[i].time - start) }
+        return keys
+    }
+
+    /// Keyframes decoded from a segment. One past its end still shapes the
+    /// motion before it: exports work on a decoded copy, and must show what the
+    /// preview shows.
     static func clamped(_ keyframes: [VideoKeyframe], duration: Double) -> [VideoKeyframe] {
-        keyframes.filter { $0.time <= duration + timeTolerance }.sorted { $0.time < $1.time }
+        trimmed(keyframes, to: duration)
     }
 }

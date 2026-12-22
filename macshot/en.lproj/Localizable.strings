@@ -1890,3 +1890,6 @@
 /* r2-editor-extras */
 /* Drawing tool: drag a frame around a part of the screenshot, then drag what is in it somewhere else. */
 "Move Area" = "Move Area";
+/* r2-studio-fixes */
+/* Beside the entrance and exit of a drawing in the video editor. Censors are its blurs and pixelated areas. */
+"Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit." = "Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit.";

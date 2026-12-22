@@ -50,10 +50,12 @@ final class VideoRenderPlanner {
         let image: CIImage
         let rect: CGRect
         let reveal: EffectsCompositionInstruction.AnnotationLayerSnapshot.Reveal?
+        let isCover: Bool
     }
     private struct AnnotationCacheEntry {
         let spec: VideoAnnotationRasterizer.Spec
-        let base: CIImage?
+        /// Full-frame, under `layers`.
+        let bases: [(image: CIImage, isCover: Bool)]
         let layers: [AnnotationLayerCache]
         /// Center of the union of `layers`' content rects — the drawing's
         /// pivot for the segment's stage transform. `nil` (falls back to the
@@ -430,7 +432,7 @@ final class VideoRenderPlanner {
     /// Timed screenshot-style annotation overlays (`VideoAnnotationSegment`),
     /// rasterized once per segment and cached like text boxes, then expanded
     /// into one `AnnotationLayerSnapshot` per animated layer: the full-frame
-    /// pixelate/blur/highlight base (if present, plain fade, rect = full
+    /// images of its censors and spotlights (rect = full
     /// content — the `highlight` tool needs to dim the whole frame) first,
     /// then each cropped per-annotation layer in drawing order so entrance
     /// stagger and z-order match what was drawn.
@@ -466,20 +468,21 @@ final class VideoRenderPlanner {
                     annotationCache.removeValue(forKey: segment.id)
                     continue
                 }
-                let base = rendered.base.map { CIImage(cgImage: $0) }
+                let bases = rendered.bases.map { (image: CIImage(cgImage: $0.image), isCover: $0.isCover) }
                 let layers = rendered.layers.map {
-                    AnnotationLayerCache(image: CIImage(cgImage: $0.image), rect: $0.contentRect, reveal: $0.reveal)
+                    AnnotationLayerCache(image: CIImage(cgImage: $0.image), rect: $0.contentRect, reveal: $0.reveal, isCover: $0.isCover)
                 }
                 let pivot = rendered.pivot ?? CGPoint(x: 0.5, y: 0.5)
-                entry = AnnotationCacheEntry(spec: spec, base: base, layers: layers, pivot: pivot)
+                entry = AnnotationCacheEntry(spec: spec, bases: bases, layers: layers, pivot: pivot)
                 annotationCache[segment.id] = entry
             }
-            if let base = entry.base {
+            for base in entry.bases {
                 result.append(.init(segmentID: segment.id, startTime: segment.startTime, endTime: segment.endTime,
-                                    rect: full, image: base, layerIndex: 0, fadeIn: segment.fadeIn, fadeOut: segment.fadeOut,
-                                    entrance: .fade, exit: .fade, stagger: 0, reveal: nil,
+                                    rect: full, image: base.image, layerIndex: 0, fadeIn: segment.fadeIn, fadeOut: segment.fadeOut,
+                                    entrance: segment.entrance == .none ? .none : .fade, exit: segment.exit == .none ? .none : .fade,
+                                    stagger: 0, reveal: nil,
                                     pivot: entry.pivot, offset: segment.offset, scale: segment.scale, rotation: segment.rotation,
-                                    keyframes: segment.keyframes))
+                                    keyframes: segment.keyframes, isCover: base.isCover))
             }
             for (index, layer) in entry.layers.enumerated() {
                 result.append(.init(segmentID: segment.id, startTime: segment.startTime, endTime: segment.endTime,
@@ -488,7 +491,7 @@ final class VideoRenderPlanner {
                                     entrance: segment.entrance, exit: segment.exit, stagger: segment.stagger,
                                     reveal: layer.reveal,
                                     pivot: entry.pivot, offset: segment.offset, scale: segment.scale, rotation: segment.rotation,
-                                    keyframes: segment.keyframes))
+                                    keyframes: segment.keyframes, isCover: layer.isCover))
             }
         }
         for key in Array(annotationCache.keys) where !live.contains(key) { annotationCache.removeValue(forKey: key) }

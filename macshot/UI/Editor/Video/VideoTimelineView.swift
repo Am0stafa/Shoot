@@ -104,6 +104,9 @@ final class VideoTimelineView: NSView {
     }
     enum Edge { case start, end, body }
     private var drag: Drag?
+    /// Where the dragged item began, and its motion then. Every new length is
+    /// cut from these, so an edge that moves back brings its motion back.
+    private var grabbed: (start: Double, keyframes: [VideoKeyframe]) = (0, [])
     private var hoverX: CGFloat?
     private var tracking: NSTrackingArea?
 
@@ -823,6 +826,7 @@ final class VideoTimelineView: NSView {
                 // A marker is a place to go to.
                 delegate?.timeline(self, seekTo: clampTime(item.start))
             }
+            grabbed = (item.start, item.keyframes)
             beginDrag(.item(selection: item.selection, edge: edge, grab: time(for: p.x) - item.start,
                             originalStart: item.start, originalEnd: item.end))
             if edge == .body { NSCursor.closedHand.set() }
@@ -1030,17 +1034,10 @@ final class VideoTimelineView: NSView {
                 // `holdTime` moves with `startTime`; keep an attached "hold
                 // video while shown" freeze with it, in the same undo step.
                 let oldHold = seg.holdTime
-                let oldStart = seg.startTime
                 seg.startTime = start; seg.endTime = end
                 // Keys are relative to `startTime`, so a body move (both
-                // edges shift together) needs no change. Trimming the start
-                // edge keeps keys at the same absolute moment; trimming the
-                // end edge drops keys past the new end.
-                switch edge {
-                case .start: seg.keyframes = VideoKeyframeEditing.shiftedForStartTrim(seg.keyframes, delta: start - oldStart)
-                case .end: seg.keyframes = VideoKeyframeEditing.trimmedForEndTrim(seg.keyframes, newDuration: seg.duration)
-                case .body: break
-                }
+                // edges shift together) needs no change.
+                if edge != .body { seg.keyframes = grabbedKeyframes(from: seg.startTime, for: seg.duration) }
                 document.relocateAnnotationFreeze(in: project, from: oldHold, to: seg.holdTime)
             case .caption(let id):
                 guard let i = project.captions.firstIndex(where: { $0.id == id }) else { return }
@@ -1054,7 +1051,7 @@ final class VideoTimelineView: NSView {
                     seg.duration = VideoOverlayEditing.resizedDuration(proposedEnd: end, startTime: seg.startTime,
                                                                        minDuration: VideoOverlaySegment.minDuration,
                                                                        maxDuration: seg.maxDuration)
-                    seg.keyframes = VideoKeyframeEditing.trimmedForEndTrim(seg.keyframes, newDuration: seg.duration)
+                    seg.keyframes = grabbedKeyframes(from: seg.startTime, for: seg.duration)
                 case .start:
                     // The out point (`mediaStart + duration`) stays pinned;
                     // recomputing from the segment's own current fields each
@@ -1063,14 +1060,10 @@ final class VideoTimelineView: NSView {
                     let trim = VideoOverlayEditing.trimHead(kind: seg.kind, proposedStart: start, originalStart: seg.startTime,
                                                             originalMediaStart: seg.mediaStart, originalDuration: seg.duration,
                                                             minDuration: VideoOverlaySegment.minDuration)
-                    let delta = trim.startTime - seg.startTime
                     seg.startTime = trim.startTime
                     seg.mediaStart = trim.mediaStart
                     seg.duration = trim.duration
-                    // Keeps keys at the same absolute moment — same
-                    // start-trim shift as an annotation's, expressed in the
-                    // same seconds `duration`/keyframe times already use.
-                    seg.keyframes = VideoKeyframeEditing.shiftedForStartTrim(seg.keyframes, delta: delta)
+                    seg.keyframes = grabbedKeyframes(from: seg.startTime, for: seg.duration)
                 }
             // Dragged by its block (`dragInsert`).
             case .insert: break
@@ -1096,6 +1089,11 @@ final class VideoTimelineView: NSView {
                 project.markers.sort { $0.time < $1.time }
             }
         }
+    }
+
+    /// The dragged item's motion for its new extent.
+    private func grabbedKeyframes(from start: Double, for duration: Double) -> [VideoKeyframe] {
+        VideoKeyframes.trimmed(grabbed.keyframes, from: start - grabbed.start, to: start - grabbed.start + duration)
     }
 
     /// Keeps a range from overlapping `others`: moves stop at neighbors,

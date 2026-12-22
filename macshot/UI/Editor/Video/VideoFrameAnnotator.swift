@@ -24,6 +24,15 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
 
     private static var activeControllers: [VideoFrameAnnotator] = []
 
+    /// Without its window, for tests.
+    convenience init(windowlessFor view: EditorView, completion: @escaping ([Annotation]?) -> Void) {
+        self.init()
+        self.completion = completion
+        view.overlayDelegate = self
+        overlayView = view
+        baselineUndoState = view.undoStateIdentity
+    }
+
     /// Opens the annotator over `frame`, shown at `canvasSize` points so
     /// canvas coordinates equal annotation coordinates on both sides — no
     /// scaling math when the result is turned into a `VideoAnnotationSegment`.
@@ -145,28 +154,41 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
         self.overlayView = view
     }
 
-    private func isDirty(_ view: EditorView) -> Bool { view.undoStateIdentity != baselineUndoState }
+    /// Whether closing without Done throws something away: what was drawn, or
+    /// what a redaction that is still searching is about to cover.
+    var closeNeedsConfirmation: Bool {
+        guard !resolved, let view = overlayView else { return false }
+        return view.undoStateIdentity != baselineUndoState || view.redactions.isBusy
+    }
 
     /// Finishes annotating: hands the drawn annotations back to the caller
     /// and closes. `isMovable` filters out `.select`/`.translateOverlay`
     /// pseudo-annotations, matching how the detached editor extracts what the
     /// user actually drew (see `currentAnnotationData`).
+    ///
+    /// An automatic redaction still being searched for is waited for, like
+    /// every other output does: the drawing would go into the video without its
+    /// covers, and nobody would be told.
     private func complete() {
         guard let view = overlayView else { return }
+        if view.holdForRedactions({ [weak self] in self?.complete() }) { return }
         // Done is outside the canvas, so a text box still being typed hasn't
         // been committed yet.
         view.commitTextFieldIfNeeded()
+        view.sealCensors()
         let result = view.annotations.filter { $0.isMovable }.map { $0.clone() }
         resolved = true
         completion?(result)
         completion = nil
+        // The question whether to discard it may be open by now.
+        if let sheet = window?.attachedSheet { window?.endSheet(sheet) }
         window?.close()
     }
 
     // MARK: - NSWindowDelegate
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard !resolved, let view = overlayView, isDirty(view) else { return true }
+        guard closeNeedsConfirmation else { return true }
         let alert = NSAlert()
         alert.messageText = L("Discard Drawing?")
         alert.informativeText = L("Your drawing will be lost if you close without adding it.")

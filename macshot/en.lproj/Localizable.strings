@@ -1837,9 +1837,9 @@
 "No idle time found" = "No idle time found";
 "No typing found" = "No typing found";
 /* %@ is a length, such as 0:12 */
-"One part plays faster. The video is %@ shorter." = "One part plays faster. The video is %@ shorter.";
-/* %1$d is a number, %2$@ a length, such as 0:12 */
-"%1$d parts play faster. The video is %2$@ shorter." = "%1$d parts play faster. The video is %2$@ shorter.";
+"The video is %@ shorter. One part plays faster." = "The video is %@ shorter. One part plays faster.";
+/* %1$@ is a length, such as 0:12, %2$d a number */
+"The video is %1$@ shorter. %2$d parts play faster." = "The video is %1$@ shorter. %2$d parts play faster.";
 "Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed." = "Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed.";
 /* Show Keystrokes is a recording setting */
 "Typing is only known in recordings made with Show Keystrokes." = "Typing is only known in recordings made with Show Keystrokes.";

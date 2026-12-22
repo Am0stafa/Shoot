@@ -72,6 +72,9 @@ final class RecordingCardView: NSView {
             .compactMap { $0 }.joined(separator: "  ·  ")
         badges.setViews(RecordingBadge.badges(of: take).map(badgeView), in: .leading)
         badges.isHidden = badges.arrangedSubviews.isEmpty
+        // Laid out before this card is: without room for its own edges, even an
+        // empty row is a conflict that AppKit logs.
+        badges.setFrameSize(NSSize(width: badges.fittingSize.width, height: RecordingPictureView.pillHeight))
         toolTip = RecordingTexts.description(of: take, facts: facts, movieFailed: movieFailed)
         setAccessibilityLabel(RecordingTexts.description(of: take, facts: facts, movieFailed: movieFailed, isSpoken: true))
         needsLayout = true

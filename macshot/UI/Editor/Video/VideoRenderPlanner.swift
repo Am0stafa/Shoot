@@ -272,7 +272,7 @@ final class VideoRenderPlanner {
     /// doesn't fill the canvas.
     func shownPath(options: Options) -> VideoFollowPath? {
         guard !options.showUncropped, let layout = layout(for: document.project) else { return nil }
-        return followPath(for: document.project, layout: layout, held: options.heldWindow, track: document.cursorTrack(onReady: {}))
+        return followPath(for: document.project, layout: layout, held: options.heldWindow, track: document.readyCursorTrack)
     }
 
     /// Whether what is selected lies on the webcam instead of the recording.

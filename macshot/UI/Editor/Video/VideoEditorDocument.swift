@@ -392,7 +392,7 @@ final class VideoEditorDocument {
         guard let recording, !recording.isEmpty else { return nil }
         let smoothing = project.look.cursor.smoothing
         if let cached = trackCache, cached.smoothing == smoothing { return cached.track }
-        if recording.times.count < 200_000 {
+        if recording.times.count < Self.longTake {
             let track = CursorMotion.buildTrack(from: recording, smoothing: smoothing)
             trackCache = (smoothing, track)
             return track
@@ -416,6 +416,16 @@ final class VideoEditorDocument {
         }
         return trackCache?.track
     }
+
+    /// The track there is, without asking for a new one: only who asks for it first
+    /// hears when it is ready.
+    var readyCursorTrack: CursorTrack? {
+        guard let recording, recording.times.count >= Self.longTake else { return cursorTrack(onReady: {}) }
+        return trackCache?.track
+    }
+
+    /// Positions of a take whose track takes a while to build.
+    private static let longTake = 200_000
 
     /// The exact track for an edit, computed now if needed. Exports use this so
     /// they never freeze a stale or missing pointer; one that waited for a sound

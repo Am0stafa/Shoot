@@ -47,6 +47,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     private var isAnnotatorOpen = false
     /// Files on their way into the project, one at a time.
     let imports = VideoImportQueue()
+    let keys = VideoEditingKeys()
     /// The voice-over being recorded, and what covers the window meanwhile.
     var voiceover: (session: VoiceoverSession, overlay: VoiceoverOverlayView)?
     /// What the clean-up last said in the status line.
@@ -258,8 +259,10 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         playback.onTime = { [weak self] t in self?.timeChanged(t) }
         playback.onPlayStateChange = { [weak self] playing in
             self?.transport.setPlaying(playing)
+            self?.transport.setPreviewRate(self?.playback.rate ?? 1)
             self?.stage.isPlaying = playing
         }
+        playback.onLoop = { [weak self] in self?.loopWentRound() }
         playback.onError = { [weak self] message in self?.showStatus(message, isError: true) }
         observerID = editorDocument.observe { [weak self] change in self?.documentChanged(change) }
         observeCleanup()
@@ -322,7 +325,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     private func timeChanged(_ t: Double) {
         transport.timeLabel.stringValue = VideoTransportBar.format(playback.currentOutputTime)
         timeline.updatePlayhead(time: t)
-        if playback.isPlaying { timeline.revealPlayhead(time: t) }
+        if playback.isPlaying { timeline.revealPlayhead(time: t, backwards: playback.rate < 0) }
         // An animated annotation/overlay's stage chrome and inspector values
         // are sampled at the playhead — keep them live while scrubbing.
         // Playback itself hides stage chrome (`hidesForPlayback`), and the
@@ -371,8 +374,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Actions
 
-    @objc func undoAction() { stage.overlay.endTextEditing(commit: true); inspector.endTyping(); editorDocument.undo() }
-    @objc func redoAction() { stage.overlay.endTextEditing(commit: true); inspector.endTyping(); editorDocument.redo() }
+    @objc func undoAction() { stage.overlay.endTextEditing(commit: true); inspector.endTyping(); endNudging(); editorDocument.undo() }
+    @objc func redoAction() { stage.overlay.endTextEditing(commit: true); inspector.endTyping(); endNudging(); editorDocument.redo() }
     @objc func togglePlayAction() { togglePlayback() }
 
     @objc func showPreviewSpeedMenu(_ sender: NSView) {
@@ -467,6 +470,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if editorDocument.hasPointerData { menu.addItem(item(L("Auto Zoom"), "wand.and.stars", nil, #selector(autoZoomAction))) }
         menu.addItem(.separator())
         menu.addItem(item(L("Cut"), "scissors", .edits))
+        menu.addItem(item(cutMenuTitle, "scissors", nil, #selector(cutToPlayheadAction)))
         let speed = item(L("Speed"), "gauge.with.dots.needle.67percent", nil, #selector(addSpeedAction))
         menu.addItem(speed)
         menu.addItem(item(L("Freeze Frame"), "snowflake", nil, #selector(addFreezeAction)))
@@ -871,7 +875,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         case .speed(let id):
             for factor in VideoSpeedSegment.presetFactors {
                 add(VideoTimelineView.speedLabel(factor), nil) { [weak self] in
-                    self?.editorDocument.edit([.render, .segments, .timing]) { $0.speeds.first { $0.id == id }?.speedFactor = factor }
+                    self?.editorDocument.edit([.render, .segments, .timing]) { $0.speeds.first { $0.id == id }?.chooseFactor(factor) }
                 }
             }
         case .freeze(let id):
@@ -904,6 +908,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
             break
         }
         if menu.items.count > 0 { menu.addItem(.separator()) }
+        add(L("Duplicate"), "plus.square.on.square") { [weak self] in self?.duplicateSelection() }
         add(L("Delete"), "trash") { [weak self] in self?.editorDocument.deleteSelection() }
         return menu
     }
@@ -943,10 +948,11 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         // nudge it — those only take over while the stage itself has focus
         // and something spatial is selected, so playback scrubbing from
         // anywhere else in the window (the common case) is unaffected.
-        if [123, 124, 125, 126].contains(event.keyCode), window?.firstResponder === stage.overlay,
+        if [123, 124, 125, 126].contains(event.keyCode), !mods.contains(.option), window?.firstResponder === stage.overlay,
            stage.overlay.nudgeSelection(keyCode: event.keyCode, shift: mods.contains(.shift)) {
             return true
         }
+        if handleQuickEditingKey(event, mods) { return true }
         switch event.keyCode {
         case 49 where mods.isEmpty: togglePlayback(); return true
         case 123: mods.contains(.shift) ? seekBy(-1) : step(frames: -1); return true
@@ -971,9 +977,6 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if characters.contains("c") { addCut(at: playback.currentSourceTime); return true }
         if characters.contains("t") { addText(at: playback.currentSourceTime); return true }
         if characters.contains("a") { beginAnnotate(); return true }
-        if characters.contains("k") { playback.pause(); return true }
-        if characters.contains("l") { startPlayback(); return true }
-        if characters.contains("j") { step(frames: -Int(max(1, 1 / editorDocument.frameDuration.seconds))); return true }
         if characters.contains("=") || characters.contains("+") { timelineZoomIn(); return true }
         if characters.contains("-") { timelineZoomOut(); return true }
         return false
@@ -996,7 +999,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if KeyboardShortcutMatcher.matches(event, character: "s", modifiers: [.command, .shift]) { saveVideoAs(); return true }
         if KeyboardShortcutMatcher.matches(event, character: "c", modifiers: [.command]) { copyAction(); return true }
         if KeyboardShortcutMatcher.matches(event, character: "e", modifiers: [.command]) { showExportPanel(topBar.exportButton); return true }
-        return false
+        return handleQuickEditingKeyEquivalent(event)
     }
 
     func seekBy(_ seconds: Double) {

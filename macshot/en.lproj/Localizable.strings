@@ -1545,3 +1545,41 @@
 "Some of the joined recordings already show the pointer in their picture. These settings change the others." = "Some of the joined recordings already show the pointer in their picture. These settings change the others.";
 /* Studio, Keystrokes settings of a recording that was joined from several. */
 "Some of the joined recordings already show keystrokes in their picture. These settings change the others." = "Some of the joined recordings already show keystrokes in their picture. These settings change the others.";
+/* r2-studio-timeline */
+/* Tooltip of a switch beside the video editor's play button, also a row in its list of shortcuts. Loop: play over and over. */
+"Loop the video or the selected item" = "Loop the video or the selected item";
+/* The next three are the headings in the video editor's list of keyboard shortcuts. */
+"Playback" = "Playback";
+"Editing" = "Editing";
+"Video" = "Video";
+/* The next ones stand beside the keys they explain in that list, in a narrow column. */
+"Play or pause" = "Play or pause";
+/* The key L */
+"Play, then faster with each press" = "Play, then faster with each press";
+/* The key J. "Twice": pressed two times. */
+"Back one second; twice plays backwards" = "Back one second; twice plays backwards";
+"Back or forward one frame" = "Back or forward one frame";
+"Back or forward one second" = "Back or forward one second";
+"Previous or next edit" = "Previous or next edit";
+/* The keys I and O: what comes before or after is trimmed away. */
+"Start or end the video here" = "Start or end the video here";
+/* The key X, pressed where the cut starts and again where it ends. */
+"Cut between two points: press it at both" = "Cut between two points: press it at both";
+"Cut one second here" = "Cut one second here";
+"Add a zoom" = "Add a zoom";
+"Add a text" = "Add a text";
+"Draw on this frame" = "Draw on this frame";
+"Add a marker" = "Add a marker";
+"Move the selected item one frame, with ⇧ ten" = "Move the selected item one frame, with ⇧ ten";
+"Duplicate the selected item" = "Duplicate the selected item";
+"Delete the selected item" = "Delete the selected item";
+"Zoom the timeline" = "Zoom the timeline";
+/* Menu entries. "Here" is where the menu was opened or where the video is paused. The first one marks where a cut starts, after that the second one makes the cut. */
+"Start a Cut Here" = "Start a Cut Here";
+"Cut to Here" = "Cut to Here";
+"Add Marker Here" = "Add Marker Here";
+/* Menu entry for the selected item. */
+"Duplicate" = "Duplicate";
+/* Status line after the first of two presses of X. Esc is the Escape key. */
+"The cut starts here. Press X again where it ends, or Esc to cancel." = "The cut starts here. Press X again where it ends, or Esc to cancel.";
+"There is nothing to cut between these two points" = "There is nothing to cut between these two points";

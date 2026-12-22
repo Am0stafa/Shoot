@@ -55,6 +55,7 @@ final class VideoTimelineView: NSView {
     let document: VideoEditorDocument
     let inserts = VideoTimelineInserts()
     let lookup = VideoTimelineLookup()
+    let cutting = VideoTimelineCutting()
 
     // Geometry
     static let leadingInset: CGFloat = 14
@@ -125,7 +126,7 @@ final class VideoTimelineView: NSView {
         layer?.addSublayer(hoverLayer)
         layer?.addSublayer(playheadLayer)
         layer?.addSublayer(playheadKnob)
-        for insertLayer in [inserts.position, inserts.dropLane, inserts.dropLine] { layer?.addSublayer(insertLayer) }
+        for insertLayer in [inserts.position, inserts.dropLane, inserts.dropLine, cutting.range, cutting.edge] { layer?.addSublayer(insertLayer) }
         acceptDroppedFiles()
         observerID = document.observe { [weak self] change in
             guard let self else { return }
@@ -227,7 +228,8 @@ final class VideoTimelineView: NSView {
         }
         for s in p.speeds {
             result.append(Item(selection: .speed(s.id), lane: .edits, row: 0, start: s.startTime, end: s.endTime,
-                               title: Self.speedLabel(s.speedFactor), color: VideoEditorStyle.speed, symbol: "gauge.with.dots.needle.67percent"))
+                               title: Self.speedLabel(s.speedFactor), subtitle: s.automatic != nil ? L("Auto") : nil,
+                               color: VideoEditorStyle.speed, symbol: "gauge.with.dots.needle.67percent"))
         }
         for f in p.freezes {
             result.append(Item(selection: .freeze(f.id), lane: .edits, row: 0, start: f.atTime,
@@ -412,6 +414,7 @@ final class VideoTimelineView: NSView {
         playheadKnob.frame = bounds
         CATransaction.commit()
         updateInsertPosition()
+        updatePendingCut(to: time)
     }
 
     // MARK: Drawing
@@ -993,7 +996,7 @@ final class VideoTimelineView: NSView {
 
     /// Writes a dragged range back to the model, preventing overlaps where
     /// the renderer requires exclusivity (zooms, speeds).
-    private func apply(selection: VideoSelection, start: Double, end: Double, edge: Edge) {
+    func apply(selection: VideoSelection, start: Double, end: Double, edge: Edge) {
         document.edit(Self.dragChange(for: selection)) { project in
             switch selection {
             case .zoom(let id):
@@ -1001,12 +1004,14 @@ final class VideoTimelineView: NSView {
                 let others = project.zooms.filter { $0.id != id }.map { ($0.startTime, $0.endTime) }
                 let (s, e) = Self.resolve(start: start, end: end, edge: edge, others: others,
                                           fallback: (z.startTime, z.endTime))
+                if (s, e) != (z.startTime, z.endTime) { z.isAutomatic = false }
                 z.startTime = s; z.endTime = e
             case .speed(let id):
                 guard let seg = project.speeds.first(where: { $0.id == id }) else { return }
                 let others = project.speeds.filter { $0.id != id }.map { ($0.startTime, $0.endTime) }
                 let (s, e) = Self.resolve(start: start, end: end, edge: edge, others: others,
                                           fallback: (seg.startTime, seg.endTime))
+                if (s, e) != (seg.startTime, seg.endTime) { seg.automatic = nil }
                 seg.startTime = s; seg.endTime = e
             case .cut(let id):
                 guard let seg = project.cuts.first(where: { $0.id == id }) else { return }
@@ -1137,6 +1142,7 @@ final class VideoTimelineView: NSView {
             item.representedObject = [lane.rawValue, t] as [Any]
             menu.addItem(item)
         }
+        (window?.windowController as? VideoEditorWindowController)?.addQuickMenuItems(to: menu, at: t)
         return menu
     }
 
@@ -1338,20 +1344,20 @@ final class VideoTimelineView: NSView {
         liveScrollOriginX = nil
     }
 
-    /// Playback tick: pages forward while following, never backward, and
-    /// follows again once the playhead is back in view.
-    func revealPlayhead(time: Double) {
+    /// Playback tick: pages the way it plays while following, never the other
+    /// way, and follows again once the playhead is back in view.
+    func revealPlayhead(time: Double, backwards: Bool = false) {
         let x = x(for: time)
         defer { lastPlayheadX = x }
         guard drag == nil, pointsPerSecond > 0, let scroll = enclosingScrollView else { return }
         let visible = scroll.contentView.bounds
         if !followsPlayhead, !isLiveScrolling,
            ProcessInfo.processInfo.systemUptime - lastUserScroll >= Self.followResumeDelay,
-           PlayheadFollowPolicy.isInView(visible: visible, playheadX: x) {
+           PlayheadFollowPolicy.isInView(visible: visible, playheadX: x, backwards: backwards) {
             followsPlayhead = true
         }
         guard let origin = PlayheadFollowPolicy.newOrigin(visible: visible, playheadX: x, previousX: lastPlayheadX,
-                                                          follows: followsPlayhead) else { return }
+                                                          follows: followsPlayhead, backwards: backwards) else { return }
         scrollTimeline(toX: origin)
     }
 
@@ -1394,7 +1400,7 @@ final class VideoTimelineView: NSView {
 /// Where the zoomed timeline scrolls to keep the playhead in view during
 /// playback (#506). Pure, so the rules are testable without a window.
 nonisolated enum PlayheadFollowPolicy {
-    /// Playback pages forward once the playhead is this close to the right edge.
+    /// Playback pages on once the playhead is this close to the edge it runs to.
     static let edgeMargin: CGFloat = 40
     /// A page moves the view by about this fraction of its width, the way
     /// Final Cut pages: the playhead lands near the left edge.
@@ -1406,8 +1412,15 @@ nonisolated enum PlayheadFollowPolicy {
     /// A playhead already past it (the window narrowed, or it got there
     /// during a drag) is paged to as well; at the end of the take the view
     /// can't move, which the caller detects.
-    static func newOrigin(visible: CGRect, playheadX: CGFloat, previousX: CGFloat?, follows: Bool) -> CGFloat? {
+    /// - Parameter backwards: While J plays towards the start: the same the
+    ///   other way round.
+    static func newOrigin(visible: CGRect, playheadX: CGFloat, previousX: CGFloat?, follows: Bool, backwards: Bool = false) -> CGFloat? {
         guard follows, visible.width > edgeMargin else { return nil }
+        if backwards {
+            guard playheadX < visible.minX + edgeMargin else { return nil }
+            if let previousX, previousX < playheadX { return nil }
+            return min(visible.minX, max(0, playheadX - visible.width + lead(visible.width)))
+        }
         let edge = visible.maxX - edgeMargin
         guard playheadX > edge else { return nil }
         if let previousX, previousX > playheadX { return nil }
@@ -1421,10 +1434,11 @@ nonisolated enum PlayheadFollowPolicy {
         return max(0, playheadX - lead(visible.width))
     }
 
-    /// Inside the view and clear of the right margin: following can resume
-    /// there without an immediate page.
-    static func isInView(visible: CGRect, playheadX: CGFloat) -> Bool {
-        playheadX >= visible.minX && playheadX <= visible.maxX - edgeMargin
+    /// Inside the view and clear of the margin where it would page: following
+    /// can resume there without an immediate page.
+    static func isInView(visible: CGRect, playheadX: CGFloat, backwards: Bool = false) -> Bool {
+        backwards ? playheadX >= visible.minX + edgeMargin && playheadX <= visible.maxX
+            : playheadX >= visible.minX && playheadX <= visible.maxX - edgeMargin
     }
 
     /// Where the zoom keys and buttons zoom around: the playhead while it is

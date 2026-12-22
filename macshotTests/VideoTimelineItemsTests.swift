@@ -170,4 +170,25 @@ final class VideoTimelineItemsTests: XCTestCase {
         XCTAssertTrue(try isReadable(.zoom(zoom.id)), "zoomed in it has the room")
         XCTAssertEqual(timeline.view(timeline, stringForToolTip: 0, point: NSPoint(x: 3, y: 200), userData: nil), "")
     }
+
+    // MARK: A cut that waits for its other end
+
+    func testThePendingCutReachesFromItsStartToThePlayhead() {
+        let range = timeline.cutting.range, edge = timeline.cutting.edge
+        XCTAssertTrue(range.isHidden && edge.isHidden)
+        timeline.updatePlayhead(time: 1)
+        timeline.cutStart = 1
+        timeline.updatePlayhead(time: 2.5)
+        XCTAssertFalse(range.isHidden || edge.isHidden)
+        XCTAssertEqual(range.frame.minX, timeline.x(for: 1), accuracy: 0.01)
+        XCTAssertEqual(range.frame.maxX, timeline.x(for: 2.5), accuracy: 0.01)
+        XCTAssertEqual(range.frame.height, timeline.laneRect(.clip).height, accuracy: 0.01)
+        // Played back past where it began.
+        timeline.updatePlayhead(time: 0.5)
+        XCTAssertEqual(range.frame.minX, timeline.x(for: 0.5), accuracy: 0.01)
+        XCTAssertEqual(range.frame.maxX, timeline.x(for: 1), accuracy: 0.01)
+        XCTAssertEqual(edge.frame.midX, timeline.x(for: 1), accuracy: 0.01)
+        timeline.cutStart = nil
+        XCTAssertTrue(range.isHidden && edge.isHidden)
+    }
 }

@@ -801,7 +801,7 @@ final class VideoInspectorView: NSView {
                        get: { [unowned self] in self.document.project.speeds.first { $0.id == id }?.speedFactor ?? 2 },
                        format: { VideoTimelineView.speedLabel($0) }, change: [.render, .segments, .timing]) { p, v in
                 let snapped = [0.25, 0.5, 0.75, 1.5, 2, 3, 4, 5, 8, 10].min { abs($0 - v) < abs($1 - v) } ?? v
-                p.speeds.first { $0.id == id }?.speedFactor = abs(snapped - v) < 0.08 ? snapped : (v * 20).rounded() / 20
+                p.speeds.first { $0.id == id }?.chooseFactor(abs(snapped - v) < 0.08 ? snapped : (v * 20).rounded() / 20)
             })
         case .freeze(let id):
             titleLabel.stringValue = L("Freeze Frame")

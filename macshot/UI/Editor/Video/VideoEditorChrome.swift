@@ -151,6 +151,8 @@ final class VideoTransportBar: NSView {
     let previewSpeedButton: VideoPillButton
     let previousButton: VideoIconButton
     let nextButton: VideoIconButton
+    let loopButton: VideoIconButton
+    let shortcutsButton: VideoIconButton
     let timeLabel = VideoEditorStyle.label("0:00.00", size: 12.5, weight: .medium)
     let durationLabel = VideoEditorStyle.label("/ 0:00.00", size: 12.5, color: VideoEditorStyle.textTertiary)
     let muteButton: VideoIconButton
@@ -171,6 +173,10 @@ final class VideoTransportBar: NSView {
                                          action: #selector(VideoEditorWindowController.previousEditAction))
         nextButton = VideoIconButton(symbol: "forward.end.fill", size: 12, tooltip: L("Next edit"), target: target,
                                      action: #selector(VideoEditorWindowController.nextEditAction))
+        loopButton = VideoIconButton(symbol: "repeat", size: 12, tooltip: L("Loop the video or the selected item"), target: target,
+                                     action: #selector(VideoEditorWindowController.toggleLoopAction))
+        shortcutsButton = VideoIconButton(symbol: "keyboard", size: 13, tooltip: L("Keyboard Shortcuts"), target: target,
+                                          action: #selector(VideoEditorWindowController.showShortcutsAction(_:)))
         muteButton = VideoIconButton(symbol: "speaker.wave.2.fill", size: 13, tooltip: L("Mute the recording"), target: target,
                                      action: #selector(VideoEditorWindowController.toggleMuteAction))
         zoomOutButton = VideoIconButton(symbol: "minus.magnifyingglass", size: 13, tooltip: L("Zoom out timeline"),
@@ -187,7 +193,7 @@ final class VideoTransportBar: NSView {
         playButton.tint = .white
         // Not the timeline's Speed segment: say that exports keep their speed.
         previewSpeedButton.toolTip = L("Preview playback speed. Exports are not affected.")
-        for button in [previousButton, nextButton, muteButton, zoomOutButton, zoomInButton] {
+        for button in [previousButton, nextButton, loopButton, muteButton, zoomOutButton, zoomInButton, shortcutsButton] {
             button.widthAnchor.constraint(equalToConstant: 30).isActive = true
             button.heightAnchor.constraint(equalToConstant: 28).isActive = true
         }
@@ -200,12 +206,13 @@ final class VideoTransportBar: NSView {
         let left = NSStackView(views: [addButton, autoZoomButton])
         left.spacing = 8
         let center = NSStackView(views: [timeLabel, durationLabel, NSBox.verticalDivider(),
-                                         previousButton, playButton, nextButton, previewSpeedButton])
+                                         previousButton, playButton, nextButton, previewSpeedButton, loopButton])
         center.spacing = 6
         center.setCustomSpacing(4, after: timeLabel)
         center.setCustomSpacing(14, after: durationLabel)
         center.setCustomSpacing(10, after: center.arrangedSubviews[2])
-        let right = NSStackView(views: [muteButton, NSBox.verticalDivider(), zoomOutButton, fitButton, zoomInButton])
+        let right = NSStackView(views: [muteButton, NSBox.verticalDivider(), zoomOutButton, fitButton, zoomInButton,
+                                        NSBox.verticalDivider(), shortcutsButton])
         right.spacing = 4
         for stack in [left, center, right] {
             stack.orientation = .horizontal
@@ -240,8 +247,9 @@ final class VideoTransportBar: NSView {
         playButton.setAccessibilityLabel(playButton.toolTip)
     }
 
+    /// Below zero while J plays backwards.
     func setPreviewRate(_ rate: Float) {
-        let label = VideoTimelineView.speedLabel(Double(rate))
+        let label = (rate < 0 ? "−" : "") + VideoTimelineView.speedLabel(Double(abs(rate)))
         previewSpeedButton.title = label
         previewSpeedButton.setAccessibilityLabel("\(L("Speed")) (\(label))")
     }

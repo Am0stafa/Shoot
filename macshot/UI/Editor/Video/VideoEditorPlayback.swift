@@ -81,8 +81,8 @@ final class VideoEditorPlayback {
     private var isTornDown = false
     /// The current item's peak limiter, where players support one.
     private var limiterTap: MTAudioProcessingTap?
-    private var seekTarget: CMTime?
-    private var pendingSeek: CMTime?
+    private(set) var seekTarget: CMTime?
+    private(set) var pendingSeek: CMTime?
     private var requestedSourceTime: Double?
     private var playAfterSeek = false {
         didSet {
@@ -494,7 +494,9 @@ final class VideoEditorPlayback {
         currentSourceTime = source
         currentCompositionTime = composition
         showsRecording = exactly
-        let wanted = CMTime(seconds: composition, preferredTimescale: 600_000)
+        // To the nearest tick. Cut off, a playhead on a frame would be a hair
+        // before it and show the one before.
+        let wanted = CMTime(value: CMTimeValue((composition * 600_000).rounded()), timescale: 600_000)
         let target = exactly ? wanted : shown(wanted)
         restsOnOutro = target != wanted
         onTime?(source)

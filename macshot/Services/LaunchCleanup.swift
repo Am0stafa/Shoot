@@ -244,30 +244,32 @@ private struct TmpFileCleaner: LaunchCleaner {
     }
 }
 
-/// Sweeps everything in `tmp/macshot-share/` older than 5 minutes.
-/// That subfolder is exclusively used for drag-to-Finder and
-/// share-sheet scratch files whose names follow the user-configured
-/// filename template (so they can't be pattern-matched reliably). The
-/// 5-minute TTL is far longer than any share/drag in practice.
-private struct ScratchDirectoryCleaner: LaunchCleaner {
+/// Sweeps the files that were made for one use: `tmp/macshot-share/`, which
+/// holds what was dragged out, shared or copied under the name the user chose,
+/// and the audio of captions that a quit or a crash cut off.
+///
+/// Nothing says when the other app is done with a file: an open Mail draft still
+/// reads its attachment from here, and a video can be pasted hours after it was
+/// copied. So a file gets a day, and more while a `ScratchHold` keeps it.
+struct ScratchDirectoryCleaner: LaunchCleaner {
     let name = "ScratchDirectoryCleaner"
-    private let ttl: TimeInterval = 5 * 60
+    var temporaryFolder = FileManager.default.temporaryDirectory
+    private let ttl: TimeInterval = 24 * 60 * 60
 
     func sweep() -> DirectorySweeper.Result {
-        // Each share writes into its own subfolder (see TmpScratchDirectory),
-        // so both loose files from older builds and those folders need sweeping.
-        var result = DirectorySweeper.sweep(
-            directory: TmpScratchDirectory.url,
-            olderThan: ttl,
-            shouldDelete: { _ in true }
-        )
-        let directories = DirectorySweeper.sweepDirectories(
-            in: TmpScratchDirectory.url,
-            olderThan: ttl
-        )
-        result.removed += directories.removed
-        result.bytesFreed += directories.bytesFreed
-        return result
+        let shares = temporaryFolder.appendingPathComponent(TmpScratchDirectory.name)
+        return [
+            // Each share writes into its own subfolder (see TmpScratchDirectory);
+            // loose files are from older builds.
+            DirectorySweeper.sweep(directory: shares, olderThan: ttl, shouldDelete: { _ in true }),
+            DirectorySweeper.sweepDirectories(in: shares, olderThan: ttl) { !ScratchHold.isHeld($0) },
+            DirectorySweeper.sweepDirectories(in: temporaryFolder, olderThan: ttl) {
+                $0.hasPrefix(VideoCaptionTranscriber.folderPrefix) && !ScratchHold.isHeld($0)
+            },
+        ].reduce(into: DirectorySweeper.Result()) { total, part in
+            total.removed += part.removed
+            total.bytesFreed += part.bytesFreed
+        }
     }
 }
 

@@ -3762,7 +3762,10 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         panel.prompt = L("Save")
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
+        // The panel can wait for its answer longer than the cleanup waits.
+        let hold = ScratchHold(tmpURL)
         panel.begin { [weak self] response in
+            defer { withExtendedLifetime(hold) {} }
             guard response == .OK, let destination = panel.url else { return }
             self?.saveRecordingCopy(source: tmpURL, destination: destination, avoidCollisions: false,
                                    revealInFinder: revealInFinder, onSuccess: onSuccess) { [weak self] error in
@@ -3835,6 +3838,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             // MP4: write file URL (apps like Slack/Discord accept file drops)
             pasteboard.writeObjects([pasteURL as NSURL])
         }
+        ClipboardFile.keep(pasteURL)
         playCopySound()
     }
 

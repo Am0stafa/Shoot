@@ -153,7 +153,10 @@ final class RedactedLoupeTests: XCTestCase {
 
     func testTheCanvasShowsWhatTheOutputWill() throws {
         let looks: [(String, [String: Any?])] = [
-            ("plain", [:]), ("effects", ["effectsBrightness": 0.1]), ("beautify", ["beautifyEnabled": true]),
+            ("plain", [:]), ("effects", ["effectsBrightness": 0.1]),
+            // Not a mesh gradient: SwiftUI renders those anew for every draw, and their pixels
+            // aren't always the same.
+            ("beautify", ["beautifyEnabled": true, "beautifyStyleIndex": BeautifyRenderer.styles.count - 1]),
         ]
         for (look, changes) in looks {
             try withDefaults(Secrecy.settings.merging(changes) { $1 }) {

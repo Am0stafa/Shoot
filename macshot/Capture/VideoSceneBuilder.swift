@@ -37,6 +37,13 @@ final class VideoSceneArtCache {
     private var value: (background: CIImage?, foreground: CIImage?)?
     private var imageCache: (path: String, maxPixel: Int, image: CGImage)?
 
+    /// Leaves out the shape that casts the shadow. A frame hides it under the
+    /// recording; around a picture that moves and changes its shape it would
+    /// show.
+    private let hidesCaster: Bool
+
+    init(hidesCaster: Bool = false) { self.hidesCaster = hidesCaster }
+
     func art(layout: VideoSceneLayout, frame: VideoFrameStyle, directory: URL?) -> (background: CIImage?, foreground: CIImage?) {
         let newKey = Key(layout: layout, frame: frame, directory: directory)
         if newKey == key, let value { return value }
@@ -68,18 +75,20 @@ final class VideoSceneArtCache {
         let video = CGRect(x: layout.videoRect.minX, y: CGFloat(H) - layout.videoRect.maxY,
                            width: layout.videoRect.width, height: layout.videoRect.height)
         let radius = layout.cornerRadius
-        let path = CGPath(roundedRect: video, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        // Far outside, with its shadow brought back.
+        let away = hidesCaster ? bounds.width * 4 : 0
+        let path = CGPath(roundedRect: video.offsetBy(dx: -away, dy: 0), cornerWidth: radius, cornerHeight: radius, transform: nil)
         if frame.enabled, frame.shadow > 0.001 {
             let unit = short / 1080
             let strength = CGFloat(frame.shadow)
             let ambient = 18 + 70 * strength
             ctx.saveGState()
-            ctx.setShadow(offset: CGSize(width: 0, height: -unit * (4 + 18 * strength)), blur: unit * ambient,
+            ctx.setShadow(offset: CGSize(width: away, height: -unit * (4 + 18 * strength)), blur: unit * ambient,
                           color: CGColor(gray: 0, alpha: 0.28 + 0.4 * strength))
             ctx.addPath(path); ctx.setFillColor(CGColor(gray: 0, alpha: 1)); ctx.fillPath()
             ctx.restoreGState()
             ctx.saveGState()
-            ctx.setShadow(offset: CGSize(width: 0, height: -unit * 3), blur: unit * (6 + 8 * strength),
+            ctx.setShadow(offset: CGSize(width: away, height: -unit * 3), blur: unit * (6 + 8 * strength),
                           color: CGColor(gray: 0, alpha: 0.18 + 0.2 * strength))
             ctx.addPath(path); ctx.setFillColor(CGColor(gray: 0, alpha: 1)); ctx.fillPath()
             ctx.restoreGState()

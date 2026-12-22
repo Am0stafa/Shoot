@@ -323,6 +323,52 @@ final class VideoSceneCameraLayoutTests: XCTestCase {
         assertColor(image[1, 1], .gray)
     }
 
+    /// On its way into a tile the round camera is rounder than the tile's
+    /// shadow, and a blurred recording trails behind its own. Only something
+    /// soft may show beside them, never the shape that casts the shadow.
+    func testNothingHardShowsBesideThePicturesOnTheirWay() throws {
+        /// Pixels in the rounded rect or within three pixels of it.
+        func cover(_ rect: CGRect, radius: CGFloat, in covered: inout [Bool], width: Int, height: Int) {
+            let r = min(radius, min(rect.width, rect.height) / 2), inner = rect.insetBy(dx: r, dy: r), reach = (r + 3) * (r + 3)
+            for y in max(0, Int(rect.minY) - 4)..<min(height, Int(rect.maxY) + 4) {
+                let py = CGFloat(y) + 0.5, dy = max(inner.minY - py, py - inner.maxY, 0)
+                for x in max(0, Int(rect.minX) - 4)..<min(width, Int(rect.maxX) + 4) where !covered[y * width + x] {
+                    let px = CGFloat(x) + 0.5, dx = max(inner.minX - px, px - inner.maxX, 0)
+                    covered[y * width + x] = dx * dx + dy * dy < reach
+                }
+            }
+        }
+        for (aspect, blur) in [(VideoAspectRatio.wide16x9, 1.0), (.vertical9x16, 0)] {
+            let project = project(aspect, [VideoCameraLayoutSegment(startTime: 2, endTime: 8, layout: .sideBySide, transition: 0.5)]) {
+                $0.look.zoom.motionBlur = blur
+                $0.look.frame.shadow = 1
+                $0.look.camera.size = 0.4
+            }
+            let scene = try snapshot(project)
+            for time in [2.2, 2.3, 7.75] {
+                let image = bitmap(render(scene, at: time)), width = image.width, height = image.height
+                let camera = try XCTUnwrap(scene.cameraMoment(at: time)).pose.camera
+                let radius = try XCTUnwrap(scene.cameraMoment(at: time)).pose.cameraRadius * min(camera.width, camera.height)
+                var covered = [Bool](repeating: false, count: width * height)
+                cover(camera, radius: radius, in: &covered, width: width, height: height)
+                for back in stride(from: 0, through: VideoSceneRenderer.maxShutter * blur, by: 0.005) {
+                    guard let pose = scene.cameraMoment(at: time - back)?.pose else { continue }
+                    cover(pose.window, radius: pose.windowRadius, in: &covered, width: width, height: height)
+                }
+                var hardest = (step: 0, x: 0, y: 0)
+                for y in 1..<height {
+                    for x in 1..<width where !covered[y * width + x] {
+                        let i = y * width + x, here = Int(image.bytes[i * 4 + 1])
+                        let steps = [covered[i - 1] ? 0 : abs(here - Int(image.bytes[(i - 1) * 4 + 1])),
+                                     covered[i - width] ? 0 : abs(here - Int(image.bytes[(i - width) * 4 + 1]))]
+                        if steps[0] > hardest.step || steps[1] > hardest.step { hardest = (max(steps[0], steps[1]), x, y) }
+                    }
+                }
+                XCTAssertLessThan(hardest.step, 14, "\(aspect.label) blur \(blur) at \(time): \(hardest)")
+            }
+        }
+    }
+
     // MARK: Old projects
 
     /// The bubble as it was drawn before layouts, framing, borders and

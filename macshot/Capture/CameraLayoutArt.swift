@@ -30,7 +30,7 @@ extension CameraLayoutPath {
 @MainActor
 final class CameraLayoutArt {
     private let backdrop = VideoSceneArtCache()
-    private let framed = VideoSceneArtCache()
+    private let framed = VideoSceneArtCache(hidesCaster: true)
     private var tiles: [CameraLook: (recording: VideoSceneArtCache, camera: VideoSceneArtCache)] = [:]
 
     /// `nil` for a project without camera layouts.
@@ -53,7 +53,7 @@ final class CameraLayoutArt {
         var sideBySide: [CameraLook: CameraLayouts.Tiles] = [:]
         for case let .sideBySide(leads, split) in looks {
             let key = CameraLook.sideBySide(leads: leads, split: split)
-            let caches = tiles[key] ?? (VideoSceneArtCache(), VideoSceneArtCache())
+            let caches = tiles[key] ?? (VideoSceneArtCache(hidesCaster: true), VideoSceneArtCache(hidesCaster: true))
             tiles[key] = caches
             let geometry = CameraStage.tiles(layout: layout, leads: leads, split: split)
             sideBySide[key] = .init(
@@ -62,7 +62,7 @@ final class CameraLayoutArt {
         }
         let usual = movesRecording
             ? Self.tile(at: layout.videoRect, radius: layout.cornerRadius, layout: layout, frame: look.frame, cache: framed)
-            : .init(rect: layout.videoRect, shade: nil, border: nil)
+            : .init(rect: layout.videoRect, radius: layout.cornerRadius, shade: nil, border: nil)
         return CameraLayouts(path: path, backdrop: stage, framed: usual, sideBySide: sideBySide)
     }
 
@@ -74,13 +74,13 @@ final class CameraLayoutArt {
     /// The frame around one picture, on white.
     private static func tile(at rect: CGRect, radius: CGFloat, layout: VideoSceneLayout, frame: VideoFrameStyle,
                              cache: VideoSceneArtCache) -> CameraLayouts.Tile {
-        guard frame.enabled else { return .init(rect: rect, shade: nil, border: nil) }
+        guard frame.enabled else { return .init(rect: rect, radius: radius, shade: nil, border: nil) }
         var white = frame
         white.background = VideoBackgroundStyle()
         white.background.kind = .color
         white.background.color = .white
         white.background.blur = 0
         let art = cache.art(layout: Self.layout(layout, videoRect: rect, radius: radius), frame: white, directory: nil)
-        return .init(rect: rect, shade: frame.shadow > 0.001 ? art.background : nil, border: art.foreground)
+        return .init(rect: rect, radius: radius, shade: frame.shadow > 0.001 ? art.background : nil, border: art.foreground)
     }
 }

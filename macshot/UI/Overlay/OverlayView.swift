@@ -55,8 +55,10 @@ enum UndoEntry {
     /// back together. `previousSnappedWindowImage` is non-nil only for
     /// transforms that also changed the separately-captured window image
     /// beautify's window-snap mode draws from.
+    /// `previousMeasureCalibration` is set only by resizing, which changes the scale.
     case imageTransform(previousImage: NSImage, previousSnappedWindowImage: NSImage?,
-                        annotationSnapshots: [(Annotation, Annotation)])
+                        annotationSnapshots: [(Annotation, Annotation)],
+                        previousMeasureCalibration: MeasureCalibration?? = nil)
     /// Property change: stores the annotation and a snapshot taken before the edit.
     case propertyChange(annotation: Annotation, snapshot: Annotation)
     /// Measure scale change: the image-wide scale before it, and the measure
@@ -4061,6 +4063,12 @@ class OverlayView: NSView {
         needsDisplay = true
     }
 
+    /// The editor's canvas is exactly as large as its picture.
+    func setPicture(_ picture: NSImage) {
+        screenshotImage = picture
+        selectionRect = NSRect(origin: .zero, size: picture.size)
+    }
+
     /// Add a captured image as a draggable stamp annotation, placed below the current canvas.
     /// The canvas auto-expands to fit. Used by "Add Capture" in the editor.
     func addCaptureImage(_ newImage: NSImage) {
@@ -5497,7 +5505,7 @@ class OverlayView: NSView {
         if hypot(dx, dy) > 4 {
             return annotation.endPoint
         }
-        let radius = 8 + annotation.strokeWidth * 3
+        let radius = annotation.numberRadius
         return NSPoint(x: annotation.startPoint.x + radius + 16, y: annotation.startPoint.y)
     }
 
@@ -6659,7 +6667,7 @@ class OverlayView: NSView {
             let orig = textBoxOrigFrame
             var newFrame = orig
             let minW: CGFloat = 60
-            let minH: CGFloat = max(28, textEditor.fontSize + 12)
+            let minH = textEditor.minimumHeight
 
             switch textBoxResizeHandle {
             case .right: newFrame.size.width = max(minW, orig.width + dx)
@@ -6763,7 +6771,7 @@ class OverlayView: NSView {
                     // (ascent+descent+leading ≈ 1.2–1.3× font size), not just the
                     // point size, or the text clips at the bottom and floats with
                     // a gap at the top. Measure it from the string when available.
-                    let textInset: CGFloat = 4
+                    let textInset = 4 * annotation.drawScale
                     let lineHeight: CGFloat
                     if let attrStr = annotation.attributedText, attrStr.length > 0 {
                         lineHeight = ceil(attrStr.boundingRect(
@@ -6812,10 +6820,7 @@ class OverlayView: NSView {
                     annotation.textDrawRect = newRect
                     // Re-render textImage at new size through the outline layout
                     // manager so a per-glyph outline stays outside the fill (#257).
-                    if let attrStr = annotation.attributedText {
-                        annotation.textImage = OutlineTextRenderer.renderImage(
-                            attrStr, size: newRect.size, inset: 4)
-                    }
+                    annotation.layOutLabel()
                     cachedCompositedImage = nil
                     needsDisplay = true
                     break
@@ -10499,14 +10504,16 @@ class OverlayView: NSView {
             ann.copyProperties(from: snapshot)
             redoStack.append(.propertyChange(annotation: ann, snapshot: currentSnapshot))
             cachedCompositedImage = nil
-        case .imageTransform(let previousImage, let previousSnapped, let snapshots):
+        case .imageTransform(let previousImage, let previousSnapped, let snapshots, let previousScale):
             // Undo crop/flip — swap the current image with the saved one, and the
             // annotations the transform moved with their saved geometry.
             let currentImage = screenshotImage?.copy() as? NSImage ?? previousImage
             let currentSnapped = previousSnapped != nil ? snappedWindowImage : nil
             redoStack.append(.imageTransform(previousImage: currentImage,
                                              previousSnappedWindowImage: currentSnapped,
-                                             annotationSnapshots: restoreAnnotationSnapshots(snapshots)))
+                                             annotationSnapshots: restoreAnnotationSnapshots(snapshots),
+                                             previousMeasureCalibration: previousScale == nil ? nil : .some(measureCalibration)))
+            if let previousScale { measureCalibration = previousScale }
             cachedOpaqueRect = nil
             screenshotImage = previousImage
             if previousSnapped != nil { snappedWindowImage = previousSnapped }
@@ -10597,13 +10604,15 @@ class OverlayView: NSView {
             ann.copyProperties(from: snapshot)
             undoStack.append(.propertyChange(annotation: ann, snapshot: currentSnapshot))
             cachedCompositedImage = nil
-        case .imageTransform(let redoImage, let redoSnapped, let snapshots):
+        case .imageTransform(let redoImage, let redoSnapped, let snapshots, let redoScale):
             // Redo crop/flip — swap back
             let currentImage = screenshotImage?.copy() as? NSImage ?? redoImage
             let currentSnapped = redoSnapped != nil ? snappedWindowImage : nil
             undoStack.append(.imageTransform(previousImage: currentImage,
                                              previousSnappedWindowImage: currentSnapped,
-                                             annotationSnapshots: restoreAnnotationSnapshots(snapshots)))
+                                             annotationSnapshots: restoreAnnotationSnapshots(snapshots),
+                                             previousMeasureCalibration: redoScale == nil ? nil : .some(measureCalibration)))
+            if let redoScale { measureCalibration = redoScale }
             cachedOpaqueRect = nil
             screenshotImage = redoImage
             if redoSnapped != nil { snappedWindowImage = redoSnapped }

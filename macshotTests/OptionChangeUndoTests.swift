@@ -68,6 +68,7 @@ final class OptionChangeUndoTests: XCTestCase {
             let changes: [(String, (EditorView) -> Void)] = [
                 ("turned", { $0.rotateImage(.right) }), ("mirrored", { $0.flipImageHorizontally() }),
                 ("upside down", { $0.flipImageVertically() }),
+                ("resized", { $0.resizePicture(to: PictureSize(width: 150, height: 100)) }),
                 ("nudged", { $0.nudgeSelectedAnnotations(by: NSPoint(x: 10, y: 0)) }),
                 ("dragged", { self.drag($0, from: NSPoint(x: 45, y: 37), to: NSPoint(x: 65, y: 72)) }),  // its middle has a handle
                 ("duplicated", { $0.duplicateSelectedAnnotations() }),

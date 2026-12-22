@@ -1590,3 +1590,13 @@
 /* r2-editor-extras */
 /* Drawing tool: drag a frame around a part of the screenshot, then drag what is in it somewhere else. */
 "Move Area" = "Move Area";
+/* Title of the editor's popover for a new width, height or percentage. */
+"Resize Image" = "Resize Image";
+/* Button in that popover. */
+"Resize" = "Resize";
+/* Menu of common sizes for the longer side of the image, like 1920 px. */
+"Long side" = "Long side";
+"Choose…" = "Choose…";
+"That is too large." = "That is too large.";
+"Enter a number." = "Enter a number.";
+"There isn't enough memory for an image of this size." = "There isn't enough memory for an image of this size.";

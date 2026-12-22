@@ -425,6 +425,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
         // happens when blur causes Core Image to pipe everything through a
         // working space then re-tag the output differently.
         let sourceColorSpace = CVImageBufferGetColorSpace(sourceBuffer)?.takeUnretainedValue()
+            ?? VideoColor.space(of: sourceBuffer)
             ?? CGColorSpace(name: CGColorSpace.sRGB)
             ?? CGColorSpaceCreateDeviceRGB()
         ciContext.render(image, to: outBuf, bounds: renderRect, colorSpace: sourceColorSpace)
@@ -462,6 +463,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
         }
         let bounds = CGRect(x: 0, y: 0, width: outW, height: outH)
         let colorSpace = CVImageBufferGetColorSpace(sourceBuffer)?.takeUnretainedValue()
+            ?? VideoColor.space(of: sourceBuffer)
             ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         ciContext.render(image.cropped(to: bounds), to: outBuf, bounds: bounds, colorSpace: colorSpace)
         request.finish(withComposedVideoFrame: outBuf)

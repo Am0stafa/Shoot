@@ -221,6 +221,7 @@ extension OverlayView {
         screenshotImage = image
         isExchangingSnappedWindow = false
         rebindEffectSourcesToCanvas()
+        remakeCovers()  // the other picture can show what another window hides here
     }
 
     // MARK: - Input during the capture

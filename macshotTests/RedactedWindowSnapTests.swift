@@ -105,4 +105,30 @@ final class RedactedWindowSnapTests: XCTestCase {
             XCTAssertTrue(view.overlayErrorMessage?.contains("The image changed") == true)
         }
     }
+
+    /// The window's own capture can show what another window covers on the screen.
+    /// A cover made from it must go when the frozen screen comes back.
+    func testACoverGoesWithThePictureItWasMadeFrom() throws {
+        try withDefaults(settings) {
+            for mode in CensorMode.allCases {
+                let pictures = try [true, false].map { try afterLettingGo(mode, coveredTheWindow: $0) }
+                XCTAssertEqual(pictures[0].width, 40, "the selection on the white screen")
+                XCTAssertEqual(pictures[0].differences(from: pictures[1]), 0, "\(mode.label) still shows the window")
+            }
+        }
+    }
+
+    /// The output with a censor from before the selection let go of the window, or from after it.
+    private func afterLettingGo(_ mode: CensorMode, coveredTheWindow: Bool) throws -> PixelGrid {
+        let view = try overlay()
+        if !coveredTheWindow { view.selectionIsWindowSnap = false }
+        let censor = annotation(.pixelate, NSRect(x: 90, y: 30, width: 20, height: 20))
+        censor.censorMode = mode
+        censor.randomSeed = 7
+        view.annotations = [censor]
+        view.sealCensors()
+        // As resizing the selection does.
+        view.selectionIsWindowSnap = false
+        return try PixelGrid(try XCTUnwrap(view.captureSelectedRegion()))
+    }
 }

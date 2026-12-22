@@ -1,3 +1,4 @@
+import CoreMedia
 import XCTest
 
 /// Where clips, pictures and cards between recorded moments play. Preview,
@@ -214,5 +215,40 @@ final class VideoInsertPlacementTests: XCTestCase {
         XCTAssertEqual(shown(5, 8), [[10, 12]], "a cut inside a caption closes up")
         XCTAssertEqual(shown(6.2, 6.8), [], "cut out")
         XCTAssertEqual(shown(8.5, 9.5), [[12.5, 14.5]], "a freeze keeps it up")
+    }
+
+    // MARK: Size estimates
+
+    /// Medium and Low spend what the footage needs. A clip filmed with a
+    /// camera needs far more than a screen that hardly changes, and its sound
+    /// is one more in the mix.
+    func testJoinedClipsCountInTheSizeEstimate() {
+        let hd = CGSize(width: 1920, height: 1080)
+        func clip(at time: Double, for seconds: Double, bitrate: Double, size: CGSize, sound: Bool = true) -> VideoInsertSegment {
+            VideoInsertSegment(kind: .clip, atTime: time, duration: seconds, fileName: "a.mov", displayName: "a.mov", mediaDuration: seconds,
+                               mediaSize: size, hasAudio: sound, mediaBitrate: bitrate)
+        }
+        let recording = VideoExportEncodingPlan.Source(size: hd, averageBitrate: 1_000_000, codec: kCMVideoCodecType_H264,
+                                                       nominalFPS: 30, minimumFrameDuration: 1.0 / 30)
+        func joined(_ inserts: VideoInsertSegment..., trimEnd: Double = 10) -> (source: VideoExportEncodingPlan.Source, sounds: Int) {
+            let project = project { $0.inserts = inserts; $0.trimEnd = trimEnd }
+            let pieces = VideoRenderPlanner.pieces(project: project, from: 0, to: trimEnd)
+            return (recording.joined(with: inserts, playing: pieces), VideoEditorExporter.insertSoundCount(project, pieces: pieces))
+        }
+        let filmed = joined(clip(at: 4, for: 9, bitrate: 9_000_000, size: hd), card("A", at: 2, for: 1))
+        XCTAssertEqual(filmed.source.averageBitrate, (1_000_000 * 11 + 9_000_000 * 9) / 20, accuracy: 1, "a card costs as little as a still screen")
+        XCTAssertEqual(filmed.source.codec, kCMVideoCodecType_H264)
+        XCTAssertEqual(filmed.sounds, 1)
+        let large = joined(clip(at: 4, for: 10, bitrate: 8_000_000, size: CGSize(width: 3840, height: 2160), sound: false))
+        XCTAssertEqual(large.source.averageBitrate, (1_000_000 + 8_000_000 * pow(0.25, 0.75)) / 2, accuracy: 1, "drawn at half its size")
+        XCTAssertEqual(large.sounds, 0)
+        let hevc = joined(clip(at: 4, for: 1, bitrate: 0, size: hd))
+        XCTAssertNil(hevc.source.codec, "nothing to compare with")
+        let plan = VideoExportEncodingPlan.make(source: hevc.source, scale: 1, quality: .medium, sourceDuration: 11, outputDuration: 11)
+        XCTAssertEqual(plan?.supportsSizeEstimate, false, "so no size is promised")
+        XCTAssertGreaterThan(plan?.videoBitrate ?? 0, 2_000_000, "and the clip isn't starved")
+        let outside = joined(clip(at: 9, for: 5, bitrate: 9_000_000, size: hd), trimEnd: 8)
+        XCTAssertEqual(outside.source.averageBitrate, 1_000_000, "not played, not counted")
+        XCTAssertEqual(outside.sounds, 0)
     }
 }

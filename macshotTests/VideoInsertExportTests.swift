@@ -121,6 +121,31 @@ final class VideoInsertExportTests: XCTestCase {
         check(try InsertFixture.shots(url), Array(timeline.dropFirst().dropLast()), "export")
     }
 
+    /// Subtitles saved beside the video are timed for the finished video.
+    func testTheCaptionFileFollowsTheInserts() async throws {
+        let document = try await InsertFixture.document(in: directory)
+        defer { document.saveNow(synchronously: true) }
+        document.edit([.timing, .segments, .render]) { p in
+            p.captions = [VideoCaptionSegment(startTime: 0.5, endTime: 1, text: "One"), VideoCaptionSegment(startTime: 1.5, endTime: 2.5, text: "Two")]
+            p.inserts = [InsertFixture.card(.gray, at: 0, for: 3), InsertFixture.card(.gray, at: 2, for: 1.25)]
+        }
+        // The second one is spoken around the card.
+        XCTAssertEqual(VideoEditorExporter(document: document).captionsSRT(), """
+            1
+            00:00:03,500 --> 00:00:04,000
+            One
+
+            2
+            00:00:04,500 --> 00:00:05,000
+            Two
+
+            3
+            00:00:06,250 --> 00:00:06,750
+            Two
+
+            """)
+    }
+
     // MARK: Sound
 
     /// "Mute recording" is about the recording: an inserted clip keeps its

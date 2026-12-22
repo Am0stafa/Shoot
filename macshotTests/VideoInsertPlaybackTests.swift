@@ -67,6 +67,8 @@ final class VideoInsertPlaybackTests: XCTestCase {
         // An overlay at the insert's moment starts behind it, and its
         // keyframes are read on that clock.
         XCTAssertEqual(playback.compositionTime(forSource: 1), 2, accuracy: 0.001)
+        // "Next edit" stops where it starts and where it ends.
+        XCTAssertEqual(playback.editTimes([2, 0]).map { ($0 * 1000).rounded() / 1000 }, [0, 1, 2, 3])
     }
 
     func testStepsGoThroughAnInsertFrameByFrame() async throws {

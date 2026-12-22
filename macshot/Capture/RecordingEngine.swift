@@ -47,18 +47,28 @@ final class RecordingEngine: NSObject {
     /// Set when macshot quits during the take: its completion is not
     /// delivered, so the take is left for the next launch to offer.
     private var deliveryDeferred = false
-    /// Set before the take ends when the caller delivers it only after asking
-    /// the user something (the audio-track prompt for a take with microphone
-    /// and system audio). Until `confirmDelivery()` the manifest says
-    /// `undelivered`, so a quit, crash or power loss while the prompt waits
-    /// leaves the take on offer at the next launch.
+    /// Set before the take ends when the caller can't deliver it right away:
+    /// its microphone and system audio are merged first, or the user is asked
+    /// about them. Until `confirmDelivery()` the manifest says `undelivered`,
+    /// so a quit, crash or power loss in between leaves the take on offer at
+    /// the next launch.
     var deliveryAwaitsConfirmation = false
     /// The take waiting for `confirmDelivery()`, and the problem it ended with.
     private var takeAwaitingConfirmation: (store: RecordingSessionStore, error: Error?)?
+    /// The take that just ended, for `trashFinishedTake`. Not private so the
+    /// recovery probe can hand it a fixture and move that one in the sandbox.
+    var finishedTake: RecordingSessionStore?
 
     // MARK: - Mic capture
 
     private var microphoneCapture: MicrophoneCapture?
+    private var microphoneWatch: MicrophoneWatch?
+    /// Called about ten times a second while a take with a microphone is
+    /// being recorded or paused.
+    var onMicrophone: ((MicrophoneState) -> Void)?
+    /// The take has a microphone and not one sound came from it. Still
+    /// answers once the take has ended.
+    var microphoneHeardNothing: Bool { microphoneWatch?.heardNothing ?? false }
 
     // MARK: - Pointer data
 
@@ -72,6 +82,8 @@ final class RecordingEngine: NSObject {
     /// before starting). Finished before the take completes.
     var cameraRecorder: VideoCameraRecorder?
     var onCameraFinished: (() -> Void)?
+    /// Moments the user marks, recorded beside the take for the editor.
+    private var markers: RecordingMarkerRecorder?
 
     // MARK: - Callbacks
 
@@ -81,6 +93,10 @@ final class RecordingEngine: NSObject {
     private var progressTimer: Timer?
     private var recordingClock = RecordingClock()
     var onPauseChanged: ((Bool) -> Void)?
+    /// Called once the take is really being recorded. Setup, a Bluetooth
+    /// microphone and the stream itself can take seconds before that.
+    var onStarted: (() -> Void)?
+    var hasStarted: Bool { lifecycle.hasStarted }
 
     // MARK: - Cursor highlight
 
@@ -107,9 +123,11 @@ final class RecordingEngine: NSObject {
     /// Optional overrides take precedence over UserDefaults for this session.
     /// `appName` fills the filename template's `{app}` token. `keystrokeMode`
     /// is the Show Keystrokes mode the take's key records follow.
+    /// `microphone` is what the user settled on when the chosen one isn't
+    /// connected.
     func startRecording(rect: NSRect, screen: NSScreen, fpsOverride: Int? = nil, excludeWindowNumbers: [CGWindowID] = [],
                         editablePointer: Bool = false, cameraWindowID: CGWindowID? = nil, appName: String? = nil,
-                        keystrokeMode: CursorTelemetry.KeystrokeMode = .shortcutsOnly) {
+                        keystrokeMode: CursorTelemetry.KeystrokeMode = .shortcutsOnly, microphone: TakeMicrophone) {
         guard state == .idle else { return }
         var configuration: RecordingConfiguration
         do {
@@ -121,8 +139,8 @@ final class RecordingEngine: NSObject {
             let template = defaults.string(forKey: FilenameFormatter.recordingUserDefaultsKey) ?? FilenameFormatter.defaultRecordingTemplate
             configuration = try RecordingConfiguration(displayID: displayID, rect: rect, displayBounds: screen.frame,
                 backingScale: screen.backingScaleFactor, frameRate: fpsOverride ?? ((1...120).contains(savedFPS) ? savedFPS : 30),
-                microphone: defaults.bool(forKey: "recordMicAudio"), systemAudio: defaults.bool(forKey: "recordSystemAudio"),
-                microphoneDeviceID: defaults.string(forKey: "selectedMicDeviceUID"), excludedWindows: excludeWindowNumbers,
+                microphone: microphone.isOn, systemAudio: defaults.bool(forKey: "recordSystemAudio"),
+                microphoneDeviceID: microphone.deviceID, excludedWindows: excludeWindowNumbers,
                 filename: Self.takeFilename(template: template, appName: appName))
             configuration.pointerRegion = CursorTelemetryRecorder.globalRegion(forAppKitRect: configuration.capturedRect)
             configuration.hidesCursor = editablePointer
@@ -153,6 +171,7 @@ final class RecordingEngine: NSObject {
     func startRecording(configuration: RecordingConfiguration) {
         guard let sessionID = lifecycle.begin() else { return }
         captureError = nil
+        microphoneWatch = nil
         recordingClock = RecordingClock()
         setupTask = Task { [weak self] in
             guard let self = self, self.lifecycle.isPreparing(sessionID) else { return }
@@ -188,6 +207,7 @@ final class RecordingEngine: NSObject {
         writerSession?.pause()
         cursorTelemetry?.pause()
         cameraRecorder?.pause()
+        markers?.pause()
         power.setPaused(true)
         progressTimer?.invalidate()
         progressTimer = nil
@@ -200,9 +220,18 @@ final class RecordingEngine: NSObject {
         writerSession?.resume(addingPausedDuration: pausedFor)
         cursorTelemetry?.resume(pausedDuration: pausedFor)
         cameraRecorder?.resume(pausedDuration: pausedFor)
+        markers?.resume(pausedDuration: pausedFor)
         power.setPaused(false)
         startProgressTimer()
         onPauseChanged?(false)
+    }
+
+    /// Marks this moment for the editor. While the take is paused it is the
+    /// moment at which it goes on. False once nothing is recorded any more.
+    func markMoment() -> Bool {
+        guard state == .recording || state == .paused, let markers else { return false }
+        markers.mark()
+        return true
     }
 
     func stopRecording() {
@@ -228,6 +257,7 @@ final class RecordingEngine: NSObject {
         power.setPaused(true)
         progressTimer?.invalidate()
         progressTimer = nil
+        microphoneWatch?.stop()
         let startingTask = setupTask
         if stream == nil && writerSession == nil {
             // Permissions and display enumeration own no capture resources.
@@ -254,9 +284,14 @@ final class RecordingEngine: NSObject {
 
     // MARK: - Setup
 
+    /// How long the take is, without its pauses. 0 again only once the take is
+    /// complete, not already while its movie is finalized.
+    var recordedSeconds: TimeInterval {
+        recordingClock.elapsed(at: ProcessInfo.processInfo.systemUptime)
+    }
+
     private func updateProgress() {
-        let elapsed = recordingClock.elapsed(at: ProcessInfo.processInfo.systemUptime)
-        onProgress?(SafeNumerics.int(elapsed.rounded(.down)))
+        onProgress?(SafeNumerics.int(recordedSeconds.rounded(.down)))
     }
 
     private func startProgressTimer() {
@@ -344,6 +379,8 @@ final class RecordingEngine: NSObject {
             let telemetry = cursorTelemetry
             let camera = cameraRecorder
             camera?.open(directory: stored.directoryURL)
+            let markers = RecordingMarkerRecorder(url: RecordingMarkers.url(forMovie: outURL))
+            self.markers = markers
             if let camera, let cameraWindow = configuration.cameraWindowID {
                 // If the separate camera file fails, capture the webcam in the
                 // screen video again so the take never loses it.
@@ -365,9 +402,14 @@ final class RecordingEngine: NSObject {
                         self.stopRecording(error: error)
                     }
                 },
-                onSessionStart: { time in
+                onSessionStart: { [weak self] time in
                     telemetry?.markStart(hostTime: time.seconds)
                     camera?.markStart(hostTime: time.seconds)
+                    markers.markStart(hostTime: time.seconds)
+                    DispatchQueue.main.async {
+                        self?.lifecycle.didWriteFirstFrame(sessionID)
+                        self?.reportStart()
+                    }
                 })
             self.writerSession = writer
 
@@ -406,9 +448,16 @@ final class RecordingEngine: NSObject {
             // latency cannot cut the beginning off the recorded audio. Pre-roll
             // is bounded and clipped to the first complete video frame.
             if configuration.microphone {
+                let watch = MicrophoneWatch(
+                    recordedSeconds: { [weak self] in self?.recordedSeconds ?? 0 },
+                    onChange: { [weak self] in self?.onMicrophone?($0) })
+                microphoneWatch = watch
                 microphoneCapture = try await MicrophoneCapture.start(
                     deviceID: configuration.microphoneDeviceID, sampleQueue: recordingQueue,
-                    onSample: { sample in writer.handleMicSample(sample) },
+                    onSample: { [meter = watch.meter] sample in
+                        meter.measure(sample)
+                        writer.handleMicSample(sample)
+                    },
                     onFailure: { [weak self] error in
                         DispatchQueue.main.async {
                             guard let self = self, self.lifecycle.isCurrent(sessionID) else { return }
@@ -432,6 +481,8 @@ final class RecordingEngine: NSObject {
             }
 
             startProgressTimer()
+            microphoneWatch?.start()
+            reportStart()
 
         } catch {
             guard lifecycle.isCurrent(sessionID) else { return }
@@ -439,6 +490,10 @@ final class RecordingEngine: NSObject {
             // This task returns before the stop task awaits its completion.
             stopRecording(error: error)
         }
+    }
+
+    private func reportStart() {
+        if lifecycle.startIsComplete() { onStarted?() }
     }
 
     private func finalizeCapture(sessionID: UUID) async {
@@ -459,6 +514,8 @@ final class RecordingEngine: NSObject {
         streamOutput = nil
         cursorTelemetry?.stop()
         cursorTelemetry = nil
+        markers?.finish()
+        markers = nil
         if let camera = cameraRecorder {
             onCameraFinished?()
             // A camera file still unfinished then stays unusable; the take is
@@ -511,6 +568,8 @@ final class RecordingEngine: NSObject {
         guard lifecycle.finish(sessionID) else { return }
         cursorTelemetry?.stop()
         cursorTelemetry = nil
+        markers?.finish()
+        markers = nil
         if let camera = cameraRecorder {
             // Setup failed before finalization: release the camera file.
             onCameraFinished?()
@@ -524,23 +583,25 @@ final class RecordingEngine: NSObject {
         power.end()
         progressTimer?.invalidate()
         progressTimer = nil
+        microphoneWatch?.stop()
         setupTask = nil
         recordingClock = RecordingClock()
         outputURL = nil
         captureError = nil
         let stored = storedSession
         storedSession = nil
+        finishedTake = stored
         let mediaExists = stored.map { FileManager.default.fileExists(atPath: $0.mediaURL.path) } ?? false
         if let stored = stored {
             // A movie that never reaches the user (Quit, or a finalization
             // failure) stays on offer for the next launch, and so does one
-            // whose delivery waits on the caller's prompt until it confirms.
-            let awaitsConfirmation = url != nil && !deliveryDeferred && deliveryAwaitsConfirmation
+            // whose delivery waits on the caller until it confirms.
+            let delivery = TakeDelivery(isFinished: url != nil, isQuitting: deliveryDeferred,
+                                        awaitsConfirmation: deliveryAwaitsConfirmation)
             let status = RecordingSessionStore.Status.ending(
-                delivered: url != nil && !deliveryDeferred && !awaitsConfirmation,
-                movieExists: mediaExists, failed: error != nil)
+                delivered: delivery == .now, movieExists: mediaExists, failed: error != nil)
             recordingQueue.async { stored.close(status: status, error: error) }
-            if awaitsConfirmation { takeAwaitingConfirmation = (stored, error) }
+            if delivery == .onceConfirmed { takeAwaitingConfirmation = (stored, error) }
         }
         if let error = error, let stored = stored {
             onCompletion?(url, Self.completionError(error, mediaURL: stored.mediaURL, mediaExists: mediaExists))
@@ -558,6 +619,23 @@ final class RecordingEngine: NSObject {
         let status = RecordingSessionStore.Status.ending(delivered: true, movieExists: true,
                                                          failed: pending.error != nil)
         recordingQueue.async { try? pending.store.update(status: status, error: pending.error) }
+    }
+
+    /// Moves the take that just ended to the Trash, because the user
+    /// discarded or restarted it. Runs on the recording queue, after the
+    /// engine's own close of the take, which may have left no folder to move:
+    /// `completion` gets nil then, else where the take is in the Trash. A take
+    /// that can't be moved stays in the library, and `completion` gets the
+    /// reason.
+    func trashFinishedTake(_ completion: @escaping @MainActor (Result<URL?, Error>) -> Void) {
+        // The user has answered for this take: no launch offers it again.
+        confirmDelivery()
+        guard let folder = finishedTake?.directoryURL else { completion(.success(nil)); return }
+        finishedTake = nil
+        recordingQueue.async {
+            let result = Result { try RecordingTrash.moveTake(at: folder) }
+            DispatchQueue.main.async { completion(result) }
+        }
     }
 
     /// Waits for `work` at most `seconds` and says whether it finished in

@@ -9,7 +9,7 @@ import Darwin
 //   macshot/Services/{AtomicMediaSave,MediaExportCoordinator,VideoSourceSnapshot,FilenameSanitizer}.swift \
 //   macshot/Capture/{RecordingSessionStore,CursorTelemetry,PreparedVideoSource,VideoRenderGeometry,VideoEncodingSettings,VideoExportEncodingPlan,SafeNumerics,VideoFrameCadence,VideoTranscoder,MediaExportPump,AudioMixdown}.swift \
 //   macshot/Model/LenientDecoding.swift \
-//   scripts/probe-long-video-export.swift -o /tmp/macshot-long-export
+//   macshot/Capture/RecordingMarkers.swift scripts/probe-long-video-export.swift -o /tmp/macshot-long-export
 // /tmp/macshot-long-export /synthetic/recording.mp4 /new/output-directory > /tmp/export.jsonl
 // Measures service stages, not full editor responsiveness or effects rendering.
 nonisolated func L(_ key: String) -> String { key }

@@ -78,24 +78,28 @@ struct RecordingSessionStore: Sendable {
 
     /// Records how the take ended and tidies its folder. Pointer data is
     /// written from setup on, but it describes the movie from its first
-    /// frame. When it and the manifest are all a take left, no frame was
-    /// written (no permission, a stop before the stream delivered anything):
-    /// the pointer data describes nothing and goes, and so does the folder.
-    /// A folder holding anything else is kept whole.
+    /// frame, and so do the moments the user marked. When they and the
+    /// manifest are all a take left, no frame was written (no permission, a
+    /// stop before the stream delivered anything): they describe nothing and
+    /// go, and so does the folder. A folder holding anything else is kept
+    /// whole.
     nonisolated func close(status: String, error: Error?) {
         try? update(status: status, error: error)
         let fileManager = FileManager.default
+        let describesTheMovie = [CursorTelemetry.filename, RecordingMarkers.filename]
         if let names = try? fileManager.contentsOfDirectory(atPath: directoryURL.path),
-           Set(names).isSubset(of: [Self.manifestFilename, CursorTelemetry.filename]) {
-            try? fileManager.removeItem(at: directoryURL.appendingPathComponent(CursorTelemetry.filename))
+           Set(names).isSubset(of: describesTheMovie + [Self.manifestFilename]) {
+            for name in describesTheMovie {
+                try? fileManager.removeItem(at: directoryURL.appendingPathComponent(name))
+            }
         }
         removeIfEmpty()
     }
 
     /// Removes the session folder only while its manifest is all it holds:
     /// setup ended before anything was recorded. A movie in any state, a
-    /// camera file, the camera placement track or pointer data keeps the
-    /// folder, even when the movie itself is missing.
+    /// camera file, the camera placement track, pointer data or marked
+    /// moments keep the folder, even when the movie itself is missing.
     nonisolated func removeIfEmpty() {
         let fileManager = FileManager.default
         guard let names = try? fileManager.contentsOfDirectory(atPath: directoryURL.path),

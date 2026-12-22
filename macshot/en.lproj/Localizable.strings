@@ -1050,3 +1050,69 @@
 "Title Card" = "Title Card";
 "Voiceover…" = "Voiceover…";
 "Volume" = "Volume";
+
+/* r2-recording-controls */
+/* Stands in for the elapsed time in the recording bar until the first frame is recorded. Keep it short. */
+"Starting…" = "Starting…";
+/* Stands in for the elapsed time in the recording bar while the trash button waits for its second click. Keep it short. */
+"Discard?" = "Discard?";
+/* The same for the restart button. Keep it short. */
+"Restart?" = "Restart?";
+"Restart Recording" = "Restart Recording";
+"Discard Recording" = "Discard Recording";
+/* Explains the restart button of the recording bar. */
+"Start over. This recording goes to the Trash." = "Start over. This recording goes to the Trash.";
+/* Explains the trash button of the recording bar. */
+"Stop and move this recording to the Trash." = "Stop and move this recording to the Trash.";
+/* The next four appear next to the recording bar once a long recording was asked to go. */
+"Click again to move this recording to the Trash." = "Click again to move this recording to the Trash.";
+"Click again to move this recording to the Trash and start over." = "Click again to move this recording to the Trash and start over.";
+"Press the shortcut again to move this recording to the Trash." = "Press the shortcut again to move this recording to the Trash.";
+"Press the shortcut again to move this recording to the Trash and start over." = "Press the shortcut again to move this recording to the Trash and start over.";
+/* Row behind Discard Recording in the menu bar menu. */
+"Move This Recording to the Trash" = "Move This Recording to the Trash";
+/* Row behind Restart Recording in the menu bar menu. */
+"Move This Recording to the Trash and Start Over" = "Move This Recording to the Trash and Start Over";
+/* Note in Settings › Shortcuts. */
+"Pause, restart, discard and Mark Moment work only while recording. Once a recording is longer than %d seconds, press restart or discard twice." = "Pause, restart, discard and Mark Moment work only while recording. Once a recording is longer than %d seconds, press restart or discard twice.";
+"The recording was moved to the Trash." = "The recording was moved to the Trash.";
+"The recording could not be moved to the Trash. It is still in the recordings folder." = "The recording could not be moved to the Trash. It is still in the recordings folder.";
+/* Name of a shortcut in Settings › Shortcuts. */
+"Pause/Resume Recording" = "Pause/Resume Recording";
+/* Tooltip of the menu bar icon while recording. */
+"Click to stop recording. Right-click for more." = "Click to stop recording. Right-click for more.";
+/* The next five describe macshot:// links in Settings. */
+"Pause the current recording" = "Pause the current recording";
+"Resume the paused recording" = "Resume the paused recording";
+"Pause the recording, or resume it" = "Pause the recording, or resume it";
+"Move the current recording to the Trash and start over" = "Move the current recording to the Trash and start over";
+"Stop the current recording and move it to the Trash" = "Stop the current recording and move it to the Trash";
+/* Note below the list of macshot:// links. */
+"Links restart or discard a recording only while it is at most %d seconds long. After that the recording controls ask, and only a click there confirms." = "Links restart or discard a recording only while it is at most %d seconds long. After that the recording controls ask, and only a click there confirms.";
+/* Shown while the microphone and system audio of a finished recording are mixed into one track. */
+"Merging audio…" = "Merging audio…";
+"The audio was not merged. The microphone and system audio are on separate tracks." = "The audio was not merged. The microphone and system audio are on separate tracks.";
+"The audio could not be merged. The microphone and system audio are on separate tracks: %@" = "The audio could not be merged. The microphone and system audio are on separate tracks: %@";
+/* Label in Settings › Recording. The next three are its choices. */
+"Audio tracks:" = "Audio tracks:";
+"Merge into one track" = "Merge into one track";
+"Ask each time" = "Ask each time";
+"Keep separate tracks" = "Keep separate tracks";
+"For recordings with microphone and system audio that aren't opened in the editor. Most players and websites play only the first track." = "For recordings with microphone and system audio that aren't opened in the editor. Most players and websites play only the first track.";
+/* Next to the recording bar, and tooltip of the menu bar icon, while the microphone being recorded is silent. */
+"No sound from the microphone" = "No sound from the microphone";
+/* Explains the small level meter in the recording bar. */
+"Microphone level" = "Microphone level";
+"No sound came from the microphone during the recording. Check that it isn't muted." = "No sound came from the microphone during the recording. Check that it isn't muted.";
+/* The next five are the alert shown before a recording whose microphone is missing. */
+"The selected microphone isn't connected." = "The selected microphone isn't connected.";
+"No microphone is connected." = "No microphone is connected.";
+"Your choice is for this recording only." = "Your choice is for this recording only.";
+"Record Without Microphone" = "Record Without Microphone";
+/* Button. %@ is the name of the Mac's current microphone. */
+"Use %@" = "Use %@";
+/* Button, menu row and shortcut. Notes the time of an important moment while recording, to find it in the video editor. */
+"Mark Moment" = "Mark Moment";
+"Mark this moment for the editor" = "Mark this moment for the editor";
+/* Next to the recording bar for a second, after Mark Moment. */
+"Moment marked" = "Moment marked";

@@ -6,12 +6,19 @@ struct RecordingLifecycle {
     enum State { case idle, preparing, recording, paused, stopping }
     private(set) var state: State = .idle
     private(set) var sessionID: UUID?
+    /// Whether the session is really being recorded: its stream runs and the
+    /// first frame is in the movie. Until then nothing the user does on
+    /// screen is captured.
+    private(set) var hasStarted = false
+    private var hasFirstFrame = false
 
     mutating func begin() -> UUID? {
         guard state == .idle else { return nil }
         let id = UUID()
         sessionID = id
         state = .preparing
+        hasStarted = false
+        hasFirstFrame = false
         return id
     }
 
@@ -21,6 +28,18 @@ struct RecordingLifecycle {
     mutating func didStart(_ id: UUID) -> Bool {
         guard isPreparing(id) else { return false }
         state = .recording
+        return true
+    }
+
+    mutating func didWriteFirstFrame(_ id: UUID) {
+        if isCurrent(id) { hasFirstFrame = true }
+    }
+
+    /// The stream coming up and its first frame are reported separately, in
+    /// either order. True once per session, for whichever comes last.
+    mutating func startIsComplete() -> Bool {
+        guard !hasStarted, hasFirstFrame, state == .recording || state == .paused else { return false }
+        hasStarted = true
         return true
     }
 

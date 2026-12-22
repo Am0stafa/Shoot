@@ -239,9 +239,13 @@ enum InsertFixture {
             }
         }
         let asset = AVURLAsset(url: url)
+        return try shots(of: try XCTUnwrap(asset.tracks(withMediaType: .video).first), in: asset)
+    }
+
+    /// Every picture of one track, also of a composition.
+    static func shots(of track: AVAssetTrack, in asset: AVAsset) throws -> [Shot] {
         let reader = try AVAssetReader(asset: asset)
-        let output = AVAssetReaderTrackOutput(track: try XCTUnwrap(asset.tracks(withMediaType: .video).first),
-                                              outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
         reader.add(output)
         XCTAssertTrue(reader.startReading())
         let context = CIContext()

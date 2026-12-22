@@ -17,9 +17,14 @@ nonisolated final class VideoInsertLayer: @unchecked Sendable {
     struct Placement: Equatable {
         var rect: CGRect
         var radius: CGFloat = 0
-        /// `VideoFrameStyle.shadow`; 0 draws none.
+        /// The project's frame (`VideoFrameStyle`), which the recording has
+        /// too: how strong its shadow is, 0 for none, and how far it reaches.
         var shadow: Double = 0
+        var shadowSize: Double = 1
+        /// Its light edge, if it has one.
         var border = false
+        var borderWidth: Double = 1.5
+        var borderColor = VideoRGBA(1, 1, 1, 0.22)
     }
 
     let id: UUID
@@ -151,10 +156,15 @@ nonisolated enum VideoInsertRenderer {
         }
         if layer.hasAlpha { placement.radius = 0; placement.shadow = 0; placement.border = false }
         if placement.radius > 0.5 { media = rounded(media, placement.rect, radius: placement.radius) }
-        if placement.border { media = border(placement.rect, radius: placement.radius, canvas: canvas).composited(over: media) }
+        if placement.border { media = border(of: placement, canvas: canvas).composited(over: media) }
         var below = layer.backdrop
         if placement.shadow > 0.001, let shadow = VideoInsertShadows.image(for: placement, canvas: canvas.size) {
-            below = shadow.composited(over: below)
+            // The recording's shadow is drawn into its background as any
+            // picture editor would, on brightness as it is seen. Blending on
+            // linear light, as everything here does, would make this one
+            // much lighter.
+            below = shadow.composited(over: below.applyingFilter("CILinearToSRGBToneCurve"))
+                .applyingFilter("CISRGBToneCurveToLinear").cropped(to: canvas)
         }
         return media.composited(over: below).cropped(to: canvas)
     }
@@ -192,15 +202,16 @@ nonisolated enum VideoInsertRenderer {
     }
 
     /// The recording's edge highlight (`VideoSceneArtCache`), around `rect`.
-    private static func border(_ rect: CGRect, radius: CGFloat, canvas: CGRect) -> CIImage {
-        let width = max(1, min(canvas.width, canvas.height) / 1080 * 1.5)
-        let outer = min(radius, min(rect.width, rect.height) / 2)
-        guard let shape = roundedRect(rect, radius: outer),
-              let inside = roundedRect(rect.insetBy(dx: width, dy: width), radius: outer - width) else { return CIImage.empty() }
+    private static func border(of placement: VideoInsertLayer.Placement, canvas: CGRect) -> CIImage {
+        let rect = placement.rect, line = placement.borderColor
+        let width = max(1, min(canvas.width, canvas.height) / 1080 * CGFloat(placement.borderWidth))
+        let outer = min(placement.radius, min(rect.width, rect.height) / 2)
+        guard let inside = roundedRect(rect.insetBy(dx: width, dy: width), radius: outer - width) else { return CIImage.empty() }
         let ring = CIFilter.sourceOutCompositing()
-        ring.inputImage = shape
+        ring.inputImage = rounded(CIImage(color: CIColor(red: CGFloat(line.r), green: CGFloat(line.g), blue: CGFloat(line.b))).cropped(to: rect),
+                                  rect, radius: outer)
         ring.backgroundImage = inside
-        return VideoSceneRenderer.withOpacity(ring.outputImage?.cropped(to: rect) ?? CIImage.empty(), 0.22)
+        return VideoSceneRenderer.withOpacity(ring.outputImage?.cropped(to: rect) ?? CIImage.empty(), CGFloat(line.a))
     }
 }
 
@@ -225,7 +236,7 @@ nonisolated enum VideoInsertShadows {
     }()
 
     static func image(for placement: VideoInsertLayer.Placement, canvas: CGSize) -> CIImage? {
-        let key = "\(canvas)|\(placement.rect)|\(placement.radius)|\(placement.shadow)" as NSString
+        let key = "\(canvas)|\(placement.rect)|\(placement.radius)|\(placement.shadow)|\(placement.shadowSize)" as NSString
         if let cached = cache.object(forKey: key) { return cached }
         let scale = min(1, 1280 / max(canvas.width, canvas.height, 1))
         let width = Int((canvas.width * scale).rounded(.up)), height = Int((canvas.height * scale).rounded(.up))
@@ -236,7 +247,7 @@ nonisolated enum VideoInsertShadows {
         let rect = CGRect(x: placement.rect.minX * sx, y: placement.rect.minY * sy,
                           width: placement.rect.width * sx, height: placement.rect.height * sy)
         let radius = min(placement.radius * sx, min(rect.width, rect.height) / 2)
-        let unit = CGFloat(min(width, height)) / 1080, strength = CGFloat(placement.shadow)
+        let unit = CGFloat(min(width, height)) / 1080 * CGFloat(placement.shadowSize), strength = CGFloat(placement.shadow)
         // The shape itself lies outside the bitmap and only its shadow falls
         // into it: a dark shape under the picture would show at its edge.
         let away = CGFloat(width) * 2

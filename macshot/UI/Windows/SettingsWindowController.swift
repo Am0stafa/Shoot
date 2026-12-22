@@ -75,6 +75,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var thumbnailLetterboxCheckbox: NSButton!
     private var historyUnlimitedCheckbox: NSButton!
     private var historyOrderByLastEditCheckbox: NSButton!
+    private let redactionSettings = RedactionSettings()
     private var thumbnailScaleLabel: NSTextField!
     private var launchAtLoginCheckbox: NSButton!
     /// Says why macOS won't open macshot at login although it is turned on.
@@ -1176,6 +1177,15 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         orderNote.font = NSFont.systemFont(ofSize: 10)
         orderNote.textColor = .tertiaryLabelColor
         stack.addArrangedSubview(indented(orderNote))
+        stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
+
+        stack.addArrangedSubview(indented(redactionSettings.makeHistoryCheckbox()))
+        stack.setCustomSpacing(2, after: stack.arrangedSubviews.last!)
+
+        let redactedNote = NSTextField(wrappingLabelWithString: redactionSettings.historyNote)
+        redactedNote.font = NSFont.systemFont(ofSize: 10)
+        redactedNote.textColor = .tertiaryLabelColor
+        stack.addArrangedSubview(indented(redactedNote))
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
         // ── Translation ──────────────────────────────────────

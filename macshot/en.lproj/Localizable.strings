@@ -969,3 +969,7 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames.";
 "%d kept for on-screen activity or your edits" = "%d kept for on-screen activity or your edits";
+
+/* r2-redaction */
+"Keep redacted captures editable in history" = "Keep redacted captures editable in history";
+"When off, history keeps only the finished image of a redacted capture, without the original underneath. Captures already in history stay as they are." = "When off, history keeps only the finished image of a redacted capture, without the original underneath. Captures already in history stay as they are.";

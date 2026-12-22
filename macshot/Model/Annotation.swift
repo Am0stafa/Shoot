@@ -384,10 +384,16 @@ class Annotation {
     /// The censor tool in any of its modes, and the blur tool it replaced.
     var isCensor: Bool { tool == .pixelate || tool == .blur }
 
-    /// Whether this annotation hides what is under it: the censor tool (pixelate,
-    /// blur, solid fill, erase), the legacy blur tool and the opaque filled rectangle.
+    /// Whether this annotation hides what is under it: the censor tool
+    /// (pixelate, blur, solid fill, erase), the legacy blur tool, and a shape
+    /// filled with a color that isn't see-through. It decides what history and
+    /// project files may keep of the original.
     var isRedaction: Bool {
-        tool == .pixelate || tool == .blur || tool == .filledRectangle
+        switch tool {
+        case .pixelate, .blur, .filledRectangle: return true
+        case .rectangle, .ellipse: return rectFillStyle == .fill && color.alphaComponent > 0.9
+        default: return false
+        }
     }
 
     /// Whether this annotation type can be moved

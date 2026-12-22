@@ -55,7 +55,7 @@ final class VideoSoundLibrary {
     // MARK: Levels
 
     /// What a sound's levels are known by.
-    private enum Source: Hashable {
+    nonisolated private enum Source: Hashable {
         /// The recording's microphone, or its only audio track.
         case microphone
         case file(String)

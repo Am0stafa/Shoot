@@ -32,7 +32,7 @@ enum VideoSoundPlacement {
 
     /// The part of a file its tracks sound in. They share it, so a file with
     /// several of them, such as another recording, keeps them together.
-    static func soundingRange(of tracks: [AVAssetTrack]) -> CMTimeRange {
+    nonisolated static func soundingRange(of tracks: [AVAssetTrack]) -> CMTimeRange {
         tracks.dropFirst().reduce(tracks.first?.timeRange ?? .zero) { CMTimeRangeGetUnion($0, otherRange: $1.timeRange) }
     }
 

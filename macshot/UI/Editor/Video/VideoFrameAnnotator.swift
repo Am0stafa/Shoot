@@ -168,13 +168,24 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
         // been committed yet.
         view.commitTextFieldIfNeeded()
         view.sealCensors()
-        let result = view.annotations.filter { $0.isMovable }.map { $0.clone() }
+        let result = view.annotations.filter { $0.isMovable }.map { finished($0, on: view) }
         resolved = true
         completion?(result)
         completion = nil
         // The question whether to discard it may be open by now.
         if let sheet = window?.attachedSheet { window?.endSheet(sheet) }
         window?.close()
+    }
+
+    /// A copy that needs neither the canvas nor its frame any more. A loupe
+    /// keeps what its lens shows, with every redaction drawn here on it.
+    private func finished(_ annotation: Annotation, on view: VideoFrameCanvas) -> Annotation {
+        let copy = annotation.clone()
+        if copy.tool == .loupe {
+            let pixelsPerPoint = view.screenshotImage?.backingCGImage.map { CGFloat($0.width) / max(1, view.captureDrawRect.width) } ?? 1
+            copy.bakedBlurNSImage = view.annotations.asDrawn(annotation).loupePicture(pixelsPerPoint: pixelsPerPoint)
+        }
+        return copy
     }
 
     // MARK: - NSWindowDelegate

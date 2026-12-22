@@ -649,7 +649,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if end - start < VideoAnnotationSegment.minDuration {
             start = max(0, end - VideoAnnotationSegment.minDuration)
         }
-        guard end > start, let data = AnnotationSerializer.encode(annotations) else { return }
+        guard end > start, let data = VideoAnnotationSegment.data(for: annotations) else { return }
         let defaults = VideoAnnotationSegment.lastUsedAnimationDefaults()
         let segment = VideoAnnotationSegment(startTime: start, endTime: end, canvasSize: canvasSize, annotationData: data,
                                              fadeIn: defaults.fadeIn, fadeOut: defaults.fadeOut,
@@ -689,7 +689,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
             let delta = VideoAnnotationSegment.canvasDelta(forContentOffset: bakedOffset, canvasSize: canvasSize)
             for annotation in startingAnnotations { annotation.move(dx: delta.x, dy: delta.y) }
         }
-        grabFrame(at: segment.startTime) { [weak self] cgImage in
+        grabFrame(at: segment.startTime, reopening: id) { [weak self] cgImage in
             guard let self else { return }
             guard let cgImage else {
                 self.isAnnotatorOpen = false
@@ -704,7 +704,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                 self.editorDocument.edit([.segments, .render, .timing]) { project in
                     if result.isEmpty {
                         project.annotations.removeAll { $0.id == id }
-                    } else if let data = AnnotationSerializer.encode(result),
+                    } else if let data = VideoAnnotationSegment.data(for: result),
                               let seg = project.annotations.first(where: { $0.id == id }) {
                         seg.offset = .zero
                         // The annotation count feeds into `holdTime` (stagger
@@ -721,33 +721,16 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    /// The asset is only read off the main actor by the frame-grab task,
-    /// exactly like the timeline's thumbnail and waveform generators.
-    private struct FrameGrabInput: @unchecked Sendable {
-        nonisolated(unsafe) let asset: AVAsset
-    }
-
-    /// Grabs the exact upright, uncropped frame at `time` from the untouched
-    /// source asset — not the (possibly cropped/zoomed) preview composition —
-    /// so canvas points drawn here map directly via `VideoAnnotationSegment`.
+    /// The picture a drawing that starts at `time` is drawn on: the upright,
+    /// uncropped recording — not the (possibly cropped/zoomed) preview — so
+    /// canvas points drawn here map directly via `VideoAnnotationSegment`.
     /// Where the webcam fills the picture, a drawing lies on the webcam.
-    private func grabFrame(at time: Double, completion: @escaping (CGImage?) -> Void) {
-        guard !playback.planner.liesOnWebcam(startingAt: time) else {
-            Task { completion(try? await exporter.webcamPicture(at: time)) }
-            return
-        }
-        let input = FrameGrabInput(asset: editorDocument.asset)
-        let lease = editorDocument.source.lease
-        Task {
-            let image = await Task.detached(priority: .userInitiated) { () -> CGImage? in
-                let generator = AVAssetImageGenerator(asset: input.asset)
-                generator.appliesPreferredTrackTransform = true
-                generator.requestedTimeToleranceBefore = .zero
-                generator.requestedTimeToleranceAfter = .zero
-                defer { withExtendedLifetime(lease) {} }
-                return try? generator.copyCGImage(at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil)
-            }.value
-            completion(image)
+    private func grabFrame(at time: Double, reopening drawing: UUID? = nil, completion: @escaping (CGImage?) -> Void) {
+        let onWebcam = playback.planner.liesOnWebcam(startingAt: time)
+        // Not `self`: an editor closed meanwhile opens no Annotate window any more.
+        Task { [exporter] in
+            completion(try? await (onWebcam ? exporter?.webcamPicture(at: time, reopening: drawing)
+                                            : exporter?.recordingPicture(at: time, reopening: drawing)))
         }
     }
 

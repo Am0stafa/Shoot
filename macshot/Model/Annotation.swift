@@ -2483,6 +2483,24 @@ class Annotation {
         return magnifiedImage
     }
 
+    /// What the lens shows, as pixels of its own. The picture `bakeLoupe` makes
+    /// is drawn from `sourceImage` each time, so it can't leave that behind.
+    func loupePicture(pixelsPerPoint: CGFloat) -> NSImage? {
+        guard let image = sourceImage, let crop = loupeCropRect(in: image) else { return nil }
+        let size = loupeLensSquareRect.width, side = Int((size * pixelsPerPoint).rounded())
+        guard size > 10, side > 0,
+              let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: image.backingCGImage?.rgbaContextColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let graphics = NSGraphicsContext(cgContext: context, flipped: false)
+        graphics.imageInterpolation = .high
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = graphics
+        image.draw(in: NSRect(x: 0, y: 0, width: side, height: side), from: crop, operation: .copy, fraction: 1)
+        return context.makeImage().map { NSImage(cgImage: $0, size: NSSize(width: size, height: size)) }
+    }
+
     /// The part of the canvas that fills the lens. Two-circle magnifier: under
     /// the rooted SOURCE circle. Legacy single loupe: under itself. Nil for
     /// every other tool.

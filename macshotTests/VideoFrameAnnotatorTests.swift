@@ -248,4 +248,77 @@ final class VideoFrameAnnotatorTests: XCTestCase {
         XCTAssertEqual(mark(160, 70), .blue, "the picture, in the middle of the frame")
         XCTAssertEqual(mark(10, 20), .black, "what is left of the dragged box")
     }
+
+    // MARK: Loupes
+
+    /// The lens was white in the video: its picture stayed behind with the frame.
+    func testALoupeShowsInTheVideoWhatItMagnified() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let document = try await InsertFixture.document(in: directory, frames: 60)
+        let canvas = CGSize(width: 320, height: 180)
+        /// The video with the loupe that `gesture` draws on a frame of `scale`
+        /// pixels per point, red up to the middle and blue from there.
+        func shown(scale: CGFloat, over covers: [Annotation] = [], _ gesture: [NSPoint]) throws -> InsertFixture.Shot {
+            let frame = try XCTUnwrap(ImageProbe.makeImage(width: Int(320 * scale), height: Int(180 * scale)) { context in
+                for (index, mark) in [InsertFixture.Mark.red, .blue].enumerated() {
+                    context.setFillColor(mark.color)
+                    context.fill(CGRect(x: 160 * scale * CGFloat(index), y: 0, width: 160 * scale, height: 180 * scale))
+                }
+            }.backingCGImage)
+            var drawing: [Annotation] = []
+            try withDefaults(settings) {
+                let session = Session(size: canvas), view = session.view
+                view.screenshotImage = NSImage(cgImage: frame, size: canvas)
+                view.annotations = covers
+                view.currentTool = .loupe
+                view.currentLoupeSize = 80
+                view.currentLoupeMagnification = 2
+                view.mouseDown(with: mouse(.leftMouseDown, gesture[0]))
+                for point in gesture.dropFirst() { view.mouseDragged(with: mouse(.leftMouseDragged, point)) }
+                view.mouseUp(with: mouse(.leftMouseUp, gesture[gesture.count - 1]))
+                session.done()
+                drawing = try XCTUnwrap(try XCTUnwrap(session.results.first))
+            }
+            let loupe = try XCTUnwrap(drawing.last { $0.tool == .loupe })
+            XCTAssertEqual(loupe.bakedBlurNSImage?.backingCGImage?.width, Int(80 * scale), "as sharp as the frame")
+            let segment = VideoAnnotationSegment(startTime: 0, endTime: 2, canvasSize: canvas,
+                                                 annotationData: try XCTUnwrap(VideoAnnotationSegment.data(for: drawing)), entrance: .none, exit: .none)
+            document.edit([.segments, .render]) { $0.annotations = [segment] }
+            return try XCTUnwrap(try InsertFixture.preview(document, at: [1]).first)
+        }
+        func mark(_ shot: InsertFixture.Shot, _ x: CGFloat, _ y: CGFloat) -> InsertFixture.Mark? {
+            InsertFixture.Mark(shot.color(x / canvas.width, 1 - y / canvas.height))
+        }
+        let drag = [NSPoint(x: 164, y: 40), NSPoint(x: 230, y: 110), NSPoint(x: 240, y: 120)]
+        for scale in [1, 2] as [CGFloat] {
+            // A click: it magnifies what is under it. The two colors meet 10
+            // points beside its middle, and 20 in the lens.
+            let placed = try shown(scale: scale, [NSPoint(x: 150, y: 90)])
+            XCTAssertEqual(mark(placed, 125, 90), .red)
+            XCTAssertEqual(mark(placed, 166, 90), .red)
+            XCTAssertEqual(mark(placed, 176, 90), .blue)
+            XCTAssertEqual(mark(placed, 220, 40), .recording, "beside the lens")
+            // A drag takes the lens away from the spot: they meet 8 beside its middle.
+            let rooted = try shown(scale: scale, drag)
+            XCTAssertEqual(mark(rooted, 226, 120), .red)
+            XCTAssertEqual(mark(rooted, 238, 120), .blue)
+        }
+        // Beside the spot itself: a press on it would take hold of it.
+        let hiding = try shown(scale: 2, over: [box(NSRect(x: 176, y: 20, width: 40, height: 40))], drag)
+        XCTAssertEqual(mark(hiding, 270, 120), .black, "what is hidden at the spot is hidden in the lens")
+        XCTAssertEqual(mark(hiding, 216, 120), .red, "beside it")
+        XCTAssertEqual(mark(hiding, 250, 120), .blue, "beside it")
+    }
+
+    /// The file of a screenshot holds the image, and a lens saved with it would
+    /// show what a redaction hides there.
+    func testAScreenshotKeepsNoLens() throws {
+        let loupe = Annotation(tool: .loupe, startPoint: .zero, endPoint: NSPoint(x: 80, y: 80), color: .black, strokeWidth: 80)
+        loupe.bakedBlurNSImage = ImageProbe.solidImage(width: 80, height: 80)
+        let screenshot = try XCTUnwrap(AnnotationSerializer.encode([loupe])), drawing = try XCTUnwrap(VideoAnnotationSegment.data(for: [loupe]))
+        XCTAssertNil(AnnotationSerializer.decode(screenshot)?.first?.bakedBlurNSImage)
+        XCTAssertNotNil(AnnotationSerializer.decode(drawing)?.first?.bakedBlurNSImage)
+    }
 }

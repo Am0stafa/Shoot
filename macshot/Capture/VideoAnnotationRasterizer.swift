@@ -91,13 +91,9 @@ enum VideoAnnotationRasterizer {
     ///   which the editor bakes from the source frame on commit and
     ///   persists — renders correctly as long as the segment was committed
     ///   (matches `bakePixelate()`'s contract).
-    /// - loupe: `Annotation.toCodable()` intentionally drops
-    ///   `bakedBlurNSImage` for this tool ("needs re-baking from the
-    ///   editor's source image") and `sourceImage`/`sourceImageBounds` are
-    ///   transient, never serialized. A decoded loupe annotation therefore
-    ///   draws its ring/shadow chrome but an empty (transparent) lens — it
-    ///   cannot show magnified content without a live source image. This is
-    ///   a model limitation, not something fixable from the render side.
+    /// - loupe: draws what its lens showed when the drawing was made, which
+    ///   the segment stores (`VideoAnnotationSegment.data(for:)`). One from
+    ///   before it did has a white lens until its drawing is edited.
     static func render(_ segment: VideoAnnotationSegment, _ spec: Spec) -> RenderResult? {
         guard spec.pixelWidth > 0, spec.pixelHeight > 0 else { return nil }
 

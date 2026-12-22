@@ -165,6 +165,10 @@ final class VideoAnnotationSegment: Codable {
     /// Decoded drawing. Fresh instances on every call; callers own them.
     var annotations: [Annotation] { AnnotationSerializer.decode(annotationData) ?? [] }
 
+    /// `annotations` as a drawing stores them. It has no image of its own, so a
+    /// loupe brings along what its lens shows.
+    static func data(for annotations: [Annotation]) -> Data? { AnnotationSerializer.encode(annotations, loupePictures: true) }
+
     func opacity(at t: Double) -> CGFloat {
         VideoEffectTiming.opacity(at: t, start: startTime, end: endTime, fadeIn: fadeIn, fadeOut: fadeOut)
     }

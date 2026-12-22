@@ -35,6 +35,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         #if !OFFLINE
         tabs.append(TabDef(id: "uploads", label: "Uploads", symbolName: "icloud.and.arrow.up", legacyImageName: NSImage.preferencesGeneralName))
         #endif
+        tabs.append(TabDef(id: "permissions", label: "Permissions", symbolName: "hand.raised", legacyImageName: NSImage.preferencesGeneralName))
         tabs.append(TabDef(id: "about", label: "About", symbolName: "info.circle", legacyImageName: NSImage.preferencesGeneralName))
         return tabs
     }
@@ -224,6 +225,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         // toggle-grid columns so Polish/German/Dutch labels fit on one
         // line instead of wrapping.
         window.setContentSize(NSSize(width: 620, height: 520))
+        Self.widen(window, toShowEveryItemOf: toolbar)
 
         // Build all tab content views up front (preserves existing behavior — nothing lazy-created)
         tabContentViews["general"]   = makeGeneralTabView()
@@ -234,6 +236,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         #if !OFFLINE
         tabContentViews["uploads"] = makeUploadsTabView()
         #endif
+        tabContentViews["permissions"] = makePermissionsTabView()
         tabContentViews["about"]     = makeAboutTabView()
 
         // Container that swaps content views
@@ -294,6 +297,20 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         // Show initial tab
         showTab(id: "general")
+    }
+
+    /// An item that does not fit goes into the toolbar's overflow menu, where
+    /// nobody looks for a tab. A few languages have names that need more than
+    /// the usual width.
+    static func widen(_ window: NSWindow, toShowEveryItemOf toolbar: NSToolbar, limit: CGFloat = 760) {
+        func hidesItems() -> Bool {
+            window.contentView?.superview?.layoutSubtreeIfNeeded()
+            guard let shown = toolbar.visibleItems, !shown.isEmpty else { return false }
+            return shown.count < toolbar.items.count
+        }
+        while hidesItems(), let size = window.contentView?.frame.size, size.width < limit {
+            window.setContentSize(NSSize(width: size.width + 10, height: size.height))
+        }
     }
 
     private func showTab(id: String) {
@@ -770,6 +787,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         #if !OFFLINE
         tabContentViews["uploads"] = makeUploadsTabView()
         #endif
+        tabContentViews["permissions"] = makePermissionsTabView()
         tabContentViews["about"] = makeAboutTabView()
         // The new controls start out blank, like at init: fill them from the
         // imported values (checkboxes, popups, refused shortcuts in red), or
@@ -2482,6 +2500,19 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         return scroll
     }
     #endif
+
+    // MARK: - Permissions Tab
+
+    private func makePermissionsTabView() -> NSView {
+        let (scroll, stack) = makeSettingsScrollStack()
+        stack.addArrangedSubview(sectionHeader(L("Permissions")))
+        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
+        let list = PermissionSettingsView()
+        stack.addArrangedSubview(list)
+        list.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
+        finalizeSettingsStack(scroll: scroll, stack: stack)
+        return scroll
+    }
 
     // MARK: - About Tab
 

@@ -182,7 +182,7 @@ final class VideoEditorDocument {
         initialState = savedState
         terminationObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                                      object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.saveNow(synchronously: true) }
+            MainActor.assumeIsolated { _ = self?.saveNow(synchronously: true) }
         }
     }
 

@@ -52,6 +52,20 @@ extension VideoEditorWindowController {
                 CGRect(x: number($0), y: number($0 + 1), width: number($0 + 2), height: number($0 + 3))
             }
             VideoRenderPlanner.cameraSegmenter = { ProbeSegmenter(ellipses: ellipses) }
+        case "camera-warm-up":
+            // How long the model takes to load, printed once it is there.
+            Task {
+                let start = ProcessInfo.processInfo.systemUptime
+                do { try await CameraMatte(mode: .exact).warmUp() } catch { print("camera-warm-up failed: \(error)") }
+                print("camera-warm-up took \(String(format: "%.2f", ProcessInfo.processInfo.systemUptime - start)) s")
+            }
+        case "camera-panel":
+            // camera-panel <y>: the Camera panel, scrolled down.
+            inspector.show(section: .camera)
+            inspector.layoutSubtreeIfNeeded()
+            guard let scroll = inspector.subviews.lazy.compactMap({ $0 as? NSScrollView }).first else { return "no scroll view" }
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: number(0)))
+            scroll.reflectScrolledClipView(scroll.contentView)
         case "camera-bubble":
             guard let bubble = stage.cameraBubble.bubble else { return "no bubble" }
             let c = doc.project.look.camera

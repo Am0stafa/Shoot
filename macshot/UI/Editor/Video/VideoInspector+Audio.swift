@@ -7,6 +7,7 @@ extension VideoInspectorView {
         buildRecordingSoundRows()
         buildCleanupRow()
         buildAddedSoundRows()
+        buildEffectRows()
         add(InspectorSectionHeader(L("Fades")))
         add(InspectorCard([
             slider(L("Fade in"), 0...VideoProject.maxFade, get: { [unowned self] in document.project.fadeIn },
@@ -27,15 +28,21 @@ extension VideoInspectorView {
         if hasBoth { volumes.append(volumeRow(L("System audio"), get: { $0.audio.systemVolume }) { $0.audio.systemVolume = $1 }) }
         let mute = toggle(L("Mute the recording"), get: { [unowned self] in document.project.muted }) { p, on in p.muted = on }
         add(InspectorCard(volumes + [mute]))
-        let dim = { [weak self] in
+        dim(volumes, while: \.muted)
+    }
+
+    /// Rows that have no effect while something else is off.
+    private func dim(_ rows: [InspectorSliderRow], while isIdle: @escaping (VideoProject) -> Bool) {
+        let show = { [weak self] in
             guard let self else { return }
-            for row in volumes {
-                row.slider.isEnabled = !document.project.muted
-                row.alphaValue = document.project.muted ? 0.4 : 1
+            let idle = isIdle(document.project)
+            for row in rows {
+                row.slider.isEnabled = !idle
+                row.alphaValue = idle ? 0.4 : 1
             }
         }
-        dim()
-        refreshers.append(dim)
+        show()
+        refreshers.append(show)
     }
 
     private func buildCleanupRow() {
@@ -75,6 +82,23 @@ extension VideoInspectorView {
             slider(L("Lower music while speaking"), 0...1, get: { [unowned self] in document.project.audio.duckAmount },
                    format: Self.percent) { p, v in p.audio.duckAmount = v },
         ]))
+    }
+
+    /// Sounds for what was clicked and typed, when the take knows of it.
+    private func buildEffectRows() {
+        let sounds = document.sounds
+        guard sounds.hasClicks || sounds.hasKeys else { return }
+        add(InspectorSectionHeader(L("Click and key sounds")))
+        let clicks = toggle(L("Clicks"), get: { [unowned self] in document.project.look.soundEffects.clicks }) { p, on in
+            p.look.soundEffects.clicks = on
+        }
+        clicks.toggle.isEnabled = sounds.hasClicks
+        let keys = toggle(L("Key presses"), subtitle: sounds.hasKeys ? nil : L("Not recorded. Turn on Show Keystrokes before you record."),
+                          get: { [unowned self] in document.project.look.soundEffects.keys }) { p, on in p.look.soundEffects.keys = on }
+        keys.toggle.isEnabled = sounds.hasKeys
+        let volume = volumeRow(L("Volume"), get: { $0.look.soundEffects.volume }) { $0.look.soundEffects.volume = $1 }
+        add(InspectorCard([clicks, keys, volume]))
+        dim([volume]) { [weak sounds] in sounds?.playsEffects($0) != true }
     }
 
     // MARK: One added sound

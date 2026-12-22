@@ -177,6 +177,7 @@ final class VideoEditorPlayback {
             "a\($0.id)|\($0.fileName)|\($0.startTime.bitPattern)|\(max($0.startTime, p.trimStart).bitPattern)"
                 + "|\($0.duration.bitPattern)|\($0.mediaStart.bitPattern)|\($0.loops)"
         }.joined(separator: "|") + (document.sounds.cleanedMicrophone(for: p) == nil ? "" : "|clean")
+            + (document.sounds.playsEffects(p) ? "|clicks\(p.look.soundEffects.clicks)|keys\(p.look.soundEffects.keys)" : "")
     }
 
     /// Whether `project` has edits the untouched source can't play, so the
@@ -185,6 +186,7 @@ final class VideoEditorPlayback {
         !project.cuts.isEmpty || !project.speeds.isEmpty || !project.freezes.isEmpty || !project.inserts.isEmpty
             || planner.hasCamera || VideoRenderPlanner.hasVideoOverlays(project: project)
             || !project.audioClips.isEmpty || document.sounds.cleanedMicrophone(for: project) != nil
+            || document.sounds.playsEffects(project)
     }
 
     /// Rebuilds the preview. Keeps the current item unless the timeline's

@@ -1106,3 +1106,9 @@
 "The video stopped playing. What you said until then was kept." = "The video stopped playing. What you said until then was kept.";
 "The video couldn't be played, so nothing was recorded." = "The video couldn't be played, so nothing was recorded.";
 "A voiceover that was cut off has been restored" = "A voiceover that was cut off has been restored";
+/* Section of Studio's Audio panel: soft sounds added to recorded clicks and key presses */
+"Click and key sounds" = "Click and key sounds";
+/* Switch: adds a soft sound to every recorded key press */
+"Key presses" = "Key presses";
+/* Under a switch that is off because the recording holds no key presses */
+"Not recorded. Turn on Show Keystrokes before you record." = "Not recorded. Turn on Show Keystrokes before you record.";

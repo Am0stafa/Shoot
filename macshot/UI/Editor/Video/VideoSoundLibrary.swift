@@ -29,9 +29,11 @@ final class VideoSoundLibrary {
         }
     }
 
-    private unowned let document: VideoEditorDocument
+    unowned let document: VideoEditorDocument
     /// By file name. Imported files are never rewritten under their name.
     private var media: [String: Media] = [:]
+    /// The click and key sounds the preview plays.
+    var effects: Effects?
 
     init(document: VideoEditorDocument) {
         self.document = document
@@ -188,6 +190,7 @@ final class VideoSoundLibrary {
             media(named: clip.fileName).map { VideoSoundPlacement.Sound(clip: clip, tracks: $0.tracks) }
         }
         let placed = VideoSoundPlacement.add(sounds, to: &result, trimStart: trim.lowerBound, edit: edit)
+        addEffects(to: &result, project: project, isPreview: isPreview)
         let speech = speech(in: project, timeMap: result.timeMap, placed: placed)
         result.audioMix = VideoAudioMix.make(for: result.sounds, project: project,
                                              timeline: .init(edit: edit, clips: placed, speech: SpeechDetector.duckCurve(for: speech)))
@@ -248,11 +251,13 @@ final class VideoSoundLibrary {
         return shown?.volumes?[clip.id]
     }
 
-    /// How many added sounds an edit made of these pieces lets one hear.
+    /// How many added sounds an edit made of these pieces lets one hear, its
+    /// click and key sounds included.
     func addedSoundCount(project: VideoProject, pieces: [VideoSpeeds.Piece]) -> Int {
         let timeMap = VideoSoundPlacement.timeMap(of: pieces)
+        let effects = project.look.soundEffects.volume > 0 && !effectEvents(project: project, timeMap: timeMap).isEmpty ? 1 : 0
         return project.audioClips.filter { clip in
             VideoSoundPlacement.start(ofSoundAt: clip.startTime, lasting: clip.duration, trimStart: project.trimStart, timeMap: timeMap) != nil
-        }.reduce(0) { $0 + (media(named: $1.fileName)?.tracks.count ?? 0) }
+        }.reduce(effects) { $0 + (media(named: $1.fileName)?.tracks.count ?? 0) }
     }
 }

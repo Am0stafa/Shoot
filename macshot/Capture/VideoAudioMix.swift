@@ -26,7 +26,7 @@ enum VideoAudioMix {
             return index == 0 ? project.audio.microphoneVolume : project.audio.systemVolume
         case .clip(let id): return project.audioClips.first { $0.id == id }?.volume ?? 1
         case .insert(let id): return project.inserts.first { $0.id == id }?.volume ?? 1
-        case .effects: return 1
+        case .effects: return project.look.soundEffects.volume
         }
     }
 
@@ -63,7 +63,9 @@ enum VideoAudioMix {
             timeline.map { self.ramps(for: sound.source, in: project, timeline: $0) }
                 ?? [.init(start: 0, end: 0, from: volume(of: sound.source, in: project), to: volume(of: sound.source, in: project))]
         }
-        guard ramps.joined().contains(where: { $0.from != 1 || $0.to != 1 }) else { return nil }
+        // Click sounds are always mixed: alone in a file they would lower its
+        // sample rate to their own.
+        guard ramps.joined().contains(where: { $0.from != 1 || $0.to != 1 }) || sounds.contains(where: { $0.source == .effects }) else { return nil }
         let mix = AVMutableAudioMix()
         mix.inputParameters = zip(sounds, ramps).map { parameters(for: $0.track, ramps: $1) }
         return mix

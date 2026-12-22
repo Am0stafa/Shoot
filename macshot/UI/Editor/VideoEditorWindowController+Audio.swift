@@ -141,6 +141,9 @@ extension VideoEditorWindowController {
             let index = Int(number(1))
             guard document.project.audioClips.indices.contains(index) else { return "no such sound" }
             return menu(for: .audio(document.project.audioClips[index].id)).items.map(\.title).joined(separator: " | ")
+        case "clicks": document.edit([.render]) { $0.look.soundEffects.clicks = isOn }
+        case "keys": document.edit([.render]) { $0.look.soundEffects.keys = isOn }
+        case "effects": document.edit([.render]) { $0.look.soundEffects.volume = number(1) }
         case "clean": document.edit([.render]) { $0.audio.cleansMicrophone = isOn }
         case "clean-state": return "cleanup \(document.sounds.cleaner.state) \(document.sounds.cleaner.media?.asset.url.lastPathComponent ?? "none")"
         case "state":

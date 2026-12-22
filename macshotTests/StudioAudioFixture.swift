@@ -66,6 +66,30 @@ enum StudioAudioFixture {
         return url
     }
 
+    /// A take in the recording library, with what the pointer and the keyboard
+    /// did. Times count from its first frame.
+    static func recordedTake(in directory: URL, seconds: Double, microphone: Sound?, clicks: [ClosedRange<Double>] = [],
+                             keys: [Double] = []) async throws -> URL {
+        let folder = library(in: directory).appendingPathComponent("take")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let movie = folder.appendingPathComponent("Recording.mp4")
+        try FileManager.default.moveItem(at: try await take(in: directory, seconds: seconds, microphone: microphone), to: movie)
+        let start = 100.0, size = CGSize(width: 64, height: 64)
+        var data = try CursorTelemetry.encodeHeader(.init(sourcePointSize: size, pixelSize: size, frameRate: 30,
+                                                          cursorHiddenInVideo: false, overlaysInTelemetry: false))
+        var events: [(time: Double, event: CursorTelemetry.Event)] = [(0, .start(time: start)), (0, .move(time: start, x: 0.5, y: 0.5))]
+        for click in clicks {
+            events.append((click.lowerBound, .button(time: start + click.lowerBound, button: .left, down: true, x: 0.5, y: 0.5)))
+            events.append((click.upperBound, .button(time: start + click.upperBound, button: .left, down: false, x: 0.5, y: 0.5)))
+        }
+        events += keys.map { ($0, .key(time: start + $0, down: true, keyCode: 0, modifiers: 0, characters: "")) }
+        for (_, event) in events.sorted(by: { $0.time < $1.time }) { CursorTelemetry.encode(event, into: &data) }
+        try data.write(to: folder.appendingPathComponent(CursorTelemetry.filename))
+        return movie
+    }
+
+    private static func library(in directory: URL) -> URL { directory.appendingPathComponent("Recordings") }
+
     private static func ready(_ input: AVAssetWriterInput, _ writer: AVAssetWriter) async throws {
         let deadline = ProcessInfo.processInfo.systemUptime + 10
         while !input.isReadyForMoreMediaData {
@@ -120,11 +144,11 @@ enum StudioAudioFixture {
     /// The editor's document for a video file, with its project in `directory`.
     static func document(for url: URL, in directory: URL) async throws -> VideoEditorDocument {
         let snapshot = try VideoSourceSnapshot.prepare(url: url, deleteOnClose: false,
-            workspaceRoot: directory.appendingPathComponent("working"),
+            workspaceRoot: directory.appendingPathComponent("working"), recordingRoot: library(in: directory),
             cleanupQueue: DispatchQueue(label: "macshot.tests.studio-audio"))
         let prepared = try await PreparedVideoSource.load(snapshot)
         return VideoEditorDocument(prepared: prepared, asset: try XCTUnwrap(prepared.asset),
-                                   externalProjectsRoot: directory.appendingPathComponent("projects"))
+                                   externalProjectsRoot: directory.appendingPathComponent("projects"), recordingsRoot: library(in: directory))
     }
 
     // MARK: Added sounds

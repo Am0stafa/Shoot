@@ -204,7 +204,8 @@ final class VideoEditorExporter {
                          sourceCodec: document.encodingSource?.codec,
                          project: document.project,
                          drawsOverSource: document.cursorIsEditable || document.cameraURL != nil
-                            || (document.overlaysAreEditable && document.hasKeystrokes),
+                            || (document.overlaysAreEditable && document.hasKeystrokes)
+                            || document.sounds.playsEffects(document.project),
                          audioTrackCount: document.audioTrackCount)
     }
 
@@ -222,7 +223,8 @@ final class VideoEditorExporter {
     ///     MP4, and many players and sites reject it.
     ///   - sourceCodec: The source's video codec, nil when unknown. Only
     ///     H.264, what a render writes, is copied (never HEVC or ProRes).
-    ///   - drawsOverSource: An editable pointer, keystrokes or a camera.
+    ///   - drawsOverSource: An editable pointer, keystrokes or a camera, or
+    ///     click and key sounds.
     ///   - audioTrackCount: The audio tracks a player plays.
     static func needsRender(format: VideoExportSettings.Format, quality: VideoQuality, scale: CGFloat,
                             sourceSize: CGSize, originalSize: CGSize?, sourceFileExtension: String,

@@ -116,4 +116,46 @@ final class VideoProjectFolderTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent(name)), document.project.encoded())
         }
     }
+
+    /// An edit that couldn't be read, or was for a video of another length, was
+    /// replaced by the first change to the new one.
+    func testAnEditThatCantBeUsedIsKept() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = try await InsertFixture.document(in: directory, frames: 30), video = first.source.originalURL
+        XCTAssertFalse(first.hasUnusedProject)
+        first.edit([.render]) { $0.fadeIn = 0.5 }
+        XCTAssertTrue(first.saveNow(synchronously: true))
+        let folder = try XCTUnwrap(first.projectDirectory), name = video.deletingPathExtension().lastPathComponent + ".project"
+        func contents(_ ending: String) -> Data? { try? Data(contentsOf: folder.appendingPathComponent(name + ending)) }
+        let whole = try XCTUnwrap(contents(".json"))
+        let used = try await open(video, in: directory)
+        XCTAssertFalse(used.hasUnusedProject)
+        XCTAssertEqual(used.project.fadeIn, 0.5)
+
+        let other = VideoProject(sourceDuration: 7, look: VideoLook())
+        other.overlays = [overlay]
+        for (edit, aside) in [(Data(whole.dropLast(9)), ".old.json"), (Data(), ".old 2.json"), (other.encoded(), ".old 3.json")] {
+            try edit.write(to: folder.appendingPathComponent(name + ".json"))
+            let document = try await open(video, in: directory)
+            XCTAssertTrue(document.hasUnusedProject, aside)
+            XCTAssertTrue(document.saveNow(synchronously: true))
+            XCTAssertEqual(contents(".json"), edit, "\(aside): nothing was changed")
+            XCTAssertNil(contents(aside))
+
+            for fade in [0.2, 0.3] {
+                document.edit([.render]) { $0.fadeOut = fade }
+                XCTAssertTrue(document.saveNow(synchronously: true))
+                XCTAssertEqual(contents(aside), edit, aside)
+                XCTAssertEqual(contents(".json").flatMap(VideoProject.decode)?.fadeOut, fade, aside)
+            }
+            let next = try await open(video, in: directory)
+            XCTAssertFalse(next.hasUnusedProject)
+            XCTAssertEqual(next.project.fadeOut, 0.3)
+        }
+        // What such an edit uses is still in use.
+        XCTAssertTrue(VideoProjectFolder.isProject(name + ".old 3.json"))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 4)
+    }
 }

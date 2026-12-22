@@ -58,6 +58,10 @@ final class VideoEditorDocument {
     /// Folder for the project file and any imported background image.
     let projectDirectory: URL?
     private let projectURL: URL?
+    /// Where an edit that couldn't be used goes before the first save replaces it.
+    private let unusedProjectURL: URL?
+    /// Whether this video had an edit that couldn't be used, so it starts anew.
+    var hasUnusedProject: Bool { unusedProjectURL != nil }
     /// The added sounds' files, and everything known about what sounds.
     private(set) lazy var sounds = VideoSoundLibrary(document: self)
 
@@ -159,6 +163,7 @@ final class VideoEditorDocument {
             saved.sourceDuration = prepared.duration
             saved.sanitizeSegments()
             project = saved
+            unusedProjectURL = nil
         } else {
             let look = Self.initialLook(sessionOwned: sessionOwned,
                                         remembered: sessionOwned ? VideoLook.remembered() : nil,
@@ -169,6 +174,7 @@ final class VideoEditorDocument {
             project = VideoProject(sourceDuration: prepared.duration, look: start.look)
             project.lookPresetID = start.preset
             isNewProject = true
+            unusedProjectURL = projectURL.flatMap(VideoProjectFolder.placeAside)
         }
         initialState = project.encoded()
         savedState = initialState
@@ -451,9 +457,11 @@ final class VideoEditorDocument {
         let exists = FileManager.default.fileExists(atPath: url.path)
         // A project never changed from its initial state needs no file.
         if savedState != nil, data == (exists ? savedState : initialState) { return true }
+        let aside = unusedProjectURL
         let write = { () -> Bool in
             do {
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if let aside, !FileManager.default.fileExists(atPath: aside.path) { try? FileManager.default.moveItem(at: url, to: aside) }
                 try data.write(to: url, options: .atomic)
                 return true
             } catch {

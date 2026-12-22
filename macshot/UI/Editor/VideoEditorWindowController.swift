@@ -266,6 +266,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         observerID = editorDocument.observe { [weak self] change in self?.documentChanged(change) }
         observeCleanup()
         NotificationCenter.default.addObserver(self, selector: #selector(macshotWillQuit), name: NSApplication.willTerminateNotification, object: nil)
+        if editorDocument.hasUnusedProject { showStatus(L("The saved edits couldn't be used. A copy is kept."), isError: true, persist: true) }
         restoreVoiceovers()
         topBar.titleLabel.stringValue = window.title
         refreshChrome()

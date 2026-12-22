@@ -44,4 +44,14 @@ enum VideoProjectFolder {
             try? files.removeItem(at: copy)
         }
     }
+
+    // MARK: An edit that can't be used
+
+    /// A free name for the edit at `url` when this one can't use it: it couldn't be
+    /// read, or is for a video of another length. Nil when none is there.
+    static func placeAside(for url: URL) -> URL? {
+        let exists = { (url: URL) in FileManager.default.fileExists(atPath: url.path) }, name = url.deletingPathExtension()
+        guard exists(url) else { return nil }
+        return (1...99).lazy.map { name.appendingPathExtension($0 == 1 ? "old.json" : "old \($0).json") }.first { !exists($0) }
+    }
 }

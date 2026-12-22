@@ -38,6 +38,9 @@ final class GIFEncoder: @unchecked Sendable {
     private let jobsCancelled = GIFJobCancellation()
     nonisolated(unsafe) private var pending: [(start: Int64, pixelCount: Int, job: GIFEncodingJob)] = []
     nonisolated(unsafe) private var previousPixels: GIFPixels?
+    /// What the frames' values mean; nil for sRGB, the only thing a GIF can
+    /// hold. All frames of a movie say the same.
+    nonisolated(unsafe) private var colors: CGColorSpace?
     nonisolated(unsafe) private var lastTick: Int64 = -1
     nonisolated(unsafe) private var lastPresentationTime = CMTime.invalid
 
@@ -88,6 +91,7 @@ final class GIFEncoder: @unchecked Sendable {
                 try flushFirst(nextTick: tick, to: file)
             }
             if lastTick < 0 {
+                colors = VideoColor.space(of: buffer)
                 var header = Data("GIF89a".utf8)
                 header.append(contentsOf: Self.littleEndian(width) + Self.littleEndian(height))
                 // No global palette; each frame carries the palette generated
@@ -100,9 +104,9 @@ final class GIFEncoder: @unchecked Sendable {
                 }
                 try writeData(file, header)
             }
-            let job = GIFEncodingJob(queue: encodingQueue) { [jobsCancelled] in
+            let job = GIFEncodingJob(queue: encodingQueue) { [jobsCancelled, colors] in
                 guard !jobsCancelled.isCancelled else { throw CancellationError() }
-                return try GIFFramePacket.encode(changed.pixels, x: changed.x, y: changed.y)
+                return try GIFFramePacket.encode(changed.pixels, colors: colors, x: changed.x, y: changed.y)
             }
             pending.append((tick, pixelCount, job))
             lastTick = tick
@@ -302,16 +306,19 @@ private struct GIFPixels: Sendable {
         return (pixels, left, top)
     }
 
-    nonisolated func image() throws -> CGImage {
+    /// The picture in sRGB. A movie's values taken for that made every GIF
+    /// darker than the recording: a gray of 139 was 128.
+    nonisolated func image(colors: CGColorSpace?) throws -> CGImage {
         guard let provider = CGDataProvider(data: bytes as CFData),
-              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let space = colors ?? CGColorSpace(name: CGColorSpace.sRGB),
               let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
                 bytesPerRow: width * 4, space: space,
                 bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else {
+                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
+              let converted = colors == nil ? image : VideoColor.inSRGB(image) else {
             throw GIFEncoder.EncodingError.invalidFrame
         }
-        return image
+        return converted
     }
 }
 
@@ -321,13 +328,13 @@ private struct GIFPixels: Sendable {
 private struct GIFFramePacket: Sendable {
     let imageBlock: Data
 
-    nonisolated static func encode(_ pixels: GIFPixels, x: Int, y: Int) throws -> GIFFramePacket {
+    nonisolated static func encode(_ pixels: GIFPixels, colors: CGColorSpace?, x: Int, y: Int) throws -> GIFFramePacket {
         try autoreleasepool {
             let data = NSMutableData()
             guard let destination = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, 1, nil) else {
                 throw GIFEncoder.EncodingError.encodingFailed
             }
-            CGImageDestinationAddImage(destination, try pixels.image(), nil)
+            CGImageDestinationAddImage(destination, try pixels.image(colors: colors), nil)
             guard CGImageDestinationFinalize(destination) else { throw GIFEncoder.EncodingError.encodingFailed }
             return try parse(data as Data, width: pixels.width, height: pixels.height, x: x, y: y)
         }

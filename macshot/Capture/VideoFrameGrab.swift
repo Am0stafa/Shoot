@@ -61,20 +61,15 @@ nonisolated enum VideoFrameGrab {
         defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
         let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels)
         let stride = CVPixelBufferGetBytesPerRow(pixels)
-        let bitmap = (isTransparent ? CGImageAlphaInfo.premultipliedFirst : .noneSkipFirst).rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        // Only the frame's tags say what its values mean. Core Graphics' own
-        // Rec. 709 has another curve than players use.
-        let movie = CVBufferCopyAttachments(pixels, .shouldPropagate).flatMap { CVImageBufferCreateColorSpaceFromAttachments($0)?.takeRetainedValue() }
+        let alpha: CGImageAlphaInfo = isTransparent ? .premultipliedFirst : .noneSkipFirst
         guard let base = CVPixelBufferGetBaseAddress(pixels), CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA,
-              let screen = CGColorSpace(name: CGColorSpace.sRGB),
+              let space = VideoColor.space(of: pixels) ?? CGColorSpace(name: CGColorSpace.sRGB),
               let data = CGDataProvider(data: Data(bytes: base, count: stride * height) as CFData),
-              let frame = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: stride, space: movie ?? screen,
-                                  bitmapInfo: CGBitmapInfo(rawValue: bitmap), provider: data, decode: nil, shouldInterpolate: false,
-                                  intent: .defaultIntent),
-              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: screen, bitmapInfo: bitmap)
+              let frame = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: stride, space: space,
+                                  bitmapInfo: CGBitmapInfo(rawValue: alpha.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                                  provider: data, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
+              let image = VideoColor.inSRGB(frame)
         else { throw CocoaError(.fileReadCorruptFile) }
-        context.draw(frame, in: CGRect(x: 0, y: 0, width: width, height: height))
-        guard let image = context.makeImage() else { throw CocoaError(.fileReadCorruptFile) }
         return image
     }
 

@@ -97,8 +97,13 @@ final class VideoExportFormatTests: XCTestCase {
         try shown(AVAssetImageGenerator(asset: AVURLAsset(url: url)).copyCGImage(at: .zero, actualTime: nil))
     }
 
+    private func picture(_ url: URL) throws -> CGImage {
+        try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+    }
+
     /// An export looks like its source. AVFoundation made the grays of a
-    /// movie with a Mac screen's wide colors ten steps lighter.
+    /// movie with a Mac screen's wide colors ten steps lighter, and a GIF
+    /// said its values are sRGB's, which made it as much darker.
     func testAMovieKeepsItsColors() async throws {
         var wide = VideoEncodingSettings.colorProperties
         wide[AVVideoColorPrimariesKey] = AVVideoColorPrimaries_P3_D65
@@ -115,6 +120,15 @@ final class VideoExportFormatTests: XCTestCase {
                 }
                 for format in [VideoExportFormat.mp4, .hevc, .prores422] where VideoExportFormat.available.contains(format) {
                     check(try shown(try await export(document, try settings(format))), "\(format)")
+                }
+                let gif = directory.appendingPathComponent(UUID().uuidString + ".gif")
+                try await GIFExporter.export(try VideoEditorExporter(document: document).gifRequest(try settings(.gif), outputURL: gif))
+                check(try shown(try picture(gif)), "GIF")
+                if colors == VideoEncodingSettings.colorProperties {
+                    // Record GIF, which turns macshot's own takes into GIFs.
+                    let recorded = directory.appendingPathComponent(UUID().uuidString + ".gif")
+                    try await RecordingGIFConverter.convert(source: movie, to: recorded, fps: 15, scale: 1, cancellation: .init(), progress: { _ in })
+                    check(try shown(try picture(recorded)), "Record GIF")
                 }
                 // The same composition the preview plays.
                 let request = try VideoEditorExporter(document: document).frameRequest(at: 0, trim: 0...0.1, settings: VideoExportSettings())

@@ -1,6 +1,6 @@
 import Cocoa
 
-/// Handles the unified censor tool (pixelate, blur, solid, erase).
+/// Handles the unified censor tool (pixelate, blur, solid, erase, scramble).
 /// Mode comes from `CensorMode.current`. Shift-constrains to square.
 /// Captures composited image source for pixelate/blur baking.
 final class PixelateToolHandler: AnnotationToolHandler {

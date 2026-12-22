@@ -11,6 +11,44 @@ nonisolated enum CensorFill {
         return draw(border) { border.color(column: $0, row: $1) }
     }
 
+    /// Tiles of about 8 points in the colors at the censor's edges, each a bit
+    /// lighter or darker. The seed alone decides their pattern: a censor looks
+    /// the same in every output and when its project is opened again.
+    static func scramble(_ rect: CGRect, of image: CGImage, in bounds: CGRect, seed: UInt32) -> CGImage? {
+        guard let border = Border(around: rect, of: image, in: bounds) else { return nil }
+        let columns = tiles(along: rect.width, pixels: border.width)
+        let rows = tiles(along: rect.height, pixels: border.height)
+        let colors = (0..<rows * columns).map { index -> Border.Color in
+            let (row, column) = index.quotientAndRemainder(dividingBy: columns)
+            let color = border.color(column: (2 * column + 1) * border.width / (2 * columns),
+                                     row: (2 * row + 1) * border.height / (2 * rows))
+            return color + shade(on: color, column: column, row: row, seed: seed)
+        }
+        return draw(border) { column, row in
+            colors[row * rows / border.height * columns + column * columns / border.width]
+        }
+    }
+
+    /// At least two where there is room, so a narrow censor doesn't look solid.
+    private static func tiles(along length: CGFloat, pixels: Int) -> Int {
+        min(pixels, max(length >= 10 ? 2 : 1, Int((length / 8).rounded())))
+    }
+
+    /// How much lighter a tile is than its surroundings, or darker if those are
+    /// light: hardly for one in four, clearly for the others.
+    private static func shade(on color: Border.Color, column: Int, row: Int, seed: UInt32) -> Border.Color {
+        // SplitMix64's mixer, over the tile's place.
+        var bits = (UInt64(seed) &* 0x9E37_79B9_7F4A_7C15) ^ (UInt64(row) &* 0xBF58_476D_1CE4_E5B9)
+            ^ (UInt64(column) &* 0x94D0_49BB_1331_11EB) ^ 0xD6E8_FEB8_6659_FD93
+        bits = (bits ^ (bits >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        bits = (bits ^ (bits >> 27)) &* 0x94D0_49BB_1331_11EB
+        bits ^= bits >> 31
+        let random = SIMD3<Float>(Float(bits & 0xFFFF), Float((bits >> 16) & 0xFFFF), Float((bits >> 32) & 0xFFFF)) / 65535
+        let strength = random.x < 0.28 ? 0.025 + 0.060 * random.y : 0.090 + 0.300 * random.y
+        let luminance = (color * Border.Color(0.2126, 0.7152, 0.0722)).sum()
+        return Border.Color(repeating: (luminance >= 0.48 ? -strength : strength) + 0.04 * (random.z - 0.5))
+    }
+
     /// An image of the covered pixels. It has no alpha channel, so there is
     /// nothing the original could show through.
     private static func draw(_ border: Border, color: (_ column: Int, _ row: Int) -> Border.Color) -> CGImage? {

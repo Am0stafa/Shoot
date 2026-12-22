@@ -117,6 +117,7 @@ enum CensorMode: Int, CaseIterable {
     case blur = 1
     case solid = 2
     case erase = 3
+    case scramble = 4
 
     /// The mode for new censor annotations, "censorMode" in UserDefaults. Solid
     /// by default: pixelated or blurred text can sometimes be read back.
@@ -130,6 +131,7 @@ enum CensorMode: Int, CaseIterable {
         case .blur: return L("Blur")
         case .solid: return L("Solid")
         case .erase: return L("Erase")
+        case .scramble: return L("Scramble")
         }
     }
 }
@@ -223,9 +225,9 @@ class Annotation {
     var fontFamilyName: String?       // font family for text (nil = system default)
     var outlineColor: NSColor?        // shape/arrow/line outline color (nil = no outline)
     /// Stable per-annotation seed for deterministic procedural variation
-    /// (e.g. the sketchy arrow style's wobble offsets). Seeded on creation,
-    /// preserved across clone/codable so the same arrow renders identically
-    /// across redraws and reloads.
+    /// (the sketchy arrow style's wobble offsets, a Scramble censor's tiles).
+    /// Seeded on creation, preserved across clone/codable so the same
+    /// annotation renders identically across redraws and reloads.
     var randomSeed: UInt32 = UInt32.random(in: 1...UInt32.max)
     /// Magnification factor for loupe annotations.
     var loupeMagnification: CGFloat = 2.0
@@ -2044,10 +2046,12 @@ class Annotation {
         }
 
         // Made from the colors next to the censor, never from what it covers.
-        if mode == .erase {
+        if mode == .erase || mode == .scramble {
             guard let image = sourceImage?.backingCGImage else { return }
-            bakedBlurNSImage = CensorFill.erase(rect, of: image, in: sourceImageBounds)
-                .map { NSImage(cgImage: $0, size: rect.size) }
+            let cover = mode == .erase
+                ? CensorFill.erase(rect, of: image, in: sourceImageBounds)
+                : CensorFill.scramble(rect, of: image, in: sourceImageBounds, seed: randomSeed)
+            bakedBlurNSImage = cover.map { NSImage(cgImage: $0, size: rect.size) }
             return
         }
 
@@ -2132,6 +2136,7 @@ class Annotation {
                 // The result replaces what is under it. Drawn over it instead, any
                 // pixel that isn't fully opaque (a window capture's shadow, a cover
                 // baked by an older version) would let the original through.
+                if censorMode == .scramble { context.imageInterpolation = .none }  // crisp tiles at any zoom
                 baked.draw(in: cover, from: .zero, operation: .copy, fraction: 1.0)
             } else {
                 // Opaque even when an older project contains a translucent baked
@@ -2145,7 +2150,7 @@ class Annotation {
 
         // Live preview while drawing
         switch censorMode {
-        case .pixelate:
+        case .pixelate, .scramble:
             NSColor.black.withAlphaComponent(0.3).setFill()
             NSBezierPath(rect: rect).fill()
         case .blur:

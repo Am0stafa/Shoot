@@ -1336,6 +1336,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         #endif
         VideoExportToasts.setHidden(visibility.otherToastsHidden)
         RecoveredRecordingsNotice.setHidden(visibility.recoveredNoticeHidden)
+        // The copied color is said on top of the overlay, so it does not wait
+        // for the capture to end: it goes when the next one or a take starts.
+        if capturing { ColorCopyToastController.dismiss() }
     }
 
     /// True when floating thumbnails or pin windows are visible.
@@ -4021,6 +4024,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             return
         }
 
+        ColorCopyToastController.dismiss()
         scrollCaptureOverlayController = controller
 
         scrollCaptureCopyRequested = false

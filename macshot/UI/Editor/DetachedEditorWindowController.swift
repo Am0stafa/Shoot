@@ -896,6 +896,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
 
         // Hide editor window while capturing
         editorWindow.orderOut(nil)
+        ColorCopyToastController.dismiss()
 
         ScreenCaptureManager.captureAllScreens { [weak self] captures in
             guard let self = self else { return }

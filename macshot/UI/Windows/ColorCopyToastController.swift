@@ -1,22 +1,31 @@
 import Cocoa
 
-/// Brief floating confirmation for the magnifier's copy-and-exit flow: the
-/// overlay is gone by then, so the feedback has to live in its own panel.
-/// Follows the upload toast's pill style and auto-dismisses in about a second.
+/// Brief floating confirmation of a copied color, next to the pointer: the
+/// overlay may be gone by then, so it lives in its own panel. Follows the
+/// upload toast's pill style and closes by itself in about a second.
 @MainActor
 final class ColorCopyToastController {
 
     private static var current: ColorCopyToastController?
 
     private var panel: NSPanel?
-    private var dismissWorkItem: DispatchWorkItem?
+    private var closing: DispatchWorkItem?
 
     static func show(color: NSColor, text: String) {
-        current?.dismissImmediately()
+        dismiss()
         let toast = ColorCopyToastController()
         current = toast
         toast.present(color: color, text: text)
     }
+
+    /// Takes it off the screen at once. Call it before anything captures or
+    /// records the screen: copying a color and capturing again right away is
+    /// normal, and no toast may be in a capture.
+    static func dismiss() {
+        current?.close()
+    }
+
+    static var isShowing: Bool { current?.panel?.isVisible ?? false }
 
     private func present(color: NSColor, text: String) {
         let message = String(format: L("Copied %@"), text)
@@ -34,7 +43,7 @@ final class ColorCopyToastController {
         let mouse = NSEvent.mouseLocation
         var x = mouse.x + 14
         var y = mouse.y - height - 12
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
         if let visible = screen?.visibleFrame {
             if x + width > visible.maxX - 6 { x = mouse.x - width - 14 }
             if y < visible.minY + 6 { y = mouse.y + 12 }
@@ -42,12 +51,19 @@ final class ColorCopyToastController {
             y = min(max(y, visible.minY + 6), visible.maxY - 6 - height)
         }
 
+        let panel = Self.makePanel(frame: NSRect(x: x, y: y, width: width, height: height))
+        panel.contentView = ColorCopyToastView(
+            frame: NSRect(origin: .zero, size: NSSize(width: width, height: height)),
+            color: color, message: message, font: font)
+        panel.orderFrontRegardless()
+        self.panel = panel
+
+        schedule(after: 1.2) { [weak self] in self?.fadeOut() }
+    }
+
+    static func makePanel(frame: NSRect) -> NSPanel {
         let panel = NSPanel(
-            contentRect: NSRect(x: x, y: y, width: width, height: height),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
+            contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         // Above the capture overlays (they sit at level 257): the selected-state
         // copy confirms while they are still on screen.
         panel.level = NSWindow.Level(258)
@@ -57,38 +73,35 @@ final class ColorCopyToastController {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.ignoresMouseEvents = true
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary]
-        panel.contentView = ColorCopyToastView(
-            frame: NSRect(origin: .zero, size: NSSize(width: width, height: height)),
-            color: color, message: message, font: font)
-        panel.orderFrontRegardless()
-        self.panel = panel
+        // Never .stationary: ordering such a window out doesn't hide it.
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        return panel
+    }
 
-        let work = DispatchWorkItem { [weak self] in self?.fadeOut() }
-        dismissWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
+    private func schedule(after seconds: TimeInterval, _ step: @escaping () -> Void) {
+        let work = DispatchWorkItem(block: step)
+        closing = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
     private func fadeOut() {
         guard let panel else { return }
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.3
+        let duration = 0.3
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
             panel.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            // Completion handlers are nonisolated; hop back for the teardown.
-            Task { @MainActor [weak self] in
-                self?.dismissImmediately()
-            }
-        })
+        }
+        // On a timer, not when the animation ends: it stalls while the display
+        // sleeps.
+        schedule(after: duration + 0.05) { [weak self] in self?.close() }
     }
 
-    private func dismissImmediately() {
-        dismissWorkItem?.cancel()
+    private func close() {
+        closing?.cancel()
+        panel?.orderOut(nil)
         panel?.close()
         panel = nil
-        if ColorCopyToastController.current === self {
-            ColorCopyToastController.current = nil
-        }
+        if Self.current === self { Self.current = nil }
     }
 }
 

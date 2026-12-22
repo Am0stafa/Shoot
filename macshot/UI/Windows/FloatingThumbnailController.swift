@@ -875,7 +875,6 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
 
     private func cancelDismissDrag() {
         guard let window = window else { return }
-        let restoreFrame = dismissDragStartFrame ?? targetFrame
         let wasScrollDismissHostActive = isScrollDismissHostActive
         dismissDragStartFrame = nil
         isInteractiveDismissActive = false
@@ -890,7 +889,9 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
             if wasScrollDismissHostActive {
                 thumbnailView?.animator().dismissContentOffsetX = 0
             } else {
-                window.animator().setFrame(restoreFrame, display: true)
+                // Not where the drag began: the card may still have been
+                // sliding in.
+                window.animator().setFrame(targetFrame, display: true)
             }
             window.animator().alphaValue = restingAlpha
         }, completionHandler: { [weak self] in
@@ -1048,7 +1049,18 @@ class ThumbnailView: NSView {
         removeScrollDismissMonitors()
     }
 
+    /// Without an animation of its own the slide was over at once: a swiped
+    /// card vanished, and a cancelled one jumped back.
+    override static func defaultAnimation(forKey key: NSAnimatablePropertyKey) -> Any? {
+        key == "dismissContentOffsetX" ? CABasicAnimation() : super.defaultAnimation(forKey: key)
+    }
+
     func resetDismissContentPosition() {
+        // Without a duration, this also ends a slide that is still running.
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0
+            animator().dismissContentOffsetX = 0
+        }
         dismissContentBaseX = 0
         dismissContentOffsetX = 0
         frame = NSRect(origin: .zero, size: thumbSize)

@@ -65,6 +65,17 @@ final class FloatingThumbnailSwipeCancelTests: XCTestCase {
         }
     }
 
+    /// It used to be at the end of its way in the same frame.
+    func testTheCardSlidesOutAndBack() throws {
+        for (distance, name) in [(CGFloat(20), "back"), (60, "out")] {
+            try withCard { _, view, _ in
+                swipe(view, distance, begins: true)
+                view.finishScrollDismiss()
+                XCTAssertEqual(view.dismissContentOffsetX, distance, "starts to slide \(name) from where it is")
+            }
+        }
+    }
+
     /// Otherwise it left while the pointer rested on it.
     func testACardUnderThePointerDoesNotCountDownAfterACancelledSwipe() throws {
         try withCard { card, view, _ in

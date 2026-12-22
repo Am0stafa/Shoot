@@ -230,7 +230,7 @@ extension AppPermission {
     var symbolName: String {
         switch self {
         case .screenRecording: return "rectangle.dashed.badge.record"
-        case .accessibility: return "figure.arms.open"
+        case .accessibility: return "figure.stand"
         case .inputMonitoring: return "keyboard"
         case .microphone: return "mic"
         case .camera: return "video"

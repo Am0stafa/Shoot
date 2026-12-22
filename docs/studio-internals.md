@@ -58,7 +58,7 @@ hard to see.
 | `VideoExportJob.swift`, `VideoExportCheck.swift` | One export: write, check, try once more when over a size limit |
 | `VideoExportFormat.swift`, `VideoExportFrameRate.swift`, `VideoExportSizePlan.swift` | Formats, rates, and what fits under a number of bytes |
 | `VideoFrameGrab.swift` | One frame of the edited video as a picture |
-| `VideoColor.swift` | Keeps a movie's colors where its tags would be lost: Display P3, GIFs, pictures of a frame |
+| `VideoColor.swift` | What a frame's color values mean, from its tags: for the compositor, GIFs and pictures of a frame |
 | `GIFExporter.swift`, `GIFEncoder.swift`, `GIFFile.swift` | GIFs, and reading a finished one |
 | `VideoMediaInfo.swift` | What an imported file is |
 
@@ -128,9 +128,11 @@ captions → inserts → fade of the whole edit.
 - The old click effects tint in linear light and look darker than their color;
   that stays, or old projects would change. New effects use `filledSprite`, which
   shows the exact color.
-- A P3 movie's composition carries the movie's own color tags
-  (`keepWideColors(of:)`). Without them AVFoundation converts every frame to
-  Rec. 709 first and lightens the grays.
+- The scene is drawn in the color space of the recording's frame. AVFoundation
+  converts a movie whose colors aren't Rec. 709 (Display P3, Rec. 2020, HDR)
+  before the compositor gets its frames, and those have no color space attached,
+  only tags: `EffectsVideoCompositor` asks `VideoColor.space(of:)` before it falls
+  back to sRGB, or grays come out ten steps lighter.
 
 ## Clocks
 

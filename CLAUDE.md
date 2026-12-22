@@ -82,6 +82,7 @@ macshot/
 │   ├── CursorTelemetryRecorder.swift  # Samples the pointer during a take (no permissions needed); press counts catch taps
 │   ├── KeystrokeCapturePolicy.swift   # Pure: what the key track stores (Shortcuts Only: no typed text, timing only)
 │   ├── CursorMotion.swift             # Spring smoothing, idle/typing hiding, click timing
+│   ├── CursorStretches.swift / TakeJoin/  # The parts of a joined take, each drawn from its own pointer data / where each part starts (TakeJoinClock)
 │   ├── VideoSceneGeometry.swift       # Canvas/frame layout, camera path (zooms), auto-zoom planner
 │   ├── VideoSceneRenderer.swift       # Per-frame Core Image scene: frame, camera, cursor, overlays, webcam
 │   ├── VideoSceneBuilder.swift        # Main-actor snapshot builder: background art, sprites
@@ -135,6 +136,8 @@ macshot/
 │   ├── LaunchCleanup.swift / ScratchHold.swift  # Old temporary files, at launch and hourly / files that are still needed
 │   ├── Log.swift / PrivateTextScrubber.swift  # The one way to log, without names / takes names, paths and links out of a text
 │   ├── CaptureTimingTrace.swift        # Times a capture (Debug builds, or the hidden default debugTimingTrace) into a bounded timing.log
+│   ├── LastExit.swift                  # RunRecord: a file per process while it runs; one left behind means that run never quit
+│   ├── MediaExportPace.swift           # Pure: frames per second and time left of a running export
 │   └── SaveDirectoryAccess.swift       # Security-scoped bookmark for save directory
 │
 ├── Upload/
@@ -189,6 +192,7 @@ macshot/
 │   │   ├── ToolbarDefinitions.swift    # ToolbarButtonAction enum, ToolbarButton struct, ToolbarLayout constants
 │   │   ├── ToolbarButtonView.swift     # NSView for a single toolbar button (hover, press, selection states)
 │   │   ├── ToolbarStripView.swift      # NSView container for horizontal/vertical button rows
+│   │   ├── ToolbarDragHandleView.swift / ToolbarMover.swift / ToolbarPlacement.swift  # The grip of a strip / where the user put it (never saved) / pure: where it may go
 │   │   └── ToolOptionsRowView.swift    # NSView-based tool options bar (sliders, segments, text formatting)
 │   │
 │   ├── Tools/
@@ -223,6 +227,8 @@ macshot/
 │       ├── SettingsWindowController.swift     # Settings: General, Capture, Shortcuts, Tools, Recording, Uploads, About
 │       ├── OCRResultController.swift          # Text recognition results window with translation
 │       ├── RedactionSettings.swift            # The redaction rows of Settings
+│       ├── CleanRecordingSettingsView.swift / NeverRecordedAppsView.swift / RecordingFormatSettings.swift  # Rows of Settings › Recording: what recordings leave out, the app list, codec and size
+│       ├── FloatingHintPanel.swift            # Tooltips of previews and pins, as child windows, so no capture can have one
 │       ├── ColorCopyToastController.swift     # "Copied #…" next to the pointer
 │       ├── HistoryOverlayController.swift     # Recent captures visual overlay panel
 │       ├── UploadToastController.swift        # Upload progress/success toast; failure toasts; button notices

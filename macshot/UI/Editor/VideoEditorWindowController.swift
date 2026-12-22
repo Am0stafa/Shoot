@@ -1275,7 +1275,7 @@ extension VideoEditorWindowController {
         let args = Array(parts.dropFirst())
         let doc = editorDocument!
         func number(_ i: Int) -> Double { i < args.count ? Double(args[i]) ?? 0 : 0 }
-        if let answer = probeCamera(command, args) { return answer }
+        if let answer = probeCamera(command, args) ?? probeOverlays(command, args) { return answer }
         switch command {
         case "snapshot":
             let name = args.first ?? "snapshot"

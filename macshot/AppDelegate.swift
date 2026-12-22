@@ -1133,6 +1133,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // or another item already claims the chord.
         Self.applyDefaultMenuKeyEquivalent("v", to: pasteImageItem, in: menu)
         Self.applyDefaultMenuKeyEquivalent("o", to: openImageItem, in: menu)
+        statusMenuHotkeys.addHiddenItems(to: menu)
 
         menu.delegate = self  // menuWillOpen dismisses any modal + prewarms capture
         statusBarMenu = menu
@@ -1172,6 +1173,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var statusMenuRefusedHotkeys: Set<HotkeyManager.HotkeySlot> = []
     /// The chords the status menu was last built with (`chordSnapshot`).
     private var statusMenuChords: [[UInt32]] = []
+    private let statusMenuHotkeys = StatusMenuHotkeys()
 
     /// A chord macOS refused never fires: keep it out of the status menu, mark
     /// it in Settings if that's open, and say so once. HotkeyManager calls
@@ -4216,6 +4218,7 @@ extension AppDelegate: NSMenuDelegate {
         // menuNeedsUpdate). Dismiss any active modal before the menu shows, and
         // pre-warm ScreenCaptureKit content while the user browses.
         guard menu === statusBarMenu else { return }
+        statusMenuHotkeys.menuWillOpen(menu)
         if isReadyForScreenCapture {
             ScreenCaptureManager.prewarm()
         }
@@ -4223,6 +4226,10 @@ extension AppDelegate: NSMenuDelegate {
             NSApp.stopModal()
             modalWin.close()
         }
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        statusMenuHotkeys.menuDidClose(menu)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

@@ -303,6 +303,11 @@ class HotkeyManager {
         didRegister()
     }
 
+    /// Runs a slot's action, as pressing its hotkey does.
+    func trigger(_ slot: HotkeySlot) {
+        callbacks[slot]?()
+    }
+
     private func didRegister() {
         guard !isSuspended else { return }
         onDidRegister?()

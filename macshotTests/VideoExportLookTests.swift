@@ -73,7 +73,9 @@ final class VideoExportLookTests: XCTestCase {
         try frames(movie).map { ($0.time, try level($0.image)) }
     }
 
-    private func check(_ levels: [(time: Double, level: Double)], _ name: String) throws {
+    /// Returns how bright the movie is between its fades.
+    @discardableResult
+    private func check(_ levels: [(time: Double, level: Double)], _ name: String) throws -> Double {
         let first = try XCTUnwrap(levels.first), last = try XCTUnwrap(levels.last)
         XCTAssertLessThan(first.level, 2, "\(name): the first frame is black")
         XCTAssertLessThan(last.level, 2, "\(name): the last frame is black")
@@ -88,11 +90,13 @@ final class VideoExportLookTests: XCTestCase {
             if b.time <= 0.3 { XCTAssertGreaterThan(b.level, a.level, "\(name) at \(b.time)") }
             if a.time >= Self.duration - 0.2 { XCTAssertLessThan(b.level, a.level, "\(name) at \(b.time)") }
         }
+        return full
     }
 
     func testEveryExportFadesFromAndToBlack() async throws {
         let document = try await document()
         defer { document.saveNow(synchronously: true) }
+        var movies: [Double] = []
         for quality: VideoQuality in [.high, .medium] {
             var settings = VideoExportSettings()
             settings.quality = quality
@@ -100,7 +104,7 @@ final class VideoExportLookTests: XCTestCase {
             try await VideoEditorExporter(document: document).mp4Job(settings, outputURL: url).export(to: url)
             let levels = try levels(AVURLAsset(url: url))
             XCTAssertEqual(levels.count, Int((Self.duration * 30).rounded()), "\(quality)")
-            try check(levels, "\(quality)")
+            movies.append(try check(levels, "\(quality)"))
         }
 
         var settings = VideoExportSettings()
@@ -113,7 +117,9 @@ final class VideoExportLookTests: XCTestCase {
         let frames = CGImageSourceGetCount(source)
         XCTAssertLessThan(try level(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))), 2, "GIF starts black")
         XCTAssertLessThan(try level(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, frames - 1, nil))), 2, "GIF ends black")
-        XCTAssertEqual(try level(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, frames / 2, nil))), 200, accuracy: 6)
+        // Between its fades it is as bright as the movies are when they play.
+        let middle = try level(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, frames / 2, nil)))
+        for movie in movies { XCTAssertEqual(middle, movie, accuracy: 2) }
     }
 
     /// A fade or corrected colors alone mean the file is rendered, not copied.

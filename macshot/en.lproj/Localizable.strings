@@ -1003,3 +1003,7 @@
 "URLs" = "URLs";
 "Host Names" = "Host Names";
 "Domains" = "Domains";
+"Automatic Redaction" = "Automatic Redaction";
+/* Followed by a menu: Solid, Pixelate, Blur or Erase */
+"Cover with:" = "Cover with:";
+"Used for the text, faces and people that are found automatically. The censor tool keeps its own style." = "Used for the text, faces and people that are found automatically. The censor tool keeps its own style.";

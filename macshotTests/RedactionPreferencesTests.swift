@@ -1,3 +1,4 @@
+import Cocoa
 import XCTest
 
 /// What the menu beside PII shows has to be what redaction looks for. For a
@@ -73,6 +74,42 @@ final class RedactionPreferencesTests: XCTestCase {
         }
         withChoices([RedactionPreferences.typesKey: ["email": "maybe", "phone": false, "retina_scan": true]]) {
             XCTAssertEqual(RedactionPreferences.enabledKinds, SensitiveTextDetector.defaultKinds.subtracting([.phone]))
+        }
+    }
+
+    // MARK: - How to cover
+
+    func testAutomaticRedactionIsSolidWhateverTheCensorToolDoes() {
+        withDefaults([RedactionPreferences.coverKey: nil, "censorMode": CensorMode.pixelate.rawValue]) {
+            XCTAssertEqual(CensorMode.current, .pixelate)
+            XCTAssertEqual(RedactionPreferences.cover, .solid)
+        }
+        for unreadable in [99, "blur"] as [Any] {
+            withDefaults([RedactionPreferences.coverKey: unreadable]) {
+                XCTAssertEqual(RedactionPreferences.cover, .solid)
+            }
+        }
+    }
+
+    func testTheSettingsMenuShowsAndStoresTheStyle() throws {
+        func menu() throws -> NSPopUpButton {
+            try XCTUnwrap(settings.makeCoverRow().subviews.lazy.compactMap { $0 as? NSPopUpButton }.first)
+        }
+        let settings = RedactionSettings()
+        withDefaults([RedactionPreferences.coverKey: nil]) {
+            for mode in CensorMode.allCases {
+                guard let popup = try? menu() else { return XCTFail("no menu") }
+                popup.selectItem(withTag: mode.rawValue)
+                popup.sendAction(popup.action, to: popup.target)
+                XCTAssertEqual(RedactionPreferences.cover, mode)
+                XCTAssertEqual(try? menu().selectedTag(), mode.rawValue)
+            }
+        }
+    }
+
+    func testTheChoicesAreInExportedSettings() {
+        for key in [RedactionPreferences.typesKey, RedactionPreferences.coverKey, RedactedCapturePolicy.keepsEditableKey] {
+            XCTAssertTrue(SettingsPortability.isPortable(key), key)
         }
     }
 }

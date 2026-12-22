@@ -1858,6 +1858,20 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         toolsGrid.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
+        // ── Automatic Redaction ──────────────────────────────
+        stack.addArrangedSubview(sectionHeader(L("Automatic Redaction")))
+        stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
+
+        let coverNote = NSTextField(wrappingLabelWithString: redactionSettings.coverNote)
+        coverNote.font = NSFont.systemFont(ofSize: 11)
+        coverNote.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(coverNote)
+        coverNote.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
+        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
+
+        stack.addArrangedSubview(redactionSettings.makeCoverRow())
+        stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
+
         // ── Bottom Toolbar Actions ───────────────────────────
         stack.addArrangedSubview(sectionHeader(L("Bottom Toolbar Actions")))
         stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)

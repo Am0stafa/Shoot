@@ -450,80 +450,6 @@ extension OverlayView {
         }
     }
 
-    // MARK: - Auto-redact & Translate actions
-
-    func performAutoRedact() {
-        guard state == .selected, let screenshot = screenshotImage else { return }
-        let tool: AnnotationTool = currentTool == .pixelate ? .pixelate : .rectangle
-        let sourceImg = tool == .pixelate ? screenshotImage : nil
-        AutoRedactor.redactPII(
-            screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect,
-            redactTool: tool, color: currentColor, sourceImage: sourceImg,
-            sourceImageBounds: captureDrawRect
-        ) { [weak self] anns in
-            guard let self = self, !anns.isEmpty else { return }
-            self.annotations.append(contentsOf: anns)
-            self.undoStack.append(contentsOf: anns.map { .added($0) })
-            self.redoStack.removeAll()
-            self.cachedCompositedImage = nil
-            self.needsDisplay = true
-        }
-    }
-
-    func performRedactAllText() {
-        guard state == .selected, let screenshot = screenshotImage else { return }
-        let tool: AnnotationTool = currentTool == .pixelate ? .pixelate : .rectangle
-        let sourceImg = tool == .pixelate ? screenshotImage : nil
-        AutoRedactor.redactAllText(
-            screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect,
-            redactTool: tool, color: currentColor, sourceImage: sourceImg,
-            sourceImageBounds: captureDrawRect
-        ) { [weak self] anns in
-            guard let self = self, !anns.isEmpty else { return }
-            self.annotations.append(contentsOf: anns)
-            self.undoStack.append(contentsOf: anns.map { .added($0) })
-            self.redoStack.removeAll()
-            self.cachedCompositedImage = nil
-            self.needsDisplay = true
-        }
-    }
-
-    func performRedactFaces() {
-        guard state == .selected, let screenshot = screenshotImage else { return }
-        let tool: AnnotationTool = currentTool == .pixelate ? .pixelate : .rectangle
-        let sourceImg = tool == .pixelate ? screenshotImage : nil
-        AutoRedactor.redactFaces(
-            screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect,
-            redactTool: tool, color: currentColor, sourceImage: sourceImg,
-            sourceImageBounds: captureDrawRect
-        ) { [weak self] anns in
-            guard let self = self, !anns.isEmpty else { return }
-            self.annotations.append(contentsOf: anns)
-            self.undoStack.append(contentsOf: anns.map { .added($0) })
-            self.redoStack.removeAll()
-            self.cachedCompositedImage = nil
-            self.needsDisplay = true
-        }
-    }
-
-    func performRedactPeople() {
-        guard state == .selected, let screenshot = screenshotImage else { return }
-        let tool: AnnotationTool = currentTool == .pixelate ? .pixelate : .rectangle
-        let sourceImg = tool == .pixelate ? screenshotImage : nil
-        AutoRedactor.redactPeople(
-            screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect,
-            redactTool: tool, color: currentColor, sourceImage: sourceImg,
-            sourceImageBounds: captureDrawRect
-        ) { [weak self] anns in
-            guard let self = self, !anns.isEmpty else { return }
-            self.annotations.append(contentsOf: anns)
-            self.undoStack.append(contentsOf: anns.map { .added($0) })
-            self.redoStack.removeAll()
-            self.cachedCompositedImage = nil
-            self.needsDisplay = true
-        }
-    }
-
     func showEffectsPopover(anchorView: NSView? = nil, anchorRect: NSRect = .zero) {
         if PopoverHelper.toggleClosedIfOpen() { return }
         let picker = EffectsPickerView(config: effectsConfig)
@@ -556,6 +482,8 @@ extension OverlayView {
                 in: self, preferredEdge: .maxY)
         }
     }
+
+    // MARK: - Translate action
 
     func performTranslate(targetLang: String) {
         guard state == .selected, let screenshot = screenshotImage else { return }

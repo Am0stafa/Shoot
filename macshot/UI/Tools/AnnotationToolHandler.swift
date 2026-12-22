@@ -61,6 +61,9 @@ protocol AnnotationCanvas: AnyObject {
     /// The original screenshot image.
     var screenshotImage: NSImage? { get }
 
+    /// Covers the text in `rect`, once it has been read.
+    func censorText(in rect: NSRect, mode: CensorMode, color: NSColor)
+
     /// Composited image of screenshot + committed annotations (for pixelate/blur source).
     func compositedImage() -> NSImage?
 

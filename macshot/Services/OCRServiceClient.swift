@@ -97,6 +97,7 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
     private struct Pending {
         let image: CGImage
         let languages: [String]
+        let emptyIsPlausible: Bool
         let finish: Finish
     }
 
@@ -141,6 +142,7 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
     func recognize(cgImage: CGImage,
                    preferredLanguages: [String] = VisionOCR.userLanguages(),
                    includeCharacterBoxes: Bool = false,
+                   emptyIsPlausible: Bool = false,
                    completion: @escaping ([OCRTextObservation], Error?, Route) -> Void) {
         let finish = Finish(completion)
         guard serviceName != nil else {
@@ -152,7 +154,8 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
             let packed = OCRServicePixels.pack(cgImage)
             queue.async { [self] in
                 start(image: cgImage, packed: packed, languages: preferredLanguages,
-                      includeCharacterBoxes: includeCharacterBoxes, finish: finish)
+                      includeCharacterBoxes: includeCharacterBoxes, emptyIsPlausible: emptyIsPlausible,
+                      finish: finish)
             }
         }
     }
@@ -160,7 +163,7 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
     // MARK: - Request lifecycle (on `queue`)
 
     private func start(image: CGImage, packed: (data: Data, width: Int, height: Int, bytesPerRow: Int)?,
-                       languages: [String], includeCharacterBoxes: Bool, finish: Finish) {
+                       languages: [String], includeCharacterBoxes: Bool, emptyIsPlausible: Bool, finish: Finish) {
         if disabled || packed == nil {
             runWithoutService(image, languages: languages, finish: finish)
             return
@@ -197,7 +200,8 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
             return
         }
 
-        pending[attempt] = Pending(image: image, languages: languages, finish: finish)
+        pending[attempt] = Pending(image: image, languages: languages, emptyIsPlausible: emptyIsPlausible,
+                                   finish: finish)
         if serviceLaunchedAt == nil { serviceLaunchedAt = Date() }
         queue.asyncAfter(deadline: .now() + timing.softTimeout) { [weak self] in
             self?.softTimeoutExpired(attempt: attempt)
@@ -225,7 +229,7 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
                 OCRCharacterBoxes.union(text: line.text, boxes: line.characterBoxes, range: range)
             })
         }
-        if Self.containsText(lines) {
+        if request.emptyIsPlausible || Self.containsText(lines) {
             request.finish(lines, nil, .service)
             return
         }

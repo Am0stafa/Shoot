@@ -81,3 +81,38 @@ extension OverlayView {
         picker.scroll(NSPoint(x: 0, y: picker.frame.height))
     }
 }
+
+// MARK: - Automatic redaction
+
+extension OverlayView {
+
+    func performAutoRedact() { redact(.sensitiveText) }
+    func performRedactAllText() { redact(.allText) }
+    func performRedactFaces() { redact(.faces) }
+    func performRedactPeople() { redact(.people) }
+
+    private func redact(_ subject: AutoRedactor.Subject) {
+        guard state == .selected else { return }
+        redact(subject, in: selectionRect, cover: RedactionPreferences.cover, color: currentColor)
+    }
+
+    /// The censor tool in Text Only mode: what it covers, and how, is the
+    /// user's own choice.
+    func censorText(in rect: NSRect, mode: CensorMode, color: NSColor) {
+        redact(.allText, in: rect, cover: mode, color: color)
+    }
+
+    private func redact(_ subject: AutoRedactor.Subject, in area: NSRect, cover: CensorMode, color: NSColor) {
+        guard let image = screenshotImage else { return }
+        let request = AutoRedactor.Request(subject: subject, image: image, imageBounds: captureDrawRect,
+                                           area: area, cover: cover, color: color)
+        AutoRedactor.run(request) { [weak self] outcome in
+            guard let self, case .found(let censors) = outcome else { return }
+            self.annotations.append(contentsOf: censors)
+            self.undoStack.append(contentsOf: censors.map { .added($0) })
+            self.redoStack.removeAll()
+            self.cachedCompositedImage = nil
+            self.needsDisplay = true
+        }
+    }
+}

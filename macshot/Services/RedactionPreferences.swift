@@ -38,4 +38,15 @@ enum RedactionPreferences {
         let list = UserDefaults.standard.array(forKey: "enabledRedactTypes") as? [String]
         return list.map { $0.contains(kind.rawValue) }
     }
+
+    // MARK: - How to cover it
+
+    static let coverKey = "autoRedactCensorMode"
+
+    /// Apart from the censor tool's own mode: someone who pixelates by hand for
+    /// the look of it must not get pixelated passwords.
+    static var cover: CensorMode {
+        get { (UserDefaults.standard.object(forKey: coverKey) as? Int).flatMap(CensorMode.init(rawValue:)) ?? .solid }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: coverKey) }
+    }
 }

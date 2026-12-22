@@ -22,4 +22,29 @@ final class RedactionSettings: NSObject {
     @objc private func historyChanged(_ sender: NSButton) {
         UserDefaults.standard.set(sender.state == .on, forKey: RedactedCapturePolicy.keepsEditableKey)
     }
+
+    // MARK: - Automatic redaction
+
+    /// Heading and spacing are the tab's own.
+    func makeCoverRow() -> NSView {
+        let label = NSTextField(labelWithString: L("Cover with:"))
+        let popup = NSPopUpButton()
+        for mode in CensorMode.allCases {
+            popup.addItem(withTitle: mode.label)
+            popup.lastItem?.tag = mode.rawValue
+        }
+        popup.selectItem(withTag: RedactionPreferences.cover.rawValue)
+        popup.target = self
+        popup.action = #selector(coverChanged(_:))
+        popup.setAccessibilityLabel(label.stringValue)
+        return NSStackView(views: [label, popup])
+    }
+
+    var coverNote: String {
+        L("Used for the text, faces and people that are found automatically. The censor tool keeps its own style.")
+    }
+
+    @objc private func coverChanged(_ sender: NSPopUpButton) {
+        if let mode = CensorMode(rawValue: sender.selectedTag()) { RedactionPreferences.cover = mode }
+    }
 }

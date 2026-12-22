@@ -28,6 +28,8 @@ enum VideoLookFixture {
         look.camera.zoom = 1.5
         look.camera.background = .blur
         look.captions.position = .topCenter
+        // As small as it can be.
+        look.captions.fontSize = 16
         return look
     }
 

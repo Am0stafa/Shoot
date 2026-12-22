@@ -8,9 +8,8 @@ extension VideoEditorDocument {
 
     /// Gives this edit the look of `preset`, as one undo step. Nothing on the
     /// timeline changes but the pace of its zooms, when the look has another.
-    func applyLook(_ preset: VideoLookPreset, from presets: VideoLookPresets = .standard) {
-        let look = Self.look(of: preset, from: presets, over: project.look, directory: projectDirectory,
-                             hasCameraPlacement: cameraPlacement != nil)
+    func applyLook(_ preset: VideoLookPreset) {
+        let look = Self.look(of: preset, over: project.look, directory: projectDirectory, hasCameraPlacement: cameraPlacement != nil)
         edit([.render, .segments]) { project in
             let transition = look.zoom.transition
             if project.look.zoom.transition != transition {
@@ -27,10 +26,9 @@ extension VideoEditorDocument {
     /// project's own folder, the camera where it was while recording only when
     /// that is known, and typing hidden wherever `current` hides it, so a look
     /// never reveals what was typed.
-    static func look(of preset: VideoLookPreset, from presets: VideoLookPresets, over current: VideoLook,
-                     directory: URL?, hasCameraPlacement: Bool) -> VideoLook {
+    static func look(of preset: VideoLookPreset, over current: VideoLook, directory: URL?, hasCameraPlacement: Bool) -> VideoLook {
         var look = preset.look
-        look.setBackgroundPicture(bring(presets.pictureURL(of: preset), into: directory))
+        look.setBackgroundPicture(bring(VideoLookPresets.standard.pictureURL(of: preset), into: directory))
         look.camera.followsRecording = look.camera.followsRecording && hasCameraPlacement
         if current.keystrokes.shortcutsOnly { look.keystrokes.shortcutsOnly = true }
         return look
@@ -38,11 +36,10 @@ extension VideoEditorDocument {
 
     /// What a new recording starts with: the preset chosen for that, else the
     /// look used last (`look`), whose picture was kept for it.
-    static func startingLook(over look: VideoLook, from presets: VideoLookPresets = .standard, directory: URL?,
-                             hasCameraPlacement: Bool) -> (look: VideoLook, preset: UUID?) {
+    static func startingLook(over look: VideoLook, directory: URL?, hasCameraPlacement: Bool) -> (look: VideoLook, preset: UUID?) {
+        let presets = VideoLookPresets.standard
         if let preset = presets.starting {
-            return (Self.look(of: preset, from: presets, over: look, directory: directory,
-                              hasCameraPlacement: hasCameraPlacement), preset.id)
+            return (Self.look(of: preset, over: look, directory: directory, hasCameraPlacement: hasCameraPlacement), preset.id)
         }
         guard look.frame.background.kind == .image else { return (look, nil) }
         var look = look
@@ -97,22 +94,23 @@ extension VideoEditorDocument {
     }
 
     /// Saves this look under a name, replacing a preset that has it.
-    func saveLook(named name: String, in presets: VideoLookPresets = .standard) throws {
+    func saveLook(named name: String) throws {
+        let presets = VideoLookPresets.standard
         let old = VideoLookPresets.cleanName(name).flatMap(presets.preset(named:))
-        link(to: try presets.save(name: name, look: lookToSave(over: old), picture: backgroundPictureURL), in: presets)
+        link(to: try presets.save(name: name, look: lookToSave(over: old), picture: backgroundPictureURL))
     }
 
-    func updateLook(_ preset: VideoLookPreset, in presets: VideoLookPresets = .standard) throws {
-        link(to: try presets.update(preset.id, look: lookToSave(over: preset), picture: backgroundPictureURL), in: presets)
+    func updateLook(_ preset: VideoLookPreset) throws {
+        link(to: try VideoLookPresets.standard.update(preset.id, look: lookToSave(over: preset), picture: backgroundPictureURL))
     }
 
     /// Makes the preset just saved from this look the applied one. Nothing
     /// visible changes, so it is no undo step.
-    private func link(to preset: VideoLookPreset, in presets: VideoLookPresets) {
+    private func link(to preset: VideoLookPreset) {
         project.lookPresetID = preset.id
         // The same picture under the preset's name, or the look would seem to
         // differ from the preset.
-        if let name = Self.bring(presets.pictureURL(of: preset), into: projectDirectory) {
+        if let name = Self.bring(VideoLookPresets.standard.pictureURL(of: preset), into: projectDirectory) {
             project.look.frame.background.imageName = name
         }
         saveNow()

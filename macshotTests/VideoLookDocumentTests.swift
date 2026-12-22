@@ -151,7 +151,7 @@ final class VideoLookDocumentTests: XCTestCase {
         look.camera.followsRecording = true
         let brand = try presets.save(name: "Brand", look: look)
         for known in [true, false] {
-            let used = VideoEditorDocument.look(of: brand, from: presets, over: VideoLook(), directory: directory, hasCameraPlacement: known)
+            let used = VideoEditorDocument.look(of: brand, over: VideoLook(), directory: directory, hasCameraPlacement: known)
             XCTAssertEqual(used.camera.followsRecording, known)
         }
         // A take without a webcam says nothing about it, so the look keeps it.

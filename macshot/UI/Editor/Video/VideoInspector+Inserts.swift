@@ -63,7 +63,7 @@ extension VideoInspectorView {
         add(InspectorCard(timing))
 
         guard shown.kind != .card else { return }
-        add(segments(L("Size"), [L("Fit"), L("Fill")], get: value(0) { $0.fit == .fill ? 1 : 0 }, set: set { $0.fit = $1 == 1 ? .fill : .fit }))
+        add(segments(L("Size"), [L("Fit"), L("Fill the Frame")], get: value(0) { $0.fit == .fill ? 1 : 0 }, set: set { $0.fit = $1 == 1 ? .fill : .fit }))
         if shown.kind == .clip, shown.hasAudio {
             add(InspectorCard([slider(L("Volume"), VideoAudioClip.volumeRange, get: value(1) { $0.volume },
                                       format: { "\(Int(($0 * 100).rounded()))%" }, set: set { $0.volume = $1 })]))

@@ -40,13 +40,17 @@ enum VideoTextRasterizer {
         /// resolutions; this lives in the spec so the cache invalidates
         /// when the render resolution changes.
         let renderHeight: Int
+        /// Lines wrap at words, and the text gets smaller before any of it is cut
+        /// off: a canvas that the recording fills can be narrow.
+        var wraps = false
     }
 
     /// Build a Spec from a segment + the rect's pixel size in render space.
     static func spec(for segment: VideoTextSegment,
                      pixelWidth: Int,
                      pixelHeight: Int,
-                     renderHeight: Int) -> Spec {
+                     renderHeight: Int,
+                     wraps: Bool = false) -> Spec {
         Spec(text: segment.text,
              fontSize: segment.fontSize,
              bold: segment.bold,
@@ -61,7 +65,8 @@ enum VideoTextRasterizer {
              alignment: segment.alignment,
              pixelWidth: pixelWidth,
              pixelHeight: pixelHeight,
-             renderHeight: renderHeight)
+             renderHeight: renderHeight,
+             wraps: wraps)
     }
 
     /// Rasterize. Returns nil if the canvas is degenerate (e.g. zero pixels
@@ -88,6 +93,7 @@ enum VideoTextRasterizer {
         // comfortably within ~80% of the rect's height.
         let maxByRect = CGFloat(pxH) * 0.78
         if pxFontSize > maxByRect { pxFontSize = max(8, maxByRect) }
+        if spec.wraps { pxFontSize = fittedSize(spec, upTo: pxFontSize) }
 
         // Use deviceRGB with premultipliedFirst so the result composites
         // cleanly when wrapped in CIImage. Same byte order as the
@@ -145,7 +151,7 @@ enum VideoTextRasterizer {
         case .center: para.alignment = .center
         case .right:  para.alignment = .right
         }
-        para.lineBreakMode = .byTruncatingTail
+        para.lineBreakMode = spec.wraps ? .byWordWrapping : .byTruncatingTail
 
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,

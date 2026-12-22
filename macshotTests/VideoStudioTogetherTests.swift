@@ -361,20 +361,32 @@ final class VideoStudioTogetherTests: XCTestCase {
 
     private func checkMovies(_ document: VideoEditorDocument, _ expected: Expected, muted: Bool = false,
                              _ qualities: [VideoQuality] = [.high, .medium]) async throws {
-        let bubble = try bubble(document), heardAt = expected.sounds(muted: muted)
-        for quality in qualities {
+        try await checkMovies(document, expected, muted: muted, qualities.map { quality in
             var settings = VideoExportSettings()
             settings.quality = quality
-            let url = directory.appendingPathComponent("\(UUID().uuidString).mp4")
+            return settings
+        })
+    }
+
+    private func checkMovies(_ document: VideoEditorDocument, _ expected: Expected, muted: Bool = false,
+                             _ files: [VideoExportSettings]) async throws {
+        let bubble = try bubble(document), heardAt = expected.sounds(muted: muted)
+        for settings in files {
+            let name = "\(settings.format) \(settings.quality)"
+            let url = directory.appendingPathComponent("\(UUID().uuidString).\(settings.format.fileExtension)")
             try await VideoEditorExporter(document: document).mp4Job(settings, outputURL: url).export(to: url)
-            let movie = AVURLAsset(url: url)
-            XCTAssertEqual(movie.duration.seconds, expected.duration, accuracy: 0.03, "\(quality)")
-            let frames = try pictures(movie)
-            XCTAssertEqual(frames.count, Int(expected.duration * 30), "\(quality)")
-            for frame in frames { check(frame.picture, at: frame.time, as: expected, bubble: bubble, "\(quality)") }
+            let movie = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            XCTAssertEqual(movie.duration.seconds, expected.duration, accuracy: 0.03, name)
+            if settings.format.hasPicture {
+                let frames = try pictures(movie)
+                XCTAssertEqual(frames.count, Int(expected.duration * 30), name)
+                for frame in frames { check(frame.picture, at: frame.time, as: expected, bubble: bubble, name) }
+            } else {
+                XCTAssertTrue(movie.tracks(withMediaType: .video).isEmpty, name)
+            }
             let sounds = try heard(movie)
-            XCTAssertEqual(sounds.count, heardAt.count, "\(quality): heard at \(sounds), expected \(heardAt)")
-            for (sound, place) in zip(sounds, heardAt) { XCTAssertEqual(sound, place, accuracy: 0.01, "\(quality)") }
+            XCTAssertEqual(sounds.count, heardAt.count, "\(name): heard at \(sounds), expected \(heardAt)")
+            for (sound, place) in zip(sounds, heardAt) { XCTAssertEqual(sound, place, accuracy: 0.01, name) }
         }
     }
 
@@ -392,6 +404,38 @@ final class VideoStudioTogetherTests: XCTestCase {
         try await addEverything(document)
         XCTAssertEqual(Self.withEverything.sounds().count, 14)
         try await checkMovies(document, Self.withEverything)
+    }
+
+    /// HEVC, ProRes, a file with transparency and the sound alone.
+    func testEveryOtherFormatTellsTheSame() async throws {
+        let document = try await document()
+        defer { document.saveNow(synchronously: true) }
+        try await addEverything(document)
+        let formats: [VideoExportFormat] = [.hevc, .prores422, .prores4444, .audio]
+        try await checkMovies(document, Self.withEverything, formats.map { format in
+            var settings = VideoExportSettings()
+            settings.format = format
+            settings.transparentBackground = format.keepsTransparency
+            return settings
+        })
+    }
+
+    /// "Save Frame…" gives the picture the file has there, also inside a card
+    /// and under a webcam that fills the picture.
+    func testAFrameSavedAnywhereIsTheFilesFrame() async throws {
+        let document = try await document()
+        defer { document.saveNow(synchronously: true) }
+        try await addEverything(document)
+        let bubble = try bubble(document), exporter = VideoEditorExporter(document: document)
+        let playback = VideoEditorPlayback(document: document)
+        defer { playback.tearDown() }
+        for time in [0.0, 0.5, 1.5, 2.1, 2.4, 2.8, 3.2, 3.8, 4.5, 5.2, 5.8, 6.6, 6.9, 7.2] {
+            let shown = time + 0.01
+            playback.seek(toComposition: playback.editRange.lowerBound + shown)
+            XCTAssertEqual(playback.currentOutputTime, shown, accuracy: 0.001, "the time in its name")
+            let image = try await VideoFrameGrab.image(try exporter.frameRequest(under: playback, settings: VideoExportSettings()))
+            check(try Picture(image), at: time, as: Self.withEverything, bubble: bubble, "frame")
+        }
     }
 
     /// Only the recording falls silent; nothing else moves.

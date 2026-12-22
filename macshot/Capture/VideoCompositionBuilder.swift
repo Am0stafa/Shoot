@@ -73,10 +73,13 @@ enum VideoCompositionBuilder {
 
     /// Constructs a privately owned composition. Every insert either succeeds
     /// or throws; a partial timeline must never be presented as a valid export.
+    /// - Parameter insertAudio: Whether inserted clips are heard; as the
+    ///   recording when nil. Muting the recording leaves them their sound.
     static func build(asset: AVAsset, pieces: [VideoSpeeds.Piece], includeAudio: Bool,
                       sourceFrameDuration: CMTime? = nil, camera: AVAsset? = nil,
                       overlays: [OverlayInput] = [],
-                      inserts: [InsertInput] = []) throws -> Result {
+                      inserts: [InsertInput] = [],
+                      insertAudio: Bool? = nil) throws -> Result {
         guard let sourceVideo = asset.tracks(withMediaType: .video).first else { throw BuildError.missingVideo }
         guard !pieces.isEmpty else { throw BuildError.invalidTimeline }
         let composition = AVMutableComposition()
@@ -231,7 +234,7 @@ enum VideoCompositionBuilder {
             }
         }
         let inserted = place(inserts, in: insertSlots, of: composition, timeScale: timeScale,
-                             frameDuration: frameDuration, includeAudio: includeAudio)
+                             frameDuration: frameDuration, includeAudio: insertAudio ?? includeAudio)
         return Result(composition: composition, videoTrack: video, sounds: sounds + inserted.sounds,
                       timeMap: map, frameDuration: frameDuration, cameraTrack: cameraTrack,
                       overlayPlacements: overlayPlacements,

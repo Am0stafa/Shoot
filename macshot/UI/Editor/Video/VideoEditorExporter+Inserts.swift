@@ -3,9 +3,9 @@ import AVFoundation
 /// What inserted clips change about an export's size.
 extension VideoEditorExporter {
 
-    /// Sound tracks the inserted clips add to the export's mix.
+    /// Sound tracks the inserted clips add to the export's mix, also when the
+    /// recording is muted.
     static func insertSoundCount(_ project: VideoProject, pieces: [VideoSpeeds.Piece]) -> Int {
-        guard !project.muted else { return 0 }
         let played = Set(pieces.compactMap(\.insertID))
         return project.inserts.filter { $0.kind == .clip && $0.hasAudio && played.contains($0.id) }.count
     }

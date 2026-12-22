@@ -94,7 +94,8 @@ final class VideoRenderPlanner {
         var result = try VideoCompositionBuilder.build(asset: document.asset, pieces: Self.pieces(project: project, from: start, to: end),
                                                        includeAudio: includeAudio, sourceFrameDuration: document.frameDuration,
                                                        camera: cameraAsset, overlays: videoOverlayInputs(project: project),
-                                                       inserts: inserts.inputs(for: project))
+                                                       inserts: inserts.inputs(for: project),
+                                                       insertAudio: includeAudio || project.muted)
         result.audioMix = VideoAudioMix.make(for: result.sounds, project: project)
         return result
     }

@@ -173,9 +173,9 @@ class Annotation {
     var sourceImage: NSImage?    // for pixelate: temporary reference during drawing (cleared after bake)
     var sourceImageBounds: NSRect = .zero  // the bounds the image was drawn into
     var bakedBlurNSImage: NSImage?    // baked result for pixelate/blur (NSImage avoids CGImage flip issues)
-    /// What other redactions hide around this censor. Nothing of it may get into
-    /// the cover. `sealCensors` keeps this up to date, and the cover with it.
-    var hiddenSurroundings: [NSRect] = []
+    /// What is around this censor that must not get into its cover. `sealCensors`
+    /// keeps this up to date, and the cover with it.
+    var coverSurroundings = CensorFill.Surroundings()
     var outlineGlowImage: NSImage?   // cached selection outline glow (invalidated on move/change)
     var outlineGlowRect: NSRect = .zero  // the rect the cached glow covers
     var textImage: NSImage?   // snapshot of the NSTextView at commit time — drawn as-is, no coord math
@@ -278,7 +278,7 @@ class Annotation {
         c.points = points
         c.pressures = pressures
         c.bakedBlurNSImage = bakedBlurNSImage
-        c.hiddenSurroundings = hiddenSurroundings
+        c.coverSurroundings = coverSurroundings
         c.textImage = textImage
         c.textDrawRect = textDrawRect
         c.fontSize = fontSize
@@ -372,7 +372,7 @@ class Annotation {
             bakedBlurNSImage = src.bakedBlurNSImage
             if bakedBlurNSImage == nil { bakeLoupe() }
         } else if tool == .pixelate || tool == .blur {
-            hiddenSurroundings = src.hiddenSurroundings  // of that cover, maybe not those of now
+            coverSurroundings = src.coverSurroundings  // of that cover, maybe not those of now
             bakedBlurNSImage = src.bakedBlurNSImage
             if bakedBlurNSImage == nil { bakePixelate() }
         }
@@ -2171,8 +2171,8 @@ class Annotation {
         var bounds = sourceImageBounds
         guard rect.width > 0, rect.height > 0, bounds.width > 0, bounds.height > 0,
               var source = sourceImage?.backingCGImage else { return nil }
-        if !hiddenSurroundings.isEmpty {
-            guard let visible = CensorFill.erasing(hiddenSurroundings, near: rect, of: source, in: bounds)
+        if coverSurroundings != CensorFill.Surroundings() {
+            guard let visible = CensorFill.source(for: rect, of: source, in: bounds, surroundings: coverSurroundings)
             else { return nil }
             (source, bounds) = (visible.image, visible.rect)
         }
@@ -2230,9 +2230,9 @@ class Annotation {
         if mode == .erase || mode == .scramble {
             guard let image = sourceImage?.backingCGImage else { return }
             let cover = mode == .erase
-                ? CensorFill.erase(rect, of: image, in: sourceImageBounds, hidden: hiddenSurroundings)
+                ? CensorFill.erase(rect, of: image, in: sourceImageBounds, surroundings: coverSurroundings)
                 : CensorFill.scramble(rect, of: image, in: sourceImageBounds, seed: randomSeed,
-                                      hidden: hiddenSurroundings)
+                                      surroundings: coverSurroundings)
             bakedBlurNSImage = cover.map { NSImage(cgImage: $0, size: rect.size) }
             return
         }

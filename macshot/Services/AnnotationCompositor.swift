@@ -19,11 +19,12 @@ extension Array where Element == Annotation {
     }
 
     /// Gives every censor its final cover. What another redaction hides must not
-    /// get into it, so it is made again when that has changed nearby. This takes
-    /// all annotations of a canvas: a part of them doesn't know what the rest
+    /// get into it, and nothing from outside `visible`, the part of the canvas that
+    /// is in the picture. So it is made again when either has changed nearby. This
+    /// takes all annotations of a canvas: a part of them doesn't know what the rest
     /// hides. Returns whether a cover is new.
     @discardableResult
-    func sealCensors(from image: NSImage?, bounds: NSRect) -> Bool {
+    func sealCensors(from image: NSImage?, bounds: NSRect, visible: NSRect? = nil) -> Bool {
         let redactions = filter(\.isRedaction)
         guard redactions.contains(where: \.isCensor) else { return false }
         // Erase and Scramble read three pixels around them, and edges are rounded to
@@ -32,14 +33,21 @@ extension Array where Element == Annotation {
         let margin = 6 * Swift.max(1, columns > 0 ? bounds.width / CGFloat(columns) : 1)
         var isNew = false
         for group in redactions.neighbors(within: margin) {
-            for (index, (censor, _)) in group.enumerated() where censor.isCensor {
-                // Pixelate and Blur show what they cover anyway, except where
-                // something else hides it completely.
-                let hidesCompletely = censor.hidesCompletely
-                let hidden = censor.censorMode == .solid ? [] : group.enumerated()
-                    .filter { $0 != index && (hidesCompletely || $1.annotation.hidesCompletely) }.map(\.element.area)
-                if hidden != censor.hiddenSurroundings {
-                    censor.hiddenSurroundings = hidden
+            // Only the covers along its edge depend on where the picture ends.
+            let edge = visible.flatMap { $0.contains(group.reach) ? nil : $0 }
+            for (censor, area) in group.members where censor.isCensor {
+                var surroundings = CensorFill.Surroundings()
+                if censor.censorMode != .solid {
+                    // Pixelate and Blur show what they cover anyway, except where
+                    // something else hides it completely.
+                    let hidesCompletely = censor.hidesCompletely
+                    surroundings.hidden = group.members
+                        .filter { $0.annotation !== censor && (hidesCompletely || $0.annotation.hidesCompletely) }.map(\.area)
+                    // One that isn't in the picture at all looks as before on the canvas.
+                    if let edge, edge.intersects(area) { surroundings.visible = edge }
+                }
+                if surroundings != censor.coverSurroundings {
+                    censor.coverSurroundings = surroundings
                     censor.bakedBlurNSImage = nil
                 }
                 guard censor.bakedBlurNSImage == nil else { continue }
@@ -52,7 +60,7 @@ extension Array where Element == Annotation {
 
     /// Redactions with others close by, and those with more in turn: one with
     /// others on every side takes its colors from beyond them.
-    private func neighbors(within margin: CGFloat) -> [[(annotation: Annotation, area: NSRect)]] {
+    private func neighbors(within margin: CGFloat) -> [(reach: NSRect, members: [(annotation: Annotation, area: NSRect)])] {
         var groups: [(reach: NSRect, members: [(annotation: Annotation, area: NSRect)])] = []
         for annotation in self {
             let area = annotation.hiddenArea
@@ -63,7 +71,7 @@ extension Array where Element == Annotation {
             }
             groups.append(group)
         }
-        return groups.map(\.members)
+        return groups
     }
 }
 

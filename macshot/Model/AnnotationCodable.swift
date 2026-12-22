@@ -64,6 +64,10 @@ struct CodableAnnotation: Codable {
     var loupeSourceRect: [CGFloat]?      // [x, y, w, h] for the rooted source circle
     var loupeOutlineEnabled: Bool = false
 
+    // Moved area. Its pixels are `stampImagePNG`, the filled hole is `bakedBlurPNG`.
+    var moveSourceRect: [CGFloat]?  // [x, y, w, h]
+    var isCutFromRedaction: Bool = false
+
     // Misc
     var measureInPoints: Bool = false
     var measureCalibration: MeasureCalibration?
@@ -143,6 +147,9 @@ struct CodableAnnotation: Codable {
         loupeMagnification = c.decodeOptional(.loupeMagnification)
         loupeSourceRect = c.decodeOptional(.loupeSourceRect)
         loupeOutlineEnabled = c.decode(.loupeOutlineEnabled, or: false)
+
+        moveSourceRect = c.decodeOptional(.moveSourceRect)
+        isCutFromRedaction = c.decode(.isCutFromRedaction, or: false)
 
         measureInPoints = c.decode(.measureInPoints, or: false)
         measureCalibration = c.decodeOptional(.measureCalibration)
@@ -228,6 +235,10 @@ extension Annotation {
             c.loupeSourceRect = [r.origin.x, r.origin.y, r.size.width, r.size.height]
         }
         c.loupeOutlineEnabled = loupeOutlineEnabled
+
+        // Moved area
+        if let r = moveSourceRect { c.moveSourceRect = [r.origin.x, r.origin.y, r.size.width, r.size.height] }
+        c.isCutFromRedaction = isCutFromRedaction
 
         // Misc
         c.measureInPoints = measureInPoints
@@ -331,6 +342,14 @@ extension Annotation {
         ann.loupeMagnification = SavedCaptureValidation.bounded(c.loupeMagnification ?? 2, 0.1...100, fallback: 2)
         if let r = c.loupeSourceRect { ann.loupeSourceRect = SavedCaptureValidation.rect(r) }
         ann.loupeOutlineEnabled = c.loupeOutlineEnabled
+
+        // Moved area. Without its pixels or its hole it would show what it hid.
+        if let r = c.moveSourceRect {
+            guard let hole = SavedCaptureValidation.rect(r) else { return nil }
+            ann.moveSourceRect = hole
+        }
+        if tool == .moveArea, ann.stampImage == nil { return nil }
+        ann.isCutFromRedaction = c.isCutFromRedaction
 
         // Misc
         ann.measureInPoints = c.measureInPoints

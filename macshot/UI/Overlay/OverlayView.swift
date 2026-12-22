@@ -65,12 +65,15 @@ enum UndoEntry {
     /// Several annotations changed together (a multi-selection dragged or
     /// nudged): one undo step restores all of their snapshots.
     case annotationsChange(annotationSnapshots: [(Annotation, Annotation)])
+    /// The second took the place of the first. Deleting an area that was cut from
+    /// under a redaction leaves a censor there.
+    case replaced(Annotation, by: Annotation)
 
     var annotation: Annotation {
         switch self {
         case .added(let a), .deleted(let a, _): return a
         case .propertyChange(let a, _): return a
-        case .imageTransform, .measureCalibration, .annotationsChange:
+        case .imageTransform, .measureCalibration, .annotationsChange, .replaced:
             return Annotation(
                 tool: .measure, startPoint: .zero, endPoint: .zero, color: .clear, strokeWidth: 0)  // dummy
         }
@@ -284,6 +287,8 @@ class OverlayView: NSView {
     var isActivelyDrawing: Bool { currentAnnotation != nil }
 
     // MARK: - Tool handlers
+    /// Off for a video frame: the pixels moved in it would stay while the video plays on.
+    var offersMoveArea = true
     lazy var toolHandlers: [AnnotationTool: AnnotationToolHandler] = {
         let handlers: [AnnotationToolHandler] = [
             PencilToolHandler(),
@@ -299,6 +304,7 @@ class OverlayView: NSView {
             NumberToolHandler(),
             StampToolHandler(),
             HighlightToolHandler(),
+            MoveAreaToolHandler(),
         ]
         return Dictionary(uniqueKeysWithValues: handlers.map { ($0.tool, $0) })
     }()
@@ -343,7 +349,7 @@ class OverlayView: NSView {
             if currentTool == .crop, oldValue != .crop { toolBeforeCrop = oldValue }
             if currentTool != .measure { isAwaitingMeasureReference = false }
             // Persist drawing tool choices; skip transient/mode tools
-            if OverlayView.shouldRememberLastTool && currentTool != .select && currentTool != .loupe && currentTool != .crop {
+            if OverlayView.shouldRememberLastTool && ![.select, .loupe, .crop, .moveArea].contains(currentTool) {
                 OverlayView.lastUsedTool = currentTool
                 UserDefaults.standard.set(currentTool.rawValue, forKey: "lastUsedTool")
             }
@@ -403,6 +409,7 @@ class OverlayView: NSView {
     /// All currently selected annotations (supports multi-select via Shift+Click).
     private var selectedAnnotations: [Annotation] = [] {
         didSet {
+            dropFrames(except: selectedAnnotations)
             let oldSingle = oldValue.first
             let newSingle = selectedAnnotations.first
             if newSingle !== oldSingle || oldValue.count != selectedAnnotations.count {
@@ -1714,7 +1721,7 @@ class OverlayView: NSView {
                     NSCursor.openHand.set()
                     return
                 }
-                if annotations.reversed().contains(where: { $0.isMovable && $0.hitTest(point: canvasPoint) }) {
+                if annotationToPick(at: canvasPoint) != nil {
                     NSCursor.openHand.set()
                     return
                 }
@@ -1952,7 +1959,7 @@ class OverlayView: NSView {
                 return true
             }
         }
-        return annotations.contains { $0.isMovable && $0.hitTest(point: canvasPoint) }
+        return annotationToPick(at: canvasPoint) != nil
     }
 
     func pointIsInSelection(_ viewPoint: NSPoint) -> Bool {
@@ -2149,7 +2156,14 @@ class OverlayView: NSView {
                 // being drawn, so re-iterating them every frame wastes CPU and causes
                 // event coalescing (fewer mouse events → over-smoothed strokes).
                 if !annotations.isEmpty && !isEditorMode {
-                    if (isDraggingAnnotation || isResizingAnnotation || isRotatingAnnotation),
+                    if isDraggingAnnotation, selectedAnnotations.contains(where: \.isMovedArea) {
+                        // Moved pixels lie under everything else, so all of it is drawn.
+                        context.saveGraphicsState()
+                        applyCanvasTransform(to: context)
+                        for annotation in annotations.underDim { annotation.draw(in: context) }
+                        Annotation.drawHighlightDim(for: annotations, in: highlightDimBounds)
+                        for annotation in annotations.overDim { annotation.draw(in: context) }
+                    } else if (isDraggingAnnotation || isResizingAnnotation || isRotatingAnnotation),
                        let staticLayer = cachedAnnotationLayerExcludingSelected {
                         // During drag/resize: draw cached static annotations + selected ones live
                         context.saveGraphicsState()
@@ -2185,7 +2199,8 @@ class OverlayView: NSView {
                     context.saveGraphicsState()
                     applyCanvasTransform(to: context)
                     NSBezierPath(rect: selectionRect).setClip()
-                    for annotation in annotations where annotation.tool == .translateOverlay {
+                    // Moved areas are part of the image, in the order they were made.
+                    for annotation in annotations.underDim where annotation.tool != .pixelate {
                         annotation.draw(in: context)
                     }
                     context.restoreGraphicsState()
@@ -2200,7 +2215,7 @@ class OverlayView: NSView {
                     // selection controls drawn later in this outer state.
                     context.saveGraphicsState()
                     clipToEditorCanvasContent()
-                    for annotation in annotations where annotation.tool != .translateOverlay && annotation.tool == .pixelate {
+                    for annotation in annotations where annotation.tool == .pixelate {
                         annotation.draw(in: context)
                     }
                     // Skip the committed-highlight dim while a new highlight is
@@ -3763,6 +3778,7 @@ class OverlayView: NSView {
     /// Whether the current tool should show the options row
     var toolHasOptionsRow: Bool {
         if startsInSelectionMoveMode && !showBeautifyInOptionsRow { return false }
+        if selectedAnnotation?.tool == .moveArea { return showBeautifyInOptionsRow }  // it has no options
         // Show options row for a selected annotation's tool even when currentTool is .select
         if selectedAnnotation != nil && toolOptionsRowView?.editingAnnotation != nil {
             return true
@@ -3945,6 +3961,7 @@ class OverlayView: NSView {
                 ann.loupeSourceRect = NSRect(x: selectionRect.minX + (selectionRect.maxX - source.maxX),
                                              y: source.minY, width: source.width, height: source.height)
             }
+            ann.mirrorMovedPixels(horizontally: true, in: selectionRect)
         }
         rebindEffectSourcesToCanvas()
         remakeCovers()
@@ -3999,6 +4016,7 @@ class OverlayView: NSView {
                 ann.loupeSourceRect = NSRect(x: source.minX, y: selectionRect.minY + (selectionRect.maxY - source.maxY),
                                              width: source.width, height: source.height)
             }
+            ann.mirrorMovedPixels(horizontally: false, in: selectionRect)
         }
         rebindEffectSourcesToCanvas()
         remakeCovers()
@@ -4021,9 +4039,7 @@ class OverlayView: NSView {
         redoStack.removeAll()
 
         let oldSize = selectionRect.size
-        for ann in annotations {
-            ann.turn(turn, on: oldSize)
-        }
+        annotations.turn(turn, on: oldSize)
         screenshotImage = turned
         selectionRect = NSRect(origin: .zero, size: turned.size)
         rebindEffectSourcesToCanvas()
@@ -4281,13 +4297,19 @@ class OverlayView: NSView {
         // everything around it flipped (#88).
         let previousSnapped = snappedWindowImage
         let invertedSnapped = snappedWindowImage.flatMap { Self.invertedCopy(of: $0) }
+        // Moved areas are part of the picture. Undo puts everything back as it was,
+        // with the covers made from them.
+        let areas = annotations.filter(\.isMovedArea)
 
         undoStack.append(.imageTransform(
             previousImage: original.copy() as? NSImage ?? original,
             previousSnappedWindowImage: previousSnapped,
-            annotationSnapshots: []))
+            annotationSnapshots: areas.isEmpty ? [] : annotations.map { ($0, $0.clone()) }))
         redoStack.removeAll()
 
+        for area in areas {
+            area.stampImage = area.stampImage.map { Self.invertedCopy(of: $0) ?? $0 }
+        }
         screenshotImage = invertedScreenshot
         if invertedSnapped != nil { snappedWindowImage = invertedSnapped }
         rebindEffectSourcesToCanvas()
@@ -4624,7 +4646,7 @@ class OverlayView: NSView {
 
     /// Move the selected annotations by `delta` canvas points (arrow keys).
     func nudgeSelectedAnnotations(by delta: NSPoint) {
-        let targets = selectedAnnotations.filter { $0.isMovable }
+        let targets = selectedAnnotations.filter { $0.isMovable || $0.isUncutArea }
         guard !targets.isEmpty else { return }
         let ids = targets.map { ObjectIdentifier($0) }
         let now = ProcessInfo.processInfo.systemUptime
@@ -4632,9 +4654,9 @@ class OverlayView: NSView {
             $0.ids == ids && $0.undoDepth == undoStack.count && now - $0.time < 1.5
         } ?? false
         if !continuing {
-            undoStack.append(targets.count == 1
-                ? .propertyChange(annotation: targets[0], snapshot: targets[0].clone())
-                : .annotationsChange(annotationSnapshots: targets.map { ($0, $0.clone()) }))
+            let snapshots = targets.map { ($0, $0.clone()) }
+            liftAreas(in: targets)
+            recordMove(of: snapshots)
             redoStack.removeAll()
         } else {
             // The run stays one undo step, but the document did change: a save
@@ -4642,8 +4664,9 @@ class OverlayView: NSView {
             undoStateIdentities[undoStack.count] = UUID()
             onContentChanged?()
         }
+        let step = areaDragStep(delta, for: targets)
         for ann in targets {
-            ann.move(dx: delta.x, dy: delta.y)
+            ann.move(dx: step.x, dy: step.y)
             // A moved censor or loupe shows what is under its new position.
             if ann.isCensor { rebakeEffect(of: ann) }
             if ann.tool == .loupe { ann.bakeLoupe() }
@@ -5037,6 +5060,7 @@ class OverlayView: NSView {
         // Update selectionRect to match new image size
         selectionRect = NSRect(origin: .zero, size: croppedPointSize)
         rebindEffectSourcesToCanvas()
+        for annotation in annotations { annotation.trimMovedArea(to: selectionRect) }
         remakeCovers()
 
         cachedCompositedImage = nil
@@ -5216,12 +5240,14 @@ class OverlayView: NSView {
             baseRect = annotation.boundingRect.insetBy(dx: -strokePad, dy: -strokePad)
         }
 
-        let padded = baseRect.insetBy(dx: -4, dy: -4)
+        // A moved area's border shows exactly which pixels move.
+        let isArea = annotation.tool == .moveArea
+        let padded = baseRect.insetBy(dx: isArea ? -0.75 : -4, dy: isArea ? -0.75 : -4)
 
         // Text: a glyph-tracing glow looks noisy. Show a plain solid selection
         // rectangle connecting the handles instead. Other annotations keep the
         // shape-following outline glow.
-        if annotation.tool == .text {
+        if annotation.tool == .text || isArea {
             let rotated = annotation.rotation != 0 && annotation.supportsRotation
             if rotated {
                 // Draw the rect rotated about the box center to match the text.
@@ -5259,8 +5285,9 @@ class OverlayView: NSView {
             xform.concat()
         }
 
-        // Draw resize handles (8 positions) — pencil/marker don't support rectangular resize.
-        if annotation.tool != .pencil && annotation.tool != .marker {
+        // Draw resize handles (8 positions) — pencil/marker don't support rectangular resize,
+        // and pixels that moved stay as they were.
+        if annotation.tool != .pencil && annotation.tool != .marker && !isArea {
             let handles = annotationAllHandleRects(for: padded)
             annotationResizeHandleRects = handles
             for (_, rect) in handles {
@@ -5748,6 +5775,9 @@ class OverlayView: NSView {
             hasAnnotations: movableAnnotations, isRecording: isRecording,
             effectsActive: effectsActive
         )
+        if !offersMoveArea {
+            bottomButtons.removeAll { if case .tool(.moveArea) = $0.action { return true } else { return false } }
+        }
         if showBeautifyInOptionsRow {
             for i in bottomButtons.indices {
                 if case .tool = bottomButtons[i].action {
@@ -7107,26 +7137,21 @@ class OverlayView: NSView {
                 // makes "move existing shape" register as an edit).
                 if !didMoveAnnotation {
                     preMoveSnapshots = selectedAnnotations.map { ($0, $0.clone()) }
+                    liftAreas(in: selectedAnnotations)
                 }
-                let rawDx = canvasPoint.x - annotationDragStart.x
-                let rawDy = canvasPoint.y - annotationDragStart.y
+                var step = NSPoint(x: canvasPoint.x - annotationDragStart.x, y: canvasPoint.y - annotationDragStart.y)
                 // For single selection, apply snap; for multi, just move raw
-                let finalDx: CGFloat
-                let finalDy: CGFloat
                 if selectedAnnotations.count == 1, let annotation = selectedAnnotations.first {
-                    let movedRect = annotation.boxOnCanvas.offsetBy(dx: rawDx, dy: rawDy)
+                    let movedRect = annotation.boxOnCanvas.offsetBy(dx: step.x, dy: step.y)
                     let snap = snapRectDelta(rect: movedRect, excluding: annotation)
-                    finalDx = rawDx + snap.dx
-                    finalDy = rawDy + snap.dy
-                    annotationDragStart = NSPoint(
-                        x: canvasPoint.x + snap.dx, y: canvasPoint.y + snap.dy)
-                } else {
-                    finalDx = rawDx
-                    finalDy = rawDy
-                    annotationDragStart = canvasPoint
+                    step.x += snap.dx
+                    step.y += snap.dy
                 }
+                step = areaDragStep(step, for: selectedAnnotations)
+                annotationDragStart.x += step.x
+                annotationDragStart.y += step.y
                 for annotation in selectedAnnotations {
-                    annotation.move(dx: finalDx, dy: finalDy)
+                    annotation.move(dx: step.x, dy: step.y)
                     if annotation.tool == .loupe {
                         annotation.bakedBlurNSImage = nil
                         annotation.bakeLoupe()
@@ -7307,7 +7332,7 @@ class OverlayView: NSView {
                 isLassoSelecting = false
                 // Select all annotations whose bounding rect intersects the lasso
                 if lassoRect.width > 2 && lassoRect.height > 2 {
-                    let selected = annotations.filter { $0.isMovable && $0.boxOnCanvas.intersects(lassoRect) }
+                    let selected = annotations.filter { lasso(lassoRect, takes: $0) }
                     if !selected.isEmpty {
                         selectedAnnotations = selected
                     }
@@ -8921,6 +8946,8 @@ class OverlayView: NSView {
             commitTextFieldIfNeeded()
             if currentTool == .crop { endCropMode() } else { currentTool = .crop }
             needsDisplay = true
+        case .tool(.moveArea) where !offersMoveArea:
+            break
         case .tool(let tool):
             commitTextFieldIfNeeded()
             showBeautifyInOptionsRow = false  // switch back to tool options
@@ -9250,16 +9277,8 @@ class OverlayView: NSView {
 
         // Multi-select delete button — check before single-select controls
         if !drawThrough && selectedAnnotations.count > 1 && multiSelectDeleteButtonRect.contains(point) {
-            for ann in selectedAnnotations {
-                if let idx = annotations.firstIndex(where: { $0 === ann }) {
-                    annotations.remove(at: idx)
-                    undoStack.append(.deleted(ann, idx))
-                }
-            }
-            redoStack.removeAll()
+            deleteAnnotations(selectedAnnotations)
             selectedAnnotations = []
-            cachedCompositedImage = nil
-            needsDisplay = true
             return
         }
 
@@ -9283,13 +9302,13 @@ class OverlayView: NSView {
         let outsideCanvas = currentTool != .colorSampler && !selectionRect.contains(point)
         let pencilHasMultiSelection = isPencilOrMarker && selectedAnnotations.count > 1
         let textHitsAnnotation = currentTool == .text
-            && annotations.reversed().contains(where: { $0.isMovable && $0.hitTest(point: point) })
+            && annotationToPick(at: point) != nil
         let useInstantSelect = !drawThrough
             && currentTool != .colorSampler
             && (currentTool != .text || ctrlHeld || textHitsAnnotation || outsideCanvas)
             && (!isPencilOrMarker || ctrlHeld || pencilHasMultiSelection || outsideCanvas)
         if useInstantSelect {
-            if let clicked = annotations.reversed().first(where: { $0.isMovable && $0.hitTest(point: point) }) {
+            if let clicked = annotationToPick(at: point) {
                 shiftClickPendingDeselect = nil
                 if ctrlHeld {
                     if isSelected(clicked) {
@@ -9353,7 +9372,7 @@ class OverlayView: NSView {
         // still for 300ms on an annotation, select it. Otherwise drawing starts
         // normally (the timer is cancelled in mouseDragged when movement exceeds 3px).
         if isPencilOrMarker && !ctrlHeld && !drawThrough {
-            let hasAnnotationUnder = annotations.reversed().contains(where: { $0.isMovable && $0.hitTest(point: point) })
+            let hasAnnotationUnder = annotationToPick(at: point) != nil
             if hasAnnotationUnder {
                 longPressPoint = point
                 longPressTriggered = false
@@ -9363,7 +9382,7 @@ class OverlayView: NSView {
                     self.longPressTriggered = true
                     self.longPressTimer = nil
                     // Select the annotation under the long-press point
-                    if let clicked = self.annotations.reversed().first(where: { $0.isMovable && $0.hitTest(point: point) }) {
+                    if let clicked = self.annotationToPick(at: point) {
                         self.shiftClickPendingDeselect = nil
                         if NSEvent.modifierFlags.contains(.control) {
                             if self.isSelected(clicked) {
@@ -9549,13 +9568,8 @@ class OverlayView: NSView {
         }
         // Check delete button
         if annotationDeleteButtonRect.contains(point) {
-            if let idx = annotations.firstIndex(where: { $0 === selected }) {
-                annotations.remove(at: idx)
-                undoStack.append(.deleted(selected, idx))
-                redoStack.removeAll()
-            }
+            deleteAnnotations([selected])
             selectedAnnotation = nil
-            needsDisplay = true
             return true
         }
         // Double-click on text annotation — enter edit mode
@@ -10188,16 +10202,8 @@ class OverlayView: NSView {
             }
         case 51, 117:  // Backspace / Forward-Delete — remove selected annotation(s)
             guard textEditView == nil, state == .selected, !selectedAnnotations.isEmpty else { break }
-            for ann in selectedAnnotations {
-                if let idx = annotations.firstIndex(where: { $0 === ann }) {
-                    annotations.remove(at: idx)
-                    undoStack.append(.deleted(ann, idx))
-                }
-            }
-            redoStack.removeAll()
+            deleteAnnotations(selectedAnnotations)
             selectedAnnotations = []
-            cachedCompositedImage = nil
-            needsDisplay = true
         default:
             // Auto-measure: hold "1" = vertical preview, hold "2" = horizontal preview
             if state == .selected && currentTool == .measure && textEditView == nil
@@ -10335,7 +10341,7 @@ class OverlayView: NSView {
     func copySelectedAnnotations() {
         let toCopy = selectedAnnotations.isEmpty ? [] : selectedAnnotations
         guard !toCopy.isEmpty else { return }
-        guard let data = AnnotationSerializer.encode(toCopy) else { return }
+        guard let data = AnnotationSerializer.encode(toCopy.map(detachedCopy)) else { return }
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setData(data, forType: Self.annotationPasteboardType)
@@ -10383,7 +10389,7 @@ class OverlayView: NSView {
         let groupID = toDuplicate.count > 1 ? UUID() : nil
         var newAnnotations: [Annotation] = []
         for ann in toDuplicate {
-            let copy = ann.clone()
+            let copy = detachedCopy(of: ann)
             copy.groupID = groupID
             copy.move(dx: 15, dy: -15)
             rebakeEffect(of: copy)
@@ -10416,18 +10422,11 @@ class OverlayView: NSView {
     /// a change (so the editor shows "Done" and prompts on close).
     private func commitAnnotationManipulationUndo() {
         guard !preMoveSnapshots.isEmpty else { return }
+        for (area, snapshot) in preMoveSnapshots { area.putBackIfUnmoved(since: snapshot) }
         let changed = preMoveSnapshots.filter { Self.annotationGeometryChanged($0.0, $0.1) }
         preMoveSnapshots = []
-        var pushed = false
-        if changed.count > 1 {
-            // A multi-selection moved together undoes together.
-            undoStack.append(.annotationsChange(annotationSnapshots: changed))
-            pushed = true
-        } else if let (ann, snapshot) = changed.first {
-            undoStack.append(.propertyChange(annotation: ann, snapshot: snapshot))
-            pushed = true
-        }
-        if pushed {
+        if !changed.isEmpty {
+            recordMove(of: changed)
             redoStack.removeAll()
             cachedCompositedImage = nil
         }
@@ -10515,6 +10514,9 @@ class OverlayView: NSView {
         case .annotationsChange(let snapshots):
             redoStack.append(.annotationsChange(annotationSnapshots: restoreAnnotationSnapshots(snapshots)))
             cachedCompositedImage = nil
+        case .replaced(let ann, let replacement):
+            exchange(replacement, for: ann)
+            redoStack.append(.replaced(replacement, by: ann))
         }
         needsDisplay = true
     }
@@ -10529,7 +10531,7 @@ class OverlayView: NSView {
         }
     }
 
-    private func clearHoverIfNeeded(_ removed: [Annotation]) {
+    func clearHoverIfNeeded(_ removed: [Annotation]) {
         var changed = false
         if let h = hoveredAnnotation, removed.contains(where: { $0 === h }) {
             hoveredAnnotationClearTimer?.invalidate()
@@ -10604,6 +10606,9 @@ class OverlayView: NSView {
         case .annotationsChange(let snapshots):
             undoStack.append(.annotationsChange(annotationSnapshots: restoreAnnotationSnapshots(snapshots)))
             cachedCompositedImage = nil
+        case .replaced(let ann, let replacement):
+            exchange(replacement, for: ann)
+            undoStack.append(.replaced(replacement, by: ann))
         }
         needsDisplay = true
     }

@@ -80,6 +80,7 @@ extension Annotation {
         points = points?.map { $0.applying(transform) }
         anchorPoints = anchorPoints?.map { $0.applying(transform) }
         loupeSourceRect = loupeSourceRect?.applying(transform)
+        moveSourceRect = moveSourceRect?.applying(transform)
         if tool == .number { numberRotation = turn.angle(from: numberRotation) }
         if let picture = stampImage { stampImage = picture.turned(turn) ?? picture }
         // A censor's pixels turn too. Baking it again would need a source,
@@ -111,6 +112,27 @@ extension Annotation {
         guard supportsRotation, abs(sin(rotation)) > abs(cos(rotation)) else { return box }
         return NSRect(x: box.midX - box.height / 2, y: box.midY - box.width / 2,
                       width: box.height, height: box.width)
+    }
+}
+
+extension Array where Element == Annotation {
+    /// Turns everything on a canvas. A cover knows the moved pixels beside it by their
+    /// image, and that is another one after the turn.
+    func turn(_ turn: QuarterTurn, on canvas: NSSize) {
+        let areas = filter(\.isMovedArea)
+        let before = areas.map { (pixels: $0.stampImage, fill: $0.bakedBlurNSImage) }
+        forEach { $0.turn(turn, on: canvas) }
+        guard !areas.isEmpty else { return }
+        let transform = turn.transform(from: canvas)
+        for annotation in self {
+            annotation.coverSurroundings.moved = annotation.coverSurroundings.moved.map { moved in
+                guard let index = before.firstIndex(where: { $0.pixels === moved.pixels }), let pixels = areas[index].stampImage
+                else { return moved }
+                return CensorFill.Moved(place: moved.place.applying(transform), pixels: pixels,
+                                        hole: moved.hole?.applying(transform),
+                                        fill: moved.fill === before[index].fill ? areas[index].bakedBlurNSImage : moved.fill)
+            }
+        }
     }
 }
 

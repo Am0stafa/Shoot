@@ -20,6 +20,7 @@ enum AnnotationTool: Int, CaseIterable {
     case colorSampler    // pick color from screen
     case stamp           // emoji or image stamp
     case highlight       // spotlight: dims everything outside the drawn rect
+    case moveArea        // cut a region of the screenshot and move it elsewhere
 }
 
 enum LineStyle: Int, CaseIterable {
@@ -257,6 +258,15 @@ class Annotation {
     /// When true, the loupe ring (and connecting line) use `outlineColor` instead
     /// of the default gray gradient ring.
     var loupeOutlineEnabled: Bool = false
+    /// For .moveArea: where the moved pixels were cut from. The annotation's own
+    /// rect (startPoint/endPoint) is where they are shown now. Like a loupe's
+    /// source circle, it stays put when the annotation is dragged. The hole
+    /// left behind is `bakedBlurNSImage`; the moved pixels are `stampImage`.
+    var moveSourceRect: NSRect?
+    /// For .moveArea: a redaction covered some of the pixels when they were taken.
+    /// They have its cover in them, but the image still has the original in the
+    /// place they were cut from, under the hole.
+    var isCutFromRedaction: Bool = false
 
     init(tool: AnnotationTool, startPoint: NSPoint, endPoint: NSPoint, color: NSColor, strokeWidth: CGFloat) {
         self.tool = tool
@@ -312,6 +322,8 @@ class Annotation {
         c.loupeSourceRect = loupeSourceRect
         c.loupeOutlineEnabled = loupeOutlineEnabled
         c.dimOpacity = dimOpacity
+        c.moveSourceRect = moveSourceRect
+        c.isCutFromRedaction = isCutFromRedaction
         return c
     }
 
@@ -375,6 +387,11 @@ class Annotation {
             coverSurroundings = src.coverSurroundings  // of that cover, maybe not those of now
             bakedBlurNSImage = src.bakedBlurNSImage
             if bakedBlurNSImage == nil { bakePixelate() }
+        } else if tool == .moveArea {
+            moveSourceRect = src.moveSourceRect
+            isCutFromRedaction = src.isCutFromRedaction
+            coverSurroundings = src.coverSurroundings
+            bakedBlurNSImage = src.bakedBlurNSImage
         }
         measureInPoints = src.measureInPoints
         measureCalibration = src.measureCalibration
@@ -413,13 +430,14 @@ class Annotation {
     var isCensor: Bool { tool == .pixelate || tool == .blur }
 
     /// Whether this annotation hides what is under it: the censor tool in any of
-    /// its modes, the legacy blur tool, and a shape filled with a color that isn't
-    /// see-through. It decides what history and project files may keep of the
-    /// original.
+    /// its modes, the legacy blur tool, a shape filled with a color that isn't
+    /// see-through, and a hole that hides more than the pixels that were moved. It
+    /// decides what history and project files may keep of the original.
     var isRedaction: Bool {
         switch tool {
         case .pixelate, .blur, .filledRectangle: return true
         case .rectangle, .ellipse: return rectFillStyle == .fill && color.alphaComponent > 0.9
+        case .moveArea: return hidesOriginal
         default: return false
         }
     }
@@ -432,6 +450,7 @@ class Annotation {
 
     /// A box around everything a redaction hides, with its rotation and outline.
     var hiddenArea: NSRect {
+        if let hole { return hole }
         let edge = outlineColor == nil || isCensor ? 0 : strokeWidth / 2 + 3
         let box = boundingRect.insetBy(dx: -edge, dy: -edge)
         guard supportsRotation, rotation != 0 else { return box }
@@ -440,11 +459,14 @@ class Annotation {
         return NSRect(x: box.midX - width / 2, y: box.midY - height / 2, width: width, height: height)
     }
 
-    /// Whether this annotation type can be moved
+    /// Whether this is an object on the picture: one that can be picked and moved,
+    /// and is saved with it.
     var isMovable: Bool {
         switch tool {
         case .select, .translateOverlay:
             return false
+        case .moveArea:
+            return isMovedArea  // before that it is only a frame, and always selected
         default:
             return true
         }
@@ -549,7 +571,7 @@ class Annotation {
             guard pointerDistance > 4 else { return false }
             let pointerThreshold = max(threshold, strokeWidth * 2)
             return distanceToLineSegment(point: point, from: startPoint, to: endPoint) < pointerThreshold
-        case .stamp, .pixelate, .blur, .highlight:
+        case .stamp, .pixelate, .blur, .highlight, .moveArea:
             return boundingRect.insetBy(dx: -threshold, dy: -threshold).contains(point)
         default:
             return false
@@ -602,13 +624,14 @@ class Annotation {
 
     /// Move this annotation together with the image under it (a crop, canvas
     /// growth, the hand-over to the editor or to editable history). Unlike a
-    /// drag, a two-circle loupe's source circle moves too: it marks pixels,
-    /// and those moved.
+    /// drag, a two-circle loupe's source circle moves too, and so does the place
+    /// moved pixels were cut from: they mark pixels, and those moved.
     func moveWithImage(dx: CGFloat, dy: CGFloat) {
         move(dx: dx, dy: dy)
         if tool == .loupe, let source = loupeSourceRect {
             loupeSourceRect = source.offsetBy(dx: dx, dy: dy)
         }
+        moveSourceRect = moveSourceRect?.offsetBy(dx: dx, dy: dy)
     }
 
     // MARK: - Geometry helpers
@@ -870,6 +893,8 @@ class Annotation {
             drawStamp()
         case .highlight:
             drawHighlight()
+        case .moveArea:
+            drawMoveArea(in: context)
         }
 
         if rotation != 0 && supportsRotation {
@@ -2214,6 +2239,7 @@ class Annotation {
     func bakePixelate() {
         // Legacy blur annotations + unified pixelate tool
         guard (tool == .pixelate || tool == .blur), bakedBlurNSImage == nil else { return }
+        coverSurroundings.moved = []  // `sealCensors` makes it again if pixels were moved here
         // Legacy .blur tool → set censorMode so drawing dispatches correctly
         if tool == .blur { censorMode = .blur }
 

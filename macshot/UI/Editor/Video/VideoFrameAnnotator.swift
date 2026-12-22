@@ -84,6 +84,7 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
         // mapping. If the user's last tool (anywhere in the app) was crop,
         // fall back to the ordinary initial tool instead.
         if view.currentTool == .crop { view.currentTool = .arrow }
+        view.offersMoveArea = false
 
         let topBarHeight: CGFloat = 36
         let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: winW, height: winH - topBarHeight))

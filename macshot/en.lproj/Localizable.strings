@@ -1586,3 +1586,7 @@
 /* While Copy Diagnostics reads what it copies. */
 "Collecting…" = "Collecting…";
 "Not copied: the clipboard changed in the meantime." = "Not copied: the clipboard changed in the meantime.";
+
+/* r2-editor-extras */
+/* Drawing tool: drag a frame around a part of the screenshot, then drag what is in it somewhere else. */
+"Move Area" = "Move Area";

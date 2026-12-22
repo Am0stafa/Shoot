@@ -413,6 +413,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         view.commitTextFieldIfNeeded()
         guard let save = captureHistorySave(), let raw = view.captureSelectedRegionRaw() else { return completion(nil) }
         let annotations = view.annotations.map { $0.clone() }
+        annotations.forEach { $0.trimMovedArea(to: NSRect(origin: .zero, size: raw.size)) }
         let finish: (ProjectRedactions.Choice?) -> Void = { [weak self] choice in
             guard let self, let choice else { return completion(nil) }
             do {
@@ -809,6 +810,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         let editState = view.captureEditState()
         guard !annotations.isEmpty || editState.hasEditableState,
               let rawImage = view.captureSelectedRegionRaw() else { return nil }
+        annotations.forEach { $0.trimMovedArea(to: NSRect(origin: .zero, size: rawImage.size)) }
         return CaptureAnnotationData(
             rawImage: rawImage,
             annotations: annotations,

@@ -17,7 +17,14 @@ struct RecordingConfiguration {
     let microphone: Bool
     let systemAudio: Bool
     let microphoneDeviceID: String?
+    /// Overlays the editor redraws from recorded data.
     let excludedWindows: [CGWindowID]
+    /// Overlays that are part of the picture.
+    var keptWindows: [CGWindowID] = []
+    /// What the user prefers. The writer can still decide for H.264.
+    var videoCodec = VideoCodec.h264
+    /// What the user keeps out of recordings.
+    var cleanRecording = CleanRecordingOptions()
     let filename: String
     /// Recorded area in global Core Graphics coordinates, for pointer data.
     var pointerRegion: CGRect?
@@ -68,12 +75,14 @@ struct RecordingConfiguration {
     /// whole pixels with even pixel sides, keeping the top-left corner, on
     /// the display. The border, keystroke and camera overlays of a take use
     /// it too, so they line up with the video exactly. Nil when `rect` can't
-    /// be recorded on that display.
+    /// be recorded on that display. `backingScale` is the video's pixels per
+    /// point, which can be fewer than the display has
+    /// (`RecordingVideoFormat.pixelsPerPoint`).
     static func capturedRect(for rect: CGRect, displayBounds: CGRect, backingScale: CGFloat) -> CGRect? {
         snappedArea(for: rect, displayBounds: displayBounds, backingScale: backingScale)?.rect
     }
 
-    /// Snaps `rect` to the display's pixel grid with even pixel sides (the
+    /// Snaps `rect` to the video's pixel grid with even pixel sides (the
     /// encoders need even sides). An odd side loses its last pixel; rounding
     /// to the nearest pixel can also add one, so the result is clamped back
     /// onto the display. Snapping a snapped area returns it unchanged.

@@ -54,10 +54,10 @@ final class RecordingRecoveryTests: XCTestCase {
 
     /// What a crash leaves behind: the bytes of a take still being written,
     /// copied before `finishWriting` ran. Its completed ten-second fragments play.
-    private func writeAbandonedTake(to destination: URL) async throws {
+    private func writeAbandonedTake(to destination: URL, codec: VideoCodec = .h264) async throws {
         let source = scratch.appendingPathComponent(UUID().uuidString + ".mp4")
         let queue = DispatchQueue(label: "macshot.tests.recovery-writer")
-        let writer = try MP4WriterSession.make(queue: queue, url: source, width: 64, height: 64, fps: 30,
+        let writer = try MP4WriterSession.make(queue: queue, url: source, width: 64, height: 64, fps: 30, codec: codec,
                                                recordSystemAudio: false, recordMicAudio: false)
         let pixels = try RecordingMediaFixture.pixels()
         for frame in 0..<600 {
@@ -117,6 +117,17 @@ final class RecordingRecoveryTests: XCTestCase {
         let answered = await RecordingRecovery.scan(root: root, createdBefore: launch.addingTimeInterval(1200))
         XCTAssertTrue(answered.isEmpty, "an answered take is not offered again")
         XCTAssertEqual(try contents(), before)
+    }
+
+    func testACutOffHEVCTakeIsOfferedLikeAnyOther() async throws {
+        try RecordingMediaFixture.skipWithoutHEVCEncoder()
+        let launch = Date()
+        let folder = try session(status: "recording", createdAt: launch.addingTimeInterval(-3600))
+        let movie = folder.appendingPathComponent("Take.mp4")
+        try await writeAbandonedTake(to: movie, codec: .hevc)
+        let takes = await RecordingRecovery.scan(root: root, createdBefore: launch)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(takes.first).duration, 8)
+        XCTAssertEqual(status(of: folder), "undelivered")
     }
 
     /// Quit, or a finalization that failed, leaves a movie the user never

@@ -65,6 +65,9 @@ enum SettingsPortability {
         // The copy of macshot (path + signature) last registered as a login item
         // (LoginItemPolicy.registeredCopyKey, macOS 13+ only).
         "launchAtLoginRegisteredCopy",
+        // The speaker notes: what they say is private, and where their window was
+        // is tied to this machine's displays.
+        SpeakerNotesStore.textKey, SpeakerNotesStore.frameKey,
         // Account PII / history that isn't credential-named but shouldn't leave the machine.
         "gdriveUserEmail",
         "imgbbUploads",   // uploaded image links + delete URLs

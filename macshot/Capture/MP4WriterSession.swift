@@ -99,6 +99,7 @@ final class MP4WriterSession: @unchecked Sendable {
 
     /// Build on `queue` so the writer/inputs are created where they're used.
     static func make(queue: DispatchQueue, url: URL, width: Int, height: Int, fps: Int,
+                     codec: VideoCodec = .h264,
                      recordSystemAudio: Bool, recordMicAudio: Bool,
                      finalizationTimeout: TimeInterval = MP4WriterSession.defaultFinalizationTimeout,
                      onFailure: @escaping (Error) -> Void = { _ in },
@@ -107,7 +108,7 @@ final class MP4WriterSession: @unchecked Sendable {
         queue.sync {
             result = Result {
                 try MP4WriterSession(queue: queue, url: url, width: width, height: height,
-                                     fps: fps, recordSystemAudio: recordSystemAudio,
+                                     fps: fps, codec: codec, recordSystemAudio: recordSystemAudio,
                                      recordMicAudio: recordMicAudio, finalizationTimeout: finalizationTimeout,
                                      onFailure: onFailure, onSessionStart: onSessionStart)
             }
@@ -115,7 +116,7 @@ final class MP4WriterSession: @unchecked Sendable {
         return try result.get()
     }
 
-    private init(queue: DispatchQueue, url: URL, width: Int, height: Int, fps: Int,
+    private init(queue: DispatchQueue, url: URL, width: Int, height: Int, fps: Int, codec: VideoCodec,
                  recordSystemAudio: Bool, recordMicAudio: Bool, finalizationTimeout: TimeInterval,
                  onFailure: @escaping (Error) -> Void, onSessionStart: ((CMTime) -> Void)?) throws {
         self.queue = queue
@@ -136,9 +137,14 @@ final class MP4WriterSession: @unchecked Sendable {
         // take somewhere else and moves it here only when finishing, so a
         // crash mid-recording would leave nothing at all. Fast start is applied
         // to exports instead (#452).
-        let settings = VideoEncodingSettings.outputSettings(
-            width: width, height: height, fps: fps, codec: .h264, quality: .high)
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        let encoding = RecordingVideoFormat.encoding(preferring: codec, width: width, height: height, fps: fps) {
+            writer.canApply(outputSettings: $0, forMediaType: .video)
+                && RecordingVideoFormat.hasHardwareHEVCEncoder(width: width, height: height)
+        }
+        if encoding.codec != codec {
+            Self.log.notice("No HEVC encoder takes \(width)x\(height) at \(fps) fps: recording H.264")
+        }
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: encoding.settings)
         input.mediaTimeScale = VideoFrameCadence.captureTimeScale
         input.expectsMediaDataInRealTime = true
         let sourceAttr: [String: Any] = [

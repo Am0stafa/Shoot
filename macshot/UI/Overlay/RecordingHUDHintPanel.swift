@@ -6,8 +6,8 @@ import Cocoa
 /// Tooltips can't do this. macOS shows none for an app in the background,
 /// which macshot is during a take, and one that did show would be in the
 /// recording. This panel stays on screen for the whole take, empty most of
-/// the time, because a take can only leave out windows that are there when it
-/// starts.
+/// the time: one that opened during a take would have to wait until the take
+/// leaves it out.
 final class RecordingHUDHintPanel: NSPanel {
     static let size = NSSize(width: 520, height: 24)
     private let pill = NSView()
@@ -16,6 +16,10 @@ final class RecordingHUDHintPanel: NSPanel {
     /// The middle of the bar, in this panel's coordinates.
     private var barMidX = size.width / 2
     private(set) var text: String?
+    /// What the line says while nothing else does.
+    var restingText: String? {
+        didSet { if restingText != oldValue, text == nil || text == oldValue { hide() } }
+    }
 
     init() {
         super.init(contentRect: NSRect(origin: .zero, size: Self.size),
@@ -27,6 +31,7 @@ final class RecordingHUDHintPanel: NSPanel {
         hidesOnDeactivate = false
         ignoresMouseEvents = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        takeRole = .never
 
         let content = NSView(frame: NSRect(origin: .zero, size: Self.size))
         pill.wantsLayer = true
@@ -79,6 +84,7 @@ final class RecordingHUDHintPanel: NSPanel {
     func hide() {
         hideTimer?.invalidate()
         hideTimer = nil
+        if let restingText { return show(restingText) }
         text = nil
         pill.isHidden = true
     }

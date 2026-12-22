@@ -1325,7 +1325,7 @@
 "Hold Option and drag the camera in the preview to move the picture inside it." = "Hold Option and drag the camera in the preview to move the picture inside it.";
 /* Offset of the camera's picture inside its bubble, left or right. */
 "Horizontal" = "Horizontal";
-/* What happens to the camera's background: Original, Blur or Remove. */
+/* What happens to the camera's background: Original, Blur or Remove. Also a button below a list: takes the selected apps off it. */
 "Remove" = "Remove";
 "The camera moves into the layout and out of it. Layouts that touch flow into each other." = "The camera moves into the layout and out of it. Layouts that touch flow into each other.";
 /* "Original" is the switch above it. */
@@ -1480,3 +1480,60 @@
 "Save Frame…" = "Save Frame…";
 "Copy Frame" = "Copy Frame";
 "Open Frame in Image Editor" = "Open Frame in Image Editor";
+/* r2-clean-recordings */
+/* The next three are next to the recording bar while recording. %@ is the names of apps the user never records. */
+"Paused: %@ can't be left out of the recording. Hide it, then resume." = "Paused: %@ can't be left out of the recording. Hide it, then resume.";
+"The sound of %@ can be in this recording." = "The sound of %@ can be in this recording.";
+"Notification banners can be in this recording." = "Notification banners can be in this recording.";
+/* Next to the recording bar: the user opened a pin or the speaker notes, which recordings must not show. */
+"The new window can't be left out of the recording. It opens when the recording ends." = "The new window can't be left out of the recording. It opens when the recording ends.";
+/* Why a recording didn't start. %@ is the names of apps the user never records. */
+"%@ can't be left out of the recording. Quit it or try again." = "%@ can't be left out of the recording. Quit it or try again.";
+/* Settings › Recording. A group of settings for what recordings leave out. */
+"Clean recording" = "Clean recording";
+"Hide desktop icons and widgets" = "Hide desktop icons and widgets";
+/* The messages that macOS shows in the corner of the screen. */
+"Hide notification banners" = "Hide notification banners";
+/* Below "Hide notification banners". Focus is the macOS feature of that name. */
+"Also hides Notification Center. To silence notifications, turn on a Focus." = "Also hides Notification Center. To silence notifications, turn on a Focus.";
+"Hide macshot previews and pins" = "Hide macshot previews and pins";
+/* Below "Hide macshot previews and pins". */
+"You still see your pins. Previews come back when the recording ends." = "You still see your pins. Previews come back when the recording ends.";
+/* Above a list of apps. */
+"Never record these apps:" = "Never record these apps:";
+/* Below the list of apps that are never recorded. */
+"Their windows and sounds are left out of every recording." = "Their windows and sounds are left out of every recording.";
+/* Button below a list: chooses apps to add. */
+"Add…" = "Add…";
+/* An app in the list that isn't on this Mac. %@ is its ID, such as com.example.app. */
+"%@ (not installed)" = "%@ (not installed)";
+/* %@ is the names of the apps the user just chose. */
+"%@ can't be left out of recordings." = "%@ can't be left out of recordings.";
+/* Next to the recording bar. %@ is the names of the open apps that this recording leaves out. */
+"Not recorded: %@" = "Not recorded: %@";
+"None of the apps you never record is open." = "None of the apps you never record is open.";
+/* In the menu bar while recording, where apps aren't named. A hidden app is one that is never recorded. */
+"The sound of a hidden app can be in this recording." = "The sound of a hidden app can be in this recording.";
+"Hidden apps: %d" = "Hidden apps: %d";
+/* Label in Settings › Recording. The next two are its choices. */
+"Video codec:" = "Video codec:";
+"H.264 (most compatible)" = "H.264 (most compatible)";
+"HEVC (smaller files)" = "HEVC (smaller files)";
+"Some browsers and apps can't play HEVC. The editor can still export H.264." = "Some browsers and apps can't play HEVC. The editor can still export H.264.";
+/* A checkbox. Retina displays have two pixels per point of width and height; 1x records one. */
+"Record Retina displays at 1x" = "Record Retina displays at 1x";
+"Half the width and height: smaller files, but text is less sharp when you zoom in." = "Half the width and height: smaller files, but text is less sharp when you zoom in.";
+/* A window with text that the presenter reads while recording. Also a menu row and a button. */
+"Speaker Notes" = "Speaker Notes";
+"Show your speaker notes" = "Show your speaker notes";
+"Hide your speaker notes" = "Hide your speaker notes";
+/* In the empty window for the speaker notes. */
+"Click here to type or paste your notes. macshot never records them." = "Click here to type or paste your notes. macshot never records them.";
+/* The next seven stand in the narrow title of the speaker notes. */
+"Start scrolling" = "Start scrolling";
+"Stop scrolling" = "Stop scrolling";
+"Scrolling speed" = "Scrolling speed";
+"Smaller text" = "Smaller text";
+"Larger text" = "Larger text";
+"Press Esc when done." = "Press Esc when done.";
+"The notes can't get any longer." = "The notes can't get any longer.";

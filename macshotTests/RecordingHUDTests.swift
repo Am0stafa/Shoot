@@ -38,6 +38,10 @@ final class RecordingHUDTests: XCTestCase {
         try XCTUnwrap(hud.contentView?.subviews.compactMap { $0 as? NSTextField }.first).stringValue
     }
 
+    private func hiddenApps(in hud: RecordingHUDPanel) throws -> RecordingHiddenAppsView {
+        try XCTUnwrap(hud.contentView?.subviews.compactMap { $0 as? RecordingHiddenAppsView }.first)
+    }
+
     private func microphone(in hud: RecordingHUDPanel) throws -> RecordingMicrophoneView {
         try XCTUnwrap(hud.contentView?.subviews.compactMap { $0 as? RecordingMicrophoneView }.first)
     }
@@ -45,15 +49,18 @@ final class RecordingHUDTests: XCTestCase {
     // MARK: - Layout
 
     func testEveryControlHasItsOwnPlaceInTheBar() {
-        for layout in [RecordingHUDLayout(), RecordingHUDLayout(showsMicrophone: true)] {
-            let controls = [layout.stop, layout.pause, layout.flag, layout.dot, layout.time, layout.microphone,
-                            layout.restart, layout.discard, layout.dragZone].compactMap { $0 }
+        let layouts = [false, true].flatMap { microphone in
+            [false, true].map { RecordingHUDLayout(showsMicrophone: microphone, showsHiddenApps: $0) }
+        }
+        for layout in layouts {
+            let controls = [layout.stop, layout.pause, layout.flag, layout.notes, layout.dot, layout.time, layout.microphone,
+                            layout.hiddenApps, layout.restart, layout.discard, layout.dragZone].compactMap { $0 }
             for (left, right) in zip(controls, controls.dropFirst()) {
                 XCTAssertLessThanOrEqual(left.maxX, right.minX)
             }
             let bar = CGRect(x: 0, y: 0, width: layout.width, height: RecordingHUDLayout.height)
             XCTAssertTrue(controls.allSatisfy { bar.contains($0) })
-            for button in [layout.stop, layout.pause, layout.flag, layout.restart, layout.discard] {
+            for button in [layout.stop, layout.pause, layout.flag, layout.notes, layout.restart, layout.discard] {
                 XCTAssertEqual(button.size, CGSize(width: 24, height: 24))
             }
             // Where they have always been: a hand that knows the bar hits them.
@@ -111,6 +118,23 @@ final class RecordingHUDTests: XCTestCase {
         hud.takeStarted()
         XCTAssertEqual(try status(of: hud), "00:00")
         XCTAssertNoThrow(try button(L("Pause"), in: hud), "the new take isn't paused")
+    }
+
+    /// They have nothing to do with the take, so they open before it records
+    /// anything.
+    func testTheBarOpensTheSpeakerNotes() throws {
+        let (hud, asked) = makeHUD()
+        defer { hud.close() }
+        var requests = 0
+        hud.onSpeakerNotes = { requests += 1 }
+        hud.prepareForTake()
+        let notes = try button(L("Speaker Notes"), in: hud)
+        notes.performClick(nil)
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(asked(), [])
+        let closed = notes.contentTintColor
+        hud.areNotesOpen = true
+        XCTAssertNotEqual(notes.contentTintColor, closed, "it shows that they are open")
     }
 
     // MARK: - Restart and Discard
@@ -221,6 +245,76 @@ final class RecordingHUDTests: XCTestCase {
         try button(L("Pause"), in: hud).performClick(nil)
         hud.update(microphone: silence)
         XCTAssertEqual(hud.hintText, L("No sound from the microphone"))
+    }
+
+    // MARK: - Hidden apps
+
+    func testTheBarCountsTheAppsATakeLeavesOut() throws {
+        let (hud, _) = makeHUD()
+        defer { hud.close() }
+        let apps = try hiddenApps(in: hud)
+        hud.takeStarted()
+        XCTAssertTrue(apps.isHidden, "the user has none on the list")
+
+        hud.showsHiddenApps = true
+        hud.prepareForTake()
+        XCTAssertTrue(apps.isHidden, "the word that stands in for the time needs the room")
+        hud.takeStarted()
+        XCTAssertFalse(apps.isHidden)
+        XCTAssertEqual(apps.frame, hud.layout.hiddenApps)
+        XCTAssertEqual(apps.accessibilityLabel(), L("None of the apps you never record is open."))
+
+        hud.update(exclusions: TakeExclusionState(hiddenApps: ["Mail", "Chat"]))
+        XCTAssertEqual(apps.accessibilityLabel(), String(format: L("Not recorded: %@"), "“Mail”, “Chat”"))
+        XCTAssertEqual(apps.subviews.compactMap { ($0 as? NSTextField)?.stringValue }, ["2"])
+        XCTAssertNil(hud.hintText, "nothing to worry about")
+    }
+
+    func testTheBarSaysOnceWhatItCannotLeaveOut() throws {
+        let (hud, _) = makeHUD()
+        defer { hud.close() }
+        hud.takeStarted()
+        let warning = TakeExclusionState.Warning.audible(["Chat"])
+        hud.showMomentMarked(for: 60)
+        hud.update(exclusions: TakeExclusionState(hiddenApps: ["Chat"], warning: warning))
+        XCTAssertEqual(hud.hintText, L("Moment marked"), "it waits for the line to be free")
+        try button(L("Pause"), in: hud).performClick(nil)
+        hud.update(elapsedSeconds: 1)
+        XCTAssertEqual(hud.hintText, warning.text)
+
+        try button(L("Pause"), in: hud).performClick(nil)
+        hud.update(elapsedSeconds: 2)
+        XCTAssertNil(hud.hintText, "said once")
+        XCTAssertEqual(try hiddenApps(in: hud).accessibilityLabel(), warning.text, "whoever points at it can read it again")
+
+        hud.update(exclusions: TakeExclusionState(warning: .withheldWindow))
+        XCTAssertEqual(hud.hintText, TakeExclusionState.Warning.withheldWindow.text)
+        hud.update(exclusions: TakeExclusionState())
+        XCTAssertNil(hud.hintText, "no longer true")
+    }
+
+    /// The take is paused and only the user can go on with it, so the bar
+    /// goes back to saying why after anything else it says.
+    func testABlockedTakeSaysWhyUntilItGoesOn() throws {
+        let (hud, _) = makeGuardedHUD(recorded: 600)
+        defer { hud.close() }
+        let blocked = TakeExclusionState(hiddenApps: ["Mail"], warning: .blocked(["Mail"]))
+        hud.update(exclusions: blocked)
+        hud.setPaused(true)
+        XCTAssertEqual(hud.hintText, blocked.warning?.text)
+        hud.update(microphone: silence)
+        XCTAssertEqual(hud.hintText, blocked.warning?.text)
+
+        try button(L("Discard Recording"), in: hud).performClick(nil)
+        XCTAssertNotEqual(hud.hintText, blocked.warning?.text, "the question comes first")
+        try button(L("Resume"), in: hud).performClick(nil)
+        XCTAssertEqual(hud.hintText, blocked.warning?.text)
+
+        hud.update(exclusions: TakeExclusionState(hiddenApps: ["Mail"]))
+        XCTAssertNil(hud.hintText)
+        hud.update(exclusions: blocked)
+        hud.prepareForTake()
+        XCTAssertNil(hud.hintText, "that take is gone")
     }
 
     // MARK: - Mark Moment

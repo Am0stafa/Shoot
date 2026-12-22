@@ -35,12 +35,13 @@ nonisolated enum RecordingCleanup {
 
     /// The takes the clean-up would move now. Only a take that ended as it
     /// should, that the user never named and that nothing uses is ever among
-    /// them. The days count from the last edit when there is one.
+    /// them, and never one it moved before: the user put that one back. The
+    /// days count from the last edit when there is one.
     static func due(_ takes: [RecordedTake], now: Date, settings: Settings, isInUse: (RecordedTake) -> Bool = { _ in false }) -> [RecordedTake] {
         guard settings.isOn, settings.days > 0 else { return [] }
         let limit = now.addingTimeInterval(-Double(settings.days) * 24 * 60 * 60)
         return takes.filter { take in
-            guard take.state == .ready, take.status == RecordingSessionStore.Status.complete, !take.isNamed,
+            guard take.state == .ready, take.status == RecordingSessionStore.Status.complete, !take.isNamed, take.cleanedUpAt == nil,
                   let recorded = take.createdAt, settings.includesEdited || !take.hasEdits else { return false }
             return max(recorded, take.editedAt ?? recorded) < limit && !isInUse(take)
         }
@@ -115,7 +116,7 @@ final class RecordingCleanupRunner {
             let current = RecordingLibraryScan.take(in: take.folder)
             guard !RecordingCleanup.due([current], now: Date(), settings: .stored(in: defaults), isInUse: Self.isInUse).isEmpty else { continue }
             do {
-                try TakeRemoval.moveToTrash(take.folder, root: root, trash: trash)
+                try move(take.folder)
                 outcome.moved += 1
                 outcome.byteCount += take.byteCount
             } catch is TakeRemoval.InUse { continue } catch {
@@ -125,6 +126,17 @@ final class RecordingCleanupRunner {
             await Task.yield()
         }
         if outcome != RecordingCleanup.Outcome() { report(outcome) }
+    }
+
+    /// Writes into the take that the clean-up moved it, and then does. It is
+    /// what keeps the take from being moved again after the user put it back,
+    /// so without it the take stays.
+    private func move(_ folder: URL) throws {
+        try RecordingSessionStore.setCleanedUp(Date(), in: folder)
+        do { try TakeRemoval.moveToTrash(folder, root: root, trash: trash) } catch {
+            try? RecordingSessionStore.setCleanedUp(nil, in: folder)
+            throw error
+        }
     }
 
     private func takes() async -> [RecordedTake] {

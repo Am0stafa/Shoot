@@ -335,6 +335,18 @@ final class RecordingSessionStoreTests: XCTestCase {
         XCTAssertEqual(RecordingSessionStore.manifest(in: session.directoryURL)?.status, RecordingSessionStore.Status.interrupted)
     }
 
+    /// What it means is only that the clean-up leaves the take alone.
+    func testTheCleanupsNoteChangesNothingElse() throws {
+        let folder = try LibraryFixture.take(in: root, fields: ["name": "Demo", "addedByANewerVersion": 7])
+        let before = try fields(in: folder), date = Date(timeIntervalSince1970: 1_700_000_500)
+        try RecordingSessionStore.setCleanedUp(date, in: folder)
+        XCTAssertEqual(RecordingSessionStore.manifest(in: folder)?.cleanedUpAt, date)
+        try RecordingSessionStore.setCleanedUp(nil, in: folder)
+        XCTAssertEqual(try fields(in: folder) as NSDictionary, before as NSDictionary)
+        let odd = try LibraryFixture.take(in: root, fields: ["cleanedUpAt": "yesterday"])
+        XCTAssertNil(try XCTUnwrap(RecordingSessionStore.manifest(in: odd)).cleanedUpAt)
+    }
+
     // MARK: Which take is being recorded
 
     private func isBeingRecorded(_ folder: URL, others: Set<pid_t> = []) -> Bool {

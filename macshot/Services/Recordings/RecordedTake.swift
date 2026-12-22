@@ -58,6 +58,8 @@ nonisolated struct RecordedTake: Identifiable, Equatable, Sendable {
     var hasWebcam = false
     var pointer = Pointer.none
     var hasMarkers = false
+    /// When the clean-up moved it to the Trash, if the user put it back since.
+    var cleanedUpAt: Date?
 
     /// What the user has to open. A take without a movie has nothing to play.
     var canOpen: Bool { movieToOpen != nil && state != .recording }
@@ -90,6 +92,7 @@ nonisolated enum RecordingLibraryScan {
         take.status = manifest?.status
         take.name = manifest?.name ?? manifest?.filename.map(nameWithoutExtension) ?? ""
         take.isNamed = manifest?.name != nil
+        take.cleanedUpAt = manifest?.cleanedUpAt
         take.createdAt = manifest?.createdAt
             ?? (try? FileManager.default.attributesOfItem(atPath: folder.path))?[.creationDate] as? Date
         guard let files = try? files(in: folder) else { return take }

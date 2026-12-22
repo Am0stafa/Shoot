@@ -142,6 +142,9 @@ struct RecordingSessionStore: Sendable {
         var isPlayable: Bool? = nil
         /// The process that records it. Only there until it ends.
         var process: pid_t? = nil
+        /// When the clean-up moved it to the Trash. It is only read once the
+        /// user has put the take back.
+        var cleanedUpAt: Date? = nil
 
         /// The take's movie, if the manifest names a plain file in `directory`.
         func mediaURL(in directory: URL) -> URL? {
@@ -169,7 +172,8 @@ struct RecordingSessionStore: Sendable {
                         createdAt: plist["createdAt"] as? Date,
                         name: (plist["name"] as? String).flatMap(cleanedName),
                         isPlayable: plist["playable"] as? Bool,
-                        process: (plist["process"] as? Int).flatMap { pid_t(exactly: $0) })
+                        process: (plist["process"] as? Int).flatMap { pid_t(exactly: $0) },
+                        cleanedUpAt: plist["cleanedUpAt"] as? Date)
     }
 
     /// Rewrites only the status (and an explanatory note, and that the movie
@@ -193,6 +197,12 @@ struct RecordingSessionStore: Sendable {
     /// Records whether the take's movie opens (`Manifest.isPlayable`).
     nonisolated static func setPlayable(_ playable: Bool, in directory: URL) throws {
         try changeManifest(in: directory) { $0["playable"] = playable }
+    }
+
+    /// Records that the clean-up moves the take to the Trash, or with nil that
+    /// it didn't (`Manifest.cleanedUpAt`).
+    nonisolated static func setCleanedUp(_ date: Date?, in directory: URL) throws {
+        try changeManifest(in: directory) { $0["cleanedUpAt"] = date }
     }
 
     /// The movie of a take opened: macshot may read it on its own from now on.

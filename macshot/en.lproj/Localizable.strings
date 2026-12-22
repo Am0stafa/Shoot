@@ -1730,6 +1730,8 @@
 "%d days" = "%d days";
 "Also move recordings with edits" = "Also move recordings with edits";
 "macshot looks once a day. Old recordings only go to the Trash, nothing is deleted. Recordings you named, recordings that were cut off and recordings in use always stay. The days count from the last edit." = "macshot looks once a day. Old recordings only go to the Trash, nothing is deleted. Recordings you named, recordings that were cut off and recordings in use always stay. The days count from the last edit.";
+/* Follows the sentence above, about the automatic clean-up. Put it back: from the Trash, in Finder. */
+"A recording that was moved this way stays after you put it back." = "A recording that was moved this way stays after you put it back.";
 "No recording is old enough to be moved now." = "No recording is old enough to be moved now.";
 /* Followed by "3 recordings" and their size: "1.2 GB". */
 "Old enough to be moved now: %1$@, %2$@" = "Old enough to be moved now: %1$@, %2$@";

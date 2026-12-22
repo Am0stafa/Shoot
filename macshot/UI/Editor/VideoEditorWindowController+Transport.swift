@@ -1,13 +1,6 @@
 import AppKit
 import CoreMedia
 
-/// What the window remembers between two presses of its keys.
-final class VideoEditingKeys {
-    var shuttle = VideoShuttle()
-    /// The item a run of nudges moves, and what ends the run's undo step.
-    var nudge: (selection: VideoSelection, end: DispatchWorkItem)?
-}
-
 /// Playing with J, K and L, looping, and the keys for all of quick editing.
 extension VideoEditorWindowController {
 
@@ -15,10 +8,9 @@ extension VideoEditorWindowController {
     func handleQuickEditingKey(_ event: NSEvent, _ mods: NSEvent.ModifierFlags) -> Bool {
         if [123, 124].contains(event.keyCode), mods.contains(.option), editorDocument.selection != nil {
             // With nothing selected they step through the video, as they did.
-            nudgeSelection(frames: (event.keyCode == 123 ? -1 : 1) * (mods.contains(.shift) ? 10 : 1))
+            timeline.nudgeSelection(frames: (event.keyCode == 123 ? -1 : 1) * (mods.contains(.shift) ? 10 : 1))
             return true
         }
-        endNudging()
         switch event.keyCode {
         case 125 where mods.isEmpty: nextEditAction(); return true
         case 126 where mods.isEmpty: previousEditAction(); return true
@@ -43,8 +35,8 @@ extension VideoEditorWindowController {
     }
 
     private func shuttle(_ key: VideoShuttle.Key, _ event: NSEvent) {
-        let action = keys.shuttle.press(key, at: event.timestamp, isRepeat: event.isARepeat, rate: playback.isPlaying ? playback.rate : 0,
-                                        normalRate: playback.previewRate, abilities: playback.shuttleAbilities)
+        let action = shuttleKeys.press(key, at: event.timestamp, isRepeat: event.isARepeat, rate: playback.isPlaying ? playback.rate : 0,
+                                       normalRate: playback.previewRate, abilities: playback.shuttleAbilities)
         switch action {
         case .play(let rate)?:
             playback.shuttle(at: rate)

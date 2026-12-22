@@ -47,7 +47,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     private var isAnnotatorOpen = false
     /// Files on their way into the project, one at a time.
     let imports = VideoImportQueue()
-    let keys = VideoEditingKeys()
+    /// What J, K and L did last.
+    var shuttleKeys = VideoShuttle()
     let dullParts = VideoDullPartsSearch()
     /// The voice-over being recorded, and what covers the window meanwhile.
     var voiceover: (session: VoiceoverSession, overlay: VoiceoverOverlayView)?
@@ -380,8 +381,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Actions
 
-    @objc func undoAction() { stage.overlay.endTextEditing(commit: true); inspector.endTyping(); endNudging(); editorDocument.undo() }
-    @objc func redoAction() { stage.overlay.endTextEditing(commit: true); inspector.endTyping(); endNudging(); editorDocument.redo() }
+    @objc func undoAction() { stage.overlay.endTextEditing(commit: true); inspector.endTyping(); editorDocument.undo() }
+    @objc func redoAction() { stage.overlay.endTextEditing(commit: true); inspector.endTyping(); editorDocument.redo() }
     @objc func togglePlayAction() { togglePlayback() }
 
     @objc func showPreviewSpeedMenu(_ sender: NSView) {

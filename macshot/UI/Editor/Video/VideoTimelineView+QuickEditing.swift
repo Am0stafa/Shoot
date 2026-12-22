@@ -1,4 +1,5 @@
 import AppKit
+import CoreMedia
 
 /// The cut that waits for its other end: X was pressed once, and what a second
 /// press would remove is drawn from there to the playhead.
@@ -43,6 +44,12 @@ extension VideoTimelineView {
         cutting.range.isHidden = to - from < 1
         cutting.edge.isHidden = false
         CATransaction.commit()
+    }
+
+    /// Moves the selected item by frames. Presses in a row are one undo step.
+    func nudgeSelection(frames: Int) {
+        guard let selection = document.selection else { return }
+        document.extendRun(of: selection) { nudge(selection, by: Double(frames) * document.frameDuration.seconds) }
     }
 
     /// Moves an item in time without changing its length, as far as its

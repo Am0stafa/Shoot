@@ -72,6 +72,9 @@ final class VideoEditorDocument {
     private var redoStack: [Data] = []
     private var gestureBase: Data?
     private var gestureDepth = 0
+    /// Small edits that are still one undo step, and what ends it (`extendRun`).
+    private var run: (item: VideoSelection, end: DispatchWorkItem)?
+    private var isExtendingRun = false
     private var savedState: Data
     private var autosaveWork: DispatchWorkItem?
     private var observers: [UUID: (VideoEditChange) -> Void] = [:]
@@ -242,6 +245,7 @@ final class VideoEditorDocument {
 
     /// Applies one edit. Outside a gesture it becomes its own undo step.
     func edit(_ change: VideoEditChange, _ body: (VideoProject) -> Void) {
+        endRun()
         let before = gestureDepth > 0 ? nil : project.encoded()
         let places = VideoPicturePlaces(of: project, contentSize: contentSize)
         body(project)
@@ -256,6 +260,7 @@ final class VideoEditorDocument {
     /// Groups a continuous interaction (dragging, slider tracking) into a
     /// single undo step.
     func beginGesture() {
+        endRun()
         if gestureDepth == 0 { gestureBase = project.encoded() }
         gestureDepth += 1
     }
@@ -271,6 +276,30 @@ final class VideoEditorDocument {
         notify(.history)
     }
 
+    /// A small edit that belongs with the ones just before it, such as one more
+    /// press of an arrow key. Those of one item are one undo step, which ends
+    /// after a pause or as soon as anything else is edited.
+    func extendRun(of item: VideoSelection, pause: TimeInterval = 0.5, _ edits: () -> Void) {
+        if run?.item != item { endRun() }
+        if run == nil { beginGesture() }
+        run?.end.cancel()
+        let end = DispatchWorkItem { [weak self] in self?.endRun() }
+        run = (item, end)
+        isExtendingRun = true
+        edits()
+        isExtendingRun = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + pause, execute: end)
+    }
+
+    /// Every edit and every gesture calls this first, so none of them becomes
+    /// part of a run it doesn't belong to.
+    private func endRun() {
+        guard !isExtendingRun, let run else { return }
+        run.end.cancel()
+        self.run = nil
+        endGesture()
+    }
+
     private func pushUndo(_ state: Data) {
         undoStack.append(state)
         if undoStack.count > 200 { undoStack.removeFirst(undoStack.count - 200) }
@@ -278,12 +307,14 @@ final class VideoEditorDocument {
     }
 
     func undo() {
+        endRun()
         guard gestureDepth == 0, let state = undoStack.popLast(), let restored = VideoProject.decode(state) else { return }
         redoStack.append(project.encoded())
         replaceProject(restored)
     }
 
     func redo() {
+        endRun()
         guard gestureDepth == 0, let state = redoStack.popLast(), let restored = VideoProject.decode(state) else { return }
         undoStack.append(project.encoded())
         replaceProject(restored)

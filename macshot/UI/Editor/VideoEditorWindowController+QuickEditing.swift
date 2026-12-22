@@ -1,40 +1,14 @@
 import AppKit
-import CoreMedia
 
-/// Duplicating the selected item, moving it frame by frame, and cutting
-/// between two moments.
+/// Duplicating the selected item, and cutting between two moments.
 extension VideoEditorWindowController {
 
     @objc func duplicateSelection() {
         guard let selection = editorDocument.selection else { return }
-        endNudging()
         guard let copy = VideoItemCopies(document: editorDocument).duplicate(selection) else {
             return showStatus(L("Not enough room here"), isError: true)
         }
         editorDocument.select(copy)
-    }
-
-    // MARK: Moving frame by frame
-
-    /// Presses in a row are one undo step.
-    func nudgeSelection(frames: Int) {
-        guard let selection = editorDocument.selection else { return }
-        if keys.nudge?.selection != selection { endNudging() }
-        if keys.nudge == nil { editorDocument.beginGesture() }
-        keys.nudge?.end.cancel()
-        timeline.nudge(selection, by: Double(frames) * editorDocument.frameDuration.seconds)
-        let end = DispatchWorkItem { [weak self] in self?.endNudging() }
-        keys.nudge = (selection, end)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: end)
-    }
-
-    /// Before anything else happens to the project, which would become part
-    /// of the same undo step.
-    func endNudging() {
-        guard let nudge = keys.nudge else { return }
-        nudge.end.cancel()
-        keys.nudge = nil
-        editorDocument.endGesture()
     }
 
     // MARK: Cutting between two moments

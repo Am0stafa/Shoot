@@ -89,14 +89,17 @@ nonisolated final class VideoWebcamLayer: @unchecked Sendable {
     let uprightSize: CGSize
     /// Where the bubble sat while recording; used when the style follows it.
     let placement: CameraPlacementTrack?
+    /// Finds the person for the style's background effect.
+    let matte: CameraMatte?
 
     init(trackID: Int32, style: VideoCameraStyle, uprightTransform: CGAffineTransform, uprightSize: CGSize,
-         placement: CameraPlacementTrack? = nil) {
+         placement: CameraPlacementTrack? = nil, matte: CameraMatte? = nil) {
         self.trackID = trackID
         self.style = style
         self.uprightTransform = uprightTransform
         self.uprightSize = uprightSize
         self.placement = placement
+        self.matte = matte
     }
 }
 

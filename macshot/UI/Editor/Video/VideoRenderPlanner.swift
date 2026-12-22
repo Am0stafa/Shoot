@@ -48,6 +48,14 @@ final class VideoRenderPlanner {
     private var annotationCache: [UUID: AnnotationCacheEntry] = [:]
     private var cameraAsset: AVAsset?
     private let cameraArt = CameraLayoutArt()
+    /// Finds the person for the camera's background effect. The preview and
+    /// each export have their own.
+    private var cameraMatte: CameraMatte?
+    /// Tests and the probe bring their own masks.
+    static var cameraSegmenter: () -> any CameraSegmenting = { VisionPersonSegmenter() }
+    /// Called off the main thread when the preview showed a frame without
+    /// its own mask, and could now show it with it.
+    var onLateCameraMask: (@Sendable () -> Void)? { didSet { cameraMatte?.onLateMask(onLateCameraMask) } }
     /// Loaded video-overlay assets, keyed by segment id so an in-place file
     /// swap (same id, new `fileName`) reloads rather than reusing a stale asset.
     private var overlayAssets: [UUID: (fileName: String, asset: AVAsset)] = [:]
@@ -184,7 +192,7 @@ final class VideoRenderPlanner {
                                                      preferredTransform: cameraTrack.preferredTransform) {
             webcam = VideoWebcamLayer(trackID: id, style: project.look.camera,
                                       uprightTransform: upright.coreImageTransform, uprightSize: upright.uprightSize,
-                                      placement: document.cameraPlacement)
+                                      placement: document.cameraPlacement, matte: matte(for: project, options: options))
         }
         let overlays = overlayLayers(project: project, timeMap: timeMap, overlayPlacements: overlayPlacements)
         // Crop and spatial editing show the recording in its usual place.
@@ -201,6 +209,19 @@ final class VideoRenderPlanner {
 
     /// Media overlays placed and timed like text boxes, but on the
     /// composition clock (see `VideoOverlayLayer`). A video overlay needs a
+    private func matte(for project: VideoProject, options: Options) -> CameraMatte? {
+        let camera = project.look.camera
+        guard camera.background != .original, camera.show || !project.cameraLayouts.isEmpty else { return nil }
+        if let cameraMatte { return cameraMatte }
+        // Most of one frame: longer, and the preview would stutter.
+        let patience = min(0.03, max(0.008, document.frameDuration.seconds * 0.8))
+        let matte = CameraMatte(mode: options.exactPointer ? .exact : .preview(patience: patience),
+                                segmenter: Self.cameraSegmenter())
+        matte.onLateMask(onLateCameraMask)
+        cameraMatte = matte
+        return matte
+    }
+
     /// placement from `VideoCompositionBuilder` (absent when it was cut out,
     /// past the trim, its media was unreadable, or this is the source-only
     /// preview path); a still image only needs `compStart`, found here from

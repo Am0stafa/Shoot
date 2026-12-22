@@ -1050,3 +1050,7 @@
 "Title Card" = "Title Card";
 "Voiceover…" = "Voiceover…";
 "Volume" = "Volume";
+
+/* r2-studio-camera */
+/* An export failed. "Original" is a choice of the camera's Background setting. */
+"The person could not be told apart from the background. Set the camera's background to Original, or try again." = "The person could not be told apart from the background. Set the camera's background to Original, or try again.";

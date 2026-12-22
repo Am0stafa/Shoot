@@ -62,6 +62,9 @@ final class VideoEditorPlayback {
     }
     private(set) var currentSourceTime: Double = 0
     private var observerID: UUID?
+    /// A camera mask came too late for the frame a seek is still landing on.
+    private var hasLateCameraMask = false
+    private var cameraMaskRefreshes: (time: CMTime, count: Int) = (.invalid, 0)
 
     var isPlaying: Bool { playAfterSeek || player.rate != 0 }
 
@@ -90,6 +93,9 @@ final class VideoEditorPlayback {
                 self.scheduleRebuild()
             }
             if change.contains(.render) { self.player.isMuted = self.document.project.muted }
+        }
+        planner.onLateCameraMask = { [weak self] in
+            DispatchQueue.main.async { self?.lateCameraMaskArrived() }
         }
         rebuild(forceItem: true)
     }
@@ -258,6 +264,19 @@ final class VideoEditorPlayback {
         }
     }
 
+    /// The paused frame was drawn before its camera mask was ready: draws it
+    /// again. While playing or scrubbing the next frame is already coming.
+    private func lateCameraMaskArrived() {
+        guard !isTornDown, !isPlaying, let item = player.currentItem else { hasLateCameraMask = false; return }
+        hasLateCameraMask = seekTarget != nil
+        guard !hasLateCameraMask else { return }
+        let time = item.currentTime()
+        let count = CMTimeCompare(time, cameraMaskRefreshes.time) == 0 ? cameraMaskRefreshes.count + 1 : 1
+        cameraMaskRefreshes = (time, count)
+        // One is enough; never keep redrawing the same frame.
+        if count <= 3 { scheduleRebuild() }
+    }
+
     // MARK: Clock
 
     private func tick(_ time: CMTime) {
@@ -355,6 +374,7 @@ final class VideoEditorPlayback {
         // rather than silently not starting.
         if playAfterSeek { startPlayback() }
         playAfterSeek = false
+        if hasLateCameraMask { lateCameraMaskArrived() }
     }
 
     func step(frames: Int) {

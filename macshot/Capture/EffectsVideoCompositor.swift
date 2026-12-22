@@ -248,6 +248,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
     // MARK: - Rendering context
 
     private let renderQueue = CancellableRenderQueue()
+    private let cameraMatte = CameraMatteFeed()
     private lazy var ciContext: CIContext = {
         // Blur/pixelate filters do per-pixel math and must happen in a linear
         // color space to avoid gamma shifts (sRGB working space "washes out"
@@ -272,6 +273,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
     // MARK: - Request handling
 
     func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
+        cameraMatte.prepare(request)
         renderQueue.submit(work: { [weak self] in
             guard let self else { request.finishCancelledRequest(); return }
             autoreleasepool {
@@ -299,6 +301,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
     }
 
     func cancelAllPendingVideoCompositionRequests() {
+        cameraMatte.cancel()
         renderQueue.cancelAll()
     }
 
@@ -439,7 +442,13 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
         let content = CIImage(cvPixelBuffer: sourceBuffer).transformed(by: instruction.baseTransform)
         var webcamFrame: CIImage?
         if let webcam = scene.webcam, let buffer = request.sourceFrame(byTrackID: webcam.trackID) {
-            webcamFrame = CIImage(cvPixelBuffer: buffer).transformed(by: webcam.uprightTransform)
+            do { webcamFrame = try webcam.picture(buffer, time: assetTime) } catch is CancellationError {
+                request.finishCancelledRequest()
+                return
+            } catch {
+                request.finish(with: error)
+                return
+            }
         }
         // A missing/exhausted overlay track (media shorter than its duration,
         // or unreadable) just yields no frame for that instant — the overlay

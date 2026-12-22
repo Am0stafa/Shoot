@@ -110,7 +110,7 @@ class ToolOptionsRowView: NSView {
     }
 
     /// Push the undo entry if we have a snapshot (i.e., at least one property was changed).
-    private func commitEditingSnapshot() {
+    func commitEditingSnapshot() {
         guard let ann = editingAnnotation, let snapshot = editingSnapshot else { return }
         overlayView?.pushPropertyChangeUndo(annotation: ann, snapshot: snapshot)
         editingSnapshot = nil

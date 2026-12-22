@@ -3919,6 +3919,7 @@ class OverlayView: NSView {
         // A label still being typed (or lifted out for re-editing) has to be
         // on the canvas to move with it and be part of the undo snapshot.
         commitTextFieldIfNeeded()
+        commitOptionChange()
         guard let original = screenshotImage,
             let cgImage = original.backingCGImage
         else { return }
@@ -3980,6 +3981,7 @@ class OverlayView: NSView {
 
     func flipImageVertically() {
         commitTextFieldIfNeeded()
+        commitOptionChange()
         guard let original = screenshotImage,
             let cgImage = original.backingCGImage
         else { return }
@@ -4039,6 +4041,7 @@ class OverlayView: NSView {
     func rotateImage(_ turn: QuarterTurn) {
         guard isEditorMode else { return }
         commitTextFieldIfNeeded()
+        commitOptionChange()
         guard let original = screenshotImage, let turned = original.turned(turn) else { return }
 
         undoStack.append(.imageTransform(previousImage: original.copy() as! NSImage,
@@ -4656,6 +4659,7 @@ class OverlayView: NSView {
     func nudgeSelectedAnnotations(by delta: NSPoint) {
         let targets = selectedAnnotations.filter { $0.isMovable || $0.isUncutArea }
         guard !targets.isEmpty else { return }
+        commitOptionChange()
         let ids = targets.map { ObjectIdentifier($0) }
         let now = ProcessInfo.processInfo.systemUptime
         let continuing = nudgeSession.map {
@@ -4760,6 +4764,18 @@ class OverlayView: NSView {
         } else {
             row.rebuild(for: .measure)
         }
+        repositionToolbars()
+    }
+
+    /// The options row changes the selected annotation at once, and makes one undo step of it
+    /// when another one is selected. What is undone separately needs that step before its own.
+    func commitOptionChange() { toolOptionsRowView?.commitEditingSnapshot() }
+
+    /// Shows the selected annotation's options as they are now.
+    func refreshAnnotationOptions() {
+        guard let row = toolOptionsRowView, let annotation = row.editingAnnotation else { return }
+        if annotation.tool == .text, !textEditor.isEditing { textEditor.restoreState(from: annotation) }
+        row.rebuild(forAnnotation: annotation)
         repositionToolbars()
     }
 
@@ -10379,6 +10395,7 @@ class OverlayView: NSView {
     func duplicateSelectedAnnotations() {
         let toDuplicate = selectedAnnotations
         guard !toDuplicate.isEmpty else { return }
+        commitOptionChange()
         // Fresh groupID per action: a multi-duplicate undoes as one step, and the
         // clone doesn't inherit the source's groupID (which would batch its undo
         // with unrelated entries, e.g. auto-redact groups).
@@ -10418,6 +10435,7 @@ class OverlayView: NSView {
     /// a change (so the editor shows "Done" and prompts on close).
     private func commitAnnotationManipulationUndo() {
         guard !preMoveSnapshots.isEmpty else { return }
+        commitOptionChange()
         for (area, snapshot) in preMoveSnapshots { area.putBackIfUnmoved(since: snapshot) }
         let changed = preMoveSnapshots.filter { Self.annotationGeometryChanged($0.0, $0.1) }
         preMoveSnapshots = []
@@ -10445,6 +10463,7 @@ class OverlayView: NSView {
     // MARK: - Undo/Redo
 
     func undo() {
+        commitOptionChange()
         guard let entry = undoStack.last else { return }
         undoStack.removeLast()
         switch entry {
@@ -10517,6 +10536,7 @@ class OverlayView: NSView {
             redoStack.append(.replaced(replacement, by: ann))
         }
         needsDisplay = true
+        refreshAnnotationOptions()
     }
 
     /// Put each annotation back to its snapshot; returns snapshots of the state
@@ -10545,6 +10565,7 @@ class OverlayView: NSView {
     }
 
     func redo() {
+        commitOptionChange()
         guard let entry = redoStack.last else { return }
         isReplayingRedo = true
         defer { isReplayingRedo = false }
@@ -10611,6 +10632,7 @@ class OverlayView: NSView {
             undoStack.append(.replaced(replacement, by: ann))
         }
         needsDisplay = true
+        refreshAnnotationOptions()
     }
 
     // MARK: - Annotation layer cache

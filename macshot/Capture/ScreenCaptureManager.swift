@@ -34,6 +34,7 @@ final class ScreenRecordingPermission: @unchecked Sendable {
 
     private let lock = NSLock()
     private var denied = false
+    private var worked = false
 
     var wasDenied: Bool {
         lock.lock()
@@ -45,11 +46,28 @@ final class ScreenRecordingPermission: @unchecked Sendable {
         Log.capture.error("macOS refused Screen Recording")
         lock.lock()
         denied = true
+        worked = false
         lock.unlock()
     }
 
-    /// A ScreenCaptureKit capture worked again (the grant applied without a
-    /// relaunch), or the user chose to retry.
+    /// Whether ScreenCaptureKit captured something since macshot started, or
+    /// since it last refused. That proves the grant; the preflight can still
+    /// say no.
+    var captureWorked: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return worked
+    }
+
+    /// Also forgets a refusal: the grant applied without a relaunch.
+    func noteCaptureWorked() {
+        lock.lock()
+        denied = false
+        worked = true
+        lock.unlock()
+    }
+
+    /// The user chose to retry.
     func clearDenial() {
         lock.lock()
         denied = false

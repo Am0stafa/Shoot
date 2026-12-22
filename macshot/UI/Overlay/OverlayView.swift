@@ -8827,15 +8827,7 @@ class OverlayView: NSView {
     }
 
     private func showCameraPermissionAlert() {
-        let alert = NSAlert()
-        alert.messageText = L("Camera Access Required")
-        alert.informativeText = L("macshot needs camera permission for the webcam overlay. Open System Settings to grant access.")
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: L("Open Settings"))
-        alert.addButton(withTitle: L("Cancel"))
-        handleRecordingPermissionAlert(
-            runAlertAboveOverlay(alert),
-            settingsURL: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera"))
+        showPermissionAlert(.webcam)
     }
 
     private func showWebcamDeviceMenu(anchorView: NSView) {
@@ -9705,16 +9697,11 @@ class OverlayView: NSView {
     }
 
     private func showMicPermissionAlert() {
-        let alert = NSAlert()
-        alert.messageText = L("Microphone Access Required")
-        alert.informativeText =
-            L("macshot needs microphone permission to record voice audio. Open System Settings to grant access.")
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: L("Open Settings"))
-        alert.addButton(withTitle: L("Cancel"))
-        handleRecordingPermissionAlert(
-            runAlertAboveOverlay(alert),
-            settingsURL: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"))
+        showPermissionAlert(.microphone)
+    }
+
+    private func showPermissionAlert(_ missing: MissingPermission) {
+        handleRecordingPermissionAlert(runAlertAboveOverlay(missing.alert()), settingsURL: missing.permission.settingsURL)
     }
 
     /// Runs an alert where the user can see and answer it. The overlay sits

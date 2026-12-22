@@ -373,7 +373,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         Task { [pinBoard] in
             // An outgoing instance still writes where its pins are.
-            if await RecoveredRecordingsNotice.waitForExit(of: otherPIDs) { await pinBoard.restorePins() }
+            await RunningCopies.system.waitForExit(of: otherPIDs)
+            await pinBoard.restorePins()
         }
 
         // The movie the last run was reading when it went down, if it did, isn't

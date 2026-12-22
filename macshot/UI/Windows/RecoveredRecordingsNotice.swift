@@ -36,7 +36,7 @@ enum RecoveredRecordingsNotice {
     ///     a take of its own; the scan waits for it to exit.
     static func offer(createdBefore cutoff: Date, afterExitOf otherInstances: [pid_t]) {
         Task {
-            guard await waitForExit(of: otherInstances) else { return }
+            await RunningCopies.system.waitForExit(of: otherInstances)
             let takes = await Task.detached(priority: .utility) {
                 await RecordingRecovery.scan(createdBefore: cutoff)
             }.value
@@ -138,19 +138,5 @@ enum RecoveredRecordingsNotice {
     private static var appLocale: Locale {
         let manager = LanguageManager.shared
         return manager.currentLanguage == "system" ? .autoupdatingCurrent : Locale(identifier: manager.resolvedLanguage)
-    }
-
-    static func waitForExit(of instances: [pid_t], timeout: TimeInterval = 60) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while instances.contains(where: isRunning) {
-            guard Date() < deadline else { return false }
-            try? await Task.sleep(nanoseconds: 500_000_000)
-        }
-        return true
-    }
-
-    private static func isRunning(_ pid: pid_t) -> Bool {
-        guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
-        return !app.isTerminated
     }
 }

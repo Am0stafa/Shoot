@@ -13,7 +13,17 @@ enum GIFExporter {
         let sourceLease: TemporaryMediaLease?
         /// Extra video tracks the composition reads (a separately recorded camera).
         nonisolated(unsafe) var additionalVideoTracks: [AVAssetTrack] = []
+        var loop: GIFLoop = .forever
+
+        nonisolated var checkPlan: VideoExportCheck.Plan {
+            .init(duration: timeRange.duration.seconds,
+                  picture: .init(size: composition.renderSize, frameDuration: composition.frameDuration.seconds))
+        }
     }
+
+    /// The finished file isn't what was planned. `export` words it for the
+    /// user, on the main actor.
+    private struct FailedCheck: Error { let problem: VideoExportCheck.Problem }
 
     enum ExportError: LocalizedError {
         case invalidSetup, incompleteRead
@@ -29,13 +39,19 @@ enum GIFExporter {
                                   cancellation: MediaExportCancellation = MediaExportCancellation(),
                                   progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         try Task.checkCancellation()
-        try await withTaskCancellationHandler(operation: {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    continuation.resume(with: Result { try run(request, cancellation: cancellation, progress: progress) })
+        // Before anything is read: a reader that waits looks stuck.
+        try await CameraMatte.needed(by: request.composition)?.warmUp()
+        do {
+            try await withTaskCancellationHandler(operation: {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        continuation.resume(with: Result { try run(request, cancellation: cancellation, progress: progress) })
+                    }
                 }
-            }
-        }, onCancel: { cancellation.cancel() })
+            }, onCancel: { cancellation.cancel() })
+        } catch let failed as FailedCheck {
+            throw await VideoExportFailure(failed.problem)
+        }
     }
 
     nonisolated private static func run(_ request: Request, cancellation: MediaExportCancellation,
@@ -50,7 +66,7 @@ enum GIFExporter {
             throw ExportError.invalidSetup
         }
         let save = try AtomicMediaSave(destinationURL: request.outputURL)
-        let encoder = try GIFEncoder(url: save.stagingURL)
+        let encoder = try GIFEncoder(url: save.stagingURL, loop: request.loop)
         let reader = try AVAssetReader(asset: request.asset)
         reader.timeRange = request.timeRange
         let output = AVAssetReaderVideoCompositionOutput(videoTracks: [request.videoTrack] + request.additionalVideoTracks, videoSettings: [
@@ -62,7 +78,7 @@ enum GIFExporter {
         reader.add(output)
         guard reader.startReading() else { throw reader.error ?? ExportError.incompleteRead }
         defer { reader.cancelReading() }
-        var lastPercent = -1
+        var lastReport = -Double.infinity
         while true {
             try cancellation.check()
             let time: CMTime? = try autoreleasepool {
@@ -73,19 +89,22 @@ enum GIFExporter {
                 return relative
             }
             guard let time else { break }
-            let fraction = min(0.99, max(0, time.seconds / request.timeRange.duration.seconds))
-            let percent = Int(fraction * 100)
-            if percent != lastPercent {
-                lastPercent = percent
-                progress(Double(percent) / 100)
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - lastReport >= 0.2 {
+                lastReport = now
+                progress(min(0.999, max(0, time.seconds / request.timeRange.duration.seconds)))
             }
         }
         try cancellation.check()
         guard reader.status == .completed else { throw reader.error ?? ExportError.incompleteRead }
+        // Everything is rendered; what is left has no progress of its own.
+        progress(1)
         try encoder.finish(at: request.timeRange.duration)
         try cancellation.check()
+        if let problem = VideoExportCheck.problem(inGIF: save.stagingURL, plan: request.checkPlan) {
+            throw FailedCheck(problem: problem)
+        }
         try save.commit(beforePublish: { try cancellation.beginPublication() })
-        progress(1)
     }
 
 }

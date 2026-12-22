@@ -10,8 +10,11 @@ final class VideoStageView: NSView {
     private let canvasView = NSView()
     private let playerLayer: AVPlayerLayer
     let overlay: VideoStageOverlay
+    let cameraBubble: VideoCameraBubbleView
     private var observerID: UUID?
     private var lastCanvasAspect: CGFloat = 0
+    /// Around the canvas while files are dragged over it.
+    let dropFrame = CALayer()
 
     /// Crop editing mode shows the full recording and a crop box.
     var isCropping = false {
@@ -30,6 +33,7 @@ final class VideoStageView: NSView {
         self.playback = playback
         playerLayer = AVPlayerLayer(player: playback.player)
         overlay = VideoStageOverlay(document: document)
+        cameraBubble = VideoCameraBubbleView(document: document, playback: playback)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = VideoEditorStyle.stage.cgColor
@@ -43,14 +47,18 @@ final class VideoStageView: NSView {
         playerLayer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         canvasView.layer?.addSublayer(playerLayer)
         addSubview(canvasView)
+        cameraBubble.stage = self
+        addSubview(cameraBubble)
         overlay.stage = self
         addSubview(overlay)
+        acceptDroppedFiles()
 
         observerID = document.observe { [weak self] change in
             guard let self else { return }
             if change.contains(.render) || change.contains(.selection) || change.contains(.segments) {
                 self.needsLayout = true
                 self.overlay.needsDisplay = true
+                self.cameraBubble.refresh()
                 self.updateCameraSuspension()
             }
         }
@@ -83,6 +91,7 @@ final class VideoStageView: NSView {
         if canvasView.frame != frame {
             canvasView.frame = frame
             overlay.frame = frame.insetBy(dx: -14, dy: -14)
+            cameraBubble.frame = frame.insetBy(dx: -VideoCameraBubbleView.outset, dy: -VideoCameraBubbleView.outset)
         }
         // Render the preview at the canvas's on-screen pixel size.
         let backing = window?.backingScaleFactor ?? 2
@@ -90,6 +99,7 @@ final class VideoStageView: NSView {
         let rounded = (scale * 20).rounded(.up) / 20
         if abs(playback.previewScale - rounded) > 0.001 { playback.previewScale = rounded }
         overlay.needsDisplay = true
+        cameraBubble.refresh()
     }
 
     /// Playback always shows the final result; editing aids appear only while
@@ -99,6 +109,7 @@ final class VideoStageView: NSView {
             guard isPlaying != oldValue else { return }
             updateCameraSuspension()
             overlay.needsDisplay = true
+            cameraBubble.refresh()
         }
     }
 
@@ -111,9 +122,11 @@ final class VideoStageView: NSView {
         default: spatial = false
         }
         let suspend = (spatial && !isPlaying) || isCropping
-        if playback.options.suspendCamera != suspend {
+        let keepsLayouts = suspend && playback.planner.selectionLiesOnWebcam
+        if playback.options.suspendCamera != suspend || playback.options.keepsCameraLayouts != keepsLayouts {
             var options = playback.options
             options.suspendCamera = suspend
+            options.keepsCameraLayouts = keepsLayouts
             playback.options = options
         }
     }
@@ -246,6 +259,8 @@ final class VideoStageOverlay: NSView {
         if mode == .crop {
             return EditedItem(rect: document.project.crop, color: VideoEditorStyle.accent, label: L("Crop"), rotation: nil)
         }
+        // An insert covers the recording and everything on it.
+        if stagePlayback?.currentInsert != nil { return nil }
         let p = document.project
         switch document.selection {
         case .zoom(let id)?:

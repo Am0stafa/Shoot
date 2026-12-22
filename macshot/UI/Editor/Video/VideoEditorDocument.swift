@@ -58,6 +58,8 @@ final class VideoEditorDocument {
     /// Folder for the project file and any imported background image.
     let projectDirectory: URL?
     private let projectURL: URL?
+    /// The added sounds' files, and everything known about what sounds.
+    private(set) lazy var sounds = VideoSoundLibrary(document: self)
 
     private(set) var project: VideoProject
     private(set) var selection: VideoSelection? {
@@ -82,6 +84,8 @@ final class VideoEditorDocument {
     private static let saveQueue = DispatchQueue(label: "macshot.video-project-save", qos: .utility)
     /// Revision bumps on every change; exports and caches key off it.
     private(set) var revision: UInt64 = 0
+    /// True when no saved project existed: this is the first time the take is opened.
+    private(set) var isNewProject = false
 
     /// Video pixels per screen point while recording (2 on Retina); 1 when
     /// the take didn't record it, such as a file from elsewhere.
@@ -153,7 +157,11 @@ final class VideoEditorDocument {
                                         remembered: sessionOwned ? VideoLook.remembered() : nil,
                                         keystrokeMode: recording?.header.keystrokeMode,
                                         hasCameraPlacement: cameraPlacement != nil)
-            project = VideoProject(sourceDuration: prepared.duration, look: look)
+            let start = sessionOwned ? Self.startingLook(over: look, directory: directory, hasCameraPlacement: cameraPlacement != nil)
+                : (look: look, preset: nil)
+            project = VideoProject(sourceDuration: prepared.duration, look: start.look)
+            project.lookPresetID = start.preset
+            isNewProject = true
         }
         savedState = project.encoded()
         initialState = savedState
@@ -328,6 +336,7 @@ final class VideoEditorDocument {
                             keepsRememberedShortcutsOnly: recording?.header.keystrokeMode == .shortcutsOnly
                                 && !choseShortcutsOnly,
                             remembered: VideoLook.remembered()).remember()
+        VideoLookPresets.standard.keepLast(backgroundPictureURL)
     }
 
     /// The look to remember from a project. "Shortcuts only" turned on by a
@@ -392,11 +401,12 @@ final class VideoEditorDocument {
         return trackCache?.track
     }
 
-    /// The exact track for the current settings, computed now if needed.
-    /// Exports use this so they never freeze a stale or missing pointer.
-    func cursorTrackForExport() -> CursorTrack? {
+    /// The exact track for an edit, computed now if needed. Exports use this so
+    /// they never freeze a stale or missing pointer; one that waited for a sound
+    /// may be of an older edit than the editor's.
+    func cursorTrackForExport(of edit: VideoProject) -> CursorTrack? {
         guard let recording, !recording.isEmpty else { return nil }
-        let smoothing = project.look.cursor.smoothing
+        let smoothing = edit.look.cursor.smoothing
         if let cached = trackCache, cached.smoothing == smoothing { return cached.track }
         let track = CursorMotion.buildTrack(from: recording, smoothing: smoothing)
         trackCache = (smoothing, track)

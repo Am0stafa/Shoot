@@ -1224,3 +1224,259 @@
 "Puts the lines of a paragraph on one line. Lists and separate paragraphs stay as they are." = "Puts the lines of a paragraph on one line. Lists and separate paragraphs stay as they are.";
 /* Settings › Capture, below "OCR & QR Capture:". */
 "Join lines of the same paragraph" = "Join lines of the same paragraph";
+/* r2-studio-looks */
+/* A saved look that was changed since it was chosen. %@ is its name. */
+"%@ (changed)" = "%@ (changed)";
+"Add a color" = "Add a color";
+"Angle" = "Angle";
+"Another color for right clicks" = "Another color for right clicks";
+"Another look has this name." = "Another look has this name.";
+"Auto Zoom new recordings" = "Auto Zoom new recordings";
+"Below 0% the recording runs off that edge." = "Below 0% the recording runs off that edge.";
+"Bottom" = "Bottom";
+"Custom gradient" = "Custom gradient";
+"Delete “%@”?" = "Delete “%@”?";
+"Edge color" = "Edge color";
+"Edge width" = "Edge width";
+"Enter a name." = "Enter a name.";
+"Import Look…" = "Import Look…";
+"Imported “%@”. Choose it from the Look menu." = "Imported “%@”. Choose it from the Look menu.";
+/* The pointer in a video, while the picture is zoomed in. */
+"Keep size when zooming" = "Keep size when zooming";
+"Keeps the background, frame, pointer, click sound, zoom, keystroke, camera and caption settings for other videos." = "Keeps the background, frame, pointer, click sound, zoom, keystroke, camera and caption settings for other videos.";
+"Last used look" = "Last used look";
+/* The style of a video: its background, frame, pointer, captions and so on. A noun. */
+"Look" = "Look";
+"Look of new recordings" = "Look of new recordings";
+"Look of new recordings:" = "Look of new recordings:";
+/* Which look new recordings start with. */
+"New recordings" = "New recordings";
+"No saved looks" = "No saved looks";
+"Padding for each side" = "Padding for each side";
+"Place zooms automatically the first time a recording opens." = "Place zooms automatically the first time a recording opens.";
+/* A soft circle that shows a click in a video. */
+"Pulse" = "Pulse";
+/* A gradient that spreads from its center. */
+"Radial" = "Radial";
+/* Brightness, contrast and saturation of the recording. */
+"Recording colors" = "Recording colors";
+"Remove this color" = "Remove this color";
+"Rename" = "Rename";
+"Rename “%@”" = "Rename “%@”";
+/* Button: a saved look or export preset with this name gets the new settings */
+"Replace" = "Replace";
+"Replace “%@”?" = "Replace “%@”?";
+"Reverse the colors" = "Reverse the colors";
+"Right-click color" = "Right-click color";
+"Save Look" = "Save Look";
+"Save and manage looks" = "Save and manage looks";
+"Save as New Look…" = "Save as New Look…";
+"Shadow size" = "Shadow size";
+"The saved look with this name gets the settings of this video." = "The saved look with this name gets the settings of this video.";
+"This file isn't a saved look, or it is damaged." = "This file isn't a saved look, or it is damaged.";
+"This look was deleted." = "This look was deleted.";
+"Top" = "Top";
+/* Saves the settings of the open video as the look named %@. */
+"Update “%@”" = "Update “%@”";
+"Videos that use this look keep it." = "Videos that use this look keep it.";
+/* r2-studio-inserts */
+/* A video clip shown between two moments of a recording */
+"Clip" = "Clip";
+/* A still picture shown between two moments of a recording */
+"Picture" = "Picture";
+/* Second line of a title card */
+"Subtitle" = "Subtitle";
+/* Where in its own file an inserted clip begins to play */
+"Clip start" = "Clip start";
+/* Where in its own file an inserted clip stops playing */
+"Clip end" = "Clip end";
+/* Switch: a title card is drawn on the same background as the rest of the video */
+"Use the video's background" = "Use the video's background";
+/* Puts another file in place of a clip or picture */
+"Replace…" = "Replace…";
+"This file is missing or can't be read." = "This file is missing or can't be read.";
+/* Menu: show a clip whole, with the background around it */
+"Fit in Frame" = "Fit in Frame";
+/* Menu: enlarge a clip until it covers the whole frame */
+"Fill Frame" = "Fill Frame";
+/* Menu: of several clips at the same moment, play this one before the one in front of it */
+"Play Earlier" = "Play Earlier";
+/* Menu: of several clips at the same moment, play this one after the next one */
+"Play Later" = "Play Later";
+/* Menu: make a clip the first thing in the video */
+"Move to Start" = "Move to Start";
+/* Menu: make a clip the last thing in the video */
+"Move to End" = "Move to End";
+/* Progress while several files are added: "Importing 2 of 5..." */
+"Importing %d of %d..." = "Importing %d of %d...";
+/* %@: one or more file names */
+"Couldn't add %@" = "Couldn't add %@";
+/* r2-studio-camera */
+"Border" = "Border";
+"Border color" = "Border color";
+/* Where the camera sits when it and the recording share a tall frame: below the recording. */
+/* Which side of the frame the camera takes next to the recording: Left/Right, or Top/Bottom in a tall frame. */
+"Camera side" = "Camera side";
+/* The camera's share of the frame next to the recording. */
+"Camera size" = "Camera size";
+"Drag the camera in the preview to place it anywhere, or its corners to resize it. Double-click it to start over." = "Drag the camera in the preview to place it anywhere, or its corners to resize it. Double-click it to start over.";
+/* Which part of the camera's picture is shown in its bubble: zoom and offset. */
+"Framing" = "Framing";
+"Hold Option and drag the camera in the preview to move the picture inside it." = "Hold Option and drag the camera in the preview to move the picture inside it.";
+/* Offset of the camera's picture inside its bubble, left or right. */
+"Horizontal" = "Horizontal";
+/* What happens to the camera's background: Original, Blur or Remove. */
+"Remove" = "Remove";
+"The camera moves into the layout and out of it. Layouts that touch flow into each other." = "The camera moves into the layout and out of it. Layouts that touch flow into each other.";
+/* "Original" is the switch above it. */
+"The camera replays its moves from the recording. Drag it in the preview, or pick a position or size, to place it yourself." = "The camera replays its moves from the recording. Drag it in the preview, or pick a position or size, to place it yourself.";
+"The camera still appears in its layouts on the timeline." = "The camera still appears in its layouts on the timeline.";
+/* An export failed. "Original" is a choice of the camera's Background setting. */
+"The person could not be told apart from the background. Set the camera's background to Original, or try again." = "The person could not be told apart from the background. Set the camera's background to Original, or try again.";
+/* The person in front of the camera, whose background is blurred or removed. */
+"The person is found on this Mac. Nothing is uploaded." = "The person is found on this Mac. Nothing is uploaded.";
+"This recording has no separate camera, so camera layouts change nothing." = "This recording has no separate camera, so camera layouts change nothing.";
+/* Where the camera sits when it and the recording share a tall frame: above the recording. */
+/* Offset of the camera's picture inside its bubble, up or down. */
+"Vertical" = "Vertical";
+/* "Original" is the switch above it. */
+"Your placement replaces the moves made while recording. Turn on Original to replay them." = "Your placement replaces the moves made while recording. Turn on Original to replay them.";
+"Zooms pause while the camera fills the frame. Texts, overlays and drawings that start in this stretch lie on the camera." = "Zooms pause while the camera fills the frame. Texts, overlays and drawings that start in this stretch lie on the camera.";
+/* r2-studio-audio */
+/* Volume slider of the sound recorded with the microphone */
+"Microphone" = "Microphone";
+/* Volume slider of the sound the Mac played while recording */
+"System audio" = "System audio";
+"This recording has no sound." = "This recording has no sound.";
+"Music and voiceover" = "Music and voiceover";
+"Add sound…" = "Add sound…";
+"Record voiceover" = "Record voiceover";
+/* Slider: how far music is turned down while someone speaks */
+"Lower music while speaking" = "Lower music while speaking";
+"Replace Sound…" = "Replace Sound…";
+/* Slider: how many seconds at the start of a sound file are left out */
+"Skip at the start" = "Skip at the start";
+/* Switch and menu item: play a sound over and over. Also the row where an animated picture (GIF) is set to play Forever, Once or 3 times */
+"Loop" = "Loop";
+"Starts over when the file ends" = "Starts over when the file ends";
+/* Menu item: stop looping a sound */
+"Play Once" = "Play Once";
+"Lower while speaking" = "Lower while speaking";
+"Plays quieter while someone speaks in the video" = "Plays quieter while someone speaks in the video";
+"Lower While Speaking" = "Lower While Speaking";
+"Keep Volume While Speaking" = "Keep Volume While Speaking";
+/* Switch: removes noise from the recorded microphone */
+"Clean up audio" = "Clean up audio";
+"Takes out the noise behind a voice and evens out how loud it is" = "Takes out the noise behind a voice and evens out how loud it is";
+/* %d is a percentage */
+"Cleaning up audio... %d%%" = "Cleaning up audio... %d%%";
+"Audio cleaned up" = "Audio cleaned up";
+"The audio couldn't be cleaned up. The original sound plays instead." = "The audio couldn't be cleaned up. The original sound plays instead.";
+/* Name of a recorded voice-over; %d counts them */
+"Voiceover %d" = "Voiceover %d";
+"Waiting for the microphone..." = "Waiting for the microphone...";
+/* Shown with the 3, 2, 1 before a voice-over is recorded */
+"Get ready to speak" = "Get ready to speak";
+"Recording voiceover" = "Recording voiceover";
+/* Checkbox: plays the video's own sound while a voice-over is recorded */
+"Hear the video" = "Hear the video";
+"Use headphones, or the microphone records the video's sound too." = "Use headphones, or the microphone records the video's sound too.";
+"Voiceover added" = "Voiceover added";
+"Voiceover discarded" = "Voiceover discarded";
+"The voiceover was too short to keep." = "The voiceover was too short to keep.";
+"The microphone couldn't be started. Check that it is connected, or choose another one when you set up a recording." = "The microphone couldn't be started. Check that it is connected, or choose another one when you set up a recording.";
+"The microphone sent only silence. Check that it isn't muted, then try again." = "The microphone sent only silence. Check that it isn't muted, then try again.";
+"The microphone stopped working. What you said until then was kept." = "The microphone stopped working. What you said until then was kept.";
+"The microphone stopped working before anything was recorded." = "The microphone stopped working before anything was recorded.";
+"The disk is full. What you said until then was kept." = "The disk is full. What you said until then was kept.";
+"The voiceover couldn't be saved to the project's folder." = "The voiceover couldn't be saved to the project's folder.";
+"The video stopped playing. What you said until then was kept." = "The video stopped playing. What you said until then was kept.";
+"The video couldn't be played, so nothing was recorded." = "The video couldn't be played, so nothing was recorded.";
+"A voiceover that was cut off has been restored" = "A voiceover that was cut off has been restored";
+/* Section of Studio's Audio panel: soft sounds added to recorded clicks and key presses */
+"Click and key sounds" = "Click and key sounds";
+/* Switch: adds a soft sound to every recorded key press */
+"Key presses" = "Key presses";
+/* Under a switch that is off because the recording holds no key presses */
+"Not recorded. Turn on Show Keystrokes before you record." = "Not recorded. Turn on Show Keystrokes before you record.";
+/* Tooltip of the loudspeaker button, which silences the recording but not added music */
+"Unmute the recording" = "Unmute the recording";
+/* r2-studio-export */
+/* Export format: a file with the sound of the video and no picture */
+"Audio only" = "Audio only";
+"This video has no sound to export." = "This video has no sound to export.";
+/* Frames per second, %@ is a number */
+"%@ fps" = "%@ fps";
+/* File size, %@ is like "25 MB" */
+"Up to %@" = "Up to %@";
+/* File size, %@ is like "25 MB" */
+"Under %@" = "Under %@";
+"Small text may be hard to read. Shorten the video or allow a larger file." = "Small text may be hard to read. Shorten the video or allow a larger file.";
+/* %@ is a file size like "25 MB" */
+"This video is too long for %@. Shorten it or allow a larger file." = "This video is too long for %@. Shorten it or allow a larger file.";
+/* Both are file sizes: "31 MB, more than 25 MB" */
+"The video still takes %@, more than %@. Shorten it or allow a larger file." = "The video still takes %@, more than %@. Shorten it or allow a larger file.";
+/* Why an export failed: the written file was compared with what was planned */
+"The finished file can't be read." = "The finished file can't be read.";
+"The end of the finished file is missing." = "The end of the finished file is missing.";
+/* Both are durations: "8.20 s instead of 12.00 s" */
+"The finished file lasts %@ instead of %@." = "The finished file lasts %@ instead of %@.";
+"The finished file has %d frames instead of %d." = "The finished file has %d frames instead of %d.";
+/* Both are sizes in pixels: "1920 × 1080 instead of 3840 × 2160" */
+"The finished file is %@ instead of %@." = "The finished file is %@ instead of %@.";
+"The finished file has the wrong format." = "The finished file has the wrong format.";
+"The sound of the finished file is missing or wrong." = "The sound of the finished file is missing or wrong.";
+/* An export waits for a sound that is still being prepared: noise is removed, or speech is looked for */
+"Getting the sound ready..." = "Getting the sound ready...";
+/* A size limit was exceeded, so the video is exported once more, smaller */
+"Too large, exporting again..." = "Too large, exporting again...";
+/* Last step of an export, after everything is rendered */
+"Finishing file…" = "Finishing file…";
+/* Time an export still takes; %d is a number of seconds */
+"About %d s left" = "About %d s left";
+/* Time an export still takes; %d is a number of minutes */
+"About %d min left" = "About %d min left";
+/* Time an export still takes: hours and minutes */
+"About %d h %d min left" = "About %d h %d min left";
+/* A set of export settings with a name */
+"Preset" = "Preset";
+/* Export presets, each named for where the file goes */
+"YouTube 1080p" = "YouTube 1080p";
+"YouTube 4K" = "YouTube 4K";
+"Social vertical" = "Social vertical";
+"Slack or email (under 25 MB)" = "Slack or email (under 25 MB)";
+"GitHub (under 10 MB)" = "GitHub (under 10 MB)";
+"Docs GIF" = "Docs GIF";
+"Final Cut (ProRes)" = "Final Cut (ProRes)";
+"Save as Preset…" = "Save as Preset…";
+/* %@ is the name of a preset */
+"Rename “%@”…" = "Rename “%@”…";
+/* %@ is the name of a preset */
+"Delete “%@”" = "Delete “%@”";
+"There is already a preset with this name." = "There is already a preset with this name.";
+/* Shown for a preset made for phones; the button beside it changes the shape of the video */
+"This video isn't vertical." = "This video isn't vertical.";
+"Switch to 9:16" = "Switch to 9:16";
+/* What an export format is good for */
+"Plays everywhere." = "Plays everywhere.";
+"Smaller files. Older apps and browsers may not play them." = "Smaller files. Older apps and browsers may not play them.";
+"Large files for editing apps." = "Large files for editing apps.";
+"Large files for editing apps. The background can be transparent." = "Large files for editing apps. The background can be transparent.";
+"Plays by itself in documents and chats, without sound." = "Plays by itself in documents and chats, without sound.";
+"The sound of the video, without a picture." = "The sound of the video, without a picture.";
+"Width" = "Width";
+"Height" = "Height";
+/* Both are numbers: "Enter a number from 1 to 10000." */
+"Enter a number from %d to %d." = "Enter a number from %d to %d.";
+"File size" = "File size";
+/* File size: as large as the quality needs */
+"No limit" = "No limit";
+"Gives up quality first, then frame rate and resolution, until the file fits." = "Gives up quality first, then frame rate and resolution, until the file fits.";
+"Forever" = "Forever";
+"Once" = "Once";
+"3 times" = "3 times";
+/* Tooltip: a menu with Save Frame…, Copy Frame and Open Frame in Image Editor */
+"Save or copy this frame" = "Save or copy this frame";
+"Save Frame…" = "Save Frame…";
+"Copy Frame" = "Copy Frame";
+"Open Frame in Image Editor" = "Open Frame in Image Editor";

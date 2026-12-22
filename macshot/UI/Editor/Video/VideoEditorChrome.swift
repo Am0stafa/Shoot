@@ -76,7 +76,7 @@ final class VideoEditorTopBar: NSView {
     }
 }
 
-/// Above the stage: aspect ratio and crop.
+/// Above the stage: aspect ratio, crop, and the frame in view as a picture.
 final class VideoStageToolbar: NSView {
     let aspectPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     let cropButton: VideoPillButton
@@ -102,13 +102,18 @@ final class VideoStageToolbar: NSView {
         aspectPopup.toolTip = L("Aspect ratio")
         let aspectIcon = NSImageView(image: VideoEditorStyle.symbol("aspectratio", size: 13) ?? NSImage())
         aspectIcon.contentTintColor = VideoEditorStyle.textSecondary
-        let stack = NSStackView(views: [aspectIcon, aspectPopup, NSBox.verticalDivider(), cropButton, resetCropButton])
+        let frameButton = VideoIconButton(symbol: "photo", size: 13, tooltip: L("Save or copy this frame"), target: target,
+                                          action: #selector(VideoEditorWindowController.showFrameMenu(_:)))
+        let stack = NSStackView(views: [aspectIcon, aspectPopup, NSBox.verticalDivider(), cropButton, resetCropButton,
+                                        NSBox.verticalDivider(), frameButton])
         stack.orientation = .horizontal
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         cropButton.heightAnchor.constraint(equalToConstant: 26).isActive = true
         resetCropButton.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        frameButton.widthAnchor.constraint(equalToConstant: 30).isActive = true
+        frameButton.heightAnchor.constraint(equalToConstant: 28).isActive = true
         resetCropButton.isHidden = true
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 44),
@@ -166,7 +171,7 @@ final class VideoTransportBar: NSView {
                                          action: #selector(VideoEditorWindowController.previousEditAction))
         nextButton = VideoIconButton(symbol: "forward.end.fill", size: 12, tooltip: L("Next edit"), target: target,
                                      action: #selector(VideoEditorWindowController.nextEditAction))
-        muteButton = VideoIconButton(symbol: "speaker.wave.2.fill", size: 13, tooltip: L("Mute"), target: target,
+        muteButton = VideoIconButton(symbol: "speaker.wave.2.fill", size: 13, tooltip: L("Mute the recording"), target: target,
                                      action: #selector(VideoEditorWindowController.toggleMuteAction))
         zoomOutButton = VideoIconButton(symbol: "minus.magnifyingglass", size: 13, tooltip: L("Zoom out timeline"),
                                         target: target, action: #selector(VideoEditorWindowController.timelineZoomOut))
@@ -244,7 +249,8 @@ final class VideoTransportBar: NSView {
     func setMuted(_ muted: Bool) {
         muteButton.image = VideoEditorStyle.symbol(muted ? "speaker.slash.fill" : "speaker.wave.2.fill", size: 13)
         muteButton.isActive = muted
-        muteButton.toolTip = muted ? L("Unmute") : L("Mute")
+        muteButton.toolTip = muted ? L("Unmute the recording") : L("Mute the recording")
+        muteButton.setAccessibilityLabel(muteButton.toolTip)
     }
 
     static func format(_ seconds: Double) -> String {

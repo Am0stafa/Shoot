@@ -30,6 +30,51 @@ final class MediaExportCoordinatorTests: XCTestCase {
         XCTAssertFalse(coordinator.hasActiveJobs)
     }
 
+    /// Everything that shows a job gets its words from here: they never say
+    /// 100% (the file isn't in place yet), and the last step has a name.
+    func testProgressEndsWithANamedStepInsteadOf100Percent() async {
+        let coordinator = MediaExportCoordinator()
+        let steps = AsyncStream<@Sendable (MediaExportReport) -> Void>.makeStream()
+        let job = coordinator.start(title: "test", status: "Exporting...", frames: 100, operation: { _, report in
+            for await step in steps.stream { step(report) }
+        }, completion: { _ in })
+        var seen: [String] = []
+        job.observe { [weak job] in if let job { seen.append(job.isFinished ? "finished" : job.statusText) } }
+        XCTAssertEqual(job.statusText, "Exporting...")
+        let values: [Double] = [0, 0.429, 0.3, .nan, 0.9999, 1, 0.5]
+        steps.continuation.yield { report in for value in values { report(value) } }
+        steps.continuation.yield { $0.restart(status: "Again...", frames: 50) }
+        steps.continuation.yield { report in for value in [0.1, 7.0] { report(value) } }
+        steps.continuation.finish()
+        await coordinator.waitUntilIdle()
+        XCTAssertEqual(seen, [
+            "Exporting... 0%", "Exporting... 42%", "Exporting... 42%", "Exporting... 99%", "Finishing file…", "Finishing file…",
+            "Again... 0%", "Again... 10%", "Finishing file…", "finished",
+        ])
+        XCTAssertFalse(seen.contains { $0.contains("100") })
+    }
+
+    /// Several places can show one job, and each hears about its end.
+    func testEveryObserverHearsAboutCancelAndTheEnd() async {
+        let coordinator = MediaExportCoordinator()
+        let entered = Gate(), leave = Gate()
+        let job = coordinator.start(title: "test", status: "Exporting...", frames: nil, operation: { _, report in
+            report(0.5)
+            entered.release()
+            await leave.wait()
+        }, completion: { _ in })
+        var texts = [[String]](repeating: [], count: 2)
+        for index in texts.indices { job.observe { [weak job] in texts[index].append(job?.isFinished == true ? "end" : job?.statusText ?? "") } }
+        await entered.wait()
+        job.cancel()
+        XCTAssertFalse(job.canCancel)
+        XCTAssertNil(job.paceText)
+        leave.release()
+        await coordinator.waitUntilIdle()
+        XCTAssertEqual(texts[0], texts[1])
+        XCTAssertEqual(texts[0].suffix(2), ["Cancelling...", "end"])
+    }
+
     func testOwnerReleaseDoesNotDiscardWorkAndIdleIncludesCompletionFollowup() async {
         let coordinator = MediaExportCoordinator()
         let first = Gate(), second = Gate(), third = Gate()

@@ -86,6 +86,10 @@ final class VideoAudioClip: Codable {
         ducks = c.decode(.ducks, or: false)
     }
 
+    /// Whether it plays quieter while someone speaks. A voice-over is someone
+    /// speaking.
+    var makesWay: Bool { ducks && kind != .voiceover }
+
     /// Longest the clip can play: to the end of its file, or as long as the
     /// video when it loops.
     var maxDuration: Double {

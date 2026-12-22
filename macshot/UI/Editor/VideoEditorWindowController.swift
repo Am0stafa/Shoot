@@ -19,7 +19,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     var stage: VideoStageView!
     private var stageToolbar: VideoStageToolbar!
     var topBar: VideoEditorTopBar!
-    private var transport: VideoTransportBar!
+    var transport: VideoTransportBar!
     var timeline: VideoTimelineView!
     private var timelineScroll: NSScrollView!
     private var gutter: VideoTimelineGutter!
@@ -28,9 +28,10 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     // Export state
     var exportSettings = VideoExportSettings.load()
+    /// The export preset picked last in this window.
+    var exportPresetID: String?
     var isExporting = false
     var activeExportJob: MediaExportCoordinator.Job?
-    var activeExportToken: UUID?
     var savedURL: URL?
     var savedRevision: UInt64?
     private var statusTimer: Timer?
@@ -44,9 +45,12 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// True while a frame grab or the annotator window is up, so a second
     /// "Annotate" press (menu, shortcut, or edit) can't open a second window.
     private var isAnnotatorOpen = false
-    /// True while a file is copied into the project and probed, so a second
-    /// import can't start meanwhile.
-    var isImportingMedia = false
+    /// Files on their way into the project, one at a time.
+    let imports = VideoImportQueue()
+    /// The voice-over being recorded, and what covers the window meanwhile.
+    var voiceover: (session: VoiceoverSession, overlay: VoiceoverOverlayView)?
+    /// What the clean-up last said in the status line.
+    var cleanupStatus = ""
 
     /// Opens a video in the editor, or brings its editor forward if it is
     /// already open.
@@ -250,10 +254,16 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         }
         playback.onError = { [weak self] message in self?.showStatus(message, isError: true) }
         observerID = editorDocument.observe { [weak self] change in self?.documentChanged(change) }
+        observeCleanup()
+        restoreVoiceovers()
         topBar.titleLabel.stringValue = window.title
         refreshChrome()
         timeChanged(0)
         DispatchQueue.main.async { [weak self] in self?.layoutTimeline() }
+        // Like Screen Studio: a fresh recording opens with zooms already placed.
+        if editorDocument.takesFirstAutoZoom() {
+            DispatchQueue.main.async { [weak self] in self?.autoZoom(quiet: true) }
+        }
     }
 
     private func layoutTimeline() {
@@ -280,6 +290,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if change.contains(.render) || change.contains(.timing) || change.contains(.segments) {
             if savedRevision != editorDocument.revision { savedURL = nil }
         }
+        if change.contains(.selection) { leaveInsertToEditSelection() }
     }
 
     func refreshChrome() {
@@ -301,7 +312,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func timeChanged(_ t: Double) {
-        transport.timeLabel.stringValue = VideoTransportBar.format(playback.outputTime(forSource: t))
+        transport.timeLabel.stringValue = VideoTransportBar.format(playback.currentOutputTime)
         timeline.updatePlayhead(time: t)
         if playback.isPlaying { timeline.revealPlayhead(time: t) }
         // An animated annotation/overlay's stage chrome and inspector values
@@ -309,6 +320,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         // Playback itself hides stage chrome (`hidesForPlayback`), and the
         // inspector's refresh is cheap, so this is safe unconditionally.
         stage.overlay.needsDisplay = true
+        stage.cameraBubble.refresh()
         inspector.refreshLiveValues()
     }
 
@@ -333,6 +345,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Window lifecycle
 
     func windowWillClose(_ notification: Notification) {
+        voiceover?.session.finishNow()
         captionTask?.cancel()
         cancelPauseRun()
         // Commit an in-progress inline text edit before the final save.
@@ -341,6 +354,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         inspector?.tearDown()
         timeline?.tearDown()
         playback?.tearDown()
+        editorDocument?.sounds.cleaner.onChange = nil
         if let observerID { editorDocument?.removeObserver(observerID) }
         NotificationCenter.default.removeObserver(self)
         Self.activeControllers.removeAll { $0 === self }
@@ -349,8 +363,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Actions
 
-    @objc func undoAction() { stage.overlay.endTextEditing(commit: true); editorDocument.undo() }
-    @objc func redoAction() { stage.overlay.endTextEditing(commit: true); editorDocument.redo() }
+    @objc func undoAction() { stage.overlay.endTextEditing(commit: true); inspector.endTyping(); editorDocument.undo() }
+    @objc func redoAction() { stage.overlay.endTextEditing(commit: true); inspector.endTyping(); editorDocument.redo() }
     @objc func togglePlayAction() { togglePlayback() }
 
     @objc func showPreviewSpeedMenu(_ sender: NSView) {
@@ -390,22 +404,20 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         for a in p.annotations { times += [a.startTime, a.endTime] }
         for o in p.overlays { times += [o.startTime, min(o.startTime + o.duration, editorDocument.duration)] }
         for i in p.inserts { times.append(min(max(p.trimStart, i.atTime), p.trimEnd)) }
-        for s in p.audioClips { times += [s.startTime, min(s.startTime + s.duration, editorDocument.duration)] }
+        for s in p.audioClips { times += [s.startTime, editorDocument.sounds.clock.end(of: s)] }
         for l in p.cameraLayouts { times += [l.startTime, l.endTime] }
         for m in p.markers { times.append(m.time) }
         return Array(Set(times)).sorted()
     }
 
     @objc func previousEditAction() {
-        let now = playback.currentSourceTime
         playback.pause()
-        seekAndReveal(editBoundaries.last { $0 < now - 0.02 } ?? editorDocument.project.trimStart)
+        goTo(playback.editTimes(editBoundaries).last { $0 < playback.currentCompositionTime - 0.02 } ?? playback.editRange.lowerBound)
     }
 
     @objc func nextEditAction() {
-        let now = playback.currentSourceTime
         playback.pause()
-        seekAndReveal(editBoundaries.first { $0 > now + 0.02 } ?? editorDocument.project.trimEnd)
+        goTo(playback.editTimes(editBoundaries).first { $0 > playback.currentCompositionTime + 0.02 } ?? playback.editRange.upperBound)
     }
 
     @objc func timelineZoomIn() { timeline.zoom(by: 1.6, around: zoomAnchor) }
@@ -568,10 +580,17 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         editorDocument.select(.freeze(freeze.id))
     }
 
+    /// Where something new starts: where it shows, in a recording that runs
+    /// off the canvas too.
+    private func startingRect(_ usual: (CGSize) -> CGRect) -> CGRect {
+        playback.planner.layout(for: editorDocument.project)?.startingRect(usual) ?? usual(editorDocument.contentSize)
+    }
+
     private func addText(at t: Double) {
         let start = min(max(0, t), max(0, editorDocument.duration - 3))
         let text = VideoTextSegment.withLastUsedStyle(startTime: start, endTime: min(editorDocument.duration, start + 3))
         text.text = L("Title")
+        text.rect = VideoTextSegment.clampedRect(startingRect { _ in text.rect })
         editorDocument.edit([.segments, .render]) { $0.texts.append(text) }
         editorDocument.select(.text(text.id))
         playback.pause()
@@ -581,6 +600,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     private func addCensor(at t: Double) {
         let start = min(max(0, t), max(0, editorDocument.duration - 3))
         let censor = VideoCensorSegment(startTime: start, endTime: min(editorDocument.duration, start + 3), style: .blur)
+        censor.rect = VideoCensorSegment.clampedRect(startingRect { _ in censor.rect })
         editorDocument.edit([.segments, .render]) { $0.censors.append(censor) }
         editorDocument.select(.censor(censor.id))
         playback.pause()
@@ -702,7 +722,12 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// Grabs the exact upright, uncropped frame at `time` from the untouched
     /// source asset — not the (possibly cropped/zoomed) preview composition —
     /// so canvas points drawn here map directly via `VideoAnnotationSegment`.
+    /// Where the webcam fills the picture, a drawing lies on the webcam.
     private func grabFrame(at time: Double, completion: @escaping (CGImage?) -> Void) {
+        guard !playback.planner.liesOnWebcam(startingAt: time) else {
+            Task { completion(try? await exporter.webcamPicture(at: time)) }
+            return
+        }
         let input = FrameGrabInput(asset: editorDocument.asset)
         let lease = editorDocument.source.lease
         Task {
@@ -740,12 +765,12 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     func importOverlay(from url: URL, at time: Double, replacing existingID: UUID?) {
         importMedia(from: url, prefix: "overlay", fallbackExtension: "mov", status: L("Importing overlay..."),
-                    refusal: Self.pictureRefusal) { [weak self] media in
+                    refusal: { Self.pictureRefusal($0) }) { [weak self] media in
             self?.finishOverlayImport(media, at: time, replacing: existingID)
         }
     }
 
-    private func finishOverlayImport(_ media: ImportedMedia, at time: Double, replacing existingID: UUID?) {
+    func finishOverlayImport(_ media: ImportedMedia, at time: Double, replacing existingID: UUID?, center: CGPoint? = nil) {
         let info = media.info
         let kind: VideoOverlaySegment.Kind = info.kind == .image ? .image : .video
         if let existingID {
@@ -766,7 +791,12 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
             let start = min(max(0, time), max(0, trimEnd - VideoOverlaySegment.minDuration))
             let duration = kind == .image ? VideoOverlaySegment.defaultImageDuration
                 : max(VideoOverlaySegment.minDuration, min(info.duration, trimEnd - start))
-            let rect = VideoOverlaySegment.defaultRect(mediaSize: info.size, contentSize: editorDocument.contentSize)
+            var rect = startingRect { VideoOverlaySegment.defaultRect(mediaSize: info.size, contentSize: $0) }
+            if let center {
+                // Where it was dropped, as far as the picture reaches.
+                rect.origin = CGPoint(x: min(max(0, center.x - rect.width / 2), max(0, 1 - rect.width)),
+                                      y: min(max(0, center.y - rect.height / 2), max(0, 1 - rect.height)))
+            }
             let segment = VideoOverlaySegment(kind: kind, fileName: media.fileName, displayName: media.displayName,
                                               startTime: start, duration: duration, mediaDuration: info.duration,
                                               mediaSize: info.size, rect: rect)
@@ -778,7 +808,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    func autoZoom() {
+    func autoZoom(quiet: Bool = false) {
         guard let recording = editorDocument.recording else { return }
         let p = editorDocument.project
         let manual = p.zooms.filter { !$0.isAutomatic }.map { $0.startTime...$0.endTime }
@@ -786,7 +816,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         let suggestions = AutoZoomPlanner.suggestions(recording: recording, track: track, range: p.trimStart...p.trimEnd,
                                                       level: CGFloat(p.look.zoom.defaultLevel), avoiding: manual)
         guard !suggestions.isEmpty else {
-            showStatus(L("No clicks or typing found to zoom into"), isError: true)
+            if !quiet { showStatus(L("No clicks or typing found to zoom into"), isError: true) }
             return
         }
         let transition = p.look.zoom.transition.duration
@@ -897,6 +927,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     /// Handles editor shortcuts; returns false to let the event continue.
     func handleKeyDown(_ event: NSEvent) -> Bool {
+        if let handled = handleVoiceoverKey(event) { return handled }
         if let responder = window?.firstResponder as? NSTextView, responder.isEditable { return false }
         let mods = KeyboardShortcutMatcher.modifiers(in: event)
         // Arrows already play/scrub the video (below) at this same window
@@ -913,7 +944,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         case 123: mods.contains(.shift) ? seekBy(-1) : step(frames: -1); return true
         case 124: mods.contains(.shift) ? seekBy(1) : step(frames: 1); return true
         case 115: seekAndReveal(editorDocument.project.trimStart); return true
-        case 119: seekAndReveal(editorDocument.project.trimEnd); return true
+        case 119: playback.seekToEnd(); timeline.followPlayhead(time: playback.currentSourceTime); return true
         case 51 where editorDocument.selection != nil, 117 where editorDocument.selection != nil:
             editorDocument.deleteSelection(); return true
         case 53:
@@ -941,6 +972,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func handleKeyEquivalent(_ event: NSEvent) -> Bool {
+        if let handled = handleVoiceoverKeyEquivalent(event) { return handled }
         if let responder = window?.firstResponder as? NSTextView, responder.isEditable { return false }
         // A popover's text field over the editor (e.g. a color picker's hex
         // code): ⌘C must copy the typed text, not the video.
@@ -961,7 +993,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     func seekBy(_ seconds: Double) {
         playback.pause()
-        seekAndReveal(min(editorDocument.project.trimEnd, max(editorDocument.project.trimStart, playback.currentSourceTime + seconds)))
+        playback.move(by: seconds)
+        timeline.followPlayhead(time: playback.currentSourceTime)
     }
 
     func step(frames: Int) {
@@ -970,9 +1003,14 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func setTrim(start: Bool) {
+        if trimSelectedClipAtPlayhead(start: start) { return }
         let t = playback.currentSourceTime
         editorDocument.edit([.timing, .render]) { p in
+            let carried = VideoInsertPlan.inserts(at: start ? p.trimStart : p.trimEnd, in: p)
             if start { p.trimStart = min(t, p.trimEnd - 0.1) } else { p.trimEnd = max(t, p.trimStart + 0.1) }
+            // Only inserts that sat on the edge move along, not those the
+            // edge passes: they stay where they are and are trimmed away.
+            VideoInsertPlan.move(carried, to: start ? p.trimStart : p.trimEnd, in: p)
         }
     }
 
@@ -1101,7 +1139,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                                     + project.annotations.map { ($0.startTime, $0.endTime) }
                                     + project.overlays.map { ($0.startTime, $0.startTime + $0.duration) }
                                     + project.audioClips.filter { $0.kind == .voiceover }
-                                        .map { ($0.startTime, $0.startTime + $0.duration) },
+                                        .map { ($0.startTime, VideoSoundClock(project: project).end(of: $0)) },
                                 zooms: project.zooms.map { ($0.startTime, $0.endTime) },
                                 freezes: project.freezes.map(\.atTime) + project.inserts.map(\.atTime))
     }
@@ -1198,7 +1236,7 @@ extension VideoEditorWindowController: VideoTimelineDelegate {
         addItem(kind, at: time)
     }
 
-    func timelineDidRequestTextEdit(_ timeline: VideoTimelineView, id: UUID) { editText(id: id) }
+    func timelineDidRequestTextEdit(_ timeline: VideoTimelineView, id: UUID) { editText(id: id); editCard(id: id) }
 
     func timelineDidRequestAnnotationEdit(_ timeline: VideoTimelineView, id: UUID) { editAnnotation(id: id) }
 
@@ -1236,6 +1274,7 @@ extension VideoEditorWindowController {
         let args = Array(parts.dropFirst())
         let doc = editorDocument!
         func number(_ i: Int) -> Double { i < args.count ? Double(args[i]) ?? 0 : 0 }
+        if let answer = probeCamera(command, args) { return answer }
         switch command {
         case "snapshot":
             let name = args.first ?? "snapshot"
@@ -1250,6 +1289,8 @@ extension VideoEditorWindowController {
                                                               "keystrokes": .keystrokes, "camera": .camera, "audio": .audio,
                                                               "captions": .captions]
             if let s = map[args.first ?? ""] { inspector.show(section: s) }
+        case "audio": return probeAudio(args)
+        case "voiceover": return probeVoiceover(args)
         case "autozoom": autoZoom()
         case "deselect": doc.select(nil)
         case "select":
@@ -1287,10 +1328,11 @@ extension VideoEditorWindowController {
                 guard args.count > 2 else { return "no file" }
                 let file = URL(fileURLWithPath: args[2...].joined(separator: " "))
                 if args[0] == "sound" { importSound(from: file, at: t, replacing: nil) }
-                else if args[0] == "insert" { importInsert(from: file, at: t, replacing: nil) }
+                else if args[0] == "insert" { importInserts(from: [file], at: t) }
                 else { importOverlay(from: file, at: t, replacing: nil) }
             default: return "unknown item"
             }
+        case "insert", "drop": return probeInserts(command, args)
         case "frame":
             doc.edit([.render]) { p in
                 switch args.first {
@@ -1344,10 +1386,26 @@ extension VideoEditorWindowController {
             NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: timelineScroll)
             return "scroll \(timeline.probeFollowDescription) scrollY=\(String(format: "%.1f", clip.bounds.minY))"
         case "windows":
-            // Child windows of the editor (an export's progress panel) and the app's visible panels.
-            let children = window?.childWindows?.map { "\($0.title)@\($0.isVisible)" } ?? []
+            // windows [png name]: child windows of the editor (an export's progress panel), drawn
+            // to <name>-<number>.png, and the app's visible panels.
+            let children = window?.childWindows ?? []
+            for (index, child) in children.enumerated() where !args.isEmpty {
+                guard let content = child.contentView, let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { continue }
+                content.cacheDisplay(in: content.bounds, to: rep)
+                // The window's own background is behind its views.
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                child.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    child.backgroundColor.setFill()
+                    content.bounds.fill(using: .destinationOver)
+                }
+                NSGraphicsContext.restoreGraphicsState()
+                let dir = ProcessInfo.processInfo.environment["PROBE_OUT"] ?? NSTemporaryDirectory()
+                try? rep.representation(using: .png, properties: [:])?
+                    .write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(args[0])-\(index).png"))
+            }
             let panels = NSApp.windows.filter { $0 is NSPanel && $0.isVisible }.map(\.title)
-            return "windows children=\(children) visible-panels=\(panels)"
+            return "windows children=\(children.map { "\($0.title)@\($0.isVisible)" }) visible-panels=\(panels)"
         case "wheel":
             // wheel <points>: a sideways scroll-wheel event handed to the timeline.
             guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0,
@@ -1357,7 +1415,7 @@ extension VideoEditorWindowController {
             return "wheel \(timeline.probeFollowDescription)"
         case "export":
             var settings = exportSettings
-            settings.format = args.first == "gif" ? .gif : .mp4
+            settings.format = args.first.flatMap(VideoExportFormat.init) ?? .mp4
             if args.count > 2, let quality = VideoQuality(rawValue: args[2]) { settings.quality = quality }
             exportSettings = settings
             let url = URL(fileURLWithPath: args.count > 1 ? args[1] : NSTemporaryDirectory() + "/probe-export.mp4")
@@ -1416,8 +1474,27 @@ extension VideoEditorWindowController {
             let view = content.hitTest(p)
             return "hit \(view.map { String(describing: type(of: $0)) } ?? "nil") \((view as? NSButton)?.title ?? "")"
         case "export-panel":
-            let panel = VideoExportPanel(settings: exportSettings, controller: self)
-            panel.frame.size = panel.fittingSize
+            // export-panel [png name] [format=…] [size=…] [gifsize=…] [rate=…] [limit=…] [quality=…] [alpha=1] [preset=…]
+            for (key, value) in args.dropFirst().compactMap({ arg -> (String, String)? in
+                let parts = arg.split(separator: "=", maxSplits: 1).map(String.init)
+                return parts.count == 2 ? (parts[0], parts[1]) : nil
+            }) {
+                switch key {
+                case "format": exportSettings.format = VideoExportFormat(rawValue: value) ?? .mp4
+                case "size": exportSettings.mp4Resolution = VideoExportResolution(storedValue: value) ?? .original
+                case "gifsize": exportSettings.gifResolution = VideoExportResolution(storedValue: value) ?? .pointSize
+                case "rate": exportSettings.frameRate = VideoExportFrameRate(storedValue: value) ?? .source
+                case "limit": exportSettings.sizeLimit = Int(value)
+                case "quality": exportSettings.quality = VideoQuality(rawValue: value) ?? .high
+                case "alpha": exportSettings.transparentBackground = value == "1"
+                case "preset":
+                    guard let preset = VideoExportPresetStore.builtIns.first(where: { $0.id == value }) else { return "no preset \(value)" }
+                    exportPresetID = value
+                    exportSettings = preset.applied(to: exportSettings)
+                default: return "no setting \(key)"
+                }
+            }
+            let panel = VideoExportPanel(settings: exportSettings, owner: self)
             panel.layoutSubtreeIfNeeded()
             let host = NSView(frame: panel.bounds)
             host.wantsLayer = true
@@ -1427,9 +1504,9 @@ extension VideoEditorWindowController {
             guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return "no rep" }
             host.cacheDisplay(in: host.bounds, to: rep)
             let dir = ProcessInfo.processInfo.environment["PROBE_OUT"] ?? NSTemporaryDirectory()
-            let url = URL(fileURLWithPath: dir).appendingPathComponent("export-panel.png")
+            let url = URL(fileURLWithPath: dir).appendingPathComponent((args.first ?? "export-panel") + ".png")
             try? rep.representation(using: .png, properties: [:])?.write(to: url)
-            return "export-panel \(url.path) \(panel.fittingSize)"
+            return "export-panel \(url.path) \(panel.fittingSize) \(panel.summary.stringValue) \(panel.message.stringValue)"
         case "result-toast":
             // result-toast [button title…|none]: the toast a save or copy
             // shows when its editor is closed or hidden, rendered to a PNG.
@@ -1455,7 +1532,7 @@ extension VideoEditorWindowController {
             let labels = content.subviews.compactMap { $0 as? NSTextField }.map { "\($0.frame)" }
             return "result-toast \(url.path) size=\(content.bounds.size) buttons=\(buttons) labels=\(labels)"
         case "quit": window?.close(); NSApp.terminate(nil)
-        default: return "unknown \(command)"
+        default: return probeLooks(command, args) ?? "unknown \(command)"
         }
         return "ok \(line)"
     }
@@ -1499,13 +1576,17 @@ extension VideoEditorWindowController {
         do {
             if settings.format == .gif {
                 let request = try exporter.gifRequest(settings, outputURL: url)
-                startExport(status: "GIF", title: url.lastPathComponent, operation: { c, p in
-                    try await GIFExporter.export(request, cancellation: c, progress: p)
+                startExport(status: "GIF", title: url.lastPathComponent, frames: request.checkPlan.frames, operation: { c, report in
+                    try await GIFExporter.export(request, cancellation: c) { report($0) }
                 }, completion: { result in print("export-finished \(url.path) \(result)") })
             } else {
                 let job = try exporter.mp4Job(settings, outputURL: url)
-                startExport(status: "MP4", title: url.lastPathComponent, operation: { _, p in
-                    try await job.export(to: url) { p($0) }
+                startExport(status: settings.format.title, title: url.lastPathComponent, frames: job.frames, operation: { _, report in
+                    try await job.export(to: url, progress: { report($0) }, onStart: { frames in
+                        report.restart(status: "ready", frames: frames)
+                    }, onRetry: { frames in
+                        report.restart(status: "retry", frames: frames)
+                    })
                 }, completion: { result in print("export-finished \(url.path) \(result)") })
             }
         } catch {
@@ -1539,14 +1620,21 @@ extension VideoEditorWindowController {
                 ctx.draw(frame, in: inContent)
                 ctx.restoreGState()
                 // Overlay handles are drawn above the video.
-                let overlay = stage.overlay
-                if let rep = overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds) {
+                for overlay in [stage.cameraBubble, stage.overlay] where !overlay.isHidden {
+                    guard let rep = overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds) else { continue }
                     overlay.cacheDisplay(in: overlay.bounds, to: rep)
                     if let cg = rep.cgImage {
                         ctx.draw(cg, in: overlay.convert(overlay.bounds, to: content))
                     }
                 }
             }
+        }
+        if let count = voiceover?.overlay.count, !count.isHidden, let layer = count.layer {
+            let place = count.convert(count.bounds, to: content)
+            ctx.saveGState()
+            ctx.translateBy(x: place.minX, y: place.minY)
+            layer.render(in: ctx)
+            ctx.restoreGState()
         }
         guard let image = ctx.makeImage() else { return false }
         let rep = NSBitmapImageRep(cgImage: image)

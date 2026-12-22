@@ -3,45 +3,73 @@ import AVFoundation
 /// A prepared, single-use export. The caller transfers ownership of its media
 /// objects here before doing asynchronous destination setup. Running it reads
 /// no editor state, and does not require the editor window to remain open.
+///
+/// Every movie goes through `VideoTranscoder`. AVFoundation's export session
+/// hung for good in two of 4,000 exports of a timeline with speed changes,
+/// where nothing outside it could tell or stop it, and its best-quality
+/// preset dropped every other frame of a 60 fps take above 1080p.
 @MainActor
 final class VideoExportJob {
-    private enum Backend {
-        case session(AVAssetExportSession)
-        case timeline(Timeline)
-        case transcode(VideoTranscoder.Request)
+    /// A number of bytes the file has to stay under, and how the first try
+    /// means to.
+    struct Limit: Sendable {
+        let goal: VideoExportSizePlan.Goal
+        let plan: VideoExportSizePlan
     }
 
-    /// An edited timeline for AVFoundation's best-quality preset.
-    struct Timeline {
-        let composition: AVMutableComposition
-        /// Every audio track of `composition`.
-        let sounds: [AVMutableCompositionTrack]
-        /// Volumes of `sounds`; nil plays them as they are.
-        let audioMix: AVAudioMix?
-        let videoComposition: AVVideoComposition
-        let metadata: [AVMetadataItem]
-        /// Where several sounds are mixed into one file for the session.
-        var mixDirectory = FileManager.default.temporaryDirectory
+    typealias Writer = @Sendable (VideoTranscoder.Request, @escaping @Sendable (Double) -> Void) async throws -> Void
+    /// Waits for what the file needs, reporting how far along that is, and
+    /// makes the job that writes it.
+    typealias Preparation = @MainActor (_ progress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> VideoExportJob
+
+    private enum Work {
+        case ready(VideoTranscoder.Request, Limit?)
+        case later(Preparation)
     }
 
-    private let backend: Backend
+    private let work: Work
     private let sourceLease: TemporaryMediaLease?
+    /// Tests replace it with one that spoils the file it wrote.
+    var write: Writer = { try await VideoTranscoder.export($0, progress: $1) }
     private var started = false
 
-    init(session: AVAssetExportSession, sourceLease: TemporaryMediaLease? = nil) {
-        backend = .session(session)
-        self.sourceLease = sourceLease
-    }
-    init(timeline: Timeline, sourceLease: TemporaryMediaLease? = nil) {
-        backend = .timeline(timeline)
-        self.sourceLease = sourceLease
-    }
-    init(request: VideoTranscoder.Request, sourceLease: TemporaryMediaLease? = nil) {
-        backend = .transcode(request)
+    init(request: VideoTranscoder.Request, limit: Limit? = nil, sourceLease: TemporaryMediaLease? = nil) {
+        work = .ready(request, limit)
         self.sourceLease = sourceLease
     }
 
-    func export(to outputURL: URL, progress: @escaping @MainActor @Sendable (Double) -> Void = { _ in }) async throws {
+    /// For an edit whose sound is still being worked out: the preview starts
+    /// without it, a file waits. `preparation` must hold everything it needs,
+    /// as the editor may be closed or changed by then.
+    init(after preparation: @escaping Preparation) {
+        work = .later(preparation)
+        sourceLease = nil
+    }
+
+    /// Whether the file has to wait for something before it is written.
+    var isWaiting: Bool {
+        if case .later = work { return true }
+        return false
+    }
+
+    /// Frames the file gets; nil for a sound alone, and while the job waits.
+    var frames: Int? {
+        if case .ready(let request, _) = work { return request.checkPlan.frames }
+        return nil
+    }
+
+    /// Writes the file and compares it with what was planned. A file that is
+    /// not what it should be is removed and the export fails.
+    /// - Parameters:
+    ///   - progress: Reaches 1 when everything is rendered; the file is done
+    ///     when this returns.
+    ///   - onStart: What the job waited for is there, and a file with this
+    ///     many frames is written now. Progress starts over.
+    ///   - onRetry: The file came out over its limit, and a smaller one with
+    ///     this many frames is written now. Progress starts over.
+    func export(to outputURL: URL, progress: @escaping @MainActor @Sendable (Double) -> Void = { _ in },
+                onStart: @MainActor (_ frames: Int?) -> Void = { _ in },
+                onRetry: @MainActor (_ frames: Int?) -> Void = { _ in }) async throws {
         guard !started else { throw MediaExportPump.ExportError.invalidSetup }
         started = true
         defer { withExtendedLifetime(sourceLease) {} }
@@ -49,94 +77,59 @@ final class VideoExportJob {
         guard !FileManager.default.fileExists(atPath: outputURL.path) else {
             throw CocoaError(.fileWriteFileExists)
         }
-        switch backend {
-        case .transcode(let request):
-            try await VideoTranscoder.export(request.writing(to: outputURL)) { fraction in
-                DispatchQueue.main.async { progress(fraction) }
-            }
-        case .session(let session):
-            try await Self.run(session, to: outputURL, progress: progress)
-        case .timeline(let timeline):
-            try await Self.run(timeline, to: outputURL, progress: progress)
-        }
-        progress(1)
-    }
-
-    // MARK: Best-quality preset
-
-    /// Share of the progress spent on mixing the sound, which takes seconds
-    /// even for an hour of video.
-    private static let mixShare = 0.03
-
-    private static func run(_ timeline: Timeline, to outputURL: URL,
-                            progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
-        // An export session can hang mixing several sounds (see
-        // `AudioMixdown`), and without a mix it writes a track for each. It
-        // gets them as one plain track instead.
-        var audioMix = timeline.audioMix
-        var mixedSound: URL?
-        defer { if let mixedSound { try? FileManager.default.removeItem(at: mixedSound) } }
-        if timeline.sounds.count > 1 {
-            // Swept at launch by its name if macshot goes down meanwhile.
-            let url = timeline.mixDirectory.appendingPathComponent("macshot_mix_\(UUID().uuidString).caf")
-            mixedSound = url
-            try await mixSounds(of: timeline, into: url) { fraction in
-                DispatchQueue.main.async { progress(fraction * mixShare) }
-            }
-            audioMix = nil
-        }
-        guard let session = AVAssetExportSession(asset: timeline.composition, presetName: AVAssetExportPresetHighestQuality) else {
-            throw MediaExportPump.ExportError.invalidSetup
-        }
-        session.metadata = timeline.metadata
-        session.outputFileType = .mp4
-        session.shouldOptimizeForNetworkUse = true   // fast start (#452)
-        session.videoComposition = timeline.videoComposition
-        session.audioMix = audioMix
-        let before = mixedSound == nil ? 0 : mixShare
-        try await run(session, to: outputURL) { progress(before + (1 - before) * $0) }
-    }
-
-    /// Mixes the timeline's sounds into a file and puts it in their place.
-    private static func mixSounds(of timeline: Timeline, into url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
-        let composition = timeline.composition
-        let duration = composition.duration
-        try await AudioMixdown.write(.init(asset: composition, tracks: timeline.sounds, mix: timeline.audioMix,
-                                           timeRange: CMTimeRange(start: .zero, duration: duration)), to: url, progress: progress)
-        let mixed = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-        guard let source = try await mixed.loadTracks(withMediaType: .audio).first else { throw MediaExportPump.ExportError.emptyTrack }
-        let length = CMTimeMinimum(try await source.load(.timeRange).duration, duration)
-        for sound in timeline.sounds { composition.removeTrack(sound) }
-        guard let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
-            throw MediaExportPump.ExportError.invalidSetup
-        }
-        track.naturalTimeScale = CMTimeScale(AudioMixdown.sampleRate)
-        try track.insertTimeRange(CMTimeRange(start: .zero, duration: length), of: source, at: .zero)
-    }
-
-    private static func run(_ session: AVAssetExportSession, to outputURL: URL,
-                            progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
-        session.outputURL = outputURL
-        let cancellation = SessionCancellation(session: session)
-        let timer = Timer(timeInterval: 0.2, repeats: true) { _ in
-            MainActor.assumeIsolated { progress(Double(cancellation.session.progress)) }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        defer { timer.invalidate() }
-        try await withTaskCancellationHandler(operation: {
+        switch work {
+        case .later(let preparation):
+            // Only the file itself is ever done.
+            let job = try await preparation { progress(min(0.99, $0)) }
             try Task.checkCancellation()
-            await session.export()
-            try Task.checkCancellation()
-            guard session.status == .completed else {
-                throw session.error ?? MediaExportPump.ExportError.invalidSetup
-            }
-        }, onCancel: { cancellation.cancel() })
+            job.write = write
+            onStart(job.frames)
+            try await job.export(to: outputURL, progress: progress, onRetry: onRetry)
+        case .ready(let request, let limit):
+            try await render(request, within: limit, to: outputURL, progress: progress, onRetry: onRetry)
+        }
     }
 
-    /// AVFoundation permits cancelExport from another queue. This immutable
-    /// reference is the only session access made by the cancellation handler.
-    private struct SessionCancellation: @unchecked Sendable {
-        nonisolated(unsafe) let session: AVAssetExportSession
-        nonisolated func cancel() { session.cancelExport() }
+    private func render(_ request: VideoTranscoder.Request, within limit: Limit?, to outputURL: URL,
+                        progress: @escaping @MainActor @Sendable (Double) -> Void,
+                        onRetry: @MainActor (_ frames: Int?) -> Void) async throws {
+        // Before anything is read: a reader that waits looks stuck.
+        try await CameraMatte.needed(by: request.composition)?.warmUp()
+        do {
+            let first = try await run(request.writing(to: outputURL), progress: progress)
+            guard let limit, first > limit.goal.limit else { return }
+            guard let smaller = limit.plan.retry(after: first, goal: limit.goal) else { throw tooLarge(first, limit.goal.limit) }
+            try FileManager.default.removeItem(at: outputURL)
+            let retry = request.writing(to: outputURL).limited(to: smaller, of: limit.goal)
+            onRetry(retry.checkPlan.frames)
+            let second = try await run(retry, progress: progress)
+            guard second <= limit.goal.limit else { throw tooLarge(second, limit.goal.limit) }
+        } catch {
+            try? FileManager.default.removeItem(at: outputURL)
+            throw error
+        }
+    }
+
+    /// Returns the size of the finished file.
+    private func run(_ request: VideoTranscoder.Request,
+                     progress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> Int64 {
+        try await write(request) { fraction in
+            DispatchQueue.main.async { progress(fraction) }
+        }
+        let plan = request.checkPlan
+        let url = request.outputURL
+        let (problem, bytes) = try await MediaExportIO.perform {
+            (VideoExportCheck.problem(inMovie: url, plan: plan), FileManager.default.currentSize(ofFileAt: url))
+        }
+        try Task.checkCancellation()
+        if let problem { throw VideoExportFailure(problem) }
+        guard let bytes else { throw VideoExportFailure(VideoExportCheck.Problem.unreadable) }
+        return bytes
+    }
+
+    private func tooLarge(_ bytes: Int64, _ limit: Int64) -> VideoExportFailure {
+        func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .decimal) }
+        return VideoExportFailure(String(format: L("The video still takes %@, more than %@. Shorten it or allow a larger file."),
+                                         size(bytes), size(limit)))
     }
 }

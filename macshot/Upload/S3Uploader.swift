@@ -87,9 +87,7 @@ final class S3Uploader {
 
     func uploadVideo(url: URL, progress: (@MainActor @Sendable (Double) -> Void)? = nil,
                      completion: @escaping (Result<String, Error>) -> Void) {
-        let types = ["gif": "image/gif", "mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm"]
-        upload(payload: .file(url), filename: url.lastPathComponent,
-               contentType: types[url.pathExtension.lowercased()] ?? "application/octet-stream",
+        upload(payload: .file(url), filename: url.lastPathComponent, contentType: UploadPayload.mediaType(of: url),
                progress: progress, completion: completion)
     }
 

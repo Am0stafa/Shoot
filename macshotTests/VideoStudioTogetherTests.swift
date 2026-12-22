@@ -93,24 +93,74 @@ final class VideoStudioTogetherTests: XCTestCase {
         return document
     }
 
-    // MARK: The edit, and what it must show
+    // MARK: What an edit must show
 
     /// One stretch of the finished video: the source it plays, and how fast. A
-    /// freeze holds one moment (speed 0).
-    private struct Stretch { let output: ClosedRange<Double>, source: Double, speed: Double }
+    /// freeze holds one moment (speed 0). A card or a clip hides the recording,
+    /// which waits.
+    private struct Stretch {
+        let output: ClosedRange<Double>, source: Double, speed: Double, insert: InsertFixture.Mark?
+        init(_ output: ClosedRange<Double>, _ source: Double = 0, speed: Double = 1, insert: InsertFixture.Mark? = nil) {
+            self.output = output
+            self.source = source
+            self.speed = speed
+            self.insert = insert
+        }
+    }
 
     /// Written out by hand, so nothing the app computes decides what is right.
-    private static let expected = [
-        Stretch(output: 0...1, source: 0.5, speed: 1),       // trimmed to 0.5
-        Stretch(output: 1...1.5, source: 2, speed: 1),       // 1.5 to 2 cut
-        Stretch(output: 1.5...2, source: 2.5, speed: 0),     // half a second frozen
-        Stretch(output: 2...2.5, source: 2.5, speed: 1),
-        Stretch(output: 2.5...3, source: 3, speed: 2),       // 3 to 4 at double speed
-        Stretch(output: 3...4.5, source: 4, speed: 1),       // to the trim's end, 5.5
-    ]
-    private static let duration = 4.5
+    /// Times are the finished video's.
+    private struct Expected {
+        let stretches: [Stretch]
+        /// When the red picture is seen.
+        let pictures: [Range<Double>]
+        /// While the webcam grows, and once it fills the picture.
+        var webcamGrows: Range<Double>?
+        var webcamFills: Range<Double>?
+        var fade = 0.0
+        /// How long a frame of the file shows.
+        var frame = 1.0 / 30
+        /// The middle of each added sound.
+        var added: [Double] = []
 
-    private func edit(_ document: VideoEditorDocument) throws {
+        var duration: Double { stretches[stretches.count - 1].output.upperBound }
+
+        func stretch(at time: Double) -> Stretch { stretches.last { time >= $0.output.lowerBound - 1e-9 } ?? stretches[0] }
+
+        func source(at time: Double) -> Double {
+            let stretch = stretch(at: time)
+            return stretch.source + (time - stretch.output.lowerBound) * stretch.speed
+        }
+
+        /// Where a source moment is heard, nil when it was edited away.
+        private func output(of source: Double) -> Double? {
+            for stretch in stretches where stretch.speed > 0 && stretch.insert == nil {
+                let length = (stretch.output.upperBound - stretch.output.lowerBound) * stretch.speed
+                if source >= stretch.source, source < stretch.source + length {
+                    return stretch.output.lowerBound + (source - stretch.source) / stretch.speed
+                }
+            }
+            return nil
+        }
+        func sounds(muted: Bool = false) -> [Double] { ((muted ? [] : blips.compactMap(output(of:))) + added).sorted() }
+
+        /// 1 where the picture is seen as it is, less while it fades. The first
+        /// and the last frame are black.
+        func light(at time: Double) -> Double { fade > 0 ? min(1, (time + 0.001) / fade, (duration - frame - time + 0.001) / fade) : 1 }
+    }
+
+    // MARK: Two edits
+
+    private static let cutAndTimed = Expected(stretches: [
+        Stretch(0...1, 0.5),             // trimmed to 0.5
+        Stretch(1...1.5, 2),             // 1.5 to 2 cut
+        Stretch(1.5...2, 2.5, speed: 0), // half a second frozen
+        Stretch(2...2.5, 2.5),
+        Stretch(2.5...3, 3, speed: 2),   // 3 to 4 at double speed
+        Stretch(3...4.5, 4),             // to the trim's end, 5.5
+    ], pictures: [2.6..<3.6])            // 3.2 plays at 2.6; it stays a second of the finished video
+
+    private func cutAndTime(_ document: VideoEditorDocument) throws {
         let picture = "overlay-red.png"
         let context = try XCTUnwrap(CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
@@ -129,27 +179,54 @@ final class VideoStudioTogetherTests: XCTestCase {
             // Covers the source from 2.2 to 3.4, through the freeze.
             project.censors = [VideoCensorSegment(startTime: 2.2, endTime: 3.4, rect: CGRect(x: 0, y: 0.4, width: 0.2, height: 0.2),
                                                   style: .solid, fadeIn: 0, fadeOut: 0)]
-            // Comes in at the source's 3.2 and stays one second of the finished video.
-            project.overlays = [VideoOverlaySegment(kind: .image, fileName: picture, displayName: picture, startTime: 3.2, duration: 1,
-                mediaDuration: 0, mediaSize: CGSize(width: 16, height: 16), rect: CGRect(x: 0.25, y: 0.4, width: 0.15, height: 0.25),
-                fadeIn: 0, fadeOut: 0)]
+            project.overlays = [Self.overlay(picture, at: 3.2, for: 1)]
         }
     }
 
-    private static func source(at output: Double) -> Double {
-        let stretch = expected.last { output >= $0.output.lowerBound - 1e-9 } ?? expected[0]
-        return stretch.source + (output - stretch.output.lowerBound) * stretch.speed
+    private static func overlay(_ picture: String, at time: Double, for seconds: Double) -> VideoOverlaySegment {
+        VideoOverlaySegment(kind: .image, fileName: picture, displayName: picture, startTime: time, duration: seconds, mediaDuration: 0,
+                            mediaSize: CGSize(width: 16, height: 16), rect: CGRect(x: 0.25, y: 0.4, width: 0.15, height: 0.25),
+                            fadeIn: 0, fadeOut: 0)
     }
 
-    /// Where a source moment is heard, nil when it was edited away.
-    private static func output(of source: Double) -> Double? {
-        for stretch in expected where stretch.speed > 0 {
-            let length = (stretch.output.upperBound - stretch.output.lowerBound) * stretch.speed
-            if source >= stretch.source, source < stretch.source + length {
-                return stretch.output.lowerBound + (source - stretch.source) / stretch.speed
-            }
+    private static let withEverything = Expected(stretches: [
+        Stretch(0...1, insert: .blue),       // a title card first
+        Stretch(1...2, 0.5),
+        Stretch(2...2.2, 2),
+        Stretch(2.2...2.7, insert: .yellow), // a card at 2.2
+        Stretch(2.7...3, 2.2),
+        Stretch(3...3.5, 2.5, speed: 0),
+        Stretch(3.5...4, 2.5),
+        Stretch(4...5, insert: .red),        // a clip where the speed changes
+        Stretch(5...5.5, 3, speed: 2),
+        Stretch(5.5...7, 4),
+        Stretch(7...7.5, insert: .magenta),  // and a card last
+    ], pictures: [5.1..<6.1, 6.5..<6.8], webcamGrows: 6..<6.2, webcamFills: 6.2..<7, fade: 0.2,
+       added: beeps + [4.5])                 // the clip's own tone lasts as long as it does
+
+    /// Middles of the beeps in the music, which starts with the title card.
+    private static let beeps = [0.5, 2.45, 3.25, 7.25]
+
+    /// The same edit with everything else on top: cards before, inside and
+    /// after it, a clip with sound, music, a fade at both ends, and the webcam
+    /// filling the picture at last, with a picture laid on it.
+    private func addEverything(_ document: VideoEditorDocument) async throws {
+        try cutAndTime(document)
+        let clip = try await InsertFixture.clip(.init(mark: .red, size: Self.screen, frames: 30, tone: 3000), in: document, at: 3)
+        let beeps = Self.beeps
+        let music = try StudioAudioFixture.write({ time in
+            beeps.contains { abs(time - $0) < 1.0 / 60 } ? Float(0.5 * sin(2 * .pi * 4000 * time)) : 0
+        }, seconds: 8, to: document)
+        document.edit([.timing, .segments, .render]) { project in
+            project.inserts = [InsertFixture.card(.blue, at: 0.5, for: 1), InsertFixture.card(.yellow, at: 2.2, for: 0.5), clip,
+                               InsertFixture.card(.magenta, at: 5.5, for: 0.5)]
+            project.audioClips = [VideoAudioClip(kind: .music, fileName: music, displayName: "Music", startTime: 0.5, duration: 7.5,
+                                                 mediaDuration: 8)]
+            project.cameraLayouts = [VideoCameraLayoutSegment(startTime: 4.5, endTime: 5.5, layout: .fullScreen, transition: 0.2)]
+            project.overlays.append(Self.overlay(project.overlays[0].fileName, at: 5, for: 0.3))
+            project.fadeIn = 0.2
+            project.fadeOut = 0.2
         }
-        return nil
     }
 
     // MARK: Reading pictures and sound back
@@ -210,14 +287,31 @@ final class VideoStudioTogetherTests: XCTestCase {
         return CGRect(x: rect.minX, y: Self.screen.height - rect.maxY, width: rect.width, height: rect.height)
     }
 
-    private func check(_ picture: Picture, at time: Double, bubble: CGRect, _ name: String) {
-        let source = Self.source(at: time), frame = min(179, Int((source * 30 + 0.001).rounded(.down)))
-        XCTAssertEqual(picture.screenNumber, frame, "\(name): screen at \(time) s")
-        XCTAssertEqual(picture.webcamNumber(in: bubble), frame, "\(name): webcam at \(time) s")
+    private func check(_ picture: Picture, at time: Double, as expected: Expected, bubble: CGRect, _ name: String) {
+        let stretch = expected.stretch(at: time), moment = "\(name) at \(time) s"
+        func frame(_ seconds: Double) -> Int { Int((seconds * 30 + 0.001).rounded(.down)) }
+        if let insert = stretch.insert {
+            let color = picture.color(160, 180), light = expected.light(at: time)
+            guard light >= 1 else {
+                XCTAssertLessThan(color.max() ?? 0, light < 0.01 ? 20 : insert.rgb.max() ?? 0, "\(moment): fading")
+                return
+            }
+            XCTAssertEqual(InsertFixture.Mark(color), insert, "\(moment): \(color)")
+            if insert == .red { XCTAssertEqual(picture.screenNumber, frame(time - stretch.output.lowerBound), "\(moment): the clip") }
+            return
+        }
+        let source = expected.source(at: time), number = min(179, frame(source))
+        if expected.webcamGrows?.contains(time + 0.001) == true { return }
+        XCTAssertEqual(picture.showsPicture, expected.pictures.contains { $0.contains(time + 0.001) }, "\(moment): picture")
+        if expected.webcamFills?.contains(time + 0.001) == true {
+            let filled = CGRect(x: 0, y: (Self.screen.height - Self.screen.width) / 2, width: Self.screen.width, height: Self.screen.width)
+            XCTAssertEqual(picture.webcamNumber(in: filled), number, "\(moment): webcam over the whole picture")
+            return
+        }
+        XCTAssertEqual(picture.screenNumber, number, "\(moment): screen")
+        XCTAssertEqual(picture.webcamNumber(in: bubble), number, "\(moment): webcam")
         // A censor also covers the frame at its very end.
-        XCTAssertEqual(picture.isCensored, source >= 2.2 - 0.001 && source <= 3.4 + 0.001, "\(name): censor at \(time) s")
-        // 3.2 plays at 2.6; the picture then runs on the finished video's clock.
-        XCTAssertEqual(picture.showsPicture, time >= 2.6 - 0.001 && time < 3.6 - 0.001, "\(name): picture at \(time) s")
+        XCTAssertEqual(picture.isCensored, source >= 2.2 - 0.001 && source <= 3.4 + 0.001, "\(moment): censor")
     }
 
     private func pictures(_ asset: AVAsset) throws -> [(time: Double, picture: Picture)] {
@@ -265,33 +359,97 @@ final class VideoStudioTogetherTests: XCTestCase {
 
     // MARK: Tests
 
-    func testPictureWebcamAndSoundStayTogetherInEveryExport() async throws {
-        let document = try await document()
-        defer { document.saveNow(synchronously: true) }
-        try edit(document)
-        let bubble = try bubble(document)
-        let blips = Self.blips.compactMap(Self.output(of:)).sorted()
-        XCTAssertEqual(blips.count, 9, "one of twelve was cut and two trimmed away")
-        for quality: VideoQuality in [.high, .medium] {
+    private func checkMovies(_ document: VideoEditorDocument, _ expected: Expected, muted: Bool = false,
+                             _ qualities: [VideoQuality] = [.high, .medium]) async throws {
+        try await checkMovies(document, expected, muted: muted, qualities.map { quality in
             var settings = VideoExportSettings()
             settings.quality = quality
-            let url = directory.appendingPathComponent("\(quality.rawValue).mp4")
+            return settings
+        })
+    }
+
+    private func checkMovies(_ document: VideoEditorDocument, _ expected: Expected, muted: Bool = false,
+                             _ files: [VideoExportSettings]) async throws {
+        let bubble = try bubble(document), heardAt = expected.sounds(muted: muted)
+        for settings in files {
+            let name = "\(settings.format) \(settings.quality)"
+            let url = directory.appendingPathComponent("\(UUID().uuidString).\(settings.format.fileExtension)")
             try await VideoEditorExporter(document: document).mp4Job(settings, outputURL: url).export(to: url)
-            let movie = AVURLAsset(url: url)
-            XCTAssertEqual(movie.duration.seconds, Self.duration, accuracy: 0.03, "\(quality)")
-            let frames = try pictures(movie)
-            XCTAssertEqual(frames.count, Int(Self.duration * 30), "\(quality)")
-            for frame in frames { check(frame.picture, at: frame.time, bubble: bubble, "\(quality)") }
+            let movie = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            XCTAssertEqual(movie.duration.seconds, expected.duration, accuracy: 0.03, name)
+            if settings.format.hasPicture {
+                let frames = try pictures(movie)
+                XCTAssertEqual(frames.count, Int(expected.duration * 30), name)
+                for frame in frames { check(frame.picture, at: frame.time, as: expected, bubble: bubble, name) }
+            } else {
+                XCTAssertTrue(movie.tracks(withMediaType: .video).isEmpty, name)
+            }
             let sounds = try heard(movie)
-            XCTAssertEqual(sounds.count, blips.count, "\(quality): heard at \(sounds), expected \(blips)")
-            for (sound, blip) in zip(sounds, blips) { XCTAssertEqual(sound, blip, accuracy: 0.01, "\(quality)") }
+            XCTAssertEqual(sounds.count, heardAt.count, "\(name): heard at \(sounds), expected \(heardAt)")
+            for (sound, place) in zip(sounds, heardAt) { XCTAssertEqual(sound, place, accuracy: 0.01, name) }
         }
     }
 
-    func testAGIFShowsTheSameEdit() async throws {
+    func testPictureWebcamAndSoundStayTogetherInEveryExport() async throws {
         let document = try await document()
         defer { document.saveNow(synchronously: true) }
-        try edit(document)
+        try cutAndTime(document)
+        XCTAssertEqual(Self.cutAndTimed.sounds().count, 9, "one of twelve was cut and two trimmed away")
+        try await checkMovies(document, Self.cutAndTimed)
+    }
+
+    func testCardsClipsMusicAndLayoutsStayTogetherToo() async throws {
+        let document = try await document()
+        defer { document.saveNow(synchronously: true) }
+        try await addEverything(document)
+        XCTAssertEqual(Self.withEverything.sounds().count, 14)
+        try await checkMovies(document, Self.withEverything)
+    }
+
+    /// HEVC, ProRes, a file with transparency and the sound alone.
+    func testEveryOtherFormatTellsTheSame() async throws {
+        let document = try await document()
+        defer { document.saveNow(synchronously: true) }
+        try await addEverything(document)
+        let formats: [VideoExportFormat] = [.hevc, .prores422, .prores4444, .audio]
+        try await checkMovies(document, Self.withEverything, formats.map { format in
+            var settings = VideoExportSettings()
+            settings.format = format
+            settings.transparentBackground = format.keepsTransparency
+            return settings
+        })
+    }
+
+    /// "Save Frame…" gives the picture the file has there, also inside a card
+    /// and under a webcam that fills the picture.
+    func testAFrameSavedAnywhereIsTheFilesFrame() async throws {
+        let document = try await document()
+        defer { document.saveNow(synchronously: true) }
+        try await addEverything(document)
+        let bubble = try bubble(document), exporter = VideoEditorExporter(document: document)
+        let playback = VideoEditorPlayback(document: document)
+        defer { playback.tearDown() }
+        for time in [0.0, 0.5, 1.5, 2.1, 2.4, 2.8, 3.2, 3.8, 4.5, 5.2, 5.8, 6.6, 6.9, 7.2] {
+            let shown = time + 0.01
+            playback.seek(toComposition: playback.editRange.lowerBound + shown)
+            XCTAssertEqual(playback.currentOutputTime, shown, accuracy: 0.001, "the time in its name")
+            let image = try await VideoFrameGrab.image(try exporter.frameRequest(under: playback, settings: VideoExportSettings()))
+            check(try Picture(image), at: time, as: Self.withEverything, bubble: bubble, "frame")
+        }
+    }
+
+    /// Only the recording falls silent; nothing else moves.
+    func testMutingTheRecordingLeavesTheRest() async throws {
+        let document = try await document()
+        defer { document.saveNow(synchronously: true) }
+        try await addEverything(document)
+        document.edit([.timing]) { $0.muted = true }
+        try await checkMovies(document, Self.withEverything, muted: true, [.medium])
+    }
+
+    private func checkGIF(_ document: VideoEditorDocument, _ edit: Expected) async throws {
+        var expected = edit
+        expected.frame = 0.1
         let bubble = try bubble(document)
         var settings = VideoExportSettings()
         settings.format = .gif
@@ -305,31 +463,45 @@ final class VideoStudioTogetherTests: XCTestCase {
             let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
             let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
             let picture = try Picture(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, index, nil)))
-            check(picture, at: time, bubble: bubble, "GIF")
+            check(picture, at: time, as: expected, bubble: bubble, "GIF")
             time += try XCTUnwrap(gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double)
         }
-        XCTAssertEqual(time, Self.duration, accuracy: 0.02)
+        XCTAssertEqual(time, expected.duration, accuracy: 0.02)
+    }
+
+    func testAGIFShowsTheSameEdits() async throws {
+        let document = try await document()
+        defer { document.saveNow(synchronously: true) }
+        try cutAndTime(document)
+        try await checkGIF(document, Self.cutAndTimed)
+        try await addEverything(document)
+        try await checkGIF(document, Self.withEverything)
     }
 
     /// The preview plays the whole take, trimmed parts included, so its clock
     /// starts at the source's beginning: half a second before the export's.
-    func testThePreviewShowsWhatTheExportSaves() async throws {
-        let document = try await document()
-        defer { document.saveNow(synchronously: true) }
-        try edit(document)
+    private func checkPreview(_ document: VideoEditorDocument, _ expected: Expected) throws {
         let bubble = try bubble(document), project = document.project
         let planner = VideoRenderPlanner(document: document)
-        let timeline = try planner.processed(project: project, from: 0, to: document.duration, includeAudio: true)
+        let timeline = try planner.processed(project: project, from: 0, to: document.duration, includeAudio: true, isPreview: true)
         var options = VideoRenderPlanner.Options()
         options.exactPointer = true
         let generator = AVAssetImageGenerator(asset: timeline.composition)
         generator.videoComposition = try planner.videoComposition(project: project, processed: timeline, options: options)
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
-        for frame in stride(from: 1, to: Int(Self.duration * 30), by: 9) {
-            let time = Double(frame) / 30
+        for frame in stride(from: 1, to: Int(expected.duration * 30), by: 9) {
             let image = try generator.copyCGImage(at: CMTime(value: CMTimeValue(frame + 15), timescale: 30), actualTime: nil)
-            check(try Picture(image), at: time, bubble: bubble, "preview")
+            check(try Picture(image), at: Double(frame) / 30, as: expected, bubble: bubble, "preview")
         }
+    }
+
+    func testThePreviewShowsWhatTheExportSaves() async throws {
+        let document = try await document()
+        defer { document.saveNow(synchronously: true) }
+        try cutAndTime(document)
+        try checkPreview(document, Self.cutAndTimed)
+        try await addEverything(document)
+        try checkPreview(document, Self.withEverything)
     }
 }

@@ -19,6 +19,13 @@ enum UploadPayload: Sendable {
     /// enough that peak memory stays flat regardless of file size.
     nonisolated static let chunkSize = 1 << 20  // 1 MiB
 
+    /// Media type a server is told for a recording or an export: browsers
+    /// play a link only when it is right.
+    nonisolated static func mediaType(of url: URL) -> String {
+        let types = ["gif": "image/gif", "mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm", "m4a": "audio/mp4"]
+        return types[url.pathExtension.lowercased()] ?? "application/octet-stream"
+    }
+
     nonisolated var byteCount: Int? {
         switch self {
         case .data(let data):

@@ -33,6 +33,12 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         /// pass-through. 2.0 means the range plays at 2× (2s of source
         /// in 1s of composition); 0.5 means half speed.
         let factor: Double
+        /// The `VideoInsertSegment` playing during this piece, if any.
+        var insertID: UUID? = nil
+        /// Source time of the frame the recording holds under an insert,
+        /// when it isn't `sourceStart` (`VideoSpeeds.Piece.heldTime`): the
+        /// scene has to be drawn for the frame that is really there.
+        var heldTime: Double? = nil
 
         /// Convenience for call sites that still think in terms of a
         /// scalar offset (used for pure cuts where factor == 1).
@@ -49,6 +55,8 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         for overlay in scene?.overlays ?? [] {
             if let trackID = overlay.trackID { ids.append(NSNumber(value: trackID)) }
         }
+        // Clips share a few tracks, so most of these repeat.
+        for trackID in Set((scene?.inserts ?? []).compactMap(\.trackID)) { ids.append(NSNumber(value: trackID)) }
         return ids
     }
     let passthroughTrackID: CMPersistentTrackID = kCMPersistentTrackID_Invalid
@@ -72,6 +80,8 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
     /// is the canvas size and `baseTransform` yields the upright source at
     /// its natural size.
     let scene: VideoSceneSnapshot?
+    /// Fade of the whole edit, over everything the scene draws.
+    let fade: VideoEditFade?
 
     /// Pre-rasterized text overlay paired with timing/positioning.
     /// `image` extent is in pixels; the compositor scales it to the segment's
@@ -196,6 +206,14 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         min(CMTimeGetSeconds(request.compositionTime), (timeMap.last?.compEnd ?? .infinity) - 0.000_01)
     }
 
+    /// Whether an insert hides the whole scene of a requested frame.
+    nonisolated func insertHidesScene(of request: AVAsynchronousVideoCompositionRequest) -> Bool {
+        guard let inserts = scene?.inserts, !inserts.isEmpty else { return false }
+        return VideoInsertRenderer.hidesScene(at: compositionTime(of: request), layers: inserts) {
+            request.sourceFrame(byTrackID: $0) != nil
+        }
+    }
+
     init(timeRange: CMTimeRange,
          videoTrackID: CMPersistentTrackID,
          naturalSize: CGSize,
@@ -206,7 +224,8 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
          censorSegments: [VideoCensorSnapshot],
          textSnapshots: [TextSnapshot] = [],
          annotationLayers: [AnnotationLayerSnapshot] = [],
-         scene: VideoSceneSnapshot? = nil) {
+         scene: VideoSceneSnapshot? = nil,
+         fade: VideoEditFade? = nil) {
         self.timeRange = timeRange
         self.videoTrackID = videoTrackID
         self.naturalSize = naturalSize
@@ -218,6 +237,7 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         self.textSnapshots = textSnapshots
         self.annotationLayers = annotationLayers
         self.scene = scene
+        self.fade = fade
         super.init()
     }
 }
@@ -254,6 +274,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
     // MARK: - Rendering context
 
     private let renderQueue = CancellableRenderQueue()
+    private let cameraMatte = CameraMatteFeed()
     private lazy var ciContext: CIContext = {
         // Blur/pixelate filters do per-pixel math and must happen in a linear
         // color space to avoid gamma shifts (sRGB working space "washes out"
@@ -278,6 +299,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
     // MARK: - Request handling
 
     func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
+        cameraMatte.prepare(request)
         renderQueue.submit(work: { [weak self] in
             guard let self else { request.finishCancelledRequest(); return }
             autoreleasepool {
@@ -305,6 +327,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
     }
 
     func cancelAllPendingVideoCompositionRequests() {
+        cameraMatte.cancel()
         renderQueue.cancelAll()
     }
 
@@ -321,7 +344,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
         // happen in practice, but keeps rendering sensible instead of black).
         let assetTime: Double = {
             for entry in instruction.timeMap where compTime >= entry.compStart && compTime < entry.compEnd {
-                return entry.sourceStart + (compTime - entry.compStart) * entry.factor
+                return entry.heldTime ?? entry.sourceStart + (compTime - entry.compStart) * entry.factor
             }
             // Clamp to last entry if we're past its end by a tiny epsilon so
             // zoom/censor ramps at the tail don't suddenly snap back to 0.
@@ -444,8 +467,15 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
                              sourceBuffer: CVPixelBuffer, outBuf: CVPixelBuffer, assetTime: Double) {
         let content = CIImage(cvPixelBuffer: sourceBuffer).transformed(by: instruction.baseTransform)
         var webcamFrame: CIImage?
-        if let webcam = scene.webcam, let buffer = request.sourceFrame(byTrackID: webcam.trackID) {
-            webcamFrame = CIImage(cvPixelBuffer: buffer).transformed(by: webcam.uprightTransform)
+        if let webcam = scene.webcam, !instruction.insertHidesScene(of: request),
+           let buffer = request.sourceFrame(byTrackID: webcam.trackID) {
+            do { webcamFrame = try webcam.picture(buffer, time: assetTime) } catch is CancellationError {
+                request.finishCancelledRequest()
+                return
+            } catch {
+                request.finish(with: error)
+                return
+            }
         }
         // A missing/exhausted overlay track (media shorter than its duration,
         // or unreadable) just yields no frame for that instant — the overlay
@@ -455,21 +485,29 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
             guard let trackID = overlay.trackID, let buffer = request.sourceFrame(byTrackID: trackID) else { continue }
             overlayFrames[overlay.id] = CIImage(cvPixelBuffer: buffer).transformed(by: overlay.uprightTransform)
         }
+        var insertFrames: [CMPersistentTrackID: CIImage] = [:]
+        for trackID in Set(scene.inserts.compactMap(\.trackID)) {
+            guard let buffer = request.sourceFrame(byTrackID: trackID) else { continue }
+            insertFrames[trackID] = CIImage(cvPixelBuffer: buffer)
+        }
         let compTime = instruction.compositionTime(of: request)
         var image = VideoSceneRenderer.render(content: content, time: assetTime, scene: scene,
                                               censors: instruction.censorSegments, texts: instruction.textSnapshots,
                                               compositionTime: compTime, overlayFrames: overlayFrames,
                                               annotationLayers: instruction.annotationLayers,
-                                              webcamFrame: webcamFrame)
+                                              webcamFrame: webcamFrame,
+                                              insertFrames: insertFrames)
         let canvas = scene.layout.canvasSize
         let outW = CGFloat(CVPixelBufferGetWidth(outBuf)), outH = CGFloat(CVPixelBufferGetHeight(outBuf))
         if abs(outW - canvas.width) > 0.5 || abs(outH - canvas.height) > 0.5, canvas.width > 0, canvas.height > 0 {
             image = image.transformed(by: CGAffineTransform(scaleX: outW / canvas.width, y: outH / canvas.height))
         }
         let bounds = CGRect(x: 0, y: 0, width: outW, height: outH)
+        image = image.cropped(to: bounds)
+        if let fade = instruction.fade { image = fade.apply(to: image, at: compTime) }
         let colorSpace = CVImageBufferGetColorSpace(sourceBuffer)?.takeUnretainedValue()
             ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        ciContext.render(image.cropped(to: bounds), to: outBuf, bounds: bounds, colorSpace: colorSpace)
+        ciContext.render(image, to: outBuf, bounds: bounds, colorSpace: colorSpace)
         request.finish(withComposedVideoFrame: outBuf)
     }
 

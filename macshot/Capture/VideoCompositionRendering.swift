@@ -34,7 +34,8 @@ enum VideoCompositionRendering {
                                  timeMap: [EffectsCompositionInstruction.TimeMapEntry],
                                  scene: VideoSceneSnapshot, censorSegments: [VideoCensorSnapshot],
                                  textSnapshots: [EffectsCompositionInstruction.TextSnapshot],
-                                 annotationLayers: [EffectsCompositionInstruction.AnnotationLayerSnapshot] = []
+                                 annotationLayers: [EffectsCompositionInstruction.AnnotationLayerSnapshot] = [],
+                                 fade: VideoEditFade? = nil
     ) throws -> AVMutableVideoComposition {
         guard let upright = VideoRenderGeometry.layout(sourceSize: track.naturalSize,
                                                        preferredTransform: track.preferredTransform) else {
@@ -46,12 +47,13 @@ enum VideoCompositionRendering {
             naturalSize: upright.uprightSize, renderSize: scene.layout.canvasSize,
             baseTransform: upright.coreImageTransform, timeMap: timeMap,
             zoomSegments: [], censorSegments: censorSegments, textSnapshots: textSnapshots,
-            annotationLayers: annotationLayers, scene: scene)
+            annotationLayers: annotationLayers, scene: scene, fade: fade)
         let composition = AVMutableVideoComposition()
         composition.customVideoCompositorClass = EffectsVideoCompositor.self
         composition.instructions = [instruction]
         composition.renderSize = scene.layout.canvasSize
         composition.frameDuration = frameDuration
+        composition.keepWideColors(of: track)
         return composition
     }
 

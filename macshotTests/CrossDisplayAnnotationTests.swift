@@ -31,6 +31,7 @@ final class CrossDisplayAnnotationTests: XCTestCase {
         let censor = Annotation(tool: .pixelate, startPoint: rect.origin,
                                 endPoint: NSPoint(x: rect.maxX, y: rect.maxY), color: .black, strokeWidth: 2)
         censor.censorMode = mode
+        censor.randomSeed = 1  // Scramble's tiles, the same in every run
         view.rebakeEffect(of: censor)
         return censor
     }

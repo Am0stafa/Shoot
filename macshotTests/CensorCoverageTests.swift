@@ -14,6 +14,7 @@ final class CensorCoverageTests: XCTestCase {
         let censor = Annotation(tool: tool, startPoint: rect.origin,
                                 endPoint: NSPoint(x: rect.maxX, y: rect.maxY), color: .black, strokeWidth: 2)
         censor.censorMode = mode
+        censor.randomSeed = 1  // Scramble's tiles, the same in every run
         censor.sourceImage = source
         censor.sourceImageBounds = NSRect(origin: .zero, size: canvas)
         return censor

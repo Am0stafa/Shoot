@@ -48,13 +48,14 @@ enum AutoRedactor {
         }
         let subject = request.subject
         let detector = SensitiveTextDetector(kinds: RedactionPreferences.enabledKinds)
-        let search = Task.detached(priority: .userInitiated) {
-            await places(of: subject, in: region, detector: detector, readText: readText)
-        }
-        return Task {
-            let places = await withTaskCancellationHandler { await search.value } onCancel: { search.cancel() }
+        let deliver: @MainActor ([CGRect]?) async -> Void = { places in
             guard let places else { return completion(.failed) }
             completion(places.isEmpty ? .nothing : .found(await censors(over: places, for: request)))
+        }
+        // The search is the task itself. In a task of its own it would hear of a
+        // cancellation only once the main actor has time to pass it on.
+        return Task.detached(priority: .userInitiated) {
+            await deliver(await places(of: subject, in: region, detector: detector, readText: readText))
         }
     }
 

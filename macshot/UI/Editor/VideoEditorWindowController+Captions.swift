@@ -1,8 +1,37 @@
 import AppKit
 import UniformTypeIdentifiers
 
-/// Captions: from and to files, and going to one.
+/// Captions: from speech, from and to files, and going to one.
 extension VideoEditorWindowController {
+
+    // MARK: Transcribing
+
+    /// Makes captions of what is said, and shows them as they come.
+    func generateCaptions() {
+        captionTask?.cancel()
+        showStatus(L("Transcribing…"), persist: true)
+        // It outlives the window until the recognizer has stopped.
+        let document: VideoEditorDocument = editorDocument
+        captionTask = Task { [weak self] in
+            do {
+                let count = try await document.transcription.generate()
+                guard let self, !Task.isCancelled else { return }
+                guard count > 0 else { return self.showStatus(L("No speech was recognized"), isError: true) }
+                self.showStatus(String(format: L("Added %d captions"), count))
+            } catch {
+                // A cancelled recognition can fail with Speech's own error.
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                self?.showStatus(error.localizedDescription, isError: true)
+            }
+        }
+    }
+
+    /// Stops making captions and leaves everything as it was.
+    func cancelCaptions() {
+        captionTask?.cancel()
+        captionTask = nil
+        showStatus("")
+    }
 
     // MARK: Import
 
@@ -46,7 +75,8 @@ extension VideoEditorWindowController {
             return
         }
         editorDocument.edit([.render, .segments]) { $0.captions = imported.captions; $0.look.captions.show = true }
-        inspector.rebuild()
+        // The list of them is at the top.
+        inspector.rebuildFromTop()
         var message = String(format: L("Added %d captions"), imported.captions.count)
         if imported.hidden > 0 {
             message += " · " + String(format: L("Left out %d that this edit never shows"), imported.hidden)

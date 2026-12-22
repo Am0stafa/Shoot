@@ -86,6 +86,25 @@ final class SpeechSoundTests: XCTestCase {
         try movie.writeHeader(to: url, fileType: .mov, options: .addMovieHeaderToDestination)
     }
 
+    /// A track without a voice is not listened to at all. One with a voice says so
+    /// as soon as it is heard.
+    func testWhetherThereIsAnythingToHear() async throws {
+        let url = directory.appendingPathComponent("sound.wav"), tone = StudioAudioFixture.tone(300)
+        func room(_ time: Double) -> Float { 0.0004 * Float(sin(2 * .pi * 170 * time) + sin(2 * .pi * 1_130 * time)) }
+        let sounds: [(name: String, sound: (Double) -> Float, isSilent: Bool)] = [
+            ("nothing", { _ in 0 }, true),
+            ("a quiet room", room, true),
+            ("early on", { room($0) + ((3...4).contains($0) ? tone($0) : 0) }, false),
+            ("where two minutes meet", { room($0) + ((59.8...60.3).contains($0) ? tone($0) : 0) }, false),
+            ("at the very end", { room($0) + ($0 > 124 ? tone($0) : 0) }, false),
+        ]
+        for (name, sound, isSilent) in sounds {
+            try StudioAudioFixture.write(sound, seconds: 125, rate: 16_000, to: url)
+            let found = try await SystemSpeech().isSilent(SpeechSound(url: url))
+            XCTAssertEqual(found, isSilent, name)
+        }
+    }
+
     func testEveryRateKeepsTheTimes() throws {
         for own in [8_000.0, 22_050, 44_100, 48_000, 96_000] {
             for wanted in [16_000, 22_050, 48_000] {

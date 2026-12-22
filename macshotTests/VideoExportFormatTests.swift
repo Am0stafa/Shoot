@@ -82,6 +82,47 @@ final class VideoExportFormatTests: XCTestCase {
         }
     }
 
+    // MARK: Colors
+
+    /// The middle of a picture as a screen shows it.
+    private func shown(_ image: CGImage) throws -> [Int] {
+        var color = [UInt8](repeating: 0, count: 4)
+        let context = try XCTUnwrap(CGContext(data: &color, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: -image.width / 2, y: -image.height / 2, width: image.width, height: image.height))
+        return color[0..<3].map(Int.init)
+    }
+
+    private func shown(_ url: URL) throws -> [Int] {
+        try shown(AVAssetImageGenerator(asset: AVURLAsset(url: url)).copyCGImage(at: .zero, actualTime: nil))
+    }
+
+    /// An export looks like its source. AVFoundation made the grays of a
+    /// movie with a Mac screen's wide colors ten steps lighter.
+    func testAMovieKeepsItsColors() async throws {
+        var wide = VideoEncodingSettings.colorProperties
+        wide[AVVideoColorPrimariesKey] = AVVideoColorPrimaries_P3_D65
+        for (name, colors) in [("Rec. 709", VideoEncodingSettings.colorProperties), ("P3", wide)] {
+            for (red, green, blue) in [(0.5, 0.5, 0.5), (0.78, 0.39, 0.31)] {
+                let movie = try await ExportFixture.movie(in: directory, frames: 3, colors: colors) { _, context in
+                    context.setFillColor(CGColor(srgbRed: red, green: green, blue: blue, alpha: 1))
+                    context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))
+                }
+                let document = try await ExportFixture.document(movie, in: directory)
+                let source = try shown(movie)
+                func check(_ color: [Int], _ what: String) {
+                    for (a, b) in zip(source, color) { XCTAssertEqual(a, b, accuracy: 5, "\(name), \(what): \(color) instead of \(source)") }
+                }
+                for format in [VideoExportFormat.mp4, .hevc, .prores422] where VideoExportFormat.available.contains(format) {
+                    check(try shown(try await export(document, try settings(format))), "\(format)")
+                }
+                // The same composition the preview plays.
+                let request = try VideoEditorExporter(document: document).frameRequest(at: 0, trim: 0...0.1, settings: VideoExportSettings())
+                check(try shown(try await VideoFrameGrab.image(request)), "a picture of a frame")
+            }
+        }
+    }
+
     // MARK: Size
 
     /// A square of a wide take: all of the picture in the middle, in its own

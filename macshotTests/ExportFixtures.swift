@@ -10,8 +10,10 @@ enum ExportFixture {
     ///   - rate: Frames per 1.001 s instead, for a take from a TV camera (30
     ///     is 29.97 fps).
     ///   - soundLength: Seconds of sound; nil for as long as the picture.
+    ///   - colors: What the file says its color values mean.
     static func movie(in directory: URL, size: CGSize = CGSize(width: 320, height: 180), fps: Int = 30, rate: Int? = nil,
                       frames: Int = 30, tones: [Double] = [], soundLength: Double? = nil,
+                      colors: [String: String] = VideoEncodingSettings.colorProperties,
                       draw: ((Int, CGContext) -> Void)? = nil) async throws -> URL {
         let url = directory.appendingPathComponent(UUID().uuidString + ".mp4")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -19,8 +21,10 @@ enum ExportFixture {
             ?? CMTime(value: 1, timescale: CMTimeScale(fps))
         let end = CMTimeMultiply(frameDuration, multiplier: Int32(frames))
         writer.metadata = VideoFrameCadence.metadata(for: frameDuration)
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: VideoEncodingSettings.outputSettings(
-            width: Int(size.width), height: Int(size.height), fps: fps, codec: .h264, quality: .high))
+        var settings = VideoEncodingSettings.outputSettings(width: Int(size.width), height: Int(size.height), fps: fps,
+                                                            codec: .h264, quality: .high)
+        settings[AVVideoColorPropertiesKey] = colors
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.mediaTimeScale = 60_000
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
         writer.add(input)

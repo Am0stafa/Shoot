@@ -58,6 +58,14 @@ nonisolated struct NeverRecordedApps: Equatable, Sendable {
         Set(matches.map(\.appName)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
+    /// What an app on disk is listed as. Nil if no recording could leave it
+    /// out: nothing else names it, or every recording needs it.
+    static func bundleID(ofAppAt url: URL) -> String? {
+        guard let id = Bundle(url: url)?.bundleIdentifier, !id.isEmpty,
+              !RecordingExclusionRules.alwaysRecorded.contains(id) else { return nil }
+        return id
+    }
+
     /// The name an app has in Finder, without its extension.
     static func name(ofAppAt url: URL) -> String {
         let name = FileManager.default.displayName(atPath: url.path) as NSString

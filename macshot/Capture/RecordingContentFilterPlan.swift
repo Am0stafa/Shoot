@@ -34,6 +34,10 @@ nonisolated struct CleanRecordingOptions: Equatable, Sendable {
             .compactMap { $0 as? String }
             .filter { !$0.isEmpty && seen.insert($0).inserted }
     }
+
+    static func store(apps bundleIDs: [String], in defaults: UserDefaults = .standard) {
+        defaults.set(bundleIDs, forKey: neverRecordedAppsKey)
+    }
 }
 
 /// What could be recorded at one moment: the parts of `SCShareableContent`

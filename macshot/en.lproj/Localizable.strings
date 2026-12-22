@@ -1125,3 +1125,25 @@
 "The new window can't be left out of the recording. It opens when the recording ends." = "The new window can't be left out of the recording. It opens when the recording ends.";
 /* Why a recording didn't start. %@ is the names of apps the user never records. */
 "%@ can't be left out of the recording. Quit it or try again." = "%@ can't be left out of the recording. Quit it or try again.";
+/* Settings › Recording. A group of settings for what recordings leave out. */
+"Clean recording" = "Clean recording";
+"Hide desktop icons and widgets" = "Hide desktop icons and widgets";
+/* The messages that macOS shows in the corner of the screen. */
+"Hide notification banners" = "Hide notification banners";
+/* Below "Hide notification banners". Focus is the macOS feature of that name. */
+"Also hides Notification Center. To silence notifications, turn on a Focus." = "Also hides Notification Center. To silence notifications, turn on a Focus.";
+"Hide macshot previews and pins" = "Hide macshot previews and pins";
+/* Below "Hide macshot previews and pins". */
+"You still see your pins. Previews come back when the recording ends." = "You still see your pins. Previews come back when the recording ends.";
+/* Above a list of apps. */
+"Never record these apps:" = "Never record these apps:";
+/* Below the list of apps that are never recorded. */
+"Their windows and sounds are left out of every recording." = "Their windows and sounds are left out of every recording.";
+/* Button below a list: chooses apps to add. */
+"Add…" = "Add…";
+/* Button below a list: takes the selected apps off it. */
+"Remove" = "Remove";
+/* An app in the list that isn't on this Mac. %@ is its ID, such as com.example.app. */
+"%@ (not installed)" = "%@ (not installed)";
+/* %@ is the names of the apps the user just chose. */
+"%@ can't be left out of recordings." = "%@ can't be left out of recordings.";

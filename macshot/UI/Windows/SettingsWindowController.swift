@@ -2044,6 +2044,12 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(indented(hideHUDNote))
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
+        // ── Clean recording ──────────────────────────────────
+        stack.addArrangedSubview(sectionHeader(L("Clean recording")))
+        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
+        stack.addArrangedSubview(indented(CleanRecordingSettingsView()))
+        stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
+
         // ── Webcam ───────────────────────────────────────────
         stack.addArrangedSubview(sectionHeader(L("Webcam")))
         stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)

@@ -725,7 +725,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     func importOverlay(from url: URL, at time: Double, replacing existingID: UUID?) {
         importMedia(from: url, prefix: "overlay", fallbackExtension: "mov", status: L("Importing overlay..."),
-                    refusal: Self.pictureRefusal) { [weak self] media in
+                    refusal: { Self.pictureRefusal($0) }) { [weak self] media in
             self?.finishOverlayImport(media, at: time, replacing: existingID)
         }
     }

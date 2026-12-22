@@ -61,9 +61,11 @@ final class VideoTimelineView: NSView {
     /// Lanes shown below the clip, top to bottom, with their row counts.
     /// Layout, hints and the gutter all read this one list.
     private(set) var visibleLanes: [(lane: Lane, rows: Int)] = [(.zoom, 1), (.edits, 1), (.overlays, 1)]
-    private var thumbnails: [(time: Double, image: CGImage)] = []
-    private var thumbnailGenerator: AVAssetImageGenerator?
-    private var thumbnailDensity = 0
+    private lazy var thumbnails = TimelineThumbnails(asset: document.asset, lease: document.source.lease,
+                                                     duration: document.duration) { [weak self] in
+        guard let self else { return }
+        setNeedsDisplay(laneRect(.clip))
+    }
     private var waveform: [Float] = []
     private var waveformTask: Task<Void, Never>?
     /// Annotation summaries are decoded `Annotation` lists; cache by segment
@@ -131,7 +133,7 @@ final class VideoTimelineView: NSView {
         if let observerID { document.removeObserver(observerID) }
         liveScrollObservers.forEach { NotificationCenter.default.removeObserver($0) }
         liveScrollObservers = []
-        thumbnailGenerator?.cancelAllCGImageGeneration()
+        thumbnails.cancel()
         waveformTask?.cancel()
     }
 
@@ -527,42 +529,37 @@ final class VideoTimelineView: NSView {
         }
     }
 
+    /// The places of the pictures along the clip that lie in `area`, and the
+    /// moment each stands for.
+    private func thumbnailTiles(in area: NSRect) -> [(rect: NSRect, time: Double)] {
+        let top = laneRect(.clip).minY, start = x(for: 0), end = x(for: document.duration), width = thumbnailWidth
+        let first = max(0, floor((area.minX - start) / width))
+        return stride(from: start + first * width, to: min(area.maxX, end), by: width).map { x in
+            (NSRect(x: x, y: top, width: width, height: Self.clipHeight), time(for: x + width / 2))
+        }
+    }
+
+    private var thumbnailWidth: CGFloat {
+        max(20, Self.clipHeight * document.contentSize.width / max(document.contentSize.height, 1))
+    }
+
     private func drawThumbnails(in clip: NSRect, dirty: NSRect) {
-        guard !thumbnails.isEmpty, let context = NSGraphicsContext.current?.cgContext else { return }
-        let aspect = document.contentSize.width / max(document.contentSize.height, 1)
-        let thumbHeight = clip.height
-        let thumbWidth = max(20, thumbHeight * aspect)
-        var x = clip.minX + floor((max(dirty.minX, clip.minX) - clip.minX) / thumbWidth) * thumbWidth
+        guard thumbnails.count > 0, let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
         context.interpolationQuality = .medium
-        while x < min(dirty.maxX, clip.maxX) {
-            let t = time(for: x + thumbWidth / 2)
-            if let image = nearestThumbnail(to: t) {
-                // Flipped view: draw with a local flip so images stay upright.
-                let rect = CGRect(x: x, y: clip.minY, width: thumbWidth, height: thumbHeight)
-                context.saveGState()
-                context.translateBy(x: 0, y: rect.maxY + rect.minY)
-                context.scaleBy(x: 1, y: -1)
-                context.draw(image, in: rect)
-                context.restoreGState()
-            }
-            x += thumbWidth
+        for tile in thumbnailTiles(in: dirty) {
+            guard let image = thumbnails.picture(at: tile.time) else { continue }
+            // Flipped view: draw with a local flip so images stay upright.
+            context.saveGState()
+            context.translateBy(x: 0, y: tile.rect.maxY + tile.rect.minY)
+            context.scaleBy(x: 1, y: -1)
+            context.draw(image, in: tile.rect)
+            context.restoreGState()
         }
         context.restoreGState()
         // Soften thumbnails so chips and handles read clearly.
         NSColor(white: 0, alpha: 0.18).setFill()
         clip.fill(using: .sourceOver)
-    }
-
-    private func nearestThumbnail(to t: Double) -> CGImage? {
-        guard !thumbnails.isEmpty else { return nil }
-        var lo = 0, hi = thumbnails.count - 1
-        while lo < hi {
-            let mid = (lo + hi) / 2
-            if thumbnails[mid].time < t { lo = mid + 1 } else { hi = mid }
-        }
-        if lo > 0, abs(thumbnails[lo - 1].time - t) < abs(thumbnails[lo].time - t) { return thumbnails[lo - 1].image }
-        return thumbnails[lo].image
     }
 
     private func drawWaveform(in clip: NSRect, dirty: NSRect) {
@@ -695,39 +692,12 @@ final class VideoTimelineView: NSView {
 
     // MARK: Thumbnails and waveform
 
+    /// Loads the pictures of what is on screen. Called whenever that changes.
     func requestThumbnailsIfNeeded() {
         guard document.duration > 0 else { return }
-        let aspect = document.contentSize.width / max(document.contentSize.height, 1)
-        let thumbWidth = max(20, Self.clipHeight * aspect)
-        let width = CGFloat(document.duration) * effectivePointsPerSecond
-        let needed = min(400, max(4, Int(ceil(width / thumbWidth)) + 1))
-        guard needed > thumbnailDensity * 3 / 2 || thumbnailDensity == 0 else { return }
-        thumbnailDensity = needed
-        thumbnailGenerator?.cancelAllCGImageGeneration()
-        let generator = AVAssetImageGenerator(asset: document.asset)
-        generator.appliesPreferredTrackTransform = true
-        let scale = window?.backingScaleFactor ?? 2
-        generator.maximumSize = CGSize(width: thumbWidth * scale, height: Self.clipHeight * scale)
-        let tolerance = CMTime(seconds: max(0.05, document.duration / Double(needed) / 2), preferredTimescale: 600)
-        generator.requestedTimeToleranceBefore = tolerance
-        generator.requestedTimeToleranceAfter = tolerance
-        thumbnailGenerator = generator
-        let times = (0..<needed).map { i in
-            NSValue(time: CMTime(seconds: document.duration * (Double(i) + 0.5) / Double(needed), preferredTimescale: 600))
-        }
-        let lease = document.source.lease
-        let collector = TimelineThumbnailCollector(count: needed)
-        generator.generateCGImagesAsynchronously(forTimes: times) { [weak self] requested, image, _, _, _ in
-            withExtendedLifetime(lease) {}
-            guard let image else { return }
-            let t = requested.seconds
-            let batch = collector.add(time: t, image: image)
-            DispatchQueue.main.async {
-                guard let self, self.thumbnailGenerator === generator, let batch else { return }
-                self.thumbnails = batch
-                self.needsDisplay = true
-            }
-        }
+        let width = thumbnailWidth, scale = window?.backingScaleFactor ?? 2
+        thumbnails.load(thumbnailTiles(in: visibleRect).map(\.time), spacing: Double(width / effectivePointsPerSecond),
+                        size: CGSize(width: width * scale, height: Self.clipHeight * scale))
     }
 
     private func loadWaveform() {
@@ -1514,25 +1484,6 @@ final class VideoTimelineGutter: NSView {
 }
 
 // MARK: - Helpers
-
-private final class TimelineThumbnailCollector: @unchecked Sendable {
-    private let lock = NSLock()
-    private var images: [(time: Double, image: CGImage)] = []
-    private let count: Int
-    private var lastPublished = 0
-
-    init(count: Int) { self.count = count }
-
-    /// Returns a sorted batch periodically (progressive loading).
-    func add(time: Double, image: CGImage) -> [(time: Double, image: CGImage)]? {
-        lock.lock()
-        defer { lock.unlock() }
-        images.append((time, image))
-        guard images.count - lastPublished >= max(1, count / 8) || images.count == count else { return nil }
-        lastPublished = images.count
-        return images.sorted { $0.time < $1.time }
-    }
-}
 
 /// The asset is only read by the detached waveform worker.
 private struct WaveformInput: @unchecked Sendable {

@@ -257,7 +257,10 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         timeline.updatePlayhead(time: playback.currentSourceTime)
     }
 
-    @objc private func timelineScrolled() { gutter.needsDisplay = true }
+    @objc private func timelineScrolled() {
+        gutter.needsDisplay = true
+        timeline.requestThumbnailsIfNeeded()
+    }
 
     func windowDidResize(_ notification: Notification) { layoutTimeline() }
 

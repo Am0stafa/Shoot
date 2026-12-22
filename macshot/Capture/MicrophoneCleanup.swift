@@ -19,8 +19,7 @@ nonisolated final class MicrophoneCleanup: MediaSampleSource, @unchecked Sendabl
     private static let version = 1
 
     let readerOutputs: [AVAssetReaderOutput]
-    private let output: AVAssetReaderOutput
-    private let channels: Int
+    private let sound: SoundReader
     private let frameCount: Int
     private let format: CMAudioFormatDescription
 
@@ -46,20 +45,13 @@ nonisolated final class MicrophoneCleanup: MediaSampleSource, @unchecked Sendabl
     ///   - isolation: Nil where the system can't isolate voices: the pauses
     ///     between phrases are then turned down instead.
     init(track: AVAssetTrack, levels: SoundLevels, speech: [ClosedRange<Double>], isolation: (any VoiceFilter)?, reader: AVAssetReader) throws {
-        // Both sides of a stereo microphone, whose mean is one voice in the
-        // middle; AVFoundation's own mono is 3 dB louder.
-        channels = 2
-        let output = AVAssetReaderAudioMixOutput(audioTracks: [track], audioSettings: [
-            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: Self.sampleRate, AVNumberOfChannelsKey: channels,
-            AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false,
-            AVLinearPCMIsNonInterleaved: false])
-        output.alwaysCopiesSampleData = false
-        guard reader.canAdd(output), let format = AudioMixdown.format(channels: 1), Self.frames(of: track) > 0 else {
+        guard let format = AudioMixdown.format(channels: 1), Self.frames(of: track) > 0 else {
             throw MediaExportPump.ExportError.invalidSetup
         }
-        reader.add(output)
-        self.output = output
-        readerOutputs = [output]
+        // Both sides of a stereo microphone, whose mean is one voice in the
+        // middle; AVFoundation's own mono is 3 dB louder.
+        sound = try SoundReader(track: track, channels: 2, reader: reader)
+        readerOutputs = [sound.output]
         self.format = format
         frameCount = Self.frames(of: track)
         highPass = vDSP.Biquad(coefficients: BiquadCoefficients.highPass(frequency: 80, sampleRate: Double(Self.sampleRate)).values,
@@ -100,7 +92,7 @@ nonisolated final class MicrophoneCleanup: MediaSampleSource, @unchecked Sendabl
             return AudioMixdown.buffer(of: Array(samples[early..<early + count]), channels: 1, format: format, at: time)
         }
         // The reader counts as completed only when it was read to the end.
-        if !ended { while output.copyNextSampleBuffer() != nil {}; ended = true }
+        if !ended { sound.skipTheRest(); ended = true }
         return nil
     }
 
@@ -113,30 +105,19 @@ nonisolated final class MicrophoneCleanup: MediaSampleSource, @unchecked Sendabl
         return block
     }
 
-    /// Takes in one more buffer, where its timestamp puts it.
+    /// Takes in one more block, where it belongs.
     private func read() {
-        guard let sample = output.copyNextSampleBuffer() else { ended = true; return }
-        let start = CMTimeConvertScale(sample.presentationTimeStamp, timescale: CMTimeScale(Self.sampleRate), method: .roundHalfAwayFromZero)
-        guard let data = sample.dataBuffer, start.isNumeric else { return }
-        let frames = CMBlockBufferGetDataLength(data) / (MemoryLayout<Float>.size * channels)
-        let skipped = max(0, reached - Int(start.value))
-        guard frames > skipped else { return }
-        var samples = [Float](repeating: 0, count: (frames - skipped) * channels)
-        let status = samples.withUnsafeMutableBytes { bytes in
-            CMBlockBufferCopyDataBytes(data, atOffset: skipped * channels * MemoryLayout<Float>.size,
-                                       dataLength: bytes.count, destination: bytes.baseAddress!)
-        }
-        guard status == kCMBlockBufferNoErr else { return }
+        guard let block = sound.next() else { ended = true; return }
         // A microphone that began late, or paused, leaves silence.
-        let gap = min(max(0, Int(start.value) - reached), max(0, frameCount - reached))
+        let gap = min(block.start - reached, max(0, frameCount - reached))
         if gap > 0 { waiting += [Float](repeating: 0, count: gap) }
-        var mono = [Float](repeating: 0, count: samples.count / 2)
-        samples.withUnsafeBufferPointer { source in
+        var mono = [Float](repeating: 0, count: block.samples.count / 2)
+        block.samples.withUnsafeBufferPointer { source in
             var half: Float = 0.5
             vDSP_vasm(source.baseAddress!, 2, source.baseAddress! + 1, 2, &half, &mono, 1, vDSP_Length(mono.count))
         }
         waiting += mono
-        reached = max(reached, Int(start.value)) + frames - skipped
+        reached = block.end
     }
 
     /// Follows the curve in steps of about 5 ms.

@@ -425,6 +425,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // force quit or power loss, ended by Quit, or never finalized.
         RecoveredRecordingsNotice.offer(createdBefore: launchDate, afterExitOf: otherPIDs)
 
+        // The movie the last run was reading when it went down, if it did, isn't
+        // opened again on its own. Settled before anything opens one.
+        DispatchQueue.global(qos: .userInitiated).async { TakeReadingJournal.settle(in: RecordingSessionStore.rootURL) }
+
         // Replay requests on the next run-loop turn so AppKit has completely
         // finished its launch lifecycle before an action presents UI or starts
         // a capture. Keep accepting requests into the queue until this runs so

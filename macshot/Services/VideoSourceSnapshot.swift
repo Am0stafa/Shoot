@@ -11,6 +11,10 @@ final class VideoSourceSnapshot: @unchecked Sendable {
     let lease: TemporaryMediaLease
     private let durableOriginal: Bool
 
+    /// Where a take keeps the copies Studio works on, and the backups of what
+    /// Save replaced.
+    nonisolated static let takeFolderName = "Editor Sources"
+
     nonisolated static var temporaryRootURL: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("macshot-editor-sources", isDirectory: true)
     }
@@ -39,7 +43,7 @@ final class VideoSourceSnapshot: @unchecked Sendable {
         // that take. Temporary working copies are removed after their readers
         // finish; a preserved backup stays beside its recording session.
         let root = workspaceRoot ?? (durable
-            ? url.resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent("Editor Sources", isDirectory: true)
+            ? url.resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent(takeFolderName, isDirectory: true)
             : temporaryRootURL)
         let directory = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -16,9 +16,9 @@ extension NSImage {
             if let bitmap = rep as? NSBitmapImageRep {
                 pixels = bitmap.cgImage
             } else if rep is NSCustomImageRep || rep is NSPDFImageRep || rep.pixelsWide == NSImageRepMatchesDevice {
-                // Resolution-independent: no pixels to preserve. A beautified
-                // capture is drawn on demand, and rendering it at its point
-                // size here would halve a Retina export.
+                // Resolution-independent: no pixels to preserve. Pinned text is
+                // drawn on demand, and rendering it at its point size here
+                // would halve a Retina export.
                 pixels = nil
             } else {
                 // Pixel-backed (NSImage(cgImage:size:) and the like): an

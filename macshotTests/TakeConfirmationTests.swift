@@ -120,7 +120,7 @@ final class TakeConfirmationTests: XCTestCase {
     func testTheQuestionIsShownAndTakenBackWhenNobodyAnswers() async {
         let gone = expectation(description: "taken back")
         var shown: [TakeAction?] = []
-        let takeGuard = TakeGuard(patience: 0.05) { question in
+        let takeGuard = TakeGuard(patience: 0.5) { question in
             shown.append(question?.action)
             if question == nil { gone.fulfill() }
         }

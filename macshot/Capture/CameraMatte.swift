@@ -127,7 +127,8 @@ nonisolated final class CameraMatte: @unchecked Sendable {
     /// The last frame that was drawn without its own mask.
     private var late: UInt64?
     private var lateHandler: (@Sendable () -> Void)?
-    private lazy var context = CIContext(options: [.cacheIntermediates: false])
+    /// Turns the pictures of a turned camera; only `queue` uses it.
+    private var context: CIContext?
 
     /// About two seconds of camera, 35 MB. An export never looks back.
     private var capacity: Int {
@@ -309,6 +310,8 @@ nonisolated final class CameraMatte: @unchecked Sendable {
         CVPixelBufferCreate(nil, max(2, Int((image.extent.width * scale).rounded())), max(2, Int((image.extent.height * scale).rounded())),
                             kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
         guard let buffer else { return job.picture }
+        let context = context ?? CIContext(options: [.cacheIntermediates: false])
+        self.context = context
         context.render(image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY)
             .concatenating(CGAffineTransform(scaleX: scale, y: scale))), to: buffer)
         return buffer

@@ -10,7 +10,7 @@ extension VideoInspectorView {
             add(note(L("This recording has no separate camera, so camera layouts change nothing."), symbol: "exclamationmark.triangle"))
         }
         let layouts = VideoCameraLayoutSegment.Layout.allCases
-        add(segments(L("Layout"), layouts.map(VideoTimelineView.title(of:)),
+        add(segments(L("Layout"), layouts.map { VideoTimelineView.title(of: $0) },
                      get: { [unowned self] in layouts.firstIndex(of: segment(document.project)?.layout ?? .fullScreen) ?? 0 },
                      change: [.render, .segments]) { p, i in segment(p)?.layout = layouts[i] })
 

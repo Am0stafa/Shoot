@@ -1,28 +1,41 @@
 import Cocoa
 
-/// Floating recording control bar with stop, pause/resume, timer, and drag handle.
-/// Sits at `.statusBar + 2` so it's above all recording overlays but not captured by SCStream.
-class RecordingHUDPanel: NSPanel {
+/// Floating recording control bar: stop, pause/resume, elapsed time, restart,
+/// discard and a drag handle. One bar serves a take and its restarts.
+/// Sits at `.statusBar + 2` so it's above all recording overlays; the take
+/// leaves `captureExcludedWindowIDs` out of the recording.
+final class RecordingHUDPanel: NSPanel {
 
-    var onStopRecording: (() -> Void)?
-    var onPauseRecording: (() -> Void)?
-    var onResumeRecording: (() -> Void)?
+    /// A button was used. The bar only asks; it shows what it is told.
+    var onAction: ((TakeAction) -> Void)?
 
-    private let timeLabel = NSTextField(labelWithString: "00:00")
-    private let recordDot = NSTextField(labelWithString: "●")
-    private let stopButton = NSButton()
-    private let pauseButton = NSButton()
-    private let dragHandle = NSImageView()
-    private let containerView = HUDContainerView()
-    private(set) var isPaused = false
+    private enum Phase { case starting, recording, paused }
+    private var phase = Phase.starting
+    private var elapsedSeconds = 0
+    /// Discard was clicked once on a long take and waits for the second click.
+    private var confirmsDiscard = false
+    private var confirmationTimer: Timer?
     fileprivate(set) var userHasDragged = false
 
-    private let hudHeight: CGFloat = 32
-    private let cornerRadius: CGFloat = 10
+    let layout = RecordingHUDLayout()
+    private let stopButton = NSButton()
+    private let pauseButton = NSButton()
+    private let restartButton = NSButton()
+    private let discardButton = NSButton()
+    private let recordDot = RecordDotView()
+    /// The elapsed time, or the words standing in for it.
+    private let statusLabel = NSTextField(labelWithString: "")
+    private let dragHandle = NSImageView()
+    private let containerView = HUDContainerView()
+    private let hint = RecordingHUDHintPanel()
+    private var hoverObservers: [HoverObserver] = []
+    private var hoverTimer: Timer?
+
+    private static let timeFont = UIFonts.monospacedDigit(ofSize: 13, weight: .semibold)
 
     init() {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 164, height: 32),
+            contentRect: NSRect(x: 0, y: 0, width: layout.width, height: RecordingHUDLayout.height),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: true
         )
@@ -37,18 +50,32 @@ class RecordingHUDPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         containerView.wantsLayer = true
-        containerView.layer?.cornerRadius = cornerRadius
+        containerView.layer?.cornerRadius = 10
         containerView.panel = self
-        containerView.layer?.backgroundColor = ToolbarLayout.bgColor.withAlphaComponent(0.94).cgColor
         containerView.layer?.borderWidth = 0.5
-        containerView.layer?.borderColor = ToolbarLayout.iconColor.withAlphaComponent(0.1).cgColor
         contentView = containerView
 
-        setupStopButton()
-        setupPauseButton()
-        setupTimeLabel()
-        setupDragHandle()
+        setUp(stopButton, symbol: "stop.fill", label: L("Stop Recording"), action: #selector(stopClicked)) { L("Stop Recording") }
+        setUp(pauseButton, symbol: "pause.fill", label: L("Pause"), action: #selector(pauseClicked)) { [weak self] in
+            self?.phase == .paused ? L("Resume") : L("Pause")
+        }
+        setUp(restartButton, symbol: "arrow.counterclockwise", label: L("Restart Recording"),
+              action: #selector(restartClicked)) { L("Start over. This recording goes to the Trash.") }
+        setUp(discardButton, symbol: "trash", label: L("Discard Recording"), action: #selector(discardClicked)) { [weak self] in
+            self?.confirmsDiscard == true ? L("Click again to move this recording to the Trash.")
+                : L("Stop and move this recording to the Trash.")
+        }
+        statusLabel.lineBreakMode = .byTruncatingTail
+        containerView.addSubview(recordDot)
+        containerView.addSubview(statusLabel)
+        dragHandle.image = NSImage(systemSymbolName: "line.3.horizontal", accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10, weight: .medium))
+        dragHandle.imageScaling = .scaleProportionallyDown
+        containerView.addSubview(dragHandle)
+
+        layoutControls()
         applyHUDColors()
+        refresh()
         NotificationCenter.default.addObserver(
             self, selector: #selector(hudColorsChanged),
             name: .toolbarColorsDidChange, object: nil)
@@ -58,124 +85,41 @@ class RecordingHUDPanel: NSPanel {
         NotificationCenter.default.removeObserver(self)
     }
 
-    @objc private func hudColorsChanged() {
-        applyHUDColors()
+    override var canBecomeKey: Bool { false }
+
+    // MARK: - What the take tells the bar
+
+    /// A take is being set up, the first one or a restart. Nothing on screen
+    /// is recorded until `takeStarted()`, and the bar says so.
+    func prepareForTake() {
+        phase = .starting
+        elapsedSeconds = 0
+        cancelDiscardConfirmation()
+        hideHint()
+        refresh()
     }
 
-    private func applyHUDColors() {
-        containerView.layer?.backgroundColor = ToolbarLayout.bgColor.withAlphaComponent(0.94).cgColor
-        containerView.layer?.borderColor = ToolbarLayout.iconColor.withAlphaComponent(0.1).cgColor
-        stopButton.contentTintColor = ToolbarLayout.iconColor
-        pauseButton.contentTintColor = ToolbarLayout.iconColor
-        timeLabel.textColor = ToolbarLayout.iconColor
-        dragHandle.contentTintColor = ToolbarLayout.iconColor.withAlphaComponent(0.35)
-        containerView.needsDisplay = true
-    }
-
-    // MARK: - Setup
-
-    private func setupStopButton() {
-        stopButton.bezelStyle = .regularSquare
-        stopButton.isBordered = false
-        stopButton.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: "Stop")
-        stopButton.contentTintColor = ToolbarLayout.iconColor
-        stopButton.imageScaling = .scaleProportionallyDown
-        stopButton.target = self
-        stopButton.action = #selector(stopClicked)
-        stopButton.toolTip = L("Stop Recording")
-        let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
-        stopButton.image = stopButton.image?.withSymbolConfiguration(cfg)
-        containerView.addSubview(stopButton)
-    }
-
-    private func setupPauseButton() {
-        pauseButton.bezelStyle = .regularSquare
-        pauseButton.isBordered = false
-        pauseButton.contentTintColor = ToolbarLayout.iconColor
-        pauseButton.imageScaling = .scaleProportionallyDown
-        pauseButton.target = self
-        pauseButton.action = #selector(pauseClicked)
-        pauseButton.toolTip = L("Pause")
-        updatePauseIcon()
-        containerView.addSubview(pauseButton)
-    }
-
-    private func setupTimeLabel() {
-        recordDot.font = .systemFont(ofSize: 11, weight: .bold)
-        recordDot.textColor = .systemRed
-        recordDot.isBezeled = false
-        recordDot.drawsBackground = false
-        recordDot.isEditable = false
-        containerView.addSubview(recordDot)
-
-        timeLabel.font = UIFonts.monospacedDigit(ofSize: 13, weight: .semibold)
-        timeLabel.textColor = ToolbarLayout.iconColor
-        timeLabel.isBezeled = false
-        timeLabel.drawsBackground = false
-        timeLabel.isEditable = false
-        containerView.addSubview(timeLabel)
-    }
-
-    private func setupDragHandle() {
-        let cfg = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)
-        dragHandle.image = NSImage(systemSymbolName: "line.3.horizontal", accessibilityDescription: "Drag")?
-            .withSymbolConfiguration(cfg)
-        dragHandle.contentTintColor = ToolbarLayout.iconColor.withAlphaComponent(0.35)
-        dragHandle.imageScaling = .scaleProportionallyDown
-        containerView.addSubview(dragHandle)
-    }
-
-    // MARK: - Layout
-
-    private func layoutControls() {
-        let h = hudHeight
-        let btnSize: CGFloat = 24
-        let pad: CGFloat = 6
-
-        // Stop button (left)
-        stopButton.frame = NSRect(x: pad, y: (h - btnSize) / 2, width: btnSize, height: btnSize)
-
-        // Pause button
-        let pauseX = stopButton.frame.maxX + 2
-        pauseButton.frame = NSRect(x: pauseX, y: (h - btnSize) / 2, width: btnSize, height: btnSize)
-
-        // Record dot + time label
-        recordDot.sizeToFit()
-        timeLabel.sizeToFit()
-        let dotX = pauseButton.frame.maxX + 6
-        recordDot.frame.origin = NSPoint(x: dotX, y: (h - recordDot.frame.height) / 2)
-        let timeLabelX = recordDot.frame.maxX + 3
-        timeLabel.frame.origin = NSPoint(x: timeLabelX, y: (h - timeLabel.frame.height) / 2)
-
-        // Drag handle (right side)
-        let handleW: CGFloat = 20
-        // Fixed width so the panel never resizes during recording (prevents origin jumps)
-        let totalW: CGFloat = 164
-        dragHandle.frame = NSRect(x: totalW - handleW - pad, y: (h - 16) / 2, width: handleW, height: 16)
-
-        // Only set frame size once (first layout), not on every timer tick
-        if frame.width != totalW {
-            var f = frame
-            f.size = NSSize(width: totalW, height: h)
-            setFrame(f, display: true)
-            contentView?.frame.size = f.size
-        }
-    }
-
-    // MARK: - Public API
-
-    func update(elapsedSeconds: Int) {
-        let mins = elapsedSeconds / 60
-        let secs = elapsedSeconds % 60
-        timeLabel.stringValue = String(format: "%02d:%02d", mins, secs)
-        layoutControls()
+    func takeStarted() {
+        guard phase == .starting else { return }
+        phase = .recording
+        refresh()
     }
 
     func setPaused(_ paused: Bool) {
-        isPaused = paused
-        updatePauseIcon()
-        recordDot.textColor = paused ? .systemOrange : .systemRed
-        pauseButton.toolTip = paused ? L("Resume") : L("Pause")
+        guard phase != .starting else { return }
+        phase = paused ? .paused : .recording
+        refresh()
+    }
+
+    func update(elapsedSeconds: Int) {
+        self.elapsedSeconds = elapsedSeconds
+        refresh()
+    }
+
+    /// The bar and its hint line, as the take must leave them out of the
+    /// recording. Ask once the bar is on screen: a window has no number before.
+    var captureExcludedWindowIDs: [CGWindowID] {
+        [self, hint].filter { $0.windowNumber > 0 }.map { CGWindowID($0.windowNumber) }
     }
 
     /// Position relative to a screen-space rect. Tries above the rect first,
@@ -203,29 +147,234 @@ class RecordingHUDPanel: NSPanel {
         setFrameOrigin(NSPoint(x: pillX, y: pillY))
     }
 
-    // MARK: - Actions
+    // MARK: - On and off screen
 
-    @objc private func stopClicked() { onStopRecording?() }
+    override func orderFrontRegardless() {
+        super.orderFrontRegardless()
+        // The hint line comes along from the start, still empty: only windows
+        // on screen when the take starts can be left out of it.
+        if hint.parent == nil { addChildWindow(hint, ordered: .above) }
+        placeHint()
+    }
 
-    @objc private func pauseClicked() {
-        if isPaused {
-            onResumeRecording?()
-        } else {
-            onPauseRecording?()
+    override func close() {
+        confirmationTimer?.invalidate()
+        hoverTimer?.invalidate()
+        removeChildWindow(hint)
+        hint.close()
+        super.close()
+    }
+
+    private func placeHint() {
+        hint.place(nextTo: frame, in: screen?.visibleFrame)
+    }
+
+    private func showHint(_ text: String, for seconds: TimeInterval? = nil) {
+        hoverTimer?.invalidate()
+        placeHint()
+        hint.show(text, for: seconds)
+    }
+
+    private func hideHint() {
+        hoverTimer?.invalidate()
+        hint.hide()
+    }
+
+    /// The hint line's text, or nil while it is empty.
+    var hintText: String? { hint.text }
+
+    // MARK: - Set up
+
+    /// - Parameter explanation: The hint shown while the pointer rests on the
+    ///   button, asked for then because it can depend on the take.
+    private func setUp(_ button: NSButton, symbol: String, label: String, action: Selector,
+                       explanation: @escaping () -> String) {
+        button.bezelStyle = .regularSquare
+        button.isBordered = false
+        button.imageScaling = .scaleProportionallyDown
+        button.image = Self.symbol(symbol)
+        button.setAccessibilityLabel(label)
+        button.target = self
+        button.action = action
+        button.wantsLayer = true
+        button.layer?.cornerRadius = 5
+        containerView.addSubview(button)
+        explain(button, with: explanation) { [weak button] hovered in
+            guard let button else { return }
+            let highlighted = hovered && button.isEnabled
+            button.layer?.backgroundColor = highlighted ? ToolbarLayout.iconColor.withAlphaComponent(0.12).cgColor : nil
         }
     }
 
-    private func updatePauseIcon() {
-        let name = isPaused ? "play.fill" : "pause.fill"
-        let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
-        pauseButton.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(cfg)
+    /// Explains `view` in the hint line once the pointer rests on it.
+    private func explain(_ view: NSView, with explanation: @escaping () -> String,
+                         onHover: @escaping (Bool) -> Void = { _ in }) {
+        hoverObservers.append(HoverObserver(view: view) { [weak self, weak view] hovered in
+            onHover(hovered)
+            guard let self else { return }
+            self.hideHint()
+            guard hovered else { return }
+            let timer = Timer(timeInterval: 0.5, repeats: false) { [weak self, weak view] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let view, !view.isHiddenOrHasHiddenAncestor else { return }
+                    self.showHint(explanation())
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            self.hoverTimer = timer
+        })
     }
 
-    override var canBecomeKey: Bool { false }
+    private static func symbol(_ name: String) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
+    }
+
+    private func layoutControls() {
+        setContentSize(NSSize(width: layout.width, height: RecordingHUDLayout.height))
+        containerView.frame = NSRect(x: 0, y: 0, width: layout.width, height: RecordingHUDLayout.height)
+        stopButton.frame = layout.stop
+        pauseButton.frame = layout.pause
+        recordDot.frame = layout.dot
+        restartButton.frame = layout.restart
+        discardButton.frame = layout.discard
+        dragHandle.frame = layout.handle
+    }
+
+    // MARK: - Appearance
+
+    @objc private func hudColorsChanged() {
+        applyHUDColors()
+        refresh()
+    }
+
+    private func applyHUDColors() {
+        containerView.layer?.backgroundColor = ToolbarLayout.bgColor.withAlphaComponent(0.94).cgColor
+        containerView.layer?.borderColor = ToolbarLayout.iconColor.withAlphaComponent(0.1).cgColor
+        for button in [stopButton, pauseButton, restartButton] { button.contentTintColor = ToolbarLayout.iconColor }
+        dragHandle.contentTintColor = ToolbarLayout.iconColor.withAlphaComponent(0.35)
+        statusLabel.textColor = ToolbarLayout.iconColor
+        containerView.needsDisplay = true
+        hint.applyColors()
+    }
+
+    /// Puts the bar in step with the take: one place decides what every
+    /// control shows.
+    private func refresh() {
+        let message: String? = confirmsDiscard ? L("Discard?") : phase == .starting ? L("Starting…") : nil
+        switch phase {
+        case .starting: recordDot.style = .waiting
+        case .recording: recordDot.style = .recording
+        case .paused: recordDot.style = .paused
+        }
+        pauseButton.isEnabled = phase != .starting
+        pauseButton.image = Self.symbol(phase == .paused ? "play.fill" : "pause.fill")
+        pauseButton.setAccessibilityLabel(phase == .paused ? L("Resume") : L("Pause"))
+        restartButton.isHidden = message != nil
+        discardButton.contentTintColor = confirmsDiscard ? .systemRed : ToolbarLayout.iconColor
+
+        statusLabel.stringValue = message ?? RecordingTimeText.string(seconds: elapsedSeconds)
+        let room = message == nil ? layout.time : layout.message
+        statusLabel.font = message.map { Self.font(for: $0, width: room.width) } ?? Self.timeFont
+        statusLabel.sizeToFit()
+        statusLabel.frame = NSRect(x: room.minX, y: ((room.height - statusLabel.frame.height) / 2).rounded(),
+                                   width: room.width, height: statusLabel.frame.height)
+    }
+
+    /// The largest font, down to a readable minimum, at which `text` fits.
+    private static func font(for text: String, width: CGFloat) -> NSFont {
+        // A label insets its text by 2 points on each side.
+        let sizes = stride(from: CGFloat(12), through: 9, by: -0.5)
+        let fitting = sizes.first { size in
+            let font = NSFont.systemFont(ofSize: size, weight: .medium)
+            return (text as NSString).size(withAttributes: [.font: font]).width <= width - 4
+        }
+        return .systemFont(ofSize: fitting ?? 9, weight: .medium)
+    }
+
+    // MARK: - Actions
+
+    @objc private func stopClicked() { ask(.stop) }
+    @objc private func pauseClicked() { ask(.togglePause) }
+    @objc private func restartClicked() { ask(.restart) }
+
+    @objc private func discardClicked() {
+        guard confirmsDiscard || !TakeDisposition.discardNeedsConfirmation(recordedSeconds: elapsedSeconds) else {
+            askToConfirmDiscard()
+            return
+        }
+        ask(.discard)
+    }
+
+    private func ask(_ action: TakeAction) {
+        cancelDiscardConfirmation()
+        hideHint()
+        onAction?(action)
+    }
+
+    private func askToConfirmDiscard() {
+        confirmsDiscard = true
+        refresh()
+        showHint(L("Click again to move this recording to the Trash."))
+        let timer = Timer(timeInterval: 4, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.cancelDiscardConfirmation() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        confirmationTimer = timer
+    }
+
+    private func cancelDiscardConfirmation() {
+        confirmationTimer?.invalidate()
+        confirmationTimer = nil
+        guard confirmsDiscard else { return }
+        confirmsDiscard = false
+        hideHint()
+        refresh()
+    }
 }
 
-// MARK: - Container view (drag handle + hover effects)
+// MARK: - Pieces
+
+/// Says when the pointer is over a view, whatever kind of view it is and
+/// whichever app is active.
+private final class HoverObserver: NSObject {
+    private let onChange: (Bool) -> Void
+
+    init(view: NSView, onChange: @escaping (Bool) -> Void) {
+        self.onChange = onChange
+        super.init()
+        view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                            owner: self, userInfo: nil))
+    }
+
+    @objc(mouseEntered:) func mouseEntered(with event: NSEvent) { onChange(true) }
+    @objc(mouseExited:) func mouseExited(with event: NSEvent) { onChange(false) }
+}
+
+/// The recording light: red while recording, orange while paused, a grey ring
+/// until the first frame is recorded.
+private final class RecordDotView: NSView {
+    enum Style { case waiting, recording, paused }
+    var style = Style.waiting { didSet { if style != oldValue { needsDisplay = true } } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        switch style {
+        case .waiting:
+            ToolbarLayout.iconColor.withAlphaComponent(0.5).setStroke()
+            let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.75, dy: 0.75))
+            ring.lineWidth = 1.5
+            ring.stroke()
+        case .recording:
+            NSColor.systemRed.setFill()
+            NSBezierPath(ovalIn: bounds).fill()
+        case .paused:
+            NSColor.systemOrange.setFill()
+            NSBezierPath(ovalIn: bounds).fill()
+        }
+    }
+}
+
+// MARK: - Container view (drag handle + separator)
 
 private class HUDContainerView: NSView {
     weak var panel: RecordingHUDPanel?
@@ -279,15 +428,15 @@ private class HUDContainerView: NSView {
         }
     }
 
-    /// The rightmost 28pt is the drag zone.
     private func isInDragZone(_ localPoint: NSPoint) -> Bool {
-        localPoint.x >= bounds.width - 28
+        panel?.layout.dragZone.contains(localPoint) ?? false
     }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        guard let panel else { return }
         // Draw a subtle separator before the drag handle
-        let sepX = bounds.width - 30
+        let sepX = panel.layout.separatorX
         ToolbarLayout.iconColor.withAlphaComponent(0.12).setStroke()
         let sep = NSBezierPath()
         sep.move(to: NSPoint(x: sepX, y: 6))

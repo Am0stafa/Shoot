@@ -969,3 +969,18 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames.";
 "%d kept for on-screen activity or your edits" = "%d kept for on-screen activity or your edits";
+
+/* r2-recording-controls */
+/* Stands in for the elapsed time in the recording bar until the first frame is recorded. Keep it short. */
+"Starting…" = "Starting…";
+/* Stands in for the elapsed time in the recording bar while the trash button waits for its second click. Keep it short. */
+"Discard?" = "Discard?";
+"Restart Recording" = "Restart Recording";
+"Discard Recording" = "Discard Recording";
+/* Explains the restart button of the recording bar. */
+"Start over. This recording goes to the Trash." = "Start over. This recording goes to the Trash.";
+/* Explains the trash button of the recording bar. */
+"Stop and move this recording to the Trash." = "Stop and move this recording to the Trash.";
+"Click again to move this recording to the Trash." = "Click again to move this recording to the Trash.";
+"The recording was moved to the Trash." = "The recording was moved to the Trash.";
+"The recording could not be moved to the Trash: %@" = "The recording could not be moved to the Trash: %@";

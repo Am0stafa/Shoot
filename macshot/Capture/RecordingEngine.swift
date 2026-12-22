@@ -55,6 +55,8 @@ final class RecordingEngine: NSObject {
     var deliveryAwaitsConfirmation = false
     /// The take waiting for `confirmDelivery()`, and the problem it ended with.
     private var takeAwaitingConfirmation: (store: RecordingSessionStore, error: Error?)?
+    /// The take that just ended, for `trashFinishedTake`.
+    private var finishedTake: RecordingSessionStore?
 
     // MARK: - Mic capture
 
@@ -81,6 +83,10 @@ final class RecordingEngine: NSObject {
     private var progressTimer: Timer?
     private var recordingClock = RecordingClock()
     var onPauseChanged: ((Bool) -> Void)?
+    /// Called once the take is really being recorded. Setup, a Bluetooth
+    /// microphone and the stream itself can take seconds before that.
+    var onStarted: (() -> Void)?
+    var hasStarted: Bool { lifecycle.hasStarted }
 
     // MARK: - Cursor highlight
 
@@ -365,9 +371,13 @@ final class RecordingEngine: NSObject {
                         self.stopRecording(error: error)
                     }
                 },
-                onSessionStart: { time in
+                onSessionStart: { [weak self] time in
                     telemetry?.markStart(hostTime: time.seconds)
                     camera?.markStart(hostTime: time.seconds)
+                    DispatchQueue.main.async {
+                        self?.lifecycle.didWriteFirstFrame(sessionID)
+                        self?.reportStart()
+                    }
                 })
             self.writerSession = writer
 
@@ -432,6 +442,7 @@ final class RecordingEngine: NSObject {
             }
 
             startProgressTimer()
+            reportStart()
 
         } catch {
             guard lifecycle.isCurrent(sessionID) else { return }
@@ -439,6 +450,10 @@ final class RecordingEngine: NSObject {
             // This task returns before the stop task awaits its completion.
             stopRecording(error: error)
         }
+    }
+
+    private func reportStart() {
+        if lifecycle.startIsComplete() { onStarted?() }
     }
 
     private func finalizeCapture(sessionID: UUID) async {
@@ -530,6 +545,7 @@ final class RecordingEngine: NSObject {
         captureError = nil
         let stored = storedSession
         storedSession = nil
+        finishedTake = stored
         let mediaExists = stored.map { FileManager.default.fileExists(atPath: $0.mediaURL.path) } ?? false
         if let stored = stored {
             // A movie that never reaches the user (Quit, or a finalization
@@ -558,6 +574,22 @@ final class RecordingEngine: NSObject {
         let status = RecordingSessionStore.Status.ending(delivered: true, movieExists: true,
                                                          failed: pending.error != nil)
         recordingQueue.async { try? pending.store.update(status: status, error: pending.error) }
+    }
+
+    /// Moves the take that just ended to the Trash, because the user
+    /// discarded or restarted it. Runs on the recording queue, after the
+    /// engine's own close of the take, which may have left no folder to move:
+    /// `completion` gets false then. A take that can't be moved stays in the
+    /// library, and `completion` gets the reason.
+    func trashFinishedTake(_ completion: @escaping @MainActor (Result<Bool, Error>) -> Void) {
+        // The user has answered for this take: no launch offers it again.
+        confirmDelivery()
+        guard let folder = finishedTake?.directoryURL else { completion(.success(false)); return }
+        finishedTake = nil
+        recordingQueue.async {
+            let result = Result { try RecordingTrash.moveTake(at: folder) }
+            DispatchQueue.main.async { completion(result) }
+        }
     }
 
     /// Waits for `work` at most `seconds` and says whether it finished in

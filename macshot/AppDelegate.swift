@@ -225,6 +225,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var audioMergeControllers: [UUID: AudioMergeController] = [:]
     private var recordingOverlayController: OverlayWindowController?
     private var recordingHUDPanel: RecordingHUDPanel?
+    /// The running take as it was requested: a restart asks for it again.
+    private var currentTake: TakeRequest?
+    /// What becomes of the running take once it has ended.
+    private var takeDisposition = TakeDisposition.deliver
     private var recordingScreenRect: NSRect = .zero  // screen-space capture rect
     private var recordingScreen: NSScreen?
     private var mouseHighlightOverlay: MouseHighlightOverlay?
@@ -1508,7 +1512,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// off its countdown. True when the press did one of those.
     private func recordHotkeyEndedATake() -> Bool {
         countdowns.recordHotkeyPressed(takeRunning: recordingEngine != nil) {
-            recordingEngine?.stopRecording()
+            performTakeAction(.stop)
         }
     }
 
@@ -3288,7 +3292,9 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         recordingScreen = screen
 
         // Capture session overrides before dismissing overlays (which destroys the overlay view)
-        let delayOverride = controller.sessionRecordingDelay
+        let delay = CountdownPlan.secondsBeforeTake(
+            sessionOverride: controller.sessionRecordingDelay,
+            configured: UserDefaults.standard.integer(forKey: "captureDelaySeconds"))
         pendingRecordingOutput = RecordingOutput(isGIF: nextRecordingIsGIF, appName: controller.resolvedAppName(),
                                                  startDate: Date(), backingScale: screen.backingScaleFactor)
         nextRecordingIsGIF = false
@@ -3300,7 +3306,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             fpsOverride: controller.sessionRecordingFPS,
             onStopOverride: controller.sessionRecordingOnStop,
             existingWebcam: controller.detachWebcamPreview(),
-            hideHUD: controller.sessionHideRecordingHUD ?? UserDefaults.standard.bool(forKey: "hideRecordingHUD"))
+            hideHUD: controller.sessionHideRecordingHUD ?? UserDefaults.standard.bool(forKey: "hideRecordingHUD"),
+            countdownSeconds: delay)
 
         // Put the recorded area's marker up BEFORE the overlay comes down.
         // Both draw the same scrim outside the selection; building the marker
@@ -3320,28 +3327,31 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         for tc in thumbnailControllers { tc.holdOffScreen() }
         previousApp = nil
 
-        let delay = CountdownPlan.secondsBeforeTake(
-            sessionOverride: delayOverride,
-            configured: UserDefaults.standard.integer(forKey: "captureDelaySeconds"))
-        if delay > 0 {
-            // The take's one countdown, over the live screen with the recorded
-            // area marked. Started right away: a capture must not slip in
-            // before it exists.
-            countdowns.startTakeCountdown(
-                take, seconds: delay,
-                display: CountdownPanel(centeredAt: NSPoint(x: rect.midX, y: rect.midY), on: screen),
-                begin: { [weak self] in self?.beginRecording($0) },
-                abandon: { [weak self] in self?.abandonPendingTake($0) })
-            return
-        }
+        // Started right away: a capture must not slip in before the countdown
+        // exists.
+        if countDown(to: take) { return }
         DispatchQueue.main.async { [weak self] in
             self?.beginRecording(take)
         }
     }
 
+    /// The take's one countdown, over the live screen with the recorded area
+    /// marked. The take starts when it is over. False when the take has none.
+    private func countDown(to take: TakeRequest) -> Bool {
+        guard take.countdownSeconds > 0 else { return false }
+        countdowns.startTakeCountdown(
+            take, seconds: take.countdownSeconds,
+            display: CountdownPanel(centeredAt: NSPoint(x: take.rect.midX, y: take.rect.midY), on: take.screen),
+            begin: { [weak self] in self?.beginRecording($0) },
+            abandon: { [weak self] in self?.abandonPendingTake($0) })
+        return true
+    }
+
     /// Starts the take a request describes, right away or once its countdown
     /// is over.
     private func beginRecording(_ take: TakeRequest) {
+        currentTake = take
+        takeDisposition = .deliver
         beginRecording(rect: take.rect, screen: take.screen,
                        fpsOverride: take.fpsOverride,
                        onStopOverride: take.onStopOverride,
@@ -3351,18 +3361,14 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
     /// The take was called off before it started: take down what was put up
     /// for it, including its webcam preview, and bring the floating previews
-    /// back.
+    /// back. A take that was starting over leaves the controls and overlays
+    /// of the one before it, and they go too.
     private func abandonPendingTake(_ take: TakeRequest) {
         take.existingWebcam?.stopPreview()
         take.existingWebcam?.close()
-        selectionBorderOverlay?.close()
-        selectionBorderOverlay = nil
         pendingRecordingOutput = RecordingOutput()
         // No recording follows.
-        recordingScreenRect = .zero
-        recordingScreen = nil
-        for tc in thumbnailControllers { tc.releaseOffScreenHold() }
-        updateToastVisibility()
+        stopRecordingUI()
     }
 
     /// The failure toast for a take. A delivered movie had a problem; a take
@@ -3425,8 +3431,13 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
         engine.onCompletion = { [weak self, weak engine] url, error in
             guard let self = self else { return }
+            let ending = self.takeDisposition.ending(quitting: self.terminatingAfterRecording)
+            if ending.movesToTrash {
+                self.giveUpTake(recordsAgain: ending.recordsAgain, output: output)
+                return
+            }
             self.stopRecordingUI()
-            if self.terminatingAfterRecording {
+            guard ending.delivers else {
                 self.terminatingAfterRecording = false
                 self.recordingTerminationWaiter?.resume()
                 self.recordingTerminationWaiter = nil
@@ -3482,42 +3493,46 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         showSelectionBorder(rect: rect, screen: screen, dimsSurroundings: !hideHUD)
 
         if !hideHUD {
-            // Show the floating timer HUD
-            let hud = RecordingHUDPanel()
-            hud.update(elapsedSeconds: 0)
-            hud.positionOnScreen(relativeTo: rect, screen: screen)
-            hud.onStopRecording = { [weak self] in
-                self?.stopRecording()
-            }
-            hud.onPauseRecording = { [weak self] in
-                self?.recordingEngine?.pauseRecording()
-            }
-            hud.onResumeRecording = { [weak self] in
-                self?.recordingEngine?.resumeRecording()
-            }
+            // Show the floating controls. A restart keeps the bar that is up,
+            // wherever the user dragged it.
+            let hud = recordingHUDPanel ?? RecordingHUDPanel()
+            hud.prepareForTake()
+            if !hud.userHasDragged { hud.positionOnScreen(relativeTo: rect, screen: screen) }
+            hud.onAction = { [weak self] in self?.performTakeAction($0) }
             hud.orderFrontRegardless()
             recordingHUDPanel = hud
-
-            engine.onPauseChanged = { [weak self] paused in
-                self?.recordingHUDPanel?.setPaused(paused)
-            }
+        }
+        engine.onStarted = { [weak self] in
+            self?.recordingHUDPanel?.takeStarted()
+        }
+        engine.onPauseChanged = { [weak self] paused in
+            self?.recordingHUDPanel?.setPaused(paused)
         }
 
-        // Start mouse highlight overlay if enabled (requires Input Monitoring permission)
+        // Start mouse highlight overlay if enabled (requires Input Monitoring
+        // permission). A restart keeps the overlays that are up, unless they
+        // were turned off in the meantime.
         if UserDefaults.standard.bool(forKey: "recordMouseHighlight") && CGPreflightListenEventAccess() {
-            let overlay = MouseHighlightOverlay(screen: screen)
+            let overlay = mouseHighlightOverlay ?? MouseHighlightOverlay(screen: screen)
             overlay.orderFrontRegardless()
             overlay.startMonitoring()
             mouseHighlightOverlay = overlay
+        } else {
+            closeMouseHighlightOverlay()
         }
 
         // Start keystroke overlay if enabled
         if UserDefaults.standard.bool(forKey: "recordKeystroke") && KeystrokeOverlay.hasInputMonitoringPermission {
-            let overlay = KeystrokeOverlay(screen: screen)
+            let overlay = keystrokeOverlay ?? KeystrokeOverlay(screen: screen)
             overlay.setRecordingRect(rect)
             overlay.orderFrontRegardless()
+            // Monitoring keeps the mode it started with, so every take starts
+            // its own: its data never holds more than the mode it states.
+            overlay.stopMonitoring()
             overlay.startMonitoring(mode: keystrokeMode)
             keystrokeOverlay = overlay
+        } else {
+            closeKeystrokeOverlay()
         }
 
         // Start webcam overlay if enabled — reuse existing session to avoid camera restart flash
@@ -3558,7 +3573,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         // clicks and keystrokes from recorded data, restyleable afterwards.
         var excludeIDs: [CGWindowID] = []
         if let w = selectionBorderOverlay { excludeIDs.append(CGWindowID(w.windowNumber)) }
-        if let w = recordingHUDPanel { excludeIDs.append(CGWindowID(w.windowNumber)) }
+        if let hud = recordingHUDPanel { excludeIDs += hud.captureExcludedWindowIDs }
         let onStop = onStopOverride ?? UserDefaults.standard.string(forKey: "recordingOnStop") ?? "editor"
         let editable = onStop == "editor" && Self.recordsEditablePointer
         if editable {
@@ -3598,8 +3613,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     }
 
     func overlayDidRequestStopRecording(_ controller: OverlayWindowController) {
-        if let engine = recordingEngine {
-            engine.stopRecording()
+        if recordingEngine != nil {
+            stopRecording()
         } else {
             // Recording mode was entered but capture never started — just dismiss
             dismissOverlays()
@@ -3608,14 +3623,70 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
     // MARK: - Recording UI
 
-    /// Stops the take. Before it has started (macshot://stop-recording),
-    /// this calls off its countdown instead.
     @objc private func stopRecording() {
-        if let engine = recordingEngine {
-            engine.stopRecording()
-        } else {
-            countdowns.stopRequestedBeforeTake()
+        performTakeAction(.stop)
+    }
+
+    /// Everything the user can do to a take, from wherever it was asked: the
+    /// recording controls, the menu bar, a shortcut or a macshot:// link.
+    private func performTakeAction(_ action: TakeAction) {
+        guard let engine = recordingEngine else {
+            // Nothing runs yet: Stop and Discard call off the countdown.
+            if action == .stop || action == .discard { countdowns.stopRequestedBeforeTake() }
+            return
         }
+        let isPaused = engine.state == .paused
+        guard action.isAvailable(hasStarted: engine.hasStarted, isPaused: isPaused) else { return }
+        switch action {
+        case .pause: engine.pauseRecording()
+        case .resume: engine.resumeRecording()
+        case .togglePause: isPaused ? engine.resumeRecording() : engine.pauseRecording()
+        case .stop: endTake(engine, as: .deliver)
+        case .discard: endTake(engine, as: .discard)
+        case .restart:
+            // The controls are about the next take from here on.
+            recordingHUDPanel?.prepareForTake()
+            endTake(engine, as: .restart)
+        }
+    }
+
+    private func endTake(_ engine: RecordingEngine, as disposition: TakeDisposition) {
+        takeDisposition = disposition
+        engine.stopRecording()
+    }
+
+    /// The take that just ended was given up with Restart or Discard: its
+    /// folder goes to the Trash, and a restart records the same area again.
+    /// A problem that take ended with is not worth a toast any more.
+    private func giveUpTake(recordsAgain: Bool, output: RecordingOutput) {
+        // Quit waits until the take is in the Trash.
+        let quit = recordingTerminationWaiter
+        recordingTerminationWaiter = nil
+        terminatingAfterRecording = false
+        recordingEngine?.trashFinishedTake { [weak self] result in
+            switch result {
+            case .success(let moved):
+                if moved, !recordsAgain, quit == nil {
+                    self?.showNoticeToast { L("The recording was moved to the Trash.") }
+                }
+            case .failure(let error):
+                self?.showFailureToast(String(format: L("The recording could not be moved to the Trash: %@"),
+                                              error.localizedDescription))
+            }
+            quit?.resume()
+        }
+        guard recordsAgain, var take = currentTake else {
+            stopRecordingUI()
+            return
+        }
+        // The area's border, the controls, the overlays and the camera stay
+        // up for the next take. Only what belongs to this one goes.
+        recordingEngine = nil
+        take.existingWebcam = webcamOverlay
+        webcamOverlay = nil
+        pendingRecordingOutput = output
+        pendingRecordingOutput.startDate = Date()
+        if !countDown(to: take) { beginRecording(take) }
     }
 
     private func updateRecordingHUD(seconds: Int) {
@@ -3853,15 +3924,13 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         recordingHUDPanel = nil
         selectionBorderOverlay?.close()
         selectionBorderOverlay = nil
-        mouseHighlightOverlay?.stopMonitoring()
-        mouseHighlightOverlay?.close()
-        mouseHighlightOverlay = nil
-        keystrokeOverlay?.stopMonitoring()
-        keystrokeOverlay?.close()
-        keystrokeOverlay = nil
+        closeMouseHighlightOverlay()
+        closeKeystrokeOverlay()
         webcamOverlay?.stopPreview()
         webcamOverlay?.close()
         webcamOverlay = nil
+        currentTake = nil
+        takeDisposition = .deliver
         recordingEngine = nil
         recordingOverlayController = nil
         recordingScreenRect = .zero
@@ -3870,6 +3939,18 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         // The floating previews held off screen for the take come back.
         for tc in thumbnailControllers { tc.releaseOffScreenHold() }
         updateToastVisibility()
+    }
+
+    private func closeMouseHighlightOverlay() {
+        mouseHighlightOverlay?.stopMonitoring()
+        mouseHighlightOverlay?.close()
+        mouseHighlightOverlay = nil
+    }
+
+    private func closeKeystrokeOverlay() {
+        keystrokeOverlay?.stopMonitoring()
+        keystrokeOverlay?.close()
+        keystrokeOverlay = nil
     }
 
     func overlayDidRequestScrollCapture(_ controller: OverlayWindowController, rect: NSRect, screen: NSScreen) {

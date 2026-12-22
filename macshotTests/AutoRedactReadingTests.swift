@@ -68,6 +68,7 @@ final class AutoRedactReadingTests: XCTestCase {
     /// service, which unit tests don't have.
     private nonisolated static let accurately: AutoRedactor.TextReader = { image, _, completion in
         _ = VisionOCR.startTextRecognition(cgImage: image, recognitionLevel: .accurate) { result in
+            AccurateTextModel.note(result)
             switch result {
             case .success(let lines): completion(lines, nil)
             case .failure(let error): completion([], error)
@@ -89,7 +90,7 @@ final class AutoRedactReadingTests: XCTestCase {
         wait(for: [done], timeout: 120)
         switch result {
         case .found(let censors): return try XCTUnwrap(AnnotationCompositor.render(censors, over: page.image))
-        case .failed: throw XCTSkip("The accurate text model can't run on this Mac")
+        case .failed: try AccurateTextModel.reportFailure("Reading the page"); return page.image
         case .nothing, nil: XCTFail("Nothing was redacted"); return page.image
         }
     }

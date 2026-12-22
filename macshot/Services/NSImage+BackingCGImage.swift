@@ -10,6 +10,12 @@ extension NSImage {
     /// that sizes an output from the pixels, or moves them, needs these.
     /// Images without a bitmap (drawn on demand, PDF) render as before.
     var backingCGImage: CGImage? {
+        ownPixels ?? cgImage(forProposedRect: nil, context: nil, hints: nil)
+    }
+
+    /// The largest bitmap the image holds; nil when it has none and is drawn
+    /// at whatever size is asked for.
+    var ownPixels: CGImage? {
         var best: CGImage?
         for rep in representations {
             let pixels: CGImage?
@@ -29,7 +35,7 @@ extension NSImage {
                 best = pixels
             }
         }
-        return best ?? cgImage(forProposedRect: nil, context: nil, hints: nil)
+        return best
     }
 }
 

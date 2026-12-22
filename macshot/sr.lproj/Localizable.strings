@@ -261,7 +261,6 @@
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Гради стабло доступности циљне апликације у режиму елемената. Онемогућите ако прегледач или Electron апликација постане спора или има проблема са уносом.";
 "Capture mouse cursor in screenshot" = "Сними курсор миша на снимку екрана";
 "Show capture overlay only on the display under the pointer" = "Прикажи слој за снимање само на екрану испод показивача";
-"Double-click selection to copy" = "Копирај двокликом на селекцију";
 "Hide capture instructions" = "Сакриј упутства при снимању";
 "Use window title in saved filename" = "Користи наслов прозора у имену датотеке";
 "Hide menu bar icon" = "Сакриј иконицу у траци менија";
@@ -1046,3 +1045,9 @@
 "⌥ close" = "⌥ zatvori";
 "Mark saved images as screenshots" = "Означи сачуване слике као снимке екрана";
 "Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Додаје исте метаподатке које macOS даје својим снимцима екрана, како би Spotlight и алатке за снимке екрана препознале датотеке.";
+/* r2-editor-history */
+"Edit Last Capture" = "Уреди последњи снимак";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "Двоклик на избор за завршетак снимања";
+"  Double-click action:" = "  Радња двоклика:";
+"Same as Enter" = "Исто као Enter";

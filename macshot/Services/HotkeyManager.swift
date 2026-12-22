@@ -23,6 +23,7 @@ class HotkeyManager {
         case pinFromClipboard = 11
         case clearHistory = 12
         case recordGIF = 13
+        case editLastCapture = 14
         case captureActiveWindow = 15
         case captureFullScreenInstant = 19
         // Held only while a take runs (HotkeyManager+Take.swift).
@@ -46,6 +47,7 @@ class HotkeyManager {
             case .pinFromClipboard: return "hotkeyPinClipboardKeyCode"
             case .clearHistory: return "hotkeyClearHistoryKeyCode"
             case .recordGIF: return "hotkeyRecordGIFKeyCode"
+            case .editLastCapture: return "hotkeyEditLastCaptureKeyCode"
             case .captureActiveWindow: return "hotkeyCaptureActiveWindowKeyCode"
             case .captureFullScreenInstant: return "hotkeyCaptureFullScreenInstantKeyCode"
             case .pauseResumeRecording: return "hotkeyPauseResumeRecordingKeyCode"
@@ -70,6 +72,7 @@ class HotkeyManager {
             case .pinFromClipboard: return "hotkeyPinClipboardModifiers"
             case .clearHistory: return "hotkeyClearHistoryModifiers"
             case .recordGIF: return "hotkeyRecordGIFModifiers"
+            case .editLastCapture: return "hotkeyEditLastCaptureModifiers"
             case .captureActiveWindow: return "hotkeyCaptureActiveWindowModifiers"
             case .captureFullScreenInstant: return "hotkeyCaptureFullScreenInstantModifiers"
             case .pauseResumeRecording: return "hotkeyPauseResumeRecordingModifiers"
@@ -98,6 +101,7 @@ class HotkeyManager {
             case .pinFromClipboard: return L("Pin from Clipboard")
             case .clearHistory: return L("Clear History")
             case .recordGIF: return "\(L("Record")) \(L("GIF"))"
+            case .editLastCapture: return L("Edit Last Capture")
             case .captureActiveWindow: return L("Capture Active Window")
             case .captureFullScreenInstant: return L("Capture Full Screen Instantly")
             case .pauseResumeRecording: return L("Pause/Resume Recording")
@@ -122,6 +126,7 @@ class HotkeyManager {
             case .pinFromClipboard: return 0    // no default hotkey
             case .clearHistory: return 0        // no default hotkey
             case .recordGIF: return 0           // no default hotkey
+            case .editLastCapture: return 0     // no default hotkey
             case .captureActiveWindow: return 0       // no default hotkey
             case .captureFullScreenInstant: return 0  // no default hotkey
             case .pauseResumeRecording, .restartRecording, .discardRecording, .markMoment: return 0
@@ -228,7 +233,7 @@ class HotkeyManager {
     }
 
     /// Register all hotkeys with their callbacks.
-    func registerAll(captureArea: @escaping () -> Void, captureFullScreen: @escaping () -> Void, recordArea: @escaping () -> Void, recordScreen: @escaping () -> Void, historyOverlay: @escaping () -> Void, captureOCR: @escaping () -> Void, quickCapture: @escaping () -> Void, scrollCapture: @escaping () -> Void, openFromClipboard: @escaping () -> Void, captureLastArea: @escaping () -> Void, pinFromClipboard: @escaping () -> Void, clearHistory: @escaping () -> Void, recordGIF: @escaping () -> Void, captureActiveWindow: @escaping () -> Void, captureFullScreenInstant: @escaping () -> Void) {
+    func registerAll(captureArea: @escaping () -> Void, captureFullScreen: @escaping () -> Void, recordArea: @escaping () -> Void, recordScreen: @escaping () -> Void, historyOverlay: @escaping () -> Void, captureOCR: @escaping () -> Void, quickCapture: @escaping () -> Void, scrollCapture: @escaping () -> Void, openFromClipboard: @escaping () -> Void, captureLastArea: @escaping () -> Void, pinFromClipboard: @escaping () -> Void, clearHistory: @escaping () -> Void, recordGIF: @escaping () -> Void, editLastCapture: @escaping () -> Void, captureActiveWindow: @escaping () -> Void, captureFullScreenInstant: @escaping () -> Void) {
         unregisterAll()
         Self.resolveDuplicateHotkeys()
         defer { didRegister() }
@@ -245,6 +250,7 @@ class HotkeyManager {
         register(slot: .pinFromClipboard, callback: pinFromClipboard)
         register(slot: .clearHistory, callback: clearHistory)
         register(slot: .recordGIF, callback: recordGIF)
+        register(slot: .editLastCapture, callback: editLastCapture)
         register(slot: .captureActiveWindow, callback: captureActiveWindow)
         register(slot: .captureFullScreenInstant, callback: captureFullScreenInstant)
         refreshTakeHotkeys()
@@ -334,6 +340,11 @@ class HotkeyManager {
         refreshTakeHotkeys()
         resumeTransients()
         didRegister()
+    }
+
+    /// Runs a slot's action, as pressing its hotkey does.
+    func trigger(_ slot: HotkeySlot) {
+        callbacks[slot]?()
     }
 
     private func didRegister() {

@@ -239,7 +239,6 @@
 "Snap selection edges to image boundaries" = "Aliniază marginile selecției la limitele imaginii";
 "Capture mouse cursor in screenshot" = "Capturează cursorul mouse-ului în captura de ecran";
 "Show capture overlay only on the display under the pointer" = "Afișează stratul de captură doar pe ecranul de sub cursor";
-"Double-click selection to copy" = "Dublu-clic pe selecție pentru a copia";
 "Hide capture instructions" = "Ascunde instrucțiunile de captură";
 "Disable shadow outside selection" = "Dezactivează umbra în afara selecției";
 "Show shortcuts in tooltips" = "Afișează scurtăturile în sfaturi";
@@ -1044,3 +1043,9 @@
 "⌥ close" = "⌥ închide";
 "Mark saved images as screenshots" = "Marchează imaginile salvate drept capturi de ecran";
 "Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Adaugă aceleași metadate pe care macOS le dă propriilor capturi de ecran, astfel încât Spotlight și instrumentele de capturi să recunoască fișierele.";
+/* r2-editor-history */
+"Edit Last Capture" = "Editează ultima captură";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "Dublu clic pe selecție pentru a finaliza o captură";
+"  Double-click action:" = "  Acțiune la dublu clic:";
+"Same as Enter" = "La fel ca Enter";

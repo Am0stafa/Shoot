@@ -226,7 +226,6 @@
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues.";
 "Capture mouse cursor in screenshot" = "Capture mouse cursor in screenshot";
 "Show capture overlay only on the display under the pointer" = "Show capture overlay only on the display under the pointer";
-"Double-click selection to copy" = "Double-click selection to copy";
 "Hide capture instructions" = "Hide capture instructions";
 "Disable shadow outside selection" = "Disable shadow outside selection";
 "Use window title in saved filename" = "Use window title in saved filename";
@@ -1213,3 +1212,10 @@
 /* Setting: saved image files get the mark that macOS puts on its own screenshots */
 "Mark saved images as screenshots" = "Mark saved images as screenshots";
 "Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files.";
+/* r2-editor-history */
+"Edit Last Capture" = "Edit Last Capture";
+"Double-click selection to finish capture" = "Double-click selection to finish capture";
+/* Settings › Capture: what double-clicking the selection does. The two leading spaces indent the row under its checkbox. */
+"  Double-click action:" = "  Double-click action:";
+/* Double-click action: does what pressing the Enter key does. */
+"Same as Enter" = "Same as Enter";

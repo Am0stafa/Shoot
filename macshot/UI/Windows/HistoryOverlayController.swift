@@ -16,7 +16,11 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
     var onDismiss: (() -> Void)?
 
     // Quick Look state
-    private var quickLookEntryIndex: Int = -1
+    private var quickLookEntryID: String?
+
+    /// The capture the open context menu is for. A capture saved meanwhile
+    /// moves every index, and Delete would take away the wrong one.
+    private var contextEntryID: String?
 
     private static let panelHeight: CGFloat = 240
     private static let animationDuration: TimeInterval = 0.12
@@ -220,7 +224,9 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
     }
 
     func quickLook(index: Int) {
-        quickLookEntryIndex = index
+        let entries = ScreenshotHistory.shared.entries
+        guard index >= 0, index < entries.count else { return }
+        quickLookEntryID = entries[index].id
         dismiss()
         guard let qlPanel = QLPreviewPanel.shared() else { return }
         qlPanel.dataSource = self
@@ -297,90 +303,90 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
     func showContextMenu(for globalIndex: Int, at point: NSPoint, in view: NSView) {
         let entries = ScreenshotHistory.shared.entries
         guard globalIndex >= 0, globalIndex < entries.count else { return }
-        let fileURL = ScreenshotHistory.shared.fileURL(for: entries[globalIndex])
+        let entry = entries[globalIndex]
+        contextEntryID = entry.id
+        let fileURL = ScreenshotHistory.shared.fileURL(for: entry)
 
         let menu = NSMenu()
 
         let copyItem = ImageContextMenu.item(title: L("Copy"), symbolName: "doc.on.doc", action: #selector(contextCopy(_:)), target: self, keyEquivalent: "c")
         copyItem.keyEquivalentModifierMask = [.command]
-        copyItem.tag = globalIndex
         menu.addItem(copyItem)
 
         let saveItem = ImageContextMenu.item(title: L("Save As..."), symbolName: "square.and.arrow.down", action: #selector(contextSave(_:)), target: self, keyEquivalent: "s")
         saveItem.keyEquivalentModifierMask = [.command]
-        saveItem.tag = globalIndex
         menu.addItem(saveItem)
 
         menu.addItem(NSMenuItem.separator())
 
         let editorItem = ImageContextMenu.item(title: L("Open in Editor"), symbolName: "pencil", action: #selector(contextOpenEditor(_:)), target: self, keyEquivalent: "e")
         editorItem.keyEquivalentModifierMask = [.command]
-        editorItem.tag = globalIndex
         menu.addItem(editorItem)
 
         let pinItem = ImageContextMenu.item(title: L("Pin to Screen"), symbolName: "pin.fill", action: #selector(contextPin(_:)), target: self)
-        pinItem.tag = globalIndex
         menu.addItem(pinItem)
 
         #if !OFFLINE
         let uploadItem = ImageContextMenu.item(title: L("Upload"), symbolName: "icloud.and.arrow.up", action: #selector(contextUpload(_:)), target: self)
-        uploadItem.tag = globalIndex
         menu.addItem(uploadItem)
         #endif
 
         let qlItem = ImageContextMenu.item(title: L("Quick Look"), symbolName: "eye", action: #selector(contextQuickLook(_:)), target: self, keyEquivalent: " ")
         qlItem.keyEquivalentModifierMask = []
-        qlItem.tag = globalIndex
         menu.addItem(qlItem)
 
         let ocrItem = ImageContextMenu.item(title: L("Run OCR & QR"), symbolName: "text.viewfinder", action: #selector(contextOCR(_:)), target: self)
-        ocrItem.tag = globalIndex
         menu.addItem(ocrItem)
 
         menu.addItem(NSMenuItem.separator())
-        ImageContextMenu.addTransformItems(to: menu, target: self, action: #selector(contextTransform(_:)), representedObject: globalIndex)
+        ImageContextMenu.addTransformItems(to: menu, target: self, action: #selector(contextTransform(_:)))
 
         menu.addItem(NSMenuItem.separator())
         let openWith = ImageContextMenu.openWithItem(fileURL: fileURL, target: self, action: #selector(contextOpenWith(_:)))
-        openWith.submenu?.items.forEach { $0.tag = globalIndex }
         menu.addItem(openWith)
 
         let share = ImageContextMenu.shareItem(fileURL: fileURL, target: self, action: #selector(contextShare(_:)))
-        share.submenu?.items.forEach { $0.tag = globalIndex }
         menu.addItem(share)
 
         menu.addItem(NSMenuItem.separator())
 
         let deleteItem = ImageContextMenu.item(title: L("Delete"), symbolName: "trash", action: #selector(contextDelete(_:)), target: self, keyEquivalent: "\u{8}")
         deleteItem.keyEquivalentModifierMask = []
-        deleteItem.tag = globalIndex
         menu.addItem(deleteItem)
 
         NSMenu.popUpContextMenu(menu, with: NSApp.currentEvent!, for: view)
     }
 
-    @objc private func contextCopy(_ sender: NSMenuItem) { copyAndDismiss(index: sender.tag) }
-    @objc private func contextSave(_ sender: NSMenuItem) { saveToFile(index: sender.tag) }
-    @objc private func contextOpenEditor(_ sender: NSMenuItem) { openInEditor(index: sender.tag) }
-    @objc private func contextPin(_ sender: NSMenuItem) { pinToScreen(index: sender.tag) }
+    /// Runs a context menu action on its capture, wherever that is in the
+    /// history by now.
+    private func onContextEntry(_ action: (Int) -> Void) {
+        guard let index = ScreenshotHistory.shared.entries.firstIndex(where: { $0.id == contextEntryID }) else {
+            return NSSound.beep()
+        }
+        action(index)
+    }
+
+    @objc private func contextCopy(_ sender: NSMenuItem) { onContextEntry { copyAndDismiss(index: $0) } }
+    @objc private func contextSave(_ sender: NSMenuItem) { onContextEntry { saveToFile(index: $0) } }
+    @objc private func contextOpenEditor(_ sender: NSMenuItem) { onContextEntry { openInEditor(index: $0) } }
+    @objc private func contextPin(_ sender: NSMenuItem) { onContextEntry { pinToScreen(index: $0) } }
     #if !OFFLINE
-    @objc private func contextUpload(_ sender: NSMenuItem) { uploadEntry(index: sender.tag) }
+    @objc private func contextUpload(_ sender: NSMenuItem) { onContextEntry { uploadEntry(index: $0) } }
     #endif
-    @objc private func contextQuickLook(_ sender: NSMenuItem) { quickLook(index: sender.tag) }
-    @objc private func contextOCR(_ sender: NSMenuItem) { runOCR(index: sender.tag) }
-    @objc private func contextDelete(_ sender: NSMenuItem) { deleteEntry(index: sender.tag) }
+    @objc private func contextQuickLook(_ sender: NSMenuItem) { onContextEntry { quickLook(index: $0) } }
+    @objc private func contextOCR(_ sender: NSMenuItem) { onContextEntry { runOCR(index: $0) } }
+    @objc private func contextDelete(_ sender: NSMenuItem) { onContextEntry { deleteEntry(index: $0) } }
     @objc private func contextTransform(_ sender: NSMenuItem) {
-        guard let index = sender.representedObject as? Int,
-              let transform = ImageContextTransform(rawValue: sender.tag) else { return }
-        transformEntry(index: index, transform: transform)
+        guard let transform = ImageContextTransform(rawValue: sender.tag) else { return }
+        onContextEntry { transformEntry(index: $0, transform: transform) }
     }
     @objc private func contextOpenWith(_ sender: NSMenuItem) {
         guard let appURL = sender.representedObject as? URL else { return }
-        openEntry(index: sender.tag, with: appURL)
+        onContextEntry { openEntry(index: $0, with: appURL) }
     }
     @objc private func contextShare(_ sender: NSMenuItem) {
         guard let service = sender.representedObject as? NSSharingService else { return }
-        shareEntry(index: sender.tag, service: service)
+        onContextEntry { shareEntry(index: $0, service: service) }
     }
 
     // MARK: - QLPreviewPanelDataSource
@@ -388,10 +394,9 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { 1 }
 
     func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
-        let entries = ScreenshotHistory.shared.entries
-        guard quickLookEntryIndex >= 0, quickLookEntryIndex < entries.count else { return nil }
-        let entry = entries[quickLookEntryIndex]
-        return ScreenshotHistory.shared.fileURL(for: entry) as NSURL?
+        let history = ScreenshotHistory.shared
+        guard let entry = history.entries.first(where: { $0.id == quickLookEntryID }) else { return nil }
+        return history.fileURL(for: entry) as NSURL?
     }
 }
 
@@ -512,7 +517,7 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
 
     func loadEntries() {
         let updated = ScreenshotHistory.shared.entries
-        let updatedByID = Dictionary(uniqueKeysWithValues: updated.map { ($0.id, $0) })
+        let updatedByID = Dictionary(updated.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let changedIDs = Set(entries.compactMap { old -> String? in
             guard let new = updatedByID[old.id],
                   new.revision == old.revision else { return old.id }
@@ -631,7 +636,7 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
     private func prefetchPreviewsAroundVisible() {
         let ids = currentVisibleAndPrefetchIDs()
         guard !ids.isEmpty else { return }
-        let entriesByID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+        let entriesByID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for id in ids {
             if let entry = entriesByID[id] {
                 requestPreviewIfNeeded(for: entry)

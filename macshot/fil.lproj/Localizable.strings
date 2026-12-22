@@ -256,7 +256,6 @@
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Gumagawa ng accessibility tree ng target app sa Element mode. I-disable ito kung mabagal ang browser o Electron app o may mga problema sa input.";
 "Capture mouse cursor in screenshot" = "Isama ang cursor ng mouse sa screenshot";
 "Show capture overlay only on the display under the pointer" = "Ipakita ang capture overlay sa display lang na nasa ilalim ng pointer";
-"Double-click selection to copy" = "I-double-click ang pinili upang kopyahin";
 "Hide capture instructions" = "Itago ang mga tagubilin sa pagkuha ng screenshot";
 "Disable shadow outside selection" = "I-disable ang anino sa labas ng pinili";
 "Show shortcuts in tooltips" = "Ipakita ang mga shortcut sa mga tooltip";
@@ -1044,3 +1043,9 @@
 "⌥ close" = "⌥ isara";
 "Mark saved images as screenshots" = "Markahan ang mga na-save na larawan bilang screenshot";
 "Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Idinadagdag ang parehong metadata na ibinibigay ng macOS sa sarili nitong mga screenshot, para makilala ng Spotlight at ng mga screenshot tool ang mga file.";
+/* r2-editor-history */
+"Edit Last Capture" = "I-edit ang Huling Kuha";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "I-double click ang seleksyon upang tapusin ang pagkuha";
+"  Double-click action:" = "  Aksyon ng double-click:";
+"Same as Enter" = "Katulad ng Enter";

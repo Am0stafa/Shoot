@@ -338,6 +338,7 @@ class OverlayView: NSView {
     }() {
         didSet {
             hasChosenCaptureTool = true
+            if currentTool == .crop, oldValue != .crop { toolBeforeCrop = oldValue }
             if currentTool != .measure { isAwaitingMeasureReference = false }
             // Persist drawing tool choices; skip transient/mode tools
             if OverlayView.shouldRememberLastTool && currentTool != .select && currentTool != .loupe && currentTool != .crop {
@@ -346,6 +347,7 @@ class OverlayView: NSView {
             }
         }
     }
+    private var toolBeforeCrop = AnnotationTool.arrow
     var currentColor: NSColor = {
         if let data = UserDefaults.standard.data(forKey: "lastUsedColor"),
            let color = try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSColor.self, from: data) {
@@ -1251,13 +1253,9 @@ class OverlayView: NSView {
     private var micLevelEngine: AVAudioEngine?
     private var micLevelTimer: Timer?
 
-    private var customColors: [NSColor?] = Array(repeating: nil, count: 7)
+    var customColors: [NSColor?] = OverlayView.savedCustomColors()
     private var selectedColorSlot: Int = 0  // which custom slot is selected for saving colors
-    private static var lastUsedOpacity: CGFloat = {
-        let saved = UserDefaults.standard.object(forKey: "lastUsedColorOpacity") as? Double
-        return saved != nil ? CGFloat(saved!) : 1.0
-    }()
-    private var currentColorOpacity: CGFloat = OverlayView.lastUsedOpacity
+    var currentColorOpacity: CGFloat = OverlayView.savedColorOpacity
 
     // Radial color wheel (right-click in drawing mode)
     private let colorWheel = ColorWheelRenderer()
@@ -1897,7 +1895,7 @@ class OverlayView: NSView {
         if !imageStamps.isEmpty && (isDraggingAnnotation || isResizingAnnotation || isRotatingAnnotation) { return }
         let path = NSBezierPath(rect: selectionRect)
         for ann in imageStamps {
-            path.appendRect(ann.boundingRect)
+            path.appendRect(ann.boxOnCanvas)
         }
         path.windingRule = .nonZero
         path.addClip()
@@ -3406,23 +3404,10 @@ class OverlayView: NSView {
             NSBezierPath(ovalIn: rect).fill()
         }
     }
-    /// Compare two colors by RGB components (ignoring minor floating point differences)    /// Convert NSColor to hex string like "FF3B30"
-    private func colorToHexString(_ color: NSColor) -> String {
-        guard let rgb = color.usingColorSpace(.deviceRGB) else { return "000000" }
-        let r = Int(round(rgb.redComponent * 255))
-        let g = Int(round(rgb.greenComponent * 255))
-        let b = Int(round(rgb.blueComponent * 255))
-        return String(format: "%02X%02X%02X", r, g, b)
-    }
-
 
     // MARK: - Custom Color Persistence
     private func saveCustomColors() {
-        let hexArray = customColors.map { color -> String in
-            guard let c = color else { return "" }
-            return colorToHexString(c)
-        }
-        UserDefaults.standard.set(hexArray, forKey: "customColors")
+        UserDefaults.standard.set(customColors.map { $0.flatMap(PresetColorPalette.hex) ?? "" }, forKey: "customColors")
     }
     /// The expanded rect including beautify padding (for live preview).
 
@@ -3986,6 +3971,33 @@ class OverlayView: NSView {
         needsDisplay = true
     }
 
+    /// Turn the picture and everything drawn on it by 90°, as if the
+    /// flattened picture was turned. Editor only: the overlay shows the screen
+    /// itself, which can't swap its sides.
+    func rotateImage(_ turn: QuarterTurn) {
+        guard isEditorMode else { return }
+        commitTextFieldIfNeeded()
+        guard let original = screenshotImage, let turned = original.turned(turn) else { return }
+
+        undoStack.append(.imageTransform(previousImage: original.copy() as! NSImage,
+                                         previousSnappedWindowImage: nil,
+                                         annotationSnapshots: annotations.map { ($0, $0.clone()) }))
+        redoStack.removeAll()
+
+        let oldSize = selectionRect.size
+        for ann in annotations {
+            ann.turn(turn, on: oldSize)
+        }
+        screenshotImage = turned
+        selectionRect = NSRect(origin: .zero, size: turned.size)
+        rebindEffectSourcesToCanvas()
+        layoutEditorDocument(forImageSize: turned.size)
+        keepImageInView(afterTurnFrom: oldSize)
+
+        cachedCompositedImage = nil
+        needsDisplay = true
+    }
+
     /// Add a captured image as a draggable stamp annotation, placed below the current canvas.
     /// The canvas auto-expands to fit. Used by "Add Capture" in the editor.
     func addCaptureImage(_ newImage: NSImage) {
@@ -4057,7 +4069,7 @@ class OverlayView: NSView {
         var maxY: CGFloat = opaqueRect.maxY
 
         for ann in annotations {
-            let r = ann.boundingRect
+            let r = ann.boxOnCanvas
             guard r.width > 0, r.height > 0 else { continue }
             minX = min(minX, r.minX)
             minY = min(minY, r.minY)
@@ -4273,7 +4285,7 @@ class OverlayView: NSView {
 
         // Existing annotation bounding rects
         for ann in annotations where ann !== excluding {
-            let r = ann.boundingRect
+            let r = ann.boxOnCanvas
             guard r.width > 0 || r.height > 0 else { continue }
             xs += [r.minX, r.midX, r.maxX]
             ys += [r.minY, r.midY, r.maxY]
@@ -5004,9 +5016,18 @@ class OverlayView: NSView {
         } else {
             resetZoom()
         }
-        currentTool = .arrow
+        endCropMode()
         rebuildToolbarLayout()
         needsDisplay = true
+    }
+
+    /// Crop is a mode of the editor, not a drawing tool: applied or cancelled,
+    /// it gives way to the tool used before it.
+    private func endCropMode() {
+        guard currentTool == .crop else { return }
+        isCropDragging = false
+        cropDragRect = .zero
+        currentTool = toolBeforeCrop
     }
 
     // MARK: - Annotation Controls
@@ -5272,9 +5293,10 @@ class OverlayView: NSView {
         }
 
         // Delete button (X) at top-right outside the box
+        let outer = annotation.onCanvas(padded)
         let btnSize: CGFloat = 22
         let deleteRect = NSRect(
-            x: padded.maxX + 4, y: padded.maxY - btnSize, width: btnSize, height: btnSize)
+            x: outer.maxX + 4, y: outer.maxY - btnSize, width: btnSize, height: btnSize)
         annotationDeleteButtonRect = deleteRect
         drawDeleteCircle(in: deleteRect)
 
@@ -5305,7 +5327,7 @@ class OverlayView: NSView {
         // Edit button (pencil) for text annotations — matches delete button style
         if annotation.tool == .text {
             let editRect = NSRect(
-                x: padded.maxX + 4, y: padded.maxY - btnSize * 2 - 4, width: btnSize,
+                x: outer.maxX + 4, y: outer.maxY - btnSize * 2 - 4, width: btnSize,
                 height: btnSize)
             annotationEditButtonRect = editRect
             // Dark fill (same as delete)
@@ -5581,9 +5603,9 @@ class OverlayView: NSView {
         }
 
         // Compute union bounding rect of all selected annotations
-        var unionRect = selectedAnnotations[0].boundingRect
+        var unionRect = selectedAnnotations[0].boxOnCanvas
         for ann in selectedAnnotations.dropFirst() {
-            unionRect = unionRect.union(ann.boundingRect)
+            unionRect = unionRect.union(ann.boxOnCanvas)
         }
 
         // Build label
@@ -7045,7 +7067,7 @@ class OverlayView: NSView {
                 let finalDx: CGFloat
                 let finalDy: CGFloat
                 if selectedAnnotations.count == 1, let annotation = selectedAnnotations.first {
-                    let movedRect = annotation.boundingRect.offsetBy(dx: rawDx, dy: rawDy)
+                    let movedRect = annotation.boxOnCanvas.offsetBy(dx: rawDx, dy: rawDy)
                     let snap = snapRectDelta(rect: movedRect, excluding: annotation)
                     finalDx = rawDx + snap.dx
                     finalDy = rawDy + snap.dy
@@ -7238,7 +7260,7 @@ class OverlayView: NSView {
                 isLassoSelecting = false
                 // Select all annotations whose bounding rect intersects the lasso
                 if lassoRect.width > 2 && lassoRect.height > 2 {
-                    let selected = annotations.filter { $0.isMovable && $0.boundingRect.intersects(lassoRect) }
+                    let selected = annotations.filter { $0.isMovable && $0.boxOnCanvas.intersects(lassoRect) }
                     if !selected.isEmpty {
                         selectedAnnotations = selected
                     }
@@ -7335,7 +7357,7 @@ class OverlayView: NSView {
                 // Outside selection: no drawing occurred — just confirm.
                 doubleClickUndoBaseline = nil
                 textToolDoubleClickCopyDeadline = 0
-                overlayDelegate?.overlayViewDidConfirm()
+                performDoubleClickAction()
                 return true
             }
             // Cancel any in-progress annotation from this second click, and
@@ -7378,7 +7400,16 @@ class OverlayView: NSView {
         // Clear caches so the confirm renders without the popped annotations.
         cachedCompositedImage = nil
         cachedAnnotationLayer = nil
-        overlayDelegate?.overlayViewDidConfirm()
+        performDoubleClickAction()
+    }
+
+    /// Copies, unless the user chose "Same as Enter": then the capture is
+    /// saved, copied or both, as Return is set to do.
+    private func performDoubleClickAction() {
+        switch DoubleClickAction.current {
+        case .copyImage: overlayDelegate?.overlayViewDidConfirm()
+        case .sameAsEnter: overlayDelegate?.overlayViewDidRequestQuickSave()
+        }
     }
 
     /// The second click moved: replay it as an ordinary single click so the
@@ -8253,7 +8284,7 @@ class OverlayView: NSView {
         needsDisplay = true
     }
 
-    private func toolbarTooltipText(for action: ToolbarButtonAction, base: String?) -> String? {
+    func toolbarTooltipText(for action: ToolbarButtonAction, base: String?) -> String? {
         guard let base, !base.isEmpty else { return base }
         guard tooltipShortcutDisplayEnabled,
               let shortcut = ToolShortcutManager.tooltipShortcut(for: action)
@@ -8871,8 +8902,7 @@ class OverlayView: NSView {
         case .tool(.crop):
             guard isEditorMode else { return }
             commitTextFieldIfNeeded()
-            currentTool = currentTool == .crop ? .arrow : .crop
-            rebuildToolbarLayout()
+            if currentTool == .crop { endCropMode() } else { currentTool = .crop }
             needsDisplay = true
         case .tool(let tool):
             commitTextFieldIfNeeded()
@@ -9364,7 +9394,6 @@ class OverlayView: NSView {
             if let result = sampleCanvasColor(at: point) {
                 currentColor = result.color
                 currentColorOpacity = 1.0
-                OverlayView.lastUsedOpacity = 1.0
                 UserDefaults.standard.set(1.0, forKey: "lastUsedColorOpacity")
                 // Also save to selected custom slot
                 if selectedColorSlot >= 0 && selectedColorSlot < customColors.count {
@@ -10114,6 +10143,8 @@ class OverlayView: NSView {
                 PopoverHelper.dismiss()
             } else if redactions.isBusy {
                 cancelRedactions(notice: L("Redaction cancelled"))
+            } else if isEditorMode, currentTool == .crop {
+                handleToolbarAction(.tool(.crop))
             } else if !selectedAnnotations.isEmpty {
                 selectedAnnotations = []
                 needsDisplay = true
@@ -11027,7 +11058,6 @@ class OverlayView: NSView {
         picker.onOpacityChanged = { [weak self] opacity in
             guard let self = self else { return }
             self.currentColorOpacity = opacity
-            OverlayView.lastUsedOpacity = opacity
             UserDefaults.standard.set(Double(opacity), forKey: "lastUsedColorOpacity")
             self.applyColorToSelectedAnnotation()
             self.needsDisplay = true
@@ -11107,6 +11137,14 @@ class OverlayView: NSView {
         needsDisplay = true
     }
 
+    /// A capture on a pooled overlay starts with the tool, colours and sizes
+    /// chosen last, even in an editor since this overlay's own last capture.
+    func prepareForSession() {
+        currentTool = OverlayView.initialTool
+        hasChosenCaptureTool = false
+        reloadSavedSettings()
+    }
+
     func reset() {
         cancelRedactions()
         presetSession = PresetSession()
@@ -11163,36 +11201,13 @@ class OverlayView: NSView {
         hoveredAnnotationClearTimer = nil
         hoveredAnnotation = nil
         colorWheel.dismiss()
-        beautifyEnabled = UserDefaults.standard.bool(forKey: "beautifyEnabled")
-        beautifyStyleIndex = UserDefaults.standard.integer(forKey: "beautifyStyleIndex")
-        beautifyMode =
-            BeautifyMode(rawValue: UserDefaults.standard.integer(forKey: "beautifyMode")) ?? .window
-        beautifyPadding = CGFloat(
-            UserDefaults.standard.object(forKey: "beautifyPadding") as? Double ?? 48)
-        beautifyCornerRadius = CGFloat(
-            UserDefaults.standard.object(forKey: "beautifyCornerRadius") as? Double ?? 10)
-        beautifyShadowRadius = CGFloat(
-            UserDefaults.standard.object(forKey: "beautifyShadowRadius") as? Double ?? 20)
-        beautifyBackgroundEnabled = {
-            guard UserDefaults.standard.object(forKey: "beautifyBackgroundEnabled") != nil else { return true }
-            return UserDefaults.standard.bool(forKey: "beautifyBackgroundEnabled")
-        }()
+        reloadSavedSettings()
         beautifyBgRadius = CGFloat(
             UserDefaults.standard.object(forKey: "beautifyBgRadius") as? Double ?? 8)
         // The custom-style background is loaded here (not lazily in the
         // beautifyConfig getter) so reads during draw never mutate state.
         customBeautifyBackground = nil
         ensureCustomBeautifyBackgroundLoaded()
-        currentLineStyle =
-            LineStyle(rawValue: UserDefaults.standard.integer(forKey: "currentLineStyle")) ?? .solid
-        currentArrowStyle =
-            ArrowStyle(rawValue: UserDefaults.standard.integer(forKey: "currentArrowStyle"))
-            ?? .single
-        currentRectFillStyle =
-            RectFillStyle(rawValue: UserDefaults.standard.integer(forKey: "currentRectFillStyle"))
-            ?? .stroke
-        currentRectCornerRadius = CGFloat(
-            UserDefaults.standard.object(forKey: "currentRectCornerRadius") as? Double ?? 0)
         textEditor.dismiss()
         dismissResolutionBox()
         hidePreSelectionPresetButton()

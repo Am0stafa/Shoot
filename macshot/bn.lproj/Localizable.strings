@@ -242,7 +242,6 @@
 "Snap selection edges to image boundaries" = "নির্বাচনের প্রান্তগুলি ছবির সীমানায় স্ন্যাপ করুন";
 "Capture mouse cursor in screenshot" = "স্ক্রিনশটে মাউস কার্সর ক্যাপচার করুন";
 "Show capture overlay only on the display under the pointer" = "শুধু পয়েন্টারের নিচের ডিসপ্লেতে ক্যাপচার ওভারলে দেখান";
-"Double-click selection to copy" = "কপি করতে নির্বাচনে ডাবল-ক্লিক করুন";
 "Hide capture instructions" = "ক্যাপচার নির্দেশাবলী লুকান";
 "Disable shadow outside selection" = "নির্বাচনের বাইরে ছায়া নিষ্ক্রিয় করুন";
 "Show shortcuts in tooltips" = "টুলটিপে শর্টকাট দেখান";
@@ -1046,3 +1045,9 @@
 "⌥ close" = "⌥ বন্ধ";
 "Mark saved images as screenshots" = "সংরক্ষিত ছবিগুলোকে স্ক্রিনশট হিসেবে চিহ্নিত করুন";
 "Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "macOS নিজের স্ক্রিনশটগুলোকে যে মেটাডেটা দেয় সেটিই যোগ করে, যাতে Spotlight ও স্ক্রিনশট টুলগুলো ফাইলগুলো চিনতে পারে।";
+/* r2-editor-history */
+"Edit Last Capture" = "শেষ ক্যাপচার সম্পাদনা";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "ক্যাপচার শেষ করতে নির্বাচিত অংশে ডাবল-ক্লিক করুন";
+"  Double-click action:" = "  ডাবল-ক্লিকের কাজ:";
+"Same as Enter" = "Enter-এর মতো";

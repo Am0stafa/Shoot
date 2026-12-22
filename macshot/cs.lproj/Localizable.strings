@@ -261,7 +261,6 @@
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Sestavuje strom usnadnění cílové aplikace v režimu prvků. Zakažte, pokud se prohlížeč nebo Electron aplikace stane pomalým nebo má problémy s vstupem.";
 "Capture mouse cursor in screenshot" = "Zachytit kurzor myši na snímku";
 "Show capture overlay only on the display under the pointer" = "Zobrazit vrstvu pro snímání jen na displeji pod ukazatelem";
-"Double-click selection to copy" = "Kopírovat dvojklikem na výběr";
 "Hide capture instructions" = "Skrýt pokyny při snímání";
 "Use window title in saved filename" = "Použít název okna v uloženém souboru";
 "Hide menu bar icon" = "Skrýt ikonu v liště";
@@ -1044,3 +1043,9 @@
 "⌥ close" = "⌥ zavřít";
 "Mark saved images as screenshots" = "Označovat uložené obrázky jako snímky obrazovky";
 "Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Přidá stejná metadata, jaká macOS dává svým snímkům obrazovky, aby soubory rozpoznal Spotlight i nástroje pro snímky obrazovky.";
+/* r2-editor-history */
+"Edit Last Capture" = "Upravit poslední snímek";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "Dvojklikem na výběr dokončit snímání";
+"  Double-click action:" = "  Akce dvojkliku:";
+"Same as Enter" = "Stejně jako Enter";

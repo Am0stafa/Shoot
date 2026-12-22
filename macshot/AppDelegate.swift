@@ -1086,6 +1086,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // Recent Captures submenu
         let historyItem = NSMenuItem(title: L("Recent Captures"), action: nil, keyEquivalent: "")
         historyItem.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
+        historyItem.keepImageVisible()
         let historySubmenu = NSMenu()
         historySubmenu.delegate = self
         historyItem.submenu = historySubmenu
@@ -1095,8 +1096,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         let historyOverlayItem = NSMenuItem(title: L("Show History Panel"), action: #selector(showHistoryOverlay), keyEquivalent: "")
         historyOverlayItem.target = self
         historyOverlayItem.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
+        historyOverlayItem.keepImageVisible()
         HotkeyManager.applyMenuShortcut(for: .historyOverlay, to: historyOverlayItem)
         menu.addItem(historyOverlayItem)
+
+        let editLastItem = NSMenuItem(title: L("Edit Last Capture"), action: #selector(editLastCapture), keyEquivalent: "")
+        editLastItem.target = self
+        editLastItem.image = NSImage(systemSymbolName: "pencil.and.outline", accessibilityDescription: nil)
+        editLastItem.keepImageVisible()
+        HotkeyManager.applyMenuShortcut(for: .editLastCapture, to: editLastItem)
+        menu.addItem(editLastItem)
 
         menu.addItem(NSMenuItem.separator())
 
@@ -1156,6 +1165,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // or another item already claims the chord.
         Self.applyDefaultMenuKeyEquivalent("v", to: pasteImageItem, in: menu)
         Self.applyDefaultMenuKeyEquivalent("o", to: openImageItem, in: menu)
+        statusMenuHotkeys.addHiddenItems(to: menu)
 
         menu.delegate = self  // menuWillOpen dismisses any modal + prewarms capture
         statusBarMenu = menu
@@ -1197,6 +1207,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var statusMenuRefusedHotkeys: Set<HotkeyManager.HotkeySlot> = []
     /// The chords the status menu was last built with (`chordSnapshot`).
     private var statusMenuChords: [[UInt32]] = []
+    private let statusMenuHotkeys = StatusMenuHotkeys()
 
     /// A chord macOS refused never fires: keep it out of the status menu, mark
     /// it in Settings if that's open, and say so once. HotkeyManager calls
@@ -1282,6 +1293,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             recordGIF: { [weak self] in
                 stamp()
                 self?.perform(#selector(AppDelegate.recordGIFFromHotkey))
+            },
+            editLastCapture: { [weak self] in
+                DispatchQueue.main.async { self?.editLastCapture() }
             },
             captureActiveWindow: { [weak self] in
                 stamp()
@@ -1878,7 +1892,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             let controller = measureCaptureTiming("acquire pooled overlay") {
                 pooledController(for: screen)
             }
-            controller.usePresetSession(presetSession)
+            controller.beginSession(presets: presetSession)
             controller.overlayDelegate = self
             if let trace = captureTimingTrace {
                 controller.timingMark = { label in trace.mark(label) }
@@ -3128,6 +3142,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// external tools re-open a specific capture for editing — `macshot://edit?id=<id>` —
     /// without flattening it, which `open?file=` cannot do.
     private func openHistoryEntryInEditor(id: String) {
+        if DetachedEditorWindowController.focusEditor(forHistoryEntryID: id) { return }
         guard let entry = ScreenshotHistory.shared.entries.first(where: { $0.id == id }) else { return }
 
         if entry.hasAnnotations,
@@ -3144,6 +3159,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // Fall back to the flattened image — beautify already baked in.
         guard let image = ScreenshotHistory.shared.loadImage(for: entry) else { return }
         DetachedEditorWindowController.open(image: image, historyEntryID: id, disableBeautify: true)
+    }
+
+    /// Reopen the newest capture in the editor, annotations still editable, or
+    /// bring its editor forward if it is open.
+    @objc private func editLastCapture() {
+        Task { @MainActor in
+            let history = ScreenshotHistory.shared
+            // A capture or edit that just finished may still be writing its files.
+            await history.waitUntilIdle()
+            // The overlay owns the keyboard until a capture ends.
+            guard !isCapturing, overlayControllers.isEmpty else { return NSSound.beep() }
+            historyOverlayController?.dismiss()
+            let newest = HistoryEntry.newest(in: history.entries)
+            if DetachedEditorWindowController.focusEditor(forLastCapture: newest) { return }
+            guard let newest else { return NSSound.beep() }
+            openHistoryEntryInEditor(id: newest.id)
+        }
     }
 
     @objc private func showRecordingsInFinder() {
@@ -4513,6 +4545,7 @@ extension AppDelegate: NSMenuDelegate {
         // menuNeedsUpdate). Dismiss any active modal before the menu shows, and
         // pre-warm ScreenCaptureKit content while the user browses.
         guard menu === statusBarMenu else { return }
+        statusMenuHotkeys.menuWillOpen(menu)
         if isReadyForScreenCapture {
             ScreenCaptureManager.prewarm()
         }
@@ -4522,43 +4555,24 @@ extension AppDelegate: NSMenuDelegate {
         }
     }
 
+    func menuDidClose(_ menu: NSMenu) {
+        statusMenuHotkeys.menuDidClose(menu)
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         // Only rebuild the history submenu, not the main status bar menu
         guard menu === historyMenu else { return }
-
-        menu.removeAllItems()
-
-        let entries = ScreenshotHistory.shared.entries
-        if entries.isEmpty {
-            let emptyItem = NSMenuItem(title: L("No recent captures"), action: nil, keyEquivalent: "")
-            emptyItem.isEnabled = false
-            menu.addItem(emptyItem)
-            return
-        }
-
-        for (i, entry) in entries.enumerated() {
-            let title = "\(entry.pixelWidth) \u{00D7} \(entry.pixelHeight)  ·  \(entry.timeAgoString)"
-            let item = NSMenuItem(title: title, action: #selector(copyHistoryEntry(_:)), keyEquivalent: "")
-            item.target = self
-            item.tag = i
-            item.image = ScreenshotHistory.shared.loadThumbnail(for: entry)
-            menu.addItem(item)
-        }
-
-        menu.addItem(NSMenuItem.separator())
-
-        let clearItem = NSMenuItem(title: L("Clear History"), action: #selector(clearHistory), keyEquivalent: "")
-        clearItem.target = self
-        clearItem.tag = 9000
-        menu.addItem(clearItem)
+        let history = ScreenshotHistory.shared
+        RecentCapturesMenu.fill(menu, with: history.entries, target: self,
+                                actions: .init(copy: #selector(copyHistoryEntry(_:)), showPanel: #selector(showHistoryOverlay),
+                                               clear: #selector(clearHistory)),
+                                thumbnail: history.loadThumbnail)
     }
 
     @objc private func copyHistoryEntry(_ sender: NSMenuItem) {
-        let index = sender.tag
-        let entries = ScreenshotHistory.shared.entries
-        guard index >= 0, index < entries.count else { return }
-        let entry = entries[index]
-        guard let image = ScreenshotHistory.shared.loadImage(for: entry) else { return }
+        let history = ScreenshotHistory.shared
+        guard let entry = RecentCapturesMenu.entry(for: sender, in: history.entries),
+              let image = history.loadImage(for: entry) else { return NSSound.beep() }
 
         ImageEncoder.copyToClipboard(image)
         showFloatingThumbnail(image: image, historyEntryID: entry.id)

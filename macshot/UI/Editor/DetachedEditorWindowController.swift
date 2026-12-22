@@ -28,8 +28,13 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     private var ocrController: OCRResultController?
     private static var activeControllers: [DetachedEditorWindowController] = []
 
+    /// What this editor shows, to find it again (`focusEditor`).
+    private var identity = OpenEditorIdentity()
     /// History entry ID — when set, "Done" button appears and commits edits back to history.
-    private var historyEntryID: String?
+    private var historyEntryID: String? {
+        get { identity.historyEntryID }
+        set { identity.historyEntryID = newValue }
+    }
     /// Identifies the saved undo branch, including edits made after an undo.
     private var lastSavedUndoState: UUID?
     private var contentRevision: UInt64 = 0
@@ -75,7 +80,9 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
             self.onClose = onClose
         }
     }
-    private var hooks = Hooks()
+    /// Of whoever opened the editor, and of everyone who asked for the same
+    /// history entry since and got this window instead of a second one.
+    private var hooks: [Hooks] = []
 
     /// Open an editor window with the given image (typically from captureSelectedRegion).
     /// When `disableBeautify` is true, beautify starts off regardless of UserDefaults
@@ -88,11 +95,24 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     /// here: writing `view.currentTool = .arrow` triggers the didSet that
     /// persists "arrow" globally, wiping the user's last-tool memory across
     /// the whole app.
+    ///
+    /// A history entry has one editor. When it is already open, its window
+    /// comes forward with the edits it holds and `image` and `annotations`
+    /// are not used.
     static func open(image: NSImage, tool: AnnotationTool? = nil, color: NSColor? = nil, strokeWidth: CGFloat? = nil, annotations: [Annotation] = [], historyEntryID: String? = nil, fromCapture: Bool = false, disableBeautify: Bool = false, editState: CaptureEditState? = nil, projectURL: URL? = nil, hooks: Hooks = Hooks()) {
+        // The preview, the history panel, Recent Captures and "also open in
+        // editor" can all ask for one entry. A second window would hold a
+        // copy whose save replaces the first one's edits.
+        if let historyEntryID, let editor = openEditor(forHistoryEntryID: historyEntryID) {
+            editor.hooks.append(hooks)
+            bringForward(editor)
+            return
+        }
         let controller = DetachedEditorWindowController()
         controller.projectURL = projectURL
         controller.historyEntryID = historyEntryID
-        controller.hooks = hooks
+        controller.identity.capturedAt = fromCapture ? Date() : nil
+        controller.hooks = [hooks]
         controller.disableBeautifyOnOpen = disableBeautify
         controller.initialEditState = editState
         // Only warn about unsaved capture if the image came from a live capture (not a file on disk)
@@ -111,13 +131,18 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     /// An editor for an already set-up `view` with no window: the close check
     /// and the outputs run the same code as in a window, without putting one
     /// on screen (tests). The view's current state is the clean baseline.
-    convenience init(windowlessFor view: OverlayView, fromCapture: Bool = false) {
+    /// Given a history entry it is that entry's open editor.
+    convenience init(windowlessFor view: OverlayView, fromCapture: Bool = false, historyEntryID: String? = nil) {
         self.init()
         screenshotNeverOutput = fromCapture
         view.overlayDelegate = self
         observeContentChanges(of: view)
         overlayView = view
         captureCleanBaseline(view)
+        if let historyEntryID {
+            self.historyEntryID = historyEntryID
+            Self.activeControllers.append(self)
+        }
     }
 
     private func observeContentChanges(of view: OverlayView) {
@@ -266,9 +291,8 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         captureCleanBaseline(view)
 
         win.contentView = container
-        win.makeKeyAndOrderFront(nil)
+        win.bringEditorForward()
         win.makeFirstResponder(view)
-        NSApp.activate(ignoringOtherApps: true)
 
         // Fit-to-window for large images: compute the magnification that makes
         // the image just fit the visible scroll viewport, capped at 1.0 so we
@@ -324,12 +348,37 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     /// The editor whose project is `url`, brought to the front. Opening a
     /// project twice would let two windows overwrite each other's saves.
     static func focusEditor(forProjectURL url: URL) -> Bool {
-        let target = url.standardizedFileURL.resolvingSymlinksInPath()
-        guard let controller = activeControllers.first(where: {
-            $0.projectURL?.standardizedFileURL.resolvingSymlinksInPath() == target
-        }), let window = controller.window else { return false }
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+        let target = url.openFileIdentity
+        return bringForward(activeControllers.first { $0.projectURL?.openFileIdentity == target })
+    }
+
+    /// The editor of a history entry, brought to the front. `open` does the
+    /// same; asking first saves reading the entry's images.
+    static func focusEditor(forHistoryEntryID id: String) -> Bool {
+        bringForward(openEditor(forHistoryEntryID: id))
+    }
+
+    private static func openEditor(forHistoryEntryID id: String) -> DetachedEditorWindowController? {
+        OpenEditorIdentity.index(forHistoryEntryID: id, in: activeControllers.map(\.identity))
+            .map { activeControllers[$0] }
+    }
+
+    /// The last capture's editor, brought to the front with its edits as they
+    /// are. `newest` is the history's newest entry (nil when it is empty).
+    static func focusEditor(forLastCapture newest: HistoryEntry?) -> Bool {
+        bringForward(OpenEditorIdentity.index(forLastCapture: newest, in: activeControllers.map(\.identity))
+            .map { activeControllers[$0] })
+    }
+
+    /// Brings an open editor to the front, out of the Dock if it is minimized.
+    /// False when there is no such editor.
+    @discardableResult
+    private static func bringForward(_ controller: DetachedEditorWindowController?) -> Bool {
+        guard let controller else { return false }
+        // Add Capture hid the window to select an area over it, and brings it
+        // back itself.
+        guard let window = controller.window, controller.addCaptureHandler == nil else { return true }
+        window.bringEditorForward()
         return true
     }
 
@@ -622,9 +671,9 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         if Self.activeControllers.isEmpty {
             (NSApp.delegate as? AppDelegate)?.returnFocusIfNeeded()
         }
-        let onClose = hooks.onClose
-        hooks = Hooks()
-        onClose?()
+        let closed = hooks
+        hooks = []
+        closed.forEach { $0.onClose?() }
     }
 
     /// One output action owns its image, editable data and clean-state marker.
@@ -685,7 +734,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
                 if let id = self.historyEntryID {
                     (NSApp.delegate as? AppDelegate)?.refreshThumbnail(for: id, image: finalImage, annotationData: data)
                 }
-                self.hooks.onSaved?(finalImage, data, self.historyEntryID)
+                self.hooks.forEach { $0.onSaved?(finalImage, data, self.historyEntryID) }
             }
             completion?(success && unchanged)
         }

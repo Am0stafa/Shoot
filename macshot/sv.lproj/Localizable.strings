@@ -252,7 +252,6 @@
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Bygger m\U00E5lappens tr\U00E4d f\U00F6r hj\U00E4lpmedel i Element-l\U00E4ge. Inaktivera detta om en webbl\U00E4sare eller Electron-app blir långsam eller har inmatningsproblem.";
 "Capture mouse cursor in screenshot" = "F\U00E5nga muspekaren i sk\U00E4rmbild";
 "Show capture overlay only on the display under the pointer" = "Visa fångstöverlägget bara på skärmen under pekaren";
-"Double-click selection to copy" = "Dubbelklicka p\U00E5 markeringen f\U00F6r att kopiera";
 "Hide capture instructions" = "D\U00F6lj instruktioner vid sk\U00E4rmbild";
 "Use window title in saved filename" = "Anv\U00E4nd f\U00F6nstertitel i filnamn";
 "Hide menu bar icon" = "D\U00F6lj menyradsikon";
@@ -1040,3 +1039,9 @@
 "⌥ close" = "⌥ stäng";
 "Mark saved images as screenshots" = "Markera sparade bilder som skärmavbilder";
 "Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Lägger till samma metadata som macOS ger sina egna skärmavbilder, så att Spotlight och skärmavbildsverktyg känner igen filerna.";
+/* r2-editor-history */
+"Edit Last Capture" = "Redigera senaste skärmbilden";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "Dubbelklicka på markeringen för att slutföra tagningen";
+"  Double-click action:" = "  Åtgärd vid dubbelklick:";
+"Same as Enter" = "Samma som Enter";

@@ -252,7 +252,6 @@
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Rakentaa kohdeohjelman saavutettavuuspuun Element-tilassa. Poista tämä käytöstä, jos selain tai Electron-sovellus hidastuu tai sillä on input-ongelmia.";
 "Capture mouse cursor in screenshot" = "Kaappaa hiiren osoitin kuvakaappaukseen";
 "Show capture overlay only on the display under the pointer" = "Näytä kaappauspeite vain osoittimen alla olevalla näytöllä";
-"Double-click selection to copy" = "Kopioi kaksoisnapsauttamalla valintaa";
 "Hide capture instructions" = "Piilota kuvakaappausohjeet";
 "Use window title in saved filename" = "Käytä ikkunan otsikkoa tiedostonimessä";
 "Hide menu bar icon" = "Piilota valikkopalkin kuvake";
@@ -1040,3 +1039,9 @@
 "⌥ close" = "⌥ sulje";
 "Mark saved images as screenshots" = "Merkitse tallennetut kuvat kuvakaappauksiksi";
 "Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Lisää samat metatiedot, jotka macOS antaa omille kuvakaappauksilleen, jotta Spotlight ja kuvakaappaustyökalut tunnistavat tiedostot.";
+/* r2-editor-history */
+"Edit Last Capture" = "Muokkaa viimeisintä kaappausta";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "Viimeistele kaappaus kaksoisnapsauttamalla valintaa";
+"  Double-click action:" = "  Kaksoisnapsautuksen toiminto:";
+"Same as Enter" = "Sama kuin Enter";

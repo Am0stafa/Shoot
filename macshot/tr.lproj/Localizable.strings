@@ -239,7 +239,6 @@
 "Snap selection edges to image boundaries" = "Seçim kenarlarını görüntü sınırlarına yapıştır";
 "Capture mouse cursor in screenshot" = "Ekran görüntüsünde fare imlecini yakala";
 "Show capture overlay only on the display under the pointer" = "Yakalama katmanını yalnızca işaretçinin altındaki ekranda göster";
-"Double-click selection to copy" = "Kopyalamak için seçime çift tıkla";
 "Hide capture instructions" = "Yakalama talimatlarını gizle";
 "Disable shadow outside selection" = "Seçim dışındaki gölgeyi devre dışı bırak";
 "Show shortcuts in tooltips" = "Kısayolları ipuçlarında göster";
@@ -1046,3 +1045,9 @@
 "⌥ close" = "⌥ kapat";
 "Mark saved images as screenshots" = "Kaydedilen görüntüleri ekran görüntüsü olarak işaretle";
 "Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "macOS'in kendi ekran görüntülerine verdiği meta verileri ekler; böylece Spotlight ve ekran görüntüsü araçları dosyaları tanır.";
+/* r2-editor-history */
+"Edit Last Capture" = "Son Yakalamayı Düzenle";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "Yakalamayı bitirmek için seçime çift tıklayın";
+"  Double-click action:" = "  Çift tıklama eylemi:";
+"Same as Enter" = "Enter ile aynı";

@@ -237,7 +237,6 @@
 "Builds the target app's accessibility tree in Element mode. Disable this if a browser or Electron app becomes slow or has input issues." = "Costruisce l’albero di accessibilità dell’app target in modalità Elemento. Disabilita se un browser o un’app Electron diventa lento o ha problemi di input.";
 "Capture mouse cursor in screenshot" = "Cattura il cursore del mouse nello screenshot";
 "Show capture overlay only on the display under the pointer" = "Mostra la sovrapposizione di cattura solo sullo schermo sotto il puntatore";
-"Double-click selection to copy" = "Doppio clic sulla selezione per copiare";
 "Hide capture instructions" = "Nascondi istruzioni di cattura";
 "Disable shadow outside selection" = "Disattiva l'ombra fuori dalla selezione";
 "Show shortcuts in tooltips" = "Mostra le scorciatoie nei suggerimenti";
@@ -1025,3 +1024,9 @@
 "⌥ close" = "⌥ chiudi";
 "Mark saved images as screenshots" = "Contrassegna le immagini salvate come schermate";
 "Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Aggiunge gli stessi metadati che macOS assegna alle proprie schermate, così Spotlight e gli strumenti per le schermate riconoscono i file.";
+/* r2-editor-history */
+"Edit Last Capture" = "Modifica ultima cattura";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "Doppio clic sulla selezione per completare la cattura";
+"  Double-click action:" = "  Azione del doppio clic:";
+"Same as Enter" = "Come Invio";

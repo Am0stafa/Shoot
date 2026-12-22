@@ -243,7 +243,6 @@
 "Snap selection edges to image boundaries" = "தேர்வின் விளிம்புகளைப் படத்தின் எல்லைகளுக்கு ஒட்டவை";
 "Capture mouse cursor in screenshot" = "திரைப்பிடிப்பில் சுட்டியைப் பிடி";
 "Show capture overlay only on the display under the pointer" = "சுட்டிக்குக் கீழுள்ள காட்சியில் மட்டும் பிடிப்பு மேலடுக்கைக் காட்டு";
-"Double-click selection to copy" = "நகலெடுக்க தேர்வில் இருமுறை கிளிக் செய்க";
 "Hide capture instructions" = "பிடிப்பு வழிமுறைகளை மறை";
 "Use window title in saved filename" = "சேமிக்கும் கோப்புப் பெயரில் சாளரத் தலைப்பைப் பயன்படுத்து";
 "Disable shadow outside selection" = "தேர்வுக்கு வெளியே நிழலை முடக்கு";
@@ -1046,3 +1045,9 @@
 "⌥ close" = "⌥ மூடு";
 "Mark saved images as screenshots" = "சேமித்த படங்களைத் திரைப்பிடிப்புகளாகக் குறி";
 "Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "macOS தனது திரைப்பிடிப்புகளுக்கு வழங்கும் அதே மெட்டாடேட்டாவைச் சேர்க்கிறது, இதனால் Spotlight மற்றும் திரைப்பிடிப்புக் கருவிகள் கோப்புகளை அடையாளம் காணும்.";
+/* r2-editor-history */
+"Edit Last Capture" = "கடைசி பிடிப்பைத் திருத்து";
+/* Double-click capture action (#512) */
+"Double-click selection to finish capture" = "பிடிப்பை முடிக்கத் தேர்வை இருமுறை கிளிக் செய்யவும்";
+"  Double-click action:" = "  இருமுறை கிளிக் செயல்:";
+"Same as Enter" = "Enter போலவே";

@@ -10,10 +10,23 @@ final class VideoSoundLibrary {
     static let didChange = Notification.Name("VideoSoundLibrary.didChange")
 
     /// A sound file and the tracks of it a player plays.
-    struct Media {
+    nonisolated struct Media {
         /// Holds on to its tracks.
         let asset: AVURLAsset
         let tracks: [AVAssetTrack]
+        /// Where in the file its sound begins and ends.
+        let sounds: ClosedRange<Double>
+
+        /// Nil when there is no sound in the file.
+        init?(url: URL) {
+            // Precise, so that a sound's start and its loops are where they
+            // should be in formats without a table of samples, such as MP3.
+            asset = AVURLAsset(url: url, options: VideoSoundLibrary.precise)
+            tracks = PreparedVideoSource.playedAudioTracks(asset.tracks(withMediaType: .audio), isEnabled: { $0.isEnabled })
+            let range = VideoSoundPlacement.soundingRange(of: tracks)
+            guard !tracks.isEmpty, range.isValid, range.duration.isNumeric, range.duration.seconds > 0 else { return nil }
+            sounds = range.start.seconds...range.end.seconds
+        }
     }
 
     private unowned let document: VideoEditorDocument
@@ -30,12 +43,7 @@ final class VideoSoundLibrary {
     func media(named fileName: String) -> Media? {
         if let known = media[fileName] { return known }
         guard let url = document.projectMediaURL(fileName), FileManager.default.fileExists(atPath: url.path) else { return nil }
-        // Precise, so that a sound's start and its loops are where they
-        // should be in formats without a table of samples, such as MP3.
-        let asset = AVURLAsset(url: url, options: Self.precise)
-        let tracks = PreparedVideoSource.playedAudioTracks(asset.tracks(withMediaType: .audio), isEnabled: { $0.isEnabled })
-        guard !tracks.isEmpty else { return nil }
-        let loaded = Media(asset: asset, tracks: tracks)
+        guard let loaded = Media(url: url) else { return nil }
         media[fileName] = loaded
         return loaded
     }
@@ -95,6 +103,7 @@ final class VideoSoundLibrary {
     private func finished(_ source: Source, _ found: Analysis?) {
         running.remove(source)
         analyses[source] = .some(found)
+        shown = nil
         forgetUnused()
         NotificationCenter.default.post(name: Self.didChange, object: self)
     }
@@ -150,7 +159,7 @@ final class VideoSoundLibrary {
     ///   recording, not only what lies between the trim handles.
     func addSounds(to result: inout VideoCompositionBuilder.Result, project: VideoProject, isPreview: Bool) {
         let trim = project.trimStart...max(project.trimStart, project.trimEnd)
-        let edit = isPreview ? VideoSoundPlacement.editRange(trim: trim, timeMap: result.timeMap) : 0...max(0, result.duration)
+        let edit = isPreview ? VideoSoundPlacement.editRange(of: project, timeMap: result.timeMap) : 0...max(0, result.duration)
         let sounds = project.audioClips.compactMap { clip in
             media(named: clip.fileName).map { VideoSoundPlacement.Sound(clip: clip, tracks: $0.tracks) }
         }
@@ -179,6 +188,40 @@ final class VideoSoundLibrary {
         }
         return VideoAudioMix.make(for: sounds, project: project,
                                   timeline: .init(edit: project.trimStart...max(project.trimStart, project.trimEnd)))
+    }
+
+    // MARK: On the timeline
+
+    /// What the timeline shows of the added sounds, for one revision of the
+    /// project.
+    private struct Shown {
+        let revision: UInt64
+        let clock: VideoSoundClock
+        var volumes: [UUID: VolumeCurve]?
+    }
+    private var shown: Shown?
+
+    /// Where the project's added sounds are heard.
+    var clock: VideoSoundClock {
+        if let shown, shown.revision == document.revision { return shown.clock }
+        let clock = VideoSoundClock(project: document.project)
+        shown = Shown(revision: document.revision, clock: clock)
+        return clock
+    }
+
+    /// How loud an added sound plays, on `clock`; nil when it isn't heard.
+    func volume(of clip: VideoAudioClip) -> VolumeCurve? {
+        let clock = clock, project = document.project
+        if shown?.volumes == nil {
+            let placed = Dictionary(project.audioClips.compactMap { clip in clock.plays(clip).map { (clip.id, $0) } },
+                                    uniquingKeysWith: { first, _ in first })
+            let speech = speech(in: project, timeMap: clock.timeMap, placed: placed)
+            let timeline = VideoAudioMix.Timeline(edit: clock.edit, clips: placed, speech: SpeechDetector.duckCurve(for: speech))
+            shown?.volumes = placed.keys.reduce(into: [:]) { volumes, id in
+                volumes[id] = VolumeCurve(VideoAudioMix.ramps(for: .clip(id), in: project, timeline: timeline))
+            }
+        }
+        return shown?.volumes?[clip.id]
     }
 
     /// How many added sounds an edit made of these pieces lets one hear.

@@ -101,7 +101,7 @@ final class VideoAudioSoundsTests: XCTestCase {
             let project = document.project
             let export = try planner.processed(project: project, from: project.trimStart, to: project.trimEnd, includeAudio: true)
             let preview = try planner.processed(project: project, from: 0, to: document.duration, includeAudio: true, isPreview: true)
-            let edit = VideoSoundPlacement.editRange(trim: project.trimStart...project.trimEnd, timeMap: preview.timeMap)
+            let edit = VideoSoundPlacement.editRange(of: project, timeMap: preview.timeMap)
             XCTAssertEqual(edit.upperBound - edit.lowerBound, export.duration, accuracy: 0.000_01, "round \(round)")
             for clip in project.audioClips {
                 func heard(_ result: VideoCompositionBuilder.Result, from offset: Double) -> Double? {

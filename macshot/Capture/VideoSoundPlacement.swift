@@ -30,14 +30,21 @@ enum VideoSoundPlacement {
         }
     }
 
+    /// The part of a file its tracks sound in. They share it, so a file with
+    /// several of them, such as another recording, keeps them together.
+    static func soundingRange(of tracks: [AVAssetTrack]) -> CMTimeRange {
+        tracks.dropFirst().reduce(tracks.first?.timeRange ?? .zero) { CMTimeRangeGetUnion($0, otherRange: $1.timeRange) }
+    }
+
     /// The kept moments of a timeline as the compositor sees them, without
     /// building a composition.
     static func timeMap(of pieces: [VideoSpeeds.Piece]) -> [TimeMapEntry] {
         var cursor = 0.0
         return pieces.map { piece in
             defer { cursor += piece.compositionDuration }
+            // Without source time of its own, a piece holds the recording.
             return TimeMapEntry(compStart: cursor, compEnd: cursor + piece.compositionDuration, sourceStart: piece.srcStart,
-                                factor: piece.kind == .freeze ? 0 : piece.factor)
+                                factor: piece.sourceDuration > 0 ? piece.factor : 0)
         }
     }
 
@@ -67,12 +74,12 @@ enum VideoSoundPlacement {
         return moment.composition
     }
 
-    /// The part of a composition between the trim handles: what plays and
-    /// what an export contains.
-    static func editRange(trim: ClosedRange<Double>, timeMap: [TimeMapEntry]) -> ClosedRange<Double> {
-        let mapping = VideoTimelineMapping(entries: timeMap)
-        let start = mapping.compositionTime(at: trim.lowerBound)
-        return start...max(start, mapping.compositionTime(at: trim.upperBound))
+    /// The part of the preview's composition, which holds the whole recording,
+    /// that is the edit: as long as an export, and starting where one does.
+    static func editRange(of project: VideoProject, timeMap: [TimeMapEntry]) -> ClosedRange<Double> {
+        let start = nextKeptMoment(from: project.trimStart, in: timeMap)?.composition ?? timeMap.last?.compEnd ?? 0
+        let pieces = VideoRenderPlanner.pieces(project: project, from: project.trimStart, to: project.trimEnd)
+        return start...start + VideoSpeeds.totalCompositionDuration(pieces)
     }
 
     /// Shorter loops would only buzz, and thousands of them slow the player.
@@ -88,9 +95,10 @@ enum VideoSoundPlacement {
         var placed: [UUID: ClosedRange<Double>] = [:]
         for sound in sounds {
             guard let start = start(ofSoundAt: sound.startTime, lasting: sound.duration, trimStart: trimStart, timeMap: result.timeMap) else { continue }
+            let file = soundingRange(of: sound.tracks)
             var plays: Double?
             for source in sound.tracks {
-                guard let (track, stop) = insert(source, of: sound, at: start, until: end, in: result.composition) else { continue }
+                guard let (track, stop) = insert(source, of: sound, file: file, at: start, until: end, in: result.composition) else { continue }
                 result.sounds.append(.init(track: track, source: .clip(sound.id)))
                 plays = max(plays ?? 0, stop)
             }
@@ -103,7 +111,7 @@ enum VideoSoundPlacement {
 
     /// One track of a sound's file, over and over when it loops. Returns the
     /// new track and when it goes silent.
-    private static func insert(_ source: AVAssetTrack, of sound: Sound, at start: Double, until end: CMTime,
+    private static func insert(_ source: AVAssetTrack, of sound: Sound, file: CMTimeRange, at start: Double, until end: CMTime,
                                in composition: AVMutableComposition) -> (AVMutableCompositionTrack, Double)? {
         // The file's own sample clock: an export writes a lone track with it,
         // and players skip or drop samples when it isn't one (see
@@ -113,30 +121,37 @@ enum VideoSoundPlacement {
         func ticks(_ time: CMTime, _ rounding: CMTimeRoundingMethod) -> CMTime {
             CMTimeConvertScale(time, timescale: timescale, method: rounding)
         }
-        var cursor = ticks(CMTime(seconds: start, preferredTimescale: 1_000_000_000), .roundHalfAwayFromZero)
+        let begin = ticks(CMTime(seconds: start, preferredTimescale: 1_000_000_000), .roundHalfAwayFromZero)
         // Never past the picture: an export is exactly as long as its edit.
-        let stop = CMTimeMinimum(CMTimeAdd(cursor, CMTime(seconds: sound.duration, preferredTimescale: timescale)),
+        let stop = CMTimeMinimum(CMTimeAdd(begin, CMTime(seconds: sound.duration, preferredTimescale: timescale)),
                                  ticks(end, .roundTowardNegativeInfinity))
-        let head = CMTimeAdd(source.timeRange.start, CMTime(seconds: max(0, sound.mediaStart), preferredTimescale: timescale))
-        let media = CMTimeRange(start: ticks(head, .roundHalfAwayFromZero),
+        // What one round plays: from the sound's start in the file to the
+        // file's end, and this track's part of it.
+        let head = ticks(CMTimeAdd(file.start, CMTime(seconds: max(0, sound.mediaStart), preferredTimescale: timescale)), .roundHalfAwayFromZero)
+        let round = CMTimeSubtract(ticks(file.end, .roundTowardNegativeInfinity), head)
+        let media = CMTimeRange(start: CMTimeMaximum(head, ticks(source.timeRange.start, .roundAwayFromZero)),
                                 end: ticks(source.timeRange.end, .roundTowardNegativeInfinity))
-        guard media.duration.isNumeric, media.duration.value > 0, CMTimeCompare(cursor, stop) < 0,
+        guard round.isNumeric, media.duration.isNumeric, media.duration.value > 0, CMTimeCompare(begin, stop) < 0,
               let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
         else { return nil }
         track.naturalTimeScale = timescale
-        let loops = sound.loops && media.duration.seconds >= shortestLoop
-        var repeats = 0
-        repeat {
-            let piece = CMTimeRange(start: media.start, duration: CMTimeMinimum(media.duration, CMTimeSubtract(stop, cursor)))
+        var cursor = begin
+        for index in 0..<(sound.loops && round.seconds >= shortestLoop ? mostRepeats : 1) {
+            let from = CMTimeAdd(CMTimeAdd(begin, CMTimeMultiply(round, multiplier: Int32(index))), CMTimeSubtract(media.start, head))
+            guard CMTimeCompare(from, stop) < 0 else { break }
+            let piece = CMTimeRange(start: media.start, duration: CMTimeMinimum(media.duration, CMTimeSubtract(stop, from)))
             do {
-                try track.insertTimeRange(piece, of: source, at: cursor)
+                try track.insertTimeRange(piece, of: source, at: from)
             } catch {
                 composition.removeTrack(track)
                 return nil
             }
-            cursor = CMTimeAdd(cursor, piece.duration)
-            repeats += 1
-        } while loops && CMTimeCompare(cursor, stop) < 0 && repeats < mostRepeats
+            cursor = CMTimeAdd(from, piece.duration)
+        }
+        guard CMTimeCompare(cursor, begin) > 0 else {
+            composition.removeTrack(track)
+            return nil
+        }
         return (track, cursor.seconds)
     }
 }

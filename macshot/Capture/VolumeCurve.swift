@@ -24,6 +24,10 @@ nonisolated struct VolumeCurve: Equatable, Sendable {
         self.points = points.map { Point(time: $0.0, value: $0.1) }
     }
 
+    init(_ ramps: [Ramp]) {
+        points = ramps.flatMap { [Point(time: $0.start, value: $0.from), Point(time: $0.end, value: $0.to)] }
+    }
+
     static func constant(_ value: Double) -> VolumeCurve { VolumeCurve([(0, value)]) }
 
     /// Rises over the first `fadeIn` seconds of `span` and falls over its last

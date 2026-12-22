@@ -1580,3 +1580,6 @@
 /* Button beside a permission: macOS asks, or shows where to turn it on. */
 "Allow…" = "Allow…";
 "Open System Settings" = "Open System Settings";
+/* r2-studio-fixes */
+/* Beside the entrance and exit of a drawing in the video editor. Censors are its blurs and pixelated areas. */
+"Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit." = "Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit.";

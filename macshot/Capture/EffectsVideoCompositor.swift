@@ -105,8 +105,8 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
     }
 
     /// One animated layer of a `VideoAnnotationSegment`'s drawing: either the
-    /// full-frame pixelate/blur/highlight composite (`reveal == nil`, always
-    /// a plain fade) or one user annotation rasterized alone and cropped to
+    /// full-frame picture of its censors or its spotlight (`reveal == nil`,
+    /// never more than a plain fade) or one user annotation rasterized alone and cropped to
     /// its own alpha bounds, in drawing (z) order.
     ///
     /// `image`'s extent is the layer's own small pixel rect, not the full
@@ -156,6 +156,10 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         /// default) means every existing call site — and any segment saved
         /// before keyframing existed — renders exactly as before.
         let keyframes: [VideoKeyframe]
+        /// Hides what is under it: it covers every frame of the segment, whatever
+        /// `entrance` and `exit` are, because what it hides would show through a
+        /// fade. Like Studio's own censors (`VideoCensorSegment`).
+        let isCover: Bool
 
         /// Explicit (rather than the synthesized memberwise) initializer:
         /// giving a stored `let` a default value drops it from Swift's
@@ -166,7 +170,7 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
              fadeIn: Double, fadeOut: Double, entrance: VideoAnnotationSegment.Animation,
              exit: VideoAnnotationSegment.Animation, stagger: Double, reveal: Reveal?,
              pivot: CGPoint = CGPoint(x: 0.5, y: 0.5), offset: CGPoint = .zero, scale: Double = 1, rotation: Double = 0,
-             keyframes: [VideoKeyframe] = []) {
+             keyframes: [VideoKeyframe] = [], isCover: Bool = false) {
             self.segmentID = segmentID
             self.startTime = startTime
             self.endTime = endTime
@@ -184,6 +188,7 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
             self.scale = scale
             self.rotation = rotation
             self.keyframes = keyframes
+            self.isCover = isCover
         }
 
         /// Effective entrance/exit + reveal geometry pre-resolved: `draw`
@@ -191,6 +196,9 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         /// `VideoAnnotationMotion` stays pure animation math with no
         /// knowledge of which tools have something to trace.
         nonisolated func motionState(at t: Double) -> VideoAnnotationMotion.State {
+            guard !isCover else {
+                return .init(opacity: VideoEffectTiming.opacity(at: t, start: startTime, end: endTime, fadeIn: 0, fadeOut: 0, coversEnd: true))
+            }
             let effectiveEntrance = (entrance == .draw && reveal == nil) ? .pop : entrance
             let effectiveExit = (exit == .draw && reveal == nil) ? .pop : exit
             return VideoAnnotationMotion.state(t: t, segmentStart: startTime, segmentEnd: endTime,

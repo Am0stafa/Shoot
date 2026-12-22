@@ -3,7 +3,7 @@
 // Build from the repository root:
 // swiftc -swift-version 5 -parse-as-library \
 //   macshot/Services/ApplicationTerminationCoordinator.swift \
-//   macshot/Services/MediaExportCoordinator.swift \
+//   macshot/Services/MediaExportCoordinator.swift macshot/Services/Log.swift macshot/Services/PrivateTextScrubber.swift \
 //   macshot/UI/Windows/MediaExportProgressController.swift \
 //   scripts/probe-media-export-ui.swift -o /tmp/ExportProbe
 // Run /tmp/ExportProbe quit: requests Quit at 2s; must exit after success at ~8s.

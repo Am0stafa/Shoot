@@ -1622,3 +1622,22 @@
 "Use This Level for All Zooms" = "Use This Level for All Zooms";
 "Use This Speed for All Zooms" = "Use This Speed for All Zooms";
 "Remove All Zooms" = "Remove All Zooms";
+/* Heading above buttons that make dull parts of the video play faster */
+"Speed Up" = "Speed Up";
+/* Idle time: parts of the recording in which nothing happens */
+"Speed Up Idle Time" = "Speed Up Idle Time";
+/* Typing: parts in which somebody only types */
+"Speed Up Typing" = "Speed Up Typing";
+"Remove Automatic Speed-Ups" = "Remove Automatic Speed-Ups";
+"Automatic speed-ups removed" = "Automatic speed-ups removed";
+"Looking for idle time…" = "Looking for idle time…";
+"Looking for typing…" = "Looking for typing…";
+"No idle time found" = "No idle time found";
+"No typing found" = "No typing found";
+/* %@ is a length, such as 0:12 */
+"One part plays faster. The video is %@ shorter." = "One part plays faster. The video is %@ shorter.";
+/* %1$d is a number, %2$@ a length, such as 0:12 */
+"%1$d parts play faster. The video is %2$@ shorter." = "%1$d parts play faster. The video is %2$@ shorter.";
+"Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed." = "Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed.";
+/* Show Keystrokes is a recording setting */
+"Typing is only known in recordings made with Show Keystrokes." = "Typing is only known in recordings made with Show Keystrokes.";

@@ -25,11 +25,12 @@ extension VideoEditorDocument {
     /// replace them.
     func giveAllZooms(_ trait: ZoomTrait, of id: UUID) {
         guard let model = project.zooms.first(where: { $0.id == id }) else { return }
-        let (level, fadeIn, fadeOut) = (model.zoomLevel, model.fadeIn, model.fadeOut)
+        let window = fillWindow
+        let (level, fadeIn, fadeOut) = (model.shownLevel(in: window), model.fadeIn, model.fadeOut)
         edit([.render, .segments]) { project in
             for zoom in project.zooms {
                 switch trait {
-                case .level: zoom.zoomLevel = level
+                case .level: zoom.show(level: level, in: window)
                 case .speed: (zoom.fadeIn, zoom.fadeOut) = (fadeIn, fadeOut)
                 }
             }

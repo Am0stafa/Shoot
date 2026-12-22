@@ -79,6 +79,7 @@ final class VideoEditorTopBar: NSView {
 /// Above the stage: aspect ratio, crop, and the frame in view as a picture.
 final class VideoStageToolbar: NSView {
     let aspectPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    let fillPopup = VideoFillPopup()
     let cropButton: VideoPillButton
     let resetCropButton: VideoPillButton
 
@@ -100,11 +101,13 @@ final class VideoStageToolbar: NSView {
         aspectPopup.target = target
         aspectPopup.action = #selector(VideoEditorWindowController.aspectChanged(_:))
         aspectPopup.toolTip = L("Aspect ratio")
+        fillPopup.target = target
+        fillPopup.action = #selector(VideoEditorWindowController.fillChanged(_:))
         let aspectIcon = NSImageView(image: VideoEditorStyle.symbol("aspectratio", size: 13) ?? NSImage())
         aspectIcon.contentTintColor = VideoEditorStyle.textSecondary
         let frameButton = VideoIconButton(symbol: "photo", size: 13, tooltip: L("Save or copy this frame"), target: target,
                                           action: #selector(VideoEditorWindowController.showFrameMenu(_:)))
-        let stack = NSStackView(views: [aspectIcon, aspectPopup, NSBox.verticalDivider(), cropButton, resetCropButton,
+        let stack = NSStackView(views: [aspectIcon, aspectPopup, fillPopup, NSBox.verticalDivider(), cropButton, resetCropButton,
                                         NSBox.verticalDivider(), frameButton])
         stack.orientation = .horizontal
         stack.spacing = 8

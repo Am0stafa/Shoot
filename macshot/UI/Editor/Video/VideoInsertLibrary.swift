@@ -51,12 +51,16 @@ final class VideoInsertLibrary {
         guard !project.inserts.isEmpty, !options.showUncropped else { return [] }
         let byID = Dictionary(project.inserts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let edit = VideoRenderPlanner.pieces(project: project, from: project.trimStart, to: project.trimEnd)
+        // Where the recording fills the canvas, a clip has all of it: one of the canvas's
+        // shape fills it too, and another one is fitted on the background, because
+        // cutting off its sides could hide what it is about.
+        let frame = layout.fill == nil ? project.look.frame : project.look.frame.unframed
         var result: [VideoInsertLayer] = []
         for (index, piece) in edit.enumerated() {
             // A piece's first half is where its insert starts.
             guard let id = piece.insertID, index == 0 || edit[index - 1].insertID != id,
                   let insert = byID[id], let place = placements[id],
-                  let content = content(of: insert, track: place.trackID, layout: layout, frame: project.look.frame) else { continue }
+                  let content = content(of: insert, track: place.trackID, layout: layout, frame: frame) else { continue }
             let last = edit[index...].prefix { $0.insertID == id }.endIndex - 1
             // What plays on either side: nothing at the edges of the edit,
             // where a dissolve would start from a frame that isn't part of

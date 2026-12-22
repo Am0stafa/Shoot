@@ -63,6 +63,44 @@ final class VideoZoomToolsTests: XCTestCase {
         XCTAssertEqual(document.project.zooms.map(\.fadeIn), [0.2, 0.5, 0.7])
     }
 
+    /// A recording that fills the canvas shows closer already, so an automatic
+    /// zoom goes less close there than its level says. Whatever is done to it by
+    /// hand, it mustn't jump closer.
+    func testZoomsStayAsCloseAsTheyLookWhereTheRecordingFillsTheCanvas() throws {
+        document.edit([.render, .segments]) { project in
+            project.look.frame.aspect = .vertical9x16
+            project.look.frame.fillsCanvas = true
+            project.look.zoom.defaultLevel = 2
+        }
+        let window = try XCTUnwrap(document.fillWindow)
+        func check(_ levels: [CGFloat], _ message: String = "", line: UInt = #line) {
+            let shown = document.project.zooms.map { $0.shownLevel(in: window) }
+            XCTAssertEqual(shown.count, levels.count, message, line: line)
+            for (seen, level) in zip(shown, levels) { XCTAssertEqual(seen, level, accuracy: 0.000_1, message, line: line) }
+        }
+        check([1.562_5, 1.5, 2.125], "36 of the recording's 64 columns show")
+
+        document.giveAllZooms(.level, of: document.project.zooms[2].id)
+        check([2.125, 2.125, 2.125])
+        XCTAssertEqual(document.project.zooms.map(\.isAutomatic), [true, false, true])
+        document.edit([.render, .segments]) { $0.zooms[1].set(level: 4.5, in: window) }
+        document.giveAllZooms(.level, of: document.project.zooms[1].id)
+        check([4.5, 4.5, 4.5], "closer than an automatic one can get")
+        document.undo()
+        document.undo()
+        document.undo()
+
+        document.edit([.render, .segments]) { $0.zooms = [$0.zooms[0]] }
+        XCTAssertNotNil(VideoItemCopies(document: document).duplicate(.zoom(document.project.zooms[0].id)))
+        let timeline = VideoTimelineView(document: document)
+        defer { timeline.tearDown() }
+        timeline.nudge(.zoom(document.project.zooms[0].id), by: -0.5)
+        XCTAssertEqual(document.addZooms(at: [0.4]).count, 1)
+        XCTAssertEqual(document.project.zooms.map(\.startTime).sorted(), [0, 1.5, 2.8])
+        XCTAssertEqual(document.project.zooms.map(\.isAutomatic), [false, false, false])
+        check([1.562_5, 1.562_5, 1.562_5])
+    }
+
     func testRemovingAllIsOneStep() {
         document.select(.zoom(document.project.zooms[0].id))
         document.removeAllZooms()

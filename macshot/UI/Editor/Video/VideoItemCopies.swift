@@ -5,6 +5,12 @@ protocol VideoTimedItem: Codable {
     var id: UUID { get set }
     var startTime: Double { get set }
     var endTime: Double { get set }
+    /// Gives it another place, with everything in it that has a time.
+    mutating func place(start: Double, end: Double)
+}
+
+extension VideoTimedItem {
+    mutating func place(start: Double, end: Double) { (startTime, endTime) = (start, end) }
 }
 
 extension VideoZoomSegment: VideoTimedItem {}
@@ -27,7 +33,7 @@ struct VideoItemCopies {
     /// - Returns: The copy, or nil when there is no room for one.
     func duplicate(_ selection: VideoSelection) -> VideoSelection? {
         switch selection {
-        case .zoom(let id): return add(of: id, to: \.zooms, stacks: false, selection) { $0.isAutomatic = false }
+        case .zoom(let id): return add(of: id, to: \.zooms, stacks: false, selection) { $0.takeOver(in: document.fillWindow) }
         case .speed(let id): return add(of: id, to: \.speeds, stacks: false, selection) { $0.automatic = nil }
         case .cut(let id): return add(of: id, to: \.cuts, stacks: false, selection) { $0.isAutomatic = false }
         case .cameraLayout(let id): return add(of: id, to: \.cameraLayouts, stacks: false, selection)
@@ -59,12 +65,13 @@ struct VideoItemCopies {
                                            _ selection: VideoSelection, adjust: (inout Item) -> Void = { _ in }) -> VideoSelection? {
         guard let original = project[keyPath: items].first(where: { $0.id == id }), var item = Self.copy(original) else { return nil }
         let length = original.endTime - original.startTime, limit = limit(for: original.endTime)
+        // A caption can be over within a freeze, where the recording stands still.
+        guard length > 0 else { return nil }
         guard let place = stacks ? VideoItemPlacement.after(original.endTime, length: length, duration: limit)
                 : VideoItemPlacement.nextGap(after: original.endTime, length: length,
                                              taken: project[keyPath: items].map { ($0.startTime, $0.endTime) }, duration: limit) else { return nil }
         item.id = UUID()
-        item.startTime = place.0
-        item.endTime = place.1
+        item.place(start: place.0, end: place.1)
         adjust(&item)
         // A drawing may hold the video while it shows.
         var hold: VideoFreezeSegment?

@@ -33,11 +33,11 @@ extension VideoEditorDocument {
         let plans = MarkerZoomPlanner.plans(at: moments, kept: unbroken, zooms: project.zooms.map { ($0.startTime, $0.endTime) })
         guard !plans.isEmpty else { return [] }
         let track = cursorTrack(onReady: {})
-        let style = project.look.zoom
+        let style = project.look.zoom, level = defaultZoomLevel
         let zooms = plans.map { plan -> VideoZoomSegment in
             // The track knows where a joined take has no pointer.
             let pointer = track.map { $0.position(at: plan.marker) } ?? recording?.rawPosition(at: plan.marker)
-            return VideoZoomSegment(startTime: plan.start, endTime: plan.end, zoomLevel: CGFloat(style.defaultLevel),
+            return VideoZoomSegment(startTime: plan.start, endTime: plan.end, zoomLevel: level,
                                     center: pointer.map { CGPoint(x: min(1, max(0, $0.x)), y: min(1, max(0, $0.y))) } ?? CGPoint(x: 0.5, y: 0.5),
                                     fadeIn: style.transition.duration, fadeOut: style.transition.duration * 0.85,
                                     followsCursor: pointer != nil)

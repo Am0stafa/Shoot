@@ -108,6 +108,14 @@ nonisolated struct VideoFrameStyle: Codable, Equatable, Sendable {
     /// Width of `border` in points at a 1080-pixel reference height.
     var borderWidth: Double = 1.5
     var borderColor: VideoRGBA = VideoFrameStyle.standardBorderColor
+    /// On a canvas of another shape, the recording fills it and only a window of
+    /// it shows (`VideoFillWindow`), instead of all of it on the background.
+    var fillsCanvas = false
+    /// That window goes where the pointer goes.
+    var followsPointer = true
+    /// Where it stays when it doesn't, or without a pointer to follow: 0 is the
+    /// recording's left or top end, 1 the right or bottom one.
+    var windowPosition = CGPoint(x: 0.5, y: 0.5)
 
     static let paddingRange: ClosedRange<Double> = 0...0.35
     static let radiusRange: ClosedRange<Double> = 0...64
@@ -127,6 +135,7 @@ nonisolated struct VideoFrameStyle: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case enabled, background, aspect, padding, cornerRadius, shadow, border
         case paddingSides, shadowSize, borderWidth, borderColor
+        case fillsCanvas, followsPointer, windowPosition
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -141,6 +150,11 @@ nonisolated struct VideoFrameStyle: Codable, Equatable, Sendable {
         shadowSize = VideoProjectLimits.clamp(c.decode(.shadowSize, or: 1), Self.shadowSizeRange, 1)
         borderWidth = VideoProjectLimits.clamp(c.decode(.borderWidth, or: 1.5), Self.borderWidthRange, 1.5)
         borderColor = c.decode(.borderColor, or: Self.standardBorderColor)
+        fillsCanvas = c.decode(.fillsCanvas, or: false)
+        followsPointer = c.decode(.followsPointer, or: true)
+        let position = c.decode(.windowPosition, or: CGPoint(x: 0.5, y: 0.5))
+        windowPosition = CGPoint(x: VideoProjectLimits.clamp(position.x, 0...1, 0.5),
+                                 y: VideoProjectLimits.clamp(position.y, 0...1, 0.5))
     }
 }
 
@@ -378,17 +392,41 @@ nonisolated struct VideoCameraStyle: Codable, Equatable, Sendable {
     }
 }
 
-nonisolated struct VideoCaptionStyle: Codable, Equatable, Sendable {
+nonisolated struct VideoCaptionStyle: Codable, Equatable, Hashable, Sendable {
     var show = true
     /// Font size in points at a 1080-pixel reference height.
     var fontSize: Double = 44
     var position: VideoOverlayPosition = .bottomCenter
     var background = true
+    /// Not used anymore: captions end where a reader would pause. Kept for
+    /// older versions, which split by it.
     var maxWords = 7
+    /// A font family, or `systemFont`. One that isn't installed on this Mac
+    /// stays named here and is drawn with the system's font.
+    var fontFamily = VideoCaptionStyle.systemFont
+    var weight: VideoCaptionWeight = .semibold
+    var color = VideoRGBA.white
+    /// Of the box behind the text, when `background` is on.
+    var boxColor = VideoRGBA(0, 0, 0, 0.62)
+    /// How thick the line around the letters is, as a share of the font size.
+    var outline = 0.0
+    var outlineColor = VideoRGBA.black
+    /// Moves the captions down from `position`, or up when negative, as a share
+    /// of the canvas's height.
+    var offset = 0.0
+    /// Lines on screen at once: a longer caption goes on when its next words are
+    /// said. 0 shows all of it.
+    var maxLines = 0
+    var letterCase: VideoCaptionCase = .asTyped
+    var highlight: VideoCaptionHighlight = .none
+    var highlightColor = VideoRGBA(1, 0.84, 0.04)
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case show, fontSize, position, background, maxWords }
+    private enum CodingKeys: String, CodingKey {
+        case show, fontSize, position, background, maxWords
+        case fontFamily, weight, color, boxColor, outline, outlineColor, offset, maxLines, letterCase, highlight, highlightColor
+    }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         show = c.decode(.show, or: true)
@@ -396,6 +434,18 @@ nonisolated struct VideoCaptionStyle: Codable, Equatable, Sendable {
         position = c.decode(.position, or: .bottomCenter)
         background = c.decode(.background, or: true)
         maxWords = min(20, max(2, c.decode(.maxWords, or: 7)))
+        let plain = VideoCaptionStyle()
+        fontFamily = String(c.decode(.fontFamily, or: plain.fontFamily).prefix(200))
+        weight = c.decode(.weight, or: plain.weight)
+        color = c.decode(.color, or: plain.color)
+        boxColor = c.decode(.boxColor, or: plain.boxColor)
+        outline = VideoProjectLimits.clamp(c.decode(.outline, or: 0), 0...0.2, 0)
+        outlineColor = c.decode(.outlineColor, or: plain.outlineColor)
+        offset = VideoProjectLimits.clamp(c.decode(.offset, or: 0), -0.5...0.5, 0)
+        maxLines = min(10, max(0, c.decode(.maxLines, or: 0)))
+        letterCase = c.decode(.letterCase, or: plain.letterCase)
+        highlight = c.decode(.highlight, or: plain.highlight)
+        highlightColor = c.decode(.highlightColor, or: plain.highlightColor)
     }
 }
 
@@ -403,19 +453,58 @@ nonisolated struct VideoCaptionSegment: Codable, Equatable, Sendable {
     var id = UUID()
     var startTime: Double
     var endTime: Double
-    var text: String
+    private(set) var text: String
+    /// How long a freeze at `startTime` has held the picture when the caption
+    /// appears. Nil in projects from before this was known: there a caption that
+    /// starts on a frozen frame appears once the recording moves on.
+    var startHeld: Double? = 0
+    /// The same for when it goes.
+    var endHeld = 0.0
+    /// When its words are said. Empty when nobody knows, for example in an
+    /// imported file.
+    private(set) var words: [VideoCaptionWord] = []
 
-    init(startTime: Double, endTime: Double, text: String) {
+    init(startTime: Double, endTime: Double, text: String, words: [VideoCaptionWord] = []) {
         self.startTime = startTime; self.endTime = endTime; self.text = text
+        set(text, words: words)
     }
 
-    private enum CodingKeys: String, CodingKey { case id, startTime, endTime, text }
+    var start: CaptionMoment {
+        get { CaptionMoment(source: startTime, held: startHeld ?? 0) }
+        set { startTime = newValue.source; startHeld = newValue.held }
+    }
+    var end: CaptionMoment {
+        get { CaptionMoment(source: endTime, held: endHeld) }
+        set { endTime = newValue.source; endHeld = newValue.held }
+    }
+
+    /// A text and its words change together: words point at characters.
+    mutating func set(_ text: String, words: [VideoCaptionWord]) {
+        self.text = text
+        self.words = CaptionWords.valid(words, for: text)
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, startTime, endTime, text, startHeld, endHeld, words }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = c.decode(.id, or: UUID())
         startTime = c.decode(.startTime, or: 0)
         endTime = c.decode(.endTime, or: 0)
         text = c.decode(.text, or: "")
+        startHeld = c.decodeOptional(.startHeld, as: Double.self).flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        endHeld = VideoProjectLimits.clamp(c.decode(.endHeld, or: 0), 0...86_400, 0)
+        words = CaptionWords.valid(CaptionWords.restored(c.decode(.words, or: ""), after: startTime), for: text)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(startTime, forKey: .startTime)
+        try c.encode(endTime, forKey: .endTime)
+        try c.encode(text, forKey: .text)
+        try c.encodeIfPresent(startHeld, forKey: .startHeld)
+        if endHeld != 0 { try c.encode(endHeld, forKey: .endHeld) }
+        if !words.isEmpty { try c.encode(CaptionWords.stored(words, after: startTime), forKey: .words) }
     }
 }
 
@@ -642,7 +731,8 @@ final class VideoProject: Codable {
         speeds = speeds.filter { valid($0.startTime, $0.endTime) }
         for s in speeds { s.endTime = min(s.endTime, d) }
         freezes = freezes.filter { $0.atTime.isFinite && $0.atTime >= 0 && $0.atTime < d }
-        captions = captions.filter { valid($0.startTime, $0.endTime) }
+        // One that is over before the freeze it appears in starts and ends at the same time.
+        captions = captions.filter { valid($0.startTime, $0.endTime) || $0.start < $0.end && valid($0.startTime, d) }
         annotations = annotations.filter { valid($0.startTime, $0.endTime) && !$0.annotationData.isEmpty }
         for s in annotations { s.endTime = min(s.endTime, d) }
         overlays = overlays.filter { $0.startTime.isFinite && $0.startTime >= 0 && $0.startTime < d && !$0.fileName.isEmpty }

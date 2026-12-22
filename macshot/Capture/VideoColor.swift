@@ -16,6 +16,16 @@ nonisolated enum VideoColor {
         CVBufferCopyAttachments(frame, .shouldPropagate).flatMap { CVImageBufferCreateColorSpaceFromAttachments($0)?.takeRetainedValue() }
     }
 
+    /// The same for a frame that leaves its movie, as a picture or in a GIF.
+    /// Players take a movie without tags for Rec. 709.
+    static func playerSpace(of frame: CVPixelBuffer) -> CGColorSpace? {
+        space(of: frame) ?? CVImageBufferCreateColorSpaceFromAttachments([
+            kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2,
+            kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2,
+            kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+        ] as CFDictionary)?.takeRetainedValue()
+    }
+
     /// The same picture in sRGB, for a file that has no place for another
     /// color space or may lose it.
     static func inSRGB(_ image: CGImage) -> CGImage? {

@@ -50,6 +50,11 @@ macshot/
 ├── Capture/
 │   ├── ScreenCaptureManager.swift      # Multi-screen capture via ScreenCaptureKit (async/await); ScreenRecordingPermission refusal classifier
 │   ├── OverlayDisplayScope.swift       # Which displays get an overlay: all, or only the pointer's (Capture Last Area: its area's)
+│   ├── InstantCapture.swift            # Captures without an overlay (active window, full screen), with a deadline
+│   ├── FrontmostWindowSelection.swift / FrontmostWindowResolver.swift  # Which window "the active window" is (pure) / reads the window list for it
+│   ├── SnappedWindowCompositor.swift   # Pure: a snapped window's own capture + its sheets and popovers, put into the frozen screen
+│   ├── WindowShadowGeometry.swift      # Pure: a window inside its shadow: trimming, shape, mask
+│   ├── CapturePixelGrid.swift          # Pure: point on the canvas ↔ pixel of the capture
 │   ├── RecordingEngine.swift           # Screen recording to durable MP4 originals
 │   ├── RecordingConfiguration.swift    # A take's fixed settings; area snapped to whole pixels (capturedRect)
 │   ├── RecordingPowerActivity.swift    # Display kept awake while recording, system sleep only held off while paused
@@ -88,17 +93,27 @@ macshot/
 │   ├── ImageEncoder.swift              # PNG/JPEG/HEIC/WebP encoding, clipboard copy, resolution scaling
 │   ├── MacshotProjectFile.swift        # .macshot editable project: snapshot, atomic write, lenient read
 │   ├── BeautifyRenderer.swift          # Gradient frame / background beautification (linear + mesh gradients)
-│   ├── AutoRedactor.swift              # PII regex detection + Vision OCR → redaction annotations
+│   ├── AutoRedactor.swift              # Finds text, sensitive text, faces or people in a capture (large ones in pieces) and makes the censors
+│   ├── SensitiveTextDetector.swift     # Pure: every rule for sensitive text, for one string or for recognized lines
+│   ├── PIIRedactionPlanner.swift / SecretContinuation.swift  # Pure: what only several lines show (cards in pieces, wrapped tokens, private keys)
+│   ├── RedactionPreferences.swift      # What automatic redaction looks for and how it covers it
+│   ├── CensorFill.swift                # Covers of Erase and Scramble, made only from uncovered pixels around a censor
+│   ├── AnnotationCompositor.swift      # Drawing order of annotations, the final covers (sealCensors), loupes over redactions
+│   ├── RedactedCapturePolicy.swift / ProjectRedactions.swift  # What history and projects may keep of a redacted capture
+│   ├── ScreenCaptureMetadata.swift     # The extended attribute that marks saved images as screenshots
 │   ├── TranslationOverlay.swift        # OCR → translate → overlay annotations
 │   ├── TranslationService.swift        # Google Translate API wrapper
 │   ├── VisionOCR.swift                 # Vision text recognition (compiled into the app AND the OCR service)
 │   ├── VisionOCR+Routing.swift         # App-only OCR entry points: performTextRecognition → OCRServiceClient
+│   ├── OCRLineJoiner.swift             # Pure: which line breaks of recognized text a layout made (Join lines)
+│   ├── RecognizedText.swift            # OCRScanResult; recognized text with or without joined lines, and with the user's changes
 │   ├── OCRServiceClient.swift          # Sends OCR to macshotOCR.xpc; timeouts, fast fallback, service replacement
 │   ├── OCRServiceProtocol.swift        # Shared XPC interface + wire format (also compiled into the service)
 │   ├── HotkeyManager.swift            # Global keyboard shortcut (Carbon RegisterEventHotKey), defaults, refused chords
 │   ├── HotkeyManager+Transient.swift   # Short-lived Carbon bindings (Escape during a countdown)
 │   ├── HotkeyManager+Take.swift        # Shortcuts held only while a take runs (pause, restart, discard, mark)
 │   ├── KeyboardShortcutMatcher.swift   # Layout-aware character matching for shortcuts
+│   ├── ModifierTap.swift               # Pure: a modifier key tapped on its own, as opposed to held for something
 │   ├── ToolShortcutManager.swift       # Single-key overlay tool shortcuts
 │   ├── EditorCommandShortcutManager.swift  # Configurable undo/redo chords
 │   ├── FilenameFormatter.swift         # Filename templates ({date}, {window}, {random}, …)
@@ -113,6 +128,7 @@ macshot/
 │   ├── DockPresence.swift              # When macshot keeps its Dock icon (open editors, minimized windows)
 │   ├── ScreenshotHistory.swift         # Local history in ~/Library/Application Support/
 │   ├── NSImage+BackingCGImage.swift    # An image's own bitmap, never AppKit's screen-matched copy
+│   ├── LaunchCleanup.swift / ScratchHold.swift  # Old temporary files, at launch and hourly / files that are still needed
 │   └── SaveDirectoryAccess.swift       # Security-scoped bookmark for save directory
 │
 ├── Upload/
@@ -122,6 +138,8 @@ macshot/
 │   └── S3Uploader.swift               # S3-compatible upload
 │
 ├── UI/
+│   ├── RecentCapturesMenu.swift        # Rows of the Recent Captures submenu, by history id
+│   ├── StatusMenuHotkeys.swift         # Hands the global shortcuts to the menu bar menu while it is open
 │   ├── Overlay/
 │   │   ├── OverlayView.swift           # Base canvas: selection, drawing, annotation rendering, input routing
 │   │   ├── OverlayView+Popovers.swift  # Popover factories + auto-redact/translate action helpers
@@ -136,6 +154,12 @@ macshot/
 │   │   ├── WebcamOverlay.swift / WebcamPlacement.swift  # Webcam bubble + its pure geometry/persistence
 │   │   ├── ScrollCaptureHUDView.swift / ScrollCapturePreviewPanel.swift  # Scroll capture HUD panel + live preview
 │   │   ├── OverlayView+WindowSnapping.swift    # Window detection + snap highlight drawing
+│   │   ├── OverlayView+SnappedWindow.swift    # A window snap's own capture: waiting for it, showing it, exporting it
+│   │   ├── OverlayView+Redaction.swift / OverlayView+Censors.swift  # Automatic redaction: buttons, notices / covers made again after a change
+│   │   ├── RedactionGate.swift         # Searches that still run, and the output that waits for them
+│   │   ├── OverlayView+SavedSettings.swift    # Rereads every remembered drawing setting when a pooled overlay starts a capture
+│   │   ├── OverlayPool.swift           # The overlays kept warm for the next capture, one per display
+│   │   ├── CaptureMagnifier.swift      # Pixel magnifier of a capture: keys, aim, copying; one for all displays (+ MagnifierRenderer, MagnifierPanelView, OverlayView+Magnifier)
 │   │   ├── OverlayWindowController.swift       # One per screen: fullscreen borderless overlay window
 │   │   ├── OverlayKeyboardFocus.swift  # After another app activates: which overlay, if any, takes the keyboard back, and which app gets the focus afterwards
 │   │   ├── CrossScreenStitch.swift     # A selection spanning displays, on the starting display's pixel grid
@@ -144,7 +168,9 @@ macshot/
 │   ├── Editor/
 │   │   ├── EditorView.swift            # OverlayView subclass: NSScrollView mode, no selection chrome
 │   │   ├── DetachedEditorWindowController.swift  # Standalone editor window (resizable, titled)
-│   │   ├── EditorTopBarView.swift      # NSView with crop, flip, zoom buttons
+│   │   ├── EditorTopBarView.swift      # NSView with crop, rotate, flip, zoom buttons
+│   │   ├── OpenEditorIdentity.swift    # Which open editor shows a history entry; the last capture for Edit Last Capture
+│   │   ├── QuarterTurn.swift           # A quarter turn of the picture and of each annotation type
 │   │   ├── EditorDragHandleView.swift  # Top-bar handle: drag the edited image out as a file, click to copy
 │   │   ├── CenteringClipView.swift     # NSClipView subclass that centers document when smaller than clip
 │   │   ├── VideoEditorWindowController(+Export).swift  # Studio video editor window, actions, exports
@@ -187,6 +213,8 @@ macshot/
 │       ├── FloatingThumbnailController.swift  # Auto-dismiss thumbnail after capture
 │       ├── SettingsWindowController.swift     # Settings: General, Capture, Shortcuts, Tools, Recording, Uploads, About
 │       ├── OCRResultController.swift          # Text recognition results window with translation
+│       ├── RedactionSettings.swift            # The redaction rows of Settings
+│       ├── ColorCopyToastController.swift     # "Copied #…" next to the pointer
 │       ├── HistoryOverlayController.swift     # Recent captures visual overlay panel
 │       ├── UploadToastController.swift        # Upload progress/success toast; failure toasts; button notices
 │       ├── FailureToastQueue.swift            # Failure toast turns: failures at once, notices never cover them
@@ -220,6 +248,8 @@ The core canvas view. Handles selection state machine, annotation rendering, inp
 
 **State machine:** `idle` → `selecting` → `selected`
 
+**Rules with their reasons:** window captures, captures without an overlay, the magnifier, pooled overlays, redaction, editors and history, Join lines and temporary files are described in [docs/capture-internals.md](docs/capture-internals.md). Read the matching section before changing one of them: each rule there is one whose breakage is hard to see.
+
 **Zoom system:** 0.1x–8x (min 1.0x in overlay, 0.1x in editor), scroll/pinch to zoom, pan while zoomed, clickable zoom label
 
 **Toolbars:** Real NSView-based toolbar strips (`ToolbarStripView` + `ToolbarButtonView`) positioned by OverlayView. Tool-specific options in `ToolOptionsRowView` with real NSSlider/NSSegmentedControl/NSButton controls. Popovers use `NSPopover` via `PopoverHelper`.
@@ -233,7 +263,7 @@ The core canvas view. Handles selection state machine, annotation rendering, inp
 - **When positioning NSViews (e.g. NSTextView for text tool),** convert canvas coords back to view coords via `canvasToView()`.
 - **`compositedImage()`** renders at `captureDrawRect.size`, not `bounds.size`.
 - **`sourceImageBounds`** for pixelate/blur/loupe must be set to `captureDrawRect`, not `bounds`.
-- **For Vision API region crops** (OCR, barcode, auto-redact), draw the screenshot at `captureDrawRect` size, not `bounds` size.
+- **For Vision API region crops** (OCR, barcode), draw the screenshot at `captureDrawRect` size, not `bounds` size. Automatic redaction reads the original pixels instead, in pieces (`AutoRedactor.Region`).
 - **Outputs are pixel-exact.** Everything rendered from the selection uses `pixelSnappedSelectionRect` (Copy, pins, Open in Editor, editable history's raw image and its annotation offsets, the cross-display stitch). Turn a snapped length into pixels with `OverlayView.pixelCount` (rounds; truncating made 0.99999… a missing row). Read an image's pixels with `NSImage.backingCGImage`: `cgImage(forProposedRect: nil, …)` can hand back a copy re-rendered at 2x the points when the pixel size isn't the multiple it expects (300 dpi files), which halves an export. `HistoryImageSnapshot.Image` (every copy, save, upload, project and history write) and `ImageEffects` read it too. Redraw pixels in `CGImage.rgbaContextColorSpace`: a gray or CMYK file has no RGBA context of its own. Annotations that move with the image under them (hand-over to the editor or to history, crop, growth) use `Annotation.moveWithImage`, which takes a two-circle loupe's source along. Copy pixels at whole-pixel offsets with interpolation `.none`; canvas growth grows by whole pixels.
 - **Cursor management** is fully imperative (no cursor rects) via `updateCursorForPoint()` + `mouseMoved`. Each window only sets cursors when the mouse is actually over it (prevents cross-window flicker on multi-monitor).
 
@@ -254,7 +284,7 @@ Each annotation tool's creation logic (start/update/finish) is extracted into an
 
 **`TextEditingCanvas` protocol** — additional interface for `TextEditingController` to access coordinate transforms and commit annotations.
 
-Tools not extracted (handled directly in OverlayView): `select` (annotation interaction system), `colorSampler` (touches private color state), `crop` (editor-only image manipulation), `text` start/click detection (but all formatting/commit/cancel logic is in `TextEditingController`).
+Tools not extracted (handled directly in OverlayView): `select` (annotation interaction system), `colorSampler` (touches private color state; its pixel lookup is in `OverlayView+Magnifier.swift`), `crop` (editor-only image manipulation), `text` start/click detection (but all formatting/commit/cancel logic is in `TextEditingController`).
 
 **Text still in the box is not an annotation until `commitTextFieldIfNeeded()`.** Toolbar buttons and the editor's top bar are views of their own, so a click on them never reaches the canvas's mouseDown commit. Anything that renders, hands off or rewrites the canvas commits first: `handleToolbarAction` does it for the actions in `actionNeedsCommittedText` (outputs and canvas rewrites), and so do the Save menu items, flips, the overlay controller's `captureRegion`/`captureImageForSave`/detach, and the editor's `captureHistorySave` and `closeNeedsConfirmation` (asked by `windowShouldClose`; it commits before `isDirty()`, so typing triggers "Save changes?"). A new output path must do the same. Toolbar Undo and Redo commit only a re-edit (`TextEditingController.isReEditing`): a new label is in neither the annotations nor the undo stacks, so its box stays open while the step before it is replayed. A click acts on its own event's modifier flags, never `NSEvent.modifierFlags`. Re-edit a label only through `editTextAnnotation(_:)` → `TextEditingController.beginEditing`: the label leaves `annotations` while its box is open, commit writes the new text into the same object as one `.propertyChange`, cancel puts it back at its old index, and `dismiss()` forgets it so a pooled overlay can't restore it into the next capture.
 
@@ -341,12 +371,14 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 - Hotkey: `hotkeyKeyCode`, `hotkeyModifiers` (per slot: `HotkeySlot.keyCodeKey`/`modifiersKey`/`disabledKey`; nothing stored means the slot's default)
 - URL scheme: `urlSchemeEnabled` (missing = off; read through `URLSchemeAccess.isEnabled`)
 - Login: `launchAtLogin` is what the user wants, and the Settings checkbox shows it, so a click always turns it on or off; a note with "Open Login Items" says when `SMAppService.mainApp.status` disagrees (waiting for approval, or not in Login Items). `launchAtLoginRegisteredCopy` (machine-specific, never exported) records the copy last seen registered: bundle path plus team ID for Developer ID builds, else the code hash. At launch an installed copy (in an Applications folder) re-registers itself only when wanted, unregistered and not that copy, i.e. after a reinstall or a differently signed rebuild. The recorded copy found unregistered means the user removed it in System Settings: the preference turns off and nothing re-adds it; an item that opens at login turns it on. That reconciliation also runs when macshot quits (`reconcileBeforeQuit`, skipped within 10 s of the user's own click), so a removal made while a build from source ran is recorded before the next build, signed differently, looks like a reinstall. A DerivedData or worktree build never registers at launch or records itself. Only turning the setting off (checkbox or import) unregisters, and register/unregister errors go to `showFailureToast` (`LoginItemPolicy`).
-- Output: `saveDirectory`, `quickCaptureMode`, `copyPathAfterSave`, `playCopySound` + `captureSoundVolume` (0–1, missing = full volume; read through `CaptureSound.volume`), `pinPlacement` (0 = screen center, 1 = original capture position; only overlay pins have a capture position)
+- Output: `saveDirectory`, `quickCaptureMode`, `copyPathAfterSave`, `playCopySound` + `captureSoundVolume` (0–1, missing = full volume; read through `CaptureSound.volume`), `pinPlacement` (0 = screen center, 1 = original capture position; only overlay pins have a capture position), `doubleClickToCopy` + `doubleClickAction` (0 = copy, 1 = same as Enter; missing = copy), `markSavedImagesAsScreenshots` (missing = on), `windowCaptureIncludesShadow` (missing = on), `ocrJoinLines` (missing = off)
 - Selection: `lastSelectionRect`, `lastSelectionScreenFrame` (written only when a capture is accepted: `OverlayWindowController.rememberSelection`), `rememberLastSelection`, `overlayOnPointerDisplayOnly` (missing = off: every display gets an overlay; read through `OverlayDisplayScope.pointerDisplayOnly`)
 - Thumbnails: `showFloatingThumbnail`, `thumbnailStacking`, `thumbnailAutoDismissSeconds`
 - Image: `imageFormat` (png/jpeg/heic/webp/avif), `imageQuality` (0.0–1.0), `downscaleRetina` (bool), `clipboardIncludesImageFormat` (bool, opt-in: adds the configured format ahead of PNG/TIFF on the clipboard)
 - Recording: `recordingFPS`, `recordingOnStop` (editor/finder/clipboard/save), `recordMicAudio` + `selectedMicDeviceUID`, `recordSystemAudio`, `recordWebcam` + `selectedCameraDeviceUID`, `webcamPosition`, `webcamShape`, `webcamSize`, `recordKeystroke` + `keystrokeShowAll`, `recordMouseHighlight`, `hideRecordingHUD`, `recordEditablePointer` (missing = on), `recordingAudioMergeMode` (merge/ask/separate, missing = merge) + `recordingAudioMergeMicVolume` and `recordingAudioMergeSystemVolume` (0–1, missing = 1). `captureDelaySeconds` is also the recording countdown. There is no format key: Record GIF is chosen per take and converts the finished MP4.
-- History: `historySize`
+- History: `historySize`, `keepRedactedCapturesEditable` (missing = off: a capture with a redaction is kept flattened)
+- Redaction: `censorMode` (0 pixelate, 1 blur, 2 solid, 3 erase, 4 scramble; missing = solid), `autoRedactCensorMode` (same values, a choice of its own), `redactTypeChoices` (kind → on/off, only what the user changed; the older forms are still read)
+- Magnifier: `magnifierMode` (0 off, 1 press Option, 2 always; missing = 1), `magnifierColorFormat`
 - Tools: `enabledTools`, `knownToolRawValues`
 - Features: `imgbbAPIKey`, `beautifyEnabled`, `beautifyStyleIndex`, `beautifyMode`, `beautifyPadding`, `beautifyCornerRadius`, `beautifyShadowRadius`, `beautifyBackgroundEnabled` (missing = on), `pencilSmoothEnabled`, `loupeSize`, `stampSize`, `translateTargetLang`
 - Toolbar look: `hudAppearance` (dark/light/system, missing = dark), `toolbarAccentColor`, `toolbarIconColor`, `toolbarBgColor`
@@ -356,7 +388,7 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 - Upload: `uploadProvider` (imgbb/gdrive), `googleDriveRefreshToken`, `gdriveFolderName` (Drive destination folder, defaults to "macshot"), `uploadConfirmEnabled`
 
 ### Threading Model
-- **Capture:** Displays are captured one at a time, the one under the pointer first (on macOS 26 `replayd` serializes concurrent screenshot requests and charges far more per queued request), on both ScreenCaptureKit paths (`ScreenCaptureManager.captureOrder`): when the rect path gives up part way, the content-filter path captures only the displays not yet handed to `onCapture`. Before macOS 26, where the content-filter path is the only one, it still captures every display at once and installs them as one batch. Each display's overlay is shown as soon as its capture lands; keyboard focus stays on the display with a selection, else the one under the pointer, and a partial failure falls back only for the displays not yet shown. Nothing may bring an overlay up on a display before its capture lands (overlay windows are in captures): Capture Last Area's selection waits for its display (`LastSelectionRestore`, checked after every install, bound to its capture session by `restoreLastAreaSession`). With "Show capture overlay only on the display under the pointer" (`OverlayDisplayScope`), every display is still captured but only one gets an overlay: the pointer's, or for Capture Last Area the display its area is on, which is then captured first. `performCapture` reads that request from `restoreLastAreaSession`: `startCapture` has already cleared `pendingRestoreLastArea`.
+- **Capture:** Displays are captured one at a time, the one under the pointer first (on macOS 26 `replayd` serializes concurrent screenshot requests and charges far more per queued request), on both ScreenCaptureKit paths (`ScreenCaptureManager.captureOrder`): when the rect path gives up part way, the content-filter path captures only the displays not yet handed to `onCapture`. Before macOS 26, where the content-filter path is the only one, it still captures every display at once and installs them as one batch. Each display's overlay is shown as soon as its capture lands; keyboard focus stays on the display with a selection, else the one under the pointer, and a partial failure falls back only for the displays not yet shown. Nothing may bring an overlay up on a display before its capture lands (overlay windows are in captures): Capture Last Area's selection waits for its display (`LastSelectionRestore`, checked after every install, bound to its capture session by `restoreLastAreaSession`). With "Show capture overlay only on the display under the pointer" (`OverlayDisplayScope`), every display is still captured but only one gets an overlay: the pointer's, or for Capture Last Area the display its area is on, which is then captured first. `performCapture` reads that request from `restoreLastAreaSession`: `startCapture` has already cleared `pendingRestoreLastArea`. One display or one window alone is captured with `only:` / `captureWindow(...)`, always with a deadline.
 - **Recording:** SCStream output on background thread, main actor for state updates
 - **Scroll capture:** Frames grabbed every 50 ms while scrolling (a mouse wheel animates without events) plus a settled capture after; matching/stitching on main, serialized by `isCapturing`
 - **OCR:** Accurate recognition runs in the `macshotOCR` XPC service, one request at a time; the fast fallback runs in-process on a serial GCD queue. Results to main
@@ -368,7 +400,9 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 
 ### Core
 - Multi-screen capture (one overlay per screen, pointer display first, each shown as it lands; optionally only the pointer's display dims)
-- Rubber-band selection with 8-point resize handles
+- Rubber-band selection with 8-point resize handles; a tap of Option shows a pixel magnifier with the color under the pointer
+- Window capture: a click on a window captures it by itself, with transparent corners and its macOS shadow
+- Capture Active Window and Capture Full Screen Instantly: no overlay, straight to Quick Capture's output
 - Full-screen capture (single click without drag)
 - Remember last selection rectangle
 
@@ -382,17 +416,17 @@ Pencil, Line, Arrow, Rectangle, Filled Rectangle, Ellipse, Marker/Highlighter, T
 - **Stamp tool:** Place emoji or custom images, load from file
 
 ### Output Actions
-Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-top), OCR with translation (30+ languages), Upload to imgbb or Google Drive (OAuth2), Remove background (VNGenerateForegroundInstanceMaskRequest), Open in editor, Beautify (30 gradient styles including 7 mesh gradients on macOS 15+), Flip horizontal/vertical
+Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-top), OCR with translation (30+ languages) and Join lines, Upload to imgbb or Google Drive (OAuth2), Remove background (VNGenerateForegroundInstanceMaskRequest), Open in editor, Beautify (30 gradient styles including 7 mesh gradients on macOS 15+), Flip horizontal/vertical, Rotate by quarter turns (editor)
 
 ### Advanced
 - **Editor Window:** Standalone resizable window for post-capture editing, full annotation tools, zoom 0.1x–8x via NSScrollView
 - **Video Editor:** Standalone video editor window for trimming, exporting, and uploading recorded videos; 1x/1.5x/2x preview speed; Remove Pauses & Filler Words (keeps whatever moves or changes on screen, and the user's texts, zooms and freezes)
 - **Screen Recording:** set up on the live screen; MP4 takes (Record GIF converts the finished take), configurable FPS (up to 120fps), system audio + microphone, webcam bubble, click highlights and keystroke overlays (redrawn and restyleable in Studio with "Editable pointer"), a selection border, a dimmed surround (not with "Hide recording controls") and a control HUD kept out of the capture, display kept awake while recording (not while paused)
 - **Scroll Capture:** Automatic scroll detection + stitching, vertical or horizontal (`ScrollCaptureStitcher` locks to the axis of the first strip it appends; Auto Scroll follows it). `ScrollFrameMatcher` matches only the columns that scroll, cancels fixed backgrounds and leaves out navbars (translucent too) and pinned boxes; `ScrollStitcher` shows headers, sidebars and bottom banners once
-- **Auto-Redact:** Right-click filled rect → regex patterns (emails, phones, SSN, credit cards, IPs, AWS keys, bearer tokens)
+- **Redaction:** Censor tool with Solid (default), Pixelate, Blur, Erase and Scramble; All Text, PII, Faces and People cover what they find (`SensitiveTextDetector`: tokens, keys, passwords, cards, addresses, contacts…). Every output waits for a search that still runs
 - **Barcode/QR Detection:** Live Vision detection with decoded payload, open/copy actions
 - **Floating Thumbnail:** Stackable, draggable, auto-dismiss, quick actions
-- **Screenshot History:** Local storage with thumbnails, "Recent Captures" menu, visual history overlay panel
+- **Screenshot History:** Local storage with thumbnails, "Recent Captures" menu, visual history overlay panel, Edit Last Capture
 - **Delay Capture:** Configurable countdown (3s, 5s, 10s) that leaves the target app active; Esc cancels it from any app. A take counts down once, right before it starts
 - **Color Opacity:** Adjustable per annotation via custom color picker
 - **Smooth Pencil Strokes:** Toggle in settings

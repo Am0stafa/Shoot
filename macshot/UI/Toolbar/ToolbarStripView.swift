@@ -7,6 +7,7 @@ class ToolbarStripView: NSView {
     enum Orientation { case horizontal, vertical }
 
     let orientation: Orientation
+    /// Moves the strip (`ToolbarMover`). At the start of the strip.
     let dragHandle = ToolbarDragHandleView()
     private(set) var buttonViews: [ToolbarButtonView] = []
     /// Set to true in editor mode so gap clicks pass through to the image beneath.
@@ -24,7 +25,6 @@ class ToolbarStripView: NSView {
     var onClick: ((ToolbarButtonAction) -> Void)?
     var onRightClick: ((ToolbarButtonAction, NSView) -> Void)?
     var onHover: ((ToolbarButtonAction, Bool) -> Void)?
-    var onContainerResize: (() -> Void)?
 
     private let padding: CGFloat = 4
     private let spacing: CGFloat = 2
@@ -34,7 +34,6 @@ class ToolbarStripView: NSView {
         self.orientation = orientation
         super.init(frame: .zero)
         dragHandle.vertical = orientation == .vertical
-        dragHandle.toolTip = L("Drag to reposition")
         addSubview(dragHandle)
     }
 
@@ -53,9 +52,13 @@ class ToolbarStripView: NSView {
         addTrackingArea(ta)
         stripTracking = ta
     }
-    override func mouseEntered(with event: NSEvent) { NSCursor.arrow.set() }
-    override func mouseMoved(with event: NSEvent) { NSCursor.arrow.set() }
-    override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
+    override func mouseEntered(with event: NSEvent) { setCursor(for: event) }
+    override func mouseMoved(with event: NSEvent) { setCursor(for: event) }
+    override func cursorUpdate(with event: NSEvent) { setCursor(for: event) }
+    private func setCursor(for event: NSEvent) {
+        let isOnGrip = dragHandle.frame.contains(convert(event.locationInWindow, from: nil))
+        (isOnGrip ? dragHandle.cursor : .arrow).set()
+    }
     override func mouseExited(with event: NSEvent) {
         clearInteractionState(clearPressed: !suppressesHover)
     }
@@ -105,6 +108,9 @@ class ToolbarStripView: NSView {
         for (i, data) in buttons.enumerated() where i < buttonViews.count {
             buttonViews[i].configure(with: data)
         }
+        // The toolbar colors may be what changed.
+        needsDisplay = true
+        dragHandle.needsDisplay = true
     }
 
     private func layoutButtons() {
@@ -139,8 +145,6 @@ class ToolbarStripView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        dragHandle.tintColor = ToolbarLayout.iconColor
-        dragHandle.needsDisplay = true
         ToolbarLayout.bgColor.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
     }
@@ -161,10 +165,5 @@ class ToolbarStripView: NSView {
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .arrow)
-    }
-
-    override func resize(withOldSuperviewSize oldSize: NSSize) {
-        super.resize(withOldSuperviewSize: oldSize)
-        onContainerResize?()
     }
 }

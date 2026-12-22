@@ -1224,3 +1224,6 @@
 "Puts the lines of a paragraph on one line. Lists and separate paragraphs stay as they are." = "Puts the lines of a paragraph on one line. Lists and separate paragraphs stay as they are.";
 /* Settings › Capture, below "OCR & QR Capture:". */
 "Join lines of the same paragraph" = "Join lines of the same paragraph";
+/* r2-previews-pins */
+/* Tooltip of the dots at the end of a toolbar */
+"Drag to move · Double-click to reset" = "Drag to move · Double-click to reset";

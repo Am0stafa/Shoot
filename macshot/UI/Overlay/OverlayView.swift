@@ -585,6 +585,8 @@ class OverlayView: NSView {
         }
     }
     private var cachedBeautifyBgCGImage: CGImage?
+    /// The stored data that `customBeautifyBackground` was read from.
+    private var loadedBeautifyBackground: Data?
 
     func prepareBeautifyBackgroundCache() {
         guard let bg = customBeautifyBackground else { return }
@@ -604,6 +606,7 @@ class OverlayView: NSView {
         if let data = UserDefaults.standard.data(forKey: "beautifyCustomBgImageData"),
            let img = NSImage(data: data) {
             customBeautifyBackground = img
+            loadedBeautifyBackground = data
             prepareBeautifyBackgroundCache()
         }
     }
@@ -11166,6 +11169,11 @@ class OverlayView: NSView {
         currentTool = OverlayView.initialTool
         hasChosenCaptureTool = false
         reloadSavedSettings()
+        // `reset()` read the picture there was then. Another one is read when the
+        // screenshot arrives; doing that every time would hold up the capture.
+        if UserDefaults.standard.data(forKey: "beautifyCustomBgImageData") != loadedBeautifyBackground {
+            customBeautifyBackground = nil
+        }
     }
 
     func reset() {

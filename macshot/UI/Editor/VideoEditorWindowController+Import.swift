@@ -153,6 +153,12 @@ extension VideoEditorWindowController {
         })
     }
 
+    /// Selects what an import brought, unless the user is in the middle of
+    /// something: it is on the timeline then.
+    func selectImported(_ selection: VideoSelection) {
+        if !inspector.isInUse { editorDocument.select(selection) }
+    }
+
     /// Turns down a file without a picture.
     static func pictureRefusal(_ info: VideoMediaInfo) -> String? {
         info.kind == .audio ? L("That file has no picture. Add it as a sound instead.") : nil

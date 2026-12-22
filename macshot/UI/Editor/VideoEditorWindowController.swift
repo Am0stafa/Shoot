@@ -774,7 +774,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                 guard let seg = project.overlays.first(where: { $0.id == existingID }) else { return }
                 seg.replaceMedia(with: info, fileName: media.fileName, displayName: media.displayName, contentSize: contentSize)
             }
-            editorDocument.select(.overlay(existingID))
+            selectImported(.overlay(existingID))
         } else {
             let trimEnd = editorDocument.project.trimEnd
             let start = min(max(0, time), max(0, trimEnd - VideoOverlaySegment.minDuration))
@@ -790,7 +790,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                                               startTime: start, duration: duration, mediaDuration: info.duration,
                                               mediaSize: info.size, rect: rect)
             editorDocument.edit([.segments, .render]) { $0.overlays.append(segment) }
-            editorDocument.select(.overlay(segment.id))
+            selectImported(.overlay(segment.id))
         }
         if kind == .video, !info.hasAlpha {
             showStatus(L("This video has no transparency — it will cover the picture"))
@@ -1035,7 +1035,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                 }
                 self.editorDocument.edit([.render, .segments]) { $0.captions = captions; $0.look.captions.show = true }
                 // The panel's buttons and caption settings depend on the result.
-                self.inspector.rebuild()
+                self.inspector.rebuildWhenFree()
                 self.showStatus(String(format: L("Added %d captions"), captions.count))
             } catch {
                 // A cancelled recognition can fail with Speech's own error.
@@ -1109,7 +1109,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         guard pauseRun == run else { return }
         pauseRun = nil
         pauseTask = nil
-        inspector.rebuild()
+        inspector.rebuildWhenFree()
     }
 
     /// Stops a run in progress without applying anything.
@@ -1170,7 +1170,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         }
         // A replaced automatic cut can't stay selected.
         editorDocument.select(editorDocument.selection)
-        inspector.rebuild()
+        inspector.rebuildWhenFree()
         var message = added == 0 ? L("No pauses to remove")
             : String(format: L("Removed %d pauses (%d s shorter)"), added, Int(saved.rounded()))
         if kept > 0 { message += " · " + String(format: L("%d kept for on-screen activity or your edits"), kept) }

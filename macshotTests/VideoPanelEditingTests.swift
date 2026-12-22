@@ -42,6 +42,13 @@ final class VideoPanelEditingTests: XCTestCase {
         for _ in 0..<5 { try await Task.sleep(nanoseconds: 10_000_000) }
     }
 
+    private var editor: NSTextView? { window.firstResponder as? NSTextView }
+
+    private func type(_ text: String) throws {
+        let editor = try XCTUnwrap(editor)
+        editor.insertText(text, replacementRange: editor.selectedRange())
+    }
+
     private func addCard() -> VideoInsertSegment {
         let card = InsertFixture.card(.gray, title: "Title", at: 0.5, for: 1)
         document.edit([.segments, .timing, .render]) { $0.inserts = [card] }
@@ -127,5 +134,40 @@ final class VideoPanelEditingTests: XCTestCase {
         XCTAssertNotEqual(document.project.encoded(), before)
         document.undo()
         XCTAssertEqual(document.project.encoded(), before)
+    }
+
+    // MARK: Typing
+
+    /// Captions, a pause search or an import that finished took the field away.
+    /// The next letters were shortcuts then: C cut the video.
+    func testTypingGoesOnWhenSomethingFinishes() async throws {
+        let card = addCard()
+        panel.editCardTitle()
+        try type("Wel")
+        let field = try XCTUnwrap(editor?.delegate as? NSTextField)
+        XCTAssertTrue(panel.isInUse)
+        panel.rebuildWhenFree()
+        try await settle()
+        XCTAssertTrue(field.currentEditor() === editor && field.window != nil, "still there")
+        try type("come")
+        XCTAssertEqual(document.project.inserts[0].card.title, "Welcome")
+
+        // From one field to the next, as Tab goes, it still waits.
+        let next = try XCTUnwrap(all(NSTextField.self).first { $0.isEditable && $0 !== field })
+        window.makeFirstResponder(next)
+        try await settle()
+        XCTAssertTrue(next.currentEditor() === editor && next.window != nil)
+        try type("Hello")
+
+        window.makeFirstResponder(nil)
+        XCTAssertFalse(panel.isInUse)
+        try await settle()
+        XCTAssertNil(next.window, "the panel shows now what finished")
+        XCTAssertEqual(document.project.inserts[0].card.subtitle, "Hello")
+        XCTAssertEqual(document.selection, .insert(card.id))
+
+        let shown = all(NSTextField.self).first { $0.isEditable }
+        panel.rebuildWhenFree()
+        XCTAssertNil(shown?.window, "at once when nobody types")
     }
 }

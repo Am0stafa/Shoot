@@ -60,6 +60,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var ocrActionPopup: NSPopUpButton!
     private var pinPlacementPopup: NSPopUpButton!
     private var copySoundCheckbox: NSButton!
+    private var magnifierModePopup: NSPopUpButton!
     private let soundVolumeSlider = NSSlider()
     private let soundVolumeLabel = NSTextField(labelWithString: "")
     // rememberSelectionCheckbox removed — selection is always saved for "Capture Last Area"
@@ -98,6 +99,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var browserElementSnapCheckbox: NSButton!
     private var captureCursorCheckbox: NSButton!
     private var overlayPointerDisplayOnlyCheckbox: NSButton!
+    private var windowShadowCheckbox: NSButton!
     private var doubleClickToCopyCheckbox: NSButton!
     private var hideCaptureInstructionsCheckbox: NSButton!
     private var disableSelectionShadowCheckbox: NSButton!
@@ -860,6 +862,28 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(labeledRow(L("OCR & QR Capture:"), controls: [ocrActionPopup]))
         stack.setCustomSpacing(12, after: stack.arrangedSubviews.last!)
 
+        // Color picker magnifier
+        magnifierModePopup = NSPopUpButton()
+        let magnifierModes: [(MagnifierMode, String)] = [
+            (.off, L("Off")),
+            (.optionToggle, L("Press ⌥ Option")),
+            (.always, L("Always")),
+        ]
+        for (mode, title) in magnifierModes {
+            magnifierModePopup.addItem(withTitle: title)
+            magnifierModePopup.lastItem?.representedObject = mode.rawValue
+        }
+        magnifierModePopup.target = self
+        magnifierModePopup.action = #selector(magnifierModeChanged(_:))
+
+        stack.addArrangedSubview(labeledRow(L("Color picker magnifier:"), controls: [magnifierModePopup]))
+        stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
+        let magnifierNote = NSTextField(wrappingLabelWithString: L("While the magnifier is visible: press C to copy the color, Shift to switch format."))
+        magnifierNote.font = NSFont.systemFont(ofSize: 10)
+        magnifierNote.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(indented(magnifierNote))
+        stack.setCustomSpacing(12, after: stack.arrangedSubviews.last!)
+
         // Checkboxes
         openEditorAfterSelectionCheckbox = NSButton(checkboxWithTitle: L("Open in Editor right after selection"), target: self, action: #selector(openEditorAfterSelectionChanged(_:)))
         copySoundCheckbox = NSButton(checkboxWithTitle: L("Play sound on capture"), target: self, action: #selector(copySoundChanged(_:)))
@@ -877,6 +901,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             checkboxWithTitle: L("Show capture overlay only on the display under the pointer"),
             target: self,
             action: #selector(overlayPointerDisplayOnlyChanged(_:)))
+        windowShadowCheckbox = NSButton(checkboxWithTitle: L("Include shadow in window captures"), target: self, action: #selector(windowShadowChanged(_:)))
         doubleClickToCopyCheckbox = NSButton(checkboxWithTitle: L("Double-click selection to copy"), target: self, action: #selector(doubleClickToCopyChanged(_:)))
         hideCaptureInstructionsCheckbox = NSButton(checkboxWithTitle: L("Hide capture instructions"), target: self, action: #selector(hideCaptureInstructionsChanged(_:)))
         disableSelectionShadowCheckbox = NSButton(checkboxWithTitle: L("Disable shadow outside selection"), target: self, action: #selector(disableSelectionShadowChanged(_:)))
@@ -1009,6 +1034,9 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         browserElementSnapNote.font = NSFont.systemFont(ofSize: 10)
         browserElementSnapNote.textColor = .secondaryLabelColor
         stack.addArrangedSubview(indented(browserElementSnapNote))
+        stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
+
+        stack.addArrangedSubview(indented(windowShadowCheckbox))
         stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
 
         stack.addArrangedSubview(indented(captureCursorCheckbox))
@@ -2768,8 +2796,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private static let labelColumnWidth: CGFloat = 180
 
     /// A horizontal row: right-aligned label on the left, controls on the right.
+    /// A label longer than its column wraps: clipped, it lost its end.
     private func labeledRow(_ labelText: String, controls: [NSView]) -> NSView {
-        let lbl = NSTextField(labelWithString: labelText)
+        let lbl = NSTextField(wrappingLabelWithString: labelText)
+        lbl.isSelectable = false
+        lbl.preferredMaxLayoutWidth = Self.labelColumnWidth
         lbl.font = NSFont.systemFont(ofSize: 13)
         lbl.alignment = .right
         lbl.translatesAutoresizingMaskIntoConstraints = false
@@ -2901,6 +2932,8 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             UserDefaults.standard.set(legacyAutoCopy ? 0 : 1, forKey: "ocrAction")
         }
         ocrActionPopup.selectItem(at: UserDefaults.standard.integer(forKey: "ocrAction"))
+        magnifierModePopup.select(
+            magnifierModePopup.itemArray.first { $0.representedObject as? Int == MagnifierMode.current.rawValue })
         pinPlacementPopup.selectItem(at: pinPlacementPopup.indexOfItem(withRepresentedObject: PinPlacement.current.rawValue))
         captureMenuOrder = CaptureMenuItemID.orderedItems()
         rebuildCaptureMenuOrderRows()
@@ -2965,6 +2998,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         captureCursorCheckbox.state = UserDefaults.standard.bool(forKey: "captureCursor") ? .on : .off
         overlayPointerDisplayOnlyCheckbox.state = OverlayDisplayScope.pointerDisplayOnly ? .on : .off
+        windowShadowCheckbox.state = ScreenCaptureManager.windowCaptureIncludesShadow ? .on : .off
         doubleClickToCopyCheckbox.state = (UserDefaults.standard.object(forKey: "doubleClickToCopy") as? Bool ?? true) ? .on : .off
         hideCaptureInstructionsCheckbox.state = UserDefaults.standard.bool(forKey: "hideCaptureInstructions") ? .on : .off
         disableSelectionShadowCheckbox.state = UserDefaults.standard.bool(forKey: "disableSelectionOutsideShadow") ? .on : .off
@@ -3116,6 +3150,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
     @objc private func ocrActionChanged(_ sender: NSPopUpButton) {
         UserDefaults.standard.set(sender.indexOfSelectedItem, forKey: "ocrAction")
+    }
+    @objc private func magnifierModeChanged(_ sender: NSPopUpButton) {
+        guard let raw = sender.selectedItem?.representedObject as? Int,
+              let mode = MagnifierMode(rawValue: raw) else { return }
+        MagnifierMode.set(mode)
     }
     @objc private func saveActionChanged(_ sender: NSPopUpButton) {
         guard let raw = sender.selectedItem?.representedObject as? Int,
@@ -3644,6 +3683,10 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     @objc private func overlayPointerDisplayOnlyChanged(_ sender: NSButton) {
         UserDefaults.standard.set(sender.state == .on, forKey: OverlayDisplayScope.userDefaultsKey)
     }
+    @objc private func windowShadowChanged(_ sender: NSButton) {
+        UserDefaults.standard.set(
+            sender.state == .on, forKey: ScreenCaptureManager.windowCaptureIncludesShadowKey)
+    }
     @objc private func doubleClickToCopyChanged(_ sender: NSButton) {
         UserDefaults.standard.set(sender.state == .on, forKey: "doubleClickToCopy")
     }
@@ -3773,6 +3816,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         let commands: [(String, String)] = [
             ("macshot://capture",             L("Start area capture")),
             ("macshot://capture-fullscreen",  L("Capture the full screen")),
+            ("macshot://capture-window",      L("Capture the active window")),
             ("macshot://capture-last",        L("Re-capture the last selected area")),
             ("macshot://quick-capture",       L("Quick capture (uses your Enter action)")),
             ("macshot://ocr",                 L("Capture area and read text/QR codes")),

@@ -42,7 +42,7 @@ final class TakeShortcutTests: XCTestCase {
         HotkeyManager.shared.registerAll(
             captureArea: {}, captureFullScreen: {}, recordArea: {}, recordScreen: {}, historyOverlay: {},
             captureOCR: {}, quickCapture: {}, scrollCapture: {}, openFromClipboard: {}, captureLastArea: {},
-            pinFromClipboard: {}, clearHistory: {}, recordGIF: {})
+            pinFromClipboard: {}, clearHistory: {}, recordGIF: {}, captureActiveWindow: {}, captureFullScreenInstant: {})
     }
 
     func testTheyAreUnassignedUntilTheUserChoosesOne() {

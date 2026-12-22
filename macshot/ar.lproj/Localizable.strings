@@ -1033,3 +1033,14 @@
 "Ease In/Out" = "تسارع الدخول والخروج";
 "Hold" = "ثبات";
 "Delete Keyframe" = "حذف الإطار الرئيسي";
+"Include shadow in window captures" = "تضمين الظل في لقطات النوافذ";
+
+/* Color picker magnifier */
+"Always" = "دائمًا";
+"Press ⌥ Option" = "اضغط ⌥ Option";
+"Color picker magnifier:" = "عدسة التقاط اللون:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "عند ظهور العدسة: اضغط C لنسخ اللون، وShift لتبديل التنسيق.";
+"C copy" = "C نسخ";
+"⇧ format" = "⇧ التنسيق";
+"  ·  ⌥ color picker" = "  ·  ⌥ منتقي الألوان";
+"⌥ close" = "⌥ إغلاق";

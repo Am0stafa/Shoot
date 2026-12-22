@@ -1031,3 +1031,14 @@
 "Ease In/Out" = "Плавный вход/выход";
 "Hold" = "Задержка";
 "Delete Keyframe" = "Удалить ключевой кадр";
+"Include shadow in window captures" = "Включать тень в снимки окон";
+
+/* Color picker magnifier */
+"Always" = "Всегда";
+"Press ⌥ Option" = "Нажмите ⌥ Option";
+"Color picker magnifier:" = "Лупа пипетки:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Пока лупа видна: нажмите C, чтобы скопировать цвет, и Shift, чтобы сменить формат.";
+"C copy" = "C копировать";
+"⇧ format" = "⇧ формат";
+"  ·  ⌥ color picker" = "  ·  ⌥ Палитра";
+"⌥ close" = "⌥ закрыть";

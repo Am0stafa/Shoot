@@ -1027,3 +1027,14 @@
 "Ease In/Out" = "Glatt inn/ut";
 "Hold" = "Hold";
 "Delete Keyframe" = "Fjern nøkkelbilde";
+"Include shadow in window captures" = "Ta med skygge i skjermbilder av vinduer";
+
+/* Color picker magnifier */
+"Always" = "Alltid";
+"Press ⌥ Option" = "Trykk på ⌥ Option";
+"Color picker magnifier:" = "Fargevelgerforstørrelse:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Mens forstørrelsen er synlig: trykk C for å kopiere fargen, og Shift for å bytte format.";
+"C copy" = "C kopier";
+"⇧ format" = "⇧ format";
+"  ·  ⌥ color picker" = "  ·  ⌥ Fargevelger";
+"⌥ close" = "⌥ lukk";

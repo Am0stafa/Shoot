@@ -1033,3 +1033,14 @@
 "Ease In/Out" = "ईज़ इन/आउट";
 "Hold" = "होल्ड";
 "Delete Keyframe" = "कीफ़्रेम हटाएँ";
+"Include shadow in window captures" = "विंडो कैप्चर में छाया शामिल करें";
+
+/* Color picker magnifier */
+"Always" = "हमेशा";
+"Press ⌥ Option" = "⌥ Option दबाएँ";
+"Color picker magnifier:" = "कलर पिकर मैग्नीफ़ायर:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "मैग्नीफ़ायर दिखने पर: रंग कॉपी करने के लिए C दबाएँ, फ़ॉर्मैट बदलने के लिए Shift दबाएँ।";
+"C copy" = "C कॉपी";
+"⇧ format" = "⇧ फ़ॉर्मैट";
+"  ·  ⌥ color picker" = "  ·  ⌥ रंग चयनकर्ता";
+"⌥ close" = "⌥ बंद करें";

@@ -1031,3 +1031,14 @@
 "Ease In/Out" = "Ease In/Out";
 "Hold" = "Hold";
 "Delete Keyframe" = "Alisin ang Keyframe";
+"Include shadow in window captures" = "Isama ang anino sa mga capture ng window";
+
+/* Color picker magnifier */
+"Always" = "Lagi";
+"Press ⌥ Option" = "Pindutin ang ⌥ Option";
+"Color picker magnifier:" = "Magnifier ng color picker:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Habang nakikita ang magnifier: pindutin ang C para kopyahin ang kulay, at Shift para lumipat ng format.";
+"C copy" = "C kopyahin";
+"⇧ format" = "⇧ format";
+"  ·  ⌥ color picker" = "  ·  ⌥ Tagapili ng Kulay";
+"⌥ close" = "⌥ isara";

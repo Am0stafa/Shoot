@@ -1031,3 +1031,14 @@
 "Ease In/Out" = "Ease in/uit";
 "Hold" = "Vasthouden";
 "Delete Keyframe" = "Keyframe verwijderen";
+"Include shadow in window captures" = "Schaduw meenemen in vensteropnamen";
+
+/* Color picker magnifier */
+"Always" = "Altijd";
+"Press ⌥ Option" = "Druk op ⌥ Option";
+"Color picker magnifier:" = "Kleurenkiemer-vergrootglas:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Terwijl het vergrootglas zichtbaar is: druk op C om de kleur te kopiëren en op Shift om het formaat te wijzigen.";
+"C copy" = "C kopiëren";
+"⇧ format" = "⇧ formaat";
+"  ·  ⌥ color picker" = "  ·  ⌥ Kleurkiezer";
+"⌥ close" = "⌥ sluiten";

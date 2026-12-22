@@ -1031,3 +1031,14 @@
 "Ease In/Out" = "Zrychlení a zpomalení";
 "Hold" = "Podržet";
 "Delete Keyframe" = "Odstranit klíčový snímek";
+"Include shadow in window captures" = "Zahrnout stín do snímků oken";
+
+/* Color picker magnifier */
+"Always" = "Vždy";
+"Press ⌥ Option" = "Stiskněte ⌥ Option";
+"Color picker magnifier:" = "Lupa výběru barvy:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Když je lupa viditelná: stiskněte C pro zkopírování barvy a Shift pro přepnutí formátu.";
+"C copy" = "C kopírovat";
+"⇧ format" = "⇧ formát";
+"  ·  ⌥ color picker" = "  ·  ⌥ Výběr barvy";
+"⌥ close" = "⌥ zavřít";

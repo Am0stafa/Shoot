@@ -1033,3 +1033,14 @@
 "Ease In/Out" = "Ομαλή είσοδος/έξοδος";
 "Hold" = "Διατήρηση";
 "Delete Keyframe" = "Διαγραφή βασικού καρέ";
+"Include shadow in window captures" = "Συμπερίληψη σκιάς στις λήψεις παραθύρων";
+
+/* Color picker magnifier */
+"Always" = "Πάντα";
+"Press ⌥ Option" = "Πατήστε ⌥ Option";
+"Color picker magnifier:" = "Μεγεθυντικός φακός επιλογής χρώματος:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Όσο ο φακός είναι ορατός: πατήστε C για αντιγραφή του χρώματος και Shift για αλλαγή μορφής.";
+"C copy" = "C αντιγραφή";
+"⇧ format" = "⇧ μορφή";
+"  ·  ⌥ color picker" = "  ·  ⌥ Επιλογέας χρώματος";
+"⌥ close" = "⌥ κλείσιμο";

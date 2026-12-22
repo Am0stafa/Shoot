@@ -1031,3 +1031,14 @@
 "Ease In/Out" = "Entrada y salida suaves";
 "Hold" = "Mantener";
 "Delete Keyframe" = "Eliminar fotograma clave";
+"Include shadow in window captures" = "Incluir la sombra en las capturas de ventanas";
+
+/* Color picker magnifier */
+"Always" = "Siempre";
+"Press ⌥ Option" = "Pulsar ⌥ Option";
+"Color picker magnifier:" = "Lupa del selector de color:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Con la lupa visible: pulsa C para copiar el color y Mayús para cambiar el formato.";
+"C copy" = "C copiar";
+"⇧ format" = "⇧ formato";
+"  ·  ⌥ color picker" = "  ·  ⌥ Selector de color";
+"⌥ close" = "⌥ cerrar";

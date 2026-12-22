@@ -1029,3 +1029,14 @@
 "Ease In/Out" = "イーズイン/アウト";
 "Hold" = "ホールド";
 "Delete Keyframe" = "キーフレームを削除";
+"Include shadow in window captures" = "ウインドウのスクリーンショットに影を含める";
+
+/* Color picker magnifier */
+"Always" = "常に表示";
+"Press ⌥ Option" = "⌥ Option を押す";
+"Color picker magnifier:" = "カラーピッカー拡大鏡:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "拡大鏡の表示中は: C で色をコピー、Shift でフォーマットを切り替えます。";
+"C copy" = "C コピー";
+"⇧ format" = "⇧ フォーマット";
+"  ·  ⌥ color picker" = "  ·  ⌥ カラーピッカー";
+"⌥ close" = "⌥ 閉じる";

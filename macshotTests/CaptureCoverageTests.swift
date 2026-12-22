@@ -104,6 +104,16 @@ final class CaptureOrderTests: XCTestCase {
                                                          delivered: ["unplugged"]), [0, 1, 2, 3])
     }
 
+    func testOnlyTheDisplaysACaptureNeedsAreCaptured() {
+        XCTAssertEqual(ScreenCaptureManager.captureOrder(of: displays, only: ["right"], pointerDisplay: nil), [2])
+        XCTAssertEqual(ScreenCaptureManager.captureOrder(of: displays, only: ["above", "left"],
+                                                         pointerDisplay: "above"), [3, 0])
+        // The rect path delivered it already, or it was unplugged meanwhile.
+        XCTAssertEqual(ScreenCaptureManager.captureOrder(of: displays, only: ["right"], pointerDisplay: nil,
+                                                         delivered: ["right"]), [])
+        XCTAssertEqual(ScreenCaptureManager.captureOrder(of: displays, only: ["unplugged"], pointerDisplay: nil), [])
+    }
+
     /// Whatever was handed over and wherever the pointer is, every other
     /// display is captured exactly once: the pointer's first, the rest in
     /// their given order.

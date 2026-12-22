@@ -1031,3 +1031,14 @@
 "Ease In/Out" = "이즈 인/아웃";
 "Hold" = "홀드";
 "Delete Keyframe" = "키프레임 삭제";
+"Include shadow in window captures" = "윈도우 캡처에 그림자 포함";
+
+/* Color picker magnifier */
+"Always" = "항상";
+"Press ⌥ Option" = "⌥ Option 누르기";
+"Color picker magnifier:" = "색상 선택 돋보기:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "돋보기가 보이는 동안: C를 눌러 색상을 복사하고, Shift를 눌러 형식을 전환하세요.";
+"C copy" = "C 복사";
+"⇧ format" = "⇧ 형식";
+"  ·  ⌥ color picker" = "  ·  ⌥ 색상 선택기";
+"⌥ close" = "⌥ 닫기";

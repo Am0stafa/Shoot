@@ -484,72 +484,67 @@ extension OverlayView {
     // MARK: - Auto-redact & Translate actions
 
     func performAutoRedact() {
-        guard state == .selected, let screenshot = screenshotImage else { return }
-        let tool: AnnotationTool = currentTool == .pixelate ? .pixelate : .rectangle
-        let sourceImg = tool == .pixelate ? screenshotImage : nil
-        AutoRedactor.redactPII(
-            screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect,
-            redactTool: tool, color: currentColor, sourceImage: sourceImg,
-            sourceImageBounds: captureDrawRect
-        ) { [weak self] anns in
-            guard let self = self, !anns.isEmpty else { return }
-            self.annotations.append(contentsOf: anns)
-            self.undoStack.append(contentsOf: anns.map { .added($0) })
-            self.redoStack.removeAll()
-            self.cachedCompositedImage = nil
-            self.needsDisplay = true
+        redactSelection {
+            AutoRedactor.redactPII(
+                screenshot: $0, selectionRect: $1, captureDrawRect: $2, redactTool: $3, color: $4,
+                sourceImage: $5, sourceImageBounds: $6, completion: $7)
         }
     }
 
     func performRedactAllText() {
-        guard state == .selected, let screenshot = screenshotImage else { return }
-        let tool: AnnotationTool = currentTool == .pixelate ? .pixelate : .rectangle
-        let sourceImg = tool == .pixelate ? screenshotImage : nil
-        AutoRedactor.redactAllText(
-            screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect,
-            redactTool: tool, color: currentColor, sourceImage: sourceImg,
-            sourceImageBounds: captureDrawRect
-        ) { [weak self] anns in
-            guard let self = self, !anns.isEmpty else { return }
-            self.annotations.append(contentsOf: anns)
-            self.undoStack.append(contentsOf: anns.map { .added($0) })
-            self.redoStack.removeAll()
-            self.cachedCompositedImage = nil
-            self.needsDisplay = true
+        redactSelection {
+            AutoRedactor.redactAllText(
+                screenshot: $0, selectionRect: $1, captureDrawRect: $2, redactTool: $3, color: $4,
+                sourceImage: $5, sourceImageBounds: $6, completion: $7)
         }
     }
 
     func performRedactFaces() {
-        guard state == .selected, let screenshot = screenshotImage else { return }
-        let tool: AnnotationTool = currentTool == .pixelate ? .pixelate : .rectangle
-        let sourceImg = tool == .pixelate ? screenshotImage : nil
-        AutoRedactor.redactFaces(
-            screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect,
-            redactTool: tool, color: currentColor, sourceImage: sourceImg,
-            sourceImageBounds: captureDrawRect
-        ) { [weak self] anns in
-            guard let self = self, !anns.isEmpty else { return }
-            self.annotations.append(contentsOf: anns)
-            self.undoStack.append(contentsOf: anns.map { .added($0) })
-            self.redoStack.removeAll()
-            self.cachedCompositedImage = nil
-            self.needsDisplay = true
+        redactSelection {
+            AutoRedactor.redactFaces(
+                screenshot: $0, selectionRect: $1, captureDrawRect: $2, redactTool: $3, color: $4,
+                sourceImage: $5, sourceImageBounds: $6, completion: $7)
         }
     }
 
     func performRedactPeople() {
-        guard state == .selected, let screenshot = screenshotImage else { return }
+        redactSelection {
+            AutoRedactor.redactPeople(
+                screenshot: $0, selectionRect: $1, captureDrawRect: $2, redactTool: $3, color: $4,
+                sourceImage: $5, sourceImageBounds: $6, completion: $7)
+        }
+    }
+
+    private func redactSelection(
+        with redact: (
+            _ screenshot: NSImage, _ selectionRect: NSRect, _ captureDrawRect: NSRect,
+            _ redactTool: AnnotationTool, _ color: NSColor,
+            _ sourceImage: NSImage?, _ sourceImageBounds: NSRect,
+            _ completion: @escaping ([Annotation]) -> Void
+        ) -> Void
+    ) {
+        guard state == .selected, let source = redactionSource else { return }
         let tool: AnnotationTool = currentTool == .pixelate ? .pixelate : .rectangle
-        let sourceImg = tool == .pixelate ? screenshotImage : nil
-        AutoRedactor.redactPeople(
-            screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect,
-            redactTool: tool, color: currentColor, sourceImage: sourceImg,
-            sourceImageBounds: captureDrawRect
+        // The redactor takes the image to start at the origin.
+        let origin = source.imageBounds.origin
+        let imageBounds = NSRect(origin: .zero, size: source.imageBounds.size)
+        redact(
+            source.image, source.area.offsetBy(dx: -origin.x, dy: -origin.y), imageBounds,
+            tool, currentColor, tool == .pixelate ? source.image : nil, imageBounds
         ) { [weak self] anns in
             guard let self = self, !anns.isEmpty else { return }
+            if origin != .zero {
+                for ann in anns {
+                    // Moving a censor drops its cover, but this one was made for its place.
+                    let cover = ann.bakedBlurNSImage
+                    ann.move(dx: origin.x, dy: origin.y)
+                    ann.bakedBlurNSImage = cover
+                }
+            }
             self.annotations.append(contentsOf: anns)
             self.undoStack.append(contentsOf: anns.map { .added($0) })
             self.redoStack.removeAll()
+            if source.image !== self.screenshotImage { self.rebindEffectSourcesToCanvas() }
             self.cachedCompositedImage = nil
             self.needsDisplay = true
         }

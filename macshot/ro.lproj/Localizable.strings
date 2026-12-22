@@ -1031,3 +1031,14 @@
 "Ease In/Out" = "Atenuare la intrare/ieșire";
 "Hold" = "Menținere";
 "Delete Keyframe" = "Elimină cadrul-cheie";
+"Include shadow in window captures" = "Capturi de fereastră cu umbră";
+
+/* Color picker magnifier */
+"Always" = "Mereu";
+"Press ⌥ Option" = "Apasă ⌥ Option";
+"Color picker magnifier:" = "Lupă pentru selectorul de culoare:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Când este vizibilă: apasă C ca să copiezi culoarea și Shift ca să schimbi formatul.";
+"C copy" = "C copiază";
+"⇧ format" = "⇧ format";
+"  ·  ⌥ color picker" = "  ·  ⌥ Alegător de culori";
+"⌥ close" = "⌥ închide";

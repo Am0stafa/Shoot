@@ -44,6 +44,9 @@ final class VideoEditorPlayback {
     private var mapping = VideoTimelineMapping(entries: [])
     private var usesComposition = false
     private var topology = ""
+    private var soundTopology = ""
+    /// A gesture moved a sound: its track follows when the gesture ends.
+    private var holdsSoundChange = false
     private var timeObserver: Any?
     private var rateObservation: NSKeyValueObservation?
     private var rebuildScheduled = false
@@ -52,6 +55,8 @@ final class VideoEditorPlayback {
     /// A swap held back by `gestureSwapInterval`.
     private var deferredItemSwap: DispatchWorkItem?
     private var isTornDown = false
+    /// The current item's peak limiter, where players support one.
+    private var limiterTap: MTAudioProcessingTap?
     private var seekTarget: CMTime?
     private var pendingSeek: CMTime?
     private var requestedSourceTime: Double?
@@ -62,6 +67,7 @@ final class VideoEditorPlayback {
     }
     private(set) var currentSourceTime: Double = 0
     private var observerID: UUID?
+    private var soundsObserver: NSObjectProtocol?
 
     var isPlaying: Bool { playAfterSeek || player.rate != 0 }
 
@@ -69,7 +75,6 @@ final class VideoEditorPlayback {
         self.document = document
         planner = VideoRenderPlanner(document: document)
         player.actionAtItemEnd = .pause
-        player.isMuted = document.project.muted
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 60), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.tick(time) }
         }
@@ -85,11 +90,15 @@ final class VideoEditorPlayback {
             // swap: trim and visual edits keep the current item.
             if change.contains(.timing) || change.contains(.render) || change.contains(.segments) {
                 self.scheduleRebuild()
-            } else if change.contains(.history), self.deferredItemSwap != nil, !self.document.isInGesture {
+            } else if change.contains(.history), self.deferredItemSwap != nil || self.holdsSoundChange, !self.document.isInGesture {
                 // The gesture that held a swap back ended: show its result now.
                 self.scheduleRebuild()
             }
-            if change.contains(.render) { self.player.isMuted = self.document.project.muted }
+        }
+        // Speech was found, say, and music can make way for it.
+        soundsObserver = NotificationCenter.default.addObserver(forName: VideoSoundLibrary.didChange, object: document.sounds,
+                                                                queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleRebuild() }
         }
         rebuild(forceItem: true)
     }
@@ -99,6 +108,7 @@ final class VideoEditorPlayback {
         deferredItemSwap?.cancel()
         deferredItemSwap = nil
         if let observerID { document.removeObserver(observerID) }
+        if let soundsObserver { NotificationCenter.default.removeObserver(soundsObserver) }
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
         rateObservation = nil
@@ -145,13 +155,22 @@ final class VideoEditorPlayback {
             .map { "o\($0.id)|\($0.fileName)|\($0.startTime.bitPattern)|\($0.duration.bitPattern)|\($0.mediaStart.bitPattern)" }
         let inserts = p.inserts
             .map { "i\($0.id)|\($0.kind)|\($0.fileName)|\($0.atTime.bitPattern)|\($0.duration.bitPattern)|\($0.mediaStart.bitPattern)" }
-        // Volumes and fades only change the audio mix, set on the same item.
-        let sounds = p.audioClips
-            .map { "a\($0.id)|\($0.fileName)|\($0.startTime.bitPattern)|\($0.duration.bitPattern)|\($0.mediaStart.bitPattern)|\($0.loops)" }
-        // Inserts and sounds land elsewhere when the kept range moves.
-        let range = inserts.isEmpty && sounds.isEmpty ? [] : ["t\(p.trimStart.bitPattern)-\(p.trimEnd.bitPattern)"]
-        return (cuts + speeds + freezes + overlays + inserts + sounds + range).joined(separator: "|")
+        // Inserts land elsewhere when the kept range moves.
+        let range = inserts.isEmpty ? [] : ["t\(p.trimStart.bitPattern)-\(p.trimEnd.bitPattern)"]
+        return (cuts + speeds + freezes + overlays + inserts + range).joined(separator: "|")
             + (planner.hasCamera ? "|cam" : "")
+    }
+
+    /// What the tracks of the added sounds hold. Volumes and fades are not part
+    /// of it: they only change the audio mix, set on the same item. A sound
+    /// follows the trim start only while its own start is trimmed away, and the
+    /// trim end only stops playback.
+    private func soundTopologyKey() -> String {
+        let p = document.project
+        return p.audioClips.map {
+            "a\($0.id)|\($0.fileName)|\($0.startTime.bitPattern)|\(max($0.startTime, p.trimStart).bitPattern)"
+                + "|\($0.duration.bitPattern)|\($0.mediaStart.bitPattern)|\($0.loops)"
+        }.joined(separator: "|")
     }
 
     /// Whether `project` has edits the untouched source can't play, so the
@@ -159,7 +178,7 @@ final class VideoEditorPlayback {
     private func needsComposition(_ project: VideoProject) -> Bool {
         !project.cuts.isEmpty || !project.speeds.isEmpty || !project.freezes.isEmpty || !project.inserts.isEmpty
             || planner.hasCamera || VideoRenderPlanner.hasVideoOverlays(project: project)
-            || !project.audioClips.isEmpty || project.audio.changesSound || project.fadeIn > 0 || project.fadeOut > 0
+            || !project.audioClips.isEmpty
     }
 
     /// Rebuilds the preview. Keeps the current item unless the timeline's
@@ -169,9 +188,13 @@ final class VideoEditorPlayback {
     func rebuild(forceItem: Bool = false) {
         guard !isTornDown else { return }
         let project = document.project
-        let key = topologyKey()
+        let key = topologyKey(), soundKey = soundTopologyKey()
         let needsComposition = needsComposition(project)
-        let needsItem = forceItem || player.currentItem == nil || needsComposition != usesComposition || key != topology
+        let pictureChanged = forceItem || player.currentItem == nil || needsComposition != usesComposition || key != topology
+        // A sound being dragged leaves the picture alone, so it isn't worth a
+        // new item for every step.
+        holdsSoundChange = !pictureChanged && soundKey != soundTopology && document.isInGesture
+        let needsItem = pictureChanged || (soundKey != soundTopology && !holdsSoundChange)
         if needsItem, !forceItem, player.currentItem != nil, document.isInGesture {
             let wait = lastItemSwap + gestureSwapInterval - ProcessInfo.processInfo.systemUptime
             if wait > 0 {
@@ -185,7 +208,7 @@ final class VideoEditorPlayback {
         let resumeTime = requestedSourceTime ?? currentSourceTime
         do {
             if needsComposition {
-                let processed = try planner.processed(project: project, from: 0, to: document.duration, includeAudio: true)
+                let processed = try planner.processed(project: project, from: 0, to: document.duration, includeAudio: true, isPreview: true)
                 let composition = try planner.videoComposition(project: project, processed: processed,
                     options: previewOptions, onTrackReady: { [weak self] in self?.scheduleRebuild() })
                 if needsItem {
@@ -194,9 +217,11 @@ final class VideoEditorPlayback {
                                 audioMix: processed.audioMix)
                     usesComposition = true
                     topology = key
+                    soundTopology = soundKey
                 } else {
                     player.currentItem?.videoComposition = composition
-                    player.currentItem?.audioMix = processed.audioMix
+                    // The held-back track plays at its old place, with its old fades.
+                    if !holdsSoundChange { setAudioMix(processed.audioMix) }
                     refreshPausedFrame()
                 }
             } else {
@@ -207,11 +232,14 @@ final class VideoEditorPlayback {
                     options: previewOptions, onTrackReady: { [weak self] in self?.scheduleRebuild() })
                 if needsItem {
                     replaceItem(asset: document.asset, composition: composition,
-                                mapping: VideoTimelineMapping(entries: identity), resumeAt: resumeTime)
+                                mapping: VideoTimelineMapping(entries: identity), resumeAt: resumeTime,
+                                audioMix: document.sounds.recordingMix(project: project))
                     usesComposition = false
                     topology = key
+                    soundTopology = soundKey
                 } else {
                     player.currentItem?.videoComposition = composition
+                    setAudioMix(document.sounds.recordingMix(project: project))
                     refreshPausedFrame()
                 }
             }
@@ -233,7 +261,12 @@ final class VideoEditorPlayback {
         let wasPlaying = isPlaying
         let item = AVPlayerItem(asset: asset)
         item.videoComposition = composition
-        item.audioMix = audioMix
+        limiterTap = VideoPreviewLimiter.makeTap()
+        item.audioMix = VideoPreviewLimiter.limit(audioMix, with: limiterTap)
+        // Sounds as it will in the file: speed changes in the quality exports
+        // use, and no room added around it.
+        item.audioTimePitchAlgorithm = .spectral
+        item.allowedAudioSpatializationFormats = []
         // Decode ahead generously: the compositor, not decoding, is the cost.
         item.preferredForwardBufferDuration = 2
         player.pause()
@@ -245,6 +278,12 @@ final class VideoEditorPlayback {
         // Apply the selected rate after the replacement item reaches the seek target.
         playAfterSeek = wasPlaying
         seek(toSource: sourceTime)
+    }
+
+    /// New volumes for the current item. They reach the ear about 0.2 s later,
+    /// without a gap.
+    private func setAudioMix(_ mix: AVAudioMix?) {
+        player.currentItem?.audioMix = VideoPreviewLimiter.limit(mix, with: limiterTap)
     }
 
     /// AVPlayer does not re-render a paused frame when only the composition

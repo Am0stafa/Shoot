@@ -304,14 +304,17 @@ final class VideoEditorExporter {
         let composition: AVMutableVideoComposition
     }
 
-    private func prepare(_ settings: VideoExportSettings, includeAudio: Bool, frameDuration: CMTime? = nil) throws -> Prepared {
-        guard let project = document.project.copy() else { throw ExportError.invalidSetup }
+    /// - Parameter edit: The project as it was when the export was asked for,
+    ///   with its render scale; nil takes the document's.
+    private func prepare(_ settings: VideoExportSettings, includeAudio: Bool, frameDuration: CMTime? = nil,
+                         edit: (project: VideoProject, scale: CGFloat)? = nil) throws -> Prepared {
+        guard let project = edit?.project ?? document.project.copy() else { throw ExportError.invalidSetup }
         // Exports render at full quality with their own caches.
         let planner = VideoRenderPlanner(document: document)
         let processed = try planner.processed(project: project, from: project.trimStart, to: project.trimEnd,
                                               includeAudio: includeAudio)
         var options = VideoRenderPlanner.Options()
-        options.scale = scale(for: settings)
+        options.scale = edit?.scale ?? scale(for: settings)
         options.exactPointer = true
         let composition = try planner.videoComposition(project: project, processed: processed, options: options,
                                                        frameDuration: frameDuration)
@@ -319,8 +322,20 @@ final class VideoEditorExporter {
     }
 
     func mp4Job(_ settings: VideoExportSettings, outputURL: URL) throws -> VideoExportJob {
-        let includeAudio = !document.project.muted
-        let prepared = try prepare(settings, includeAudio: includeAudio)
+        guard let project = document.project.copy() else { throw ExportError.invalidSetup }
+        let edit = (project: project, scale: scale(for: settings)), sounds = document.sounds
+        guard !sounds.isReady(for: project) else { return try mp4Job(settings, edit: edit, outputURL: outputURL) }
+        // The preview starts without what is still being worked out about its
+        // sounds. A file keeps what it gets, so it waits.
+        return VideoExportJob(after: { progress in
+            try await sounds.waitUntilReady(for: project, progress: progress)
+            return try self.mp4Job(settings, edit: edit, outputURL: outputURL)
+        })
+    }
+
+    private func mp4Job(_ settings: VideoExportSettings, edit: (project: VideoProject, scale: CGFloat),
+                        outputURL: URL) throws -> VideoExportJob {
+        let prepared = try prepare(settings, includeAudio: true, edit: edit)
         var videoSettings: [String: Any]?
         if settings.quality != .high {
             guard let plan = encodingPlan(settings, canvas: prepared.composition.renderSize, project: prepared.project) else {
@@ -407,23 +422,27 @@ final class VideoEditorExporter {
         // The pieces the export builds its composition from.
         let pieces = VideoRenderPlanner.pieces(project: project, from: project.trimStart, to: project.trimEnd)
         let audioTracks = Self.keptAudioTrackCount(audioTimeRanges: document.audioTimeRanges, pieces: pieces,
-                                                   muted: project.muted)
+                                                   muted: project.muted,
+                                                   addedSounds: document.sounds.addedSoundCount(project: project, pieces: pieces))
         return plan.estimatedBytes(duration: VideoSpeeds.totalCompositionDuration(pieces),
                                    audioBitrate: VideoTranscoder.outputAudioBitrate(trackCount: audioTracks))
     }
 
-    /// How many of the played audio tracks an export keeps, to mix into its
-    /// one track. `VideoCompositionBuilder.build` drops a track with no sound
-    /// in any kept piece (an all-empty track fails the export), so a trim
-    /// past a short track's end writes the other source unmixed, and a trim
-    /// past all audio writes none.
+    /// How many sounds an export mixes into its one track: the played audio
+    /// tracks it keeps, and the sounds added to the edit.
+    /// `VideoCompositionBuilder.build` drops a track with no sound in any kept
+    /// piece (an all-empty track fails the export), so a trim past a short
+    /// track's end writes the other source unmixed, and a trim past all audio
+    /// writes none.
     /// - Parameters:
     ///   - audioTimeRanges: Source time range of each played audio track.
     ///   - pieces: The timeline the export builds (`VideoRenderPlanner.pieces`).
     ///     A freeze holds a frame in silence, so it keeps no audio.
-    static func keptAudioTrackCount(audioTimeRanges: [CMTimeRange], pieces: [VideoSpeeds.Piece], muted: Bool) -> Int {
-        guard !muted else { return 0 }
-        return audioTimeRanges.filter { range in
+    ///   - muted: Silences the recording only; added sounds still count.
+    static func keptAudioTrackCount(audioTimeRanges: [CMTimeRange], pieces: [VideoSpeeds.Piece], muted: Bool,
+                                    addedSounds: Int = 0) -> Int {
+        guard !muted else { return addedSounds }
+        return addedSounds + audioTimeRanges.filter { range in
             let start = range.start.seconds, end = range.end.seconds
             guard start.isFinite, end.isFinite else { return false }
             return pieces.contains { piece in

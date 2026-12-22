@@ -9,7 +9,12 @@ final class VideoExportJob {
         case session(AVAssetExportSession)
         case timeline(Timeline)
         case transcode(VideoTranscoder.Request)
+        /// Built once what it needs is there.
+        case later(Preparation)
     }
+
+    /// Waits, reporting how far along it is, and makes the job.
+    typealias Preparation = @MainActor (_ progress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> VideoExportJob
 
     /// An edited timeline for AVFoundation's best-quality preset.
     struct Timeline {
@@ -36,6 +41,13 @@ final class VideoExportJob {
         backend = .timeline(timeline)
         self.sourceLease = sourceLease
     }
+    /// For an edit whose sound is still being worked out: the file waits for
+    /// it. `preparation` must hold everything it needs, as the editor may be
+    /// closed or changed by then.
+    init(after preparation: @escaping Preparation) {
+        backend = .later(preparation)
+        sourceLease = nil
+    }
     init(request: VideoTranscoder.Request, sourceLease: TemporaryMediaLease? = nil) {
         backend = .transcode(request)
         self.sourceLease = sourceLease
@@ -58,9 +70,16 @@ final class VideoExportJob {
             try await Self.run(session, to: outputURL, progress: progress)
         case .timeline(let timeline):
             try await Self.run(timeline, to: outputURL, progress: progress)
+        case .later(let preparation):
+            let job = try await preparation { progress($0 * Self.waitShare) }
+            try Task.checkCancellation()
+            try await job.export(to: outputURL) { progress(Self.waitShare + (1 - Self.waitShare) * $0) }
         }
         progress(1)
     }
+
+    /// Share of the progress given to waiting for a sound to be ready.
+    private static let waitShare = 0.2
 
     // MARK: Best-quality preset
 
@@ -76,7 +95,7 @@ final class VideoExportJob {
         var audioMix = timeline.audioMix
         var mixedSound: URL?
         defer { if let mixedSound { try? FileManager.default.removeItem(at: mixedSound) } }
-        if timeline.sounds.count > 1 {
+        if timeline.sounds.count > 1 || (audioMix != nil && !timeline.sounds.isEmpty) {
             // Swept at launch by its name if macshot goes down meanwhile.
             let url = timeline.mixDirectory.appendingPathComponent("macshot_mix_\(UUID().uuidString).caf")
             mixedSound = url

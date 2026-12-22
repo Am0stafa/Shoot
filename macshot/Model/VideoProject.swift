@@ -570,6 +570,6 @@ final class VideoProject: Codable {
             || !zooms.isEmpty || !censors.isEmpty || !texts.isEmpty || !cuts.isEmpty
             || !speeds.isEmpty || !freezes.isEmpty || !captions.isEmpty || !annotations.isEmpty || !overlays.isEmpty
             || !inserts.isEmpty || !audioClips.isEmpty || !cameraLayouts.isEmpty
-            || audio != VideoAudioSettings() || fadeIn > 0 || fadeOut > 0
+            || audio.changesSound || fadeIn > 0 || fadeOut > 0
     }
 }

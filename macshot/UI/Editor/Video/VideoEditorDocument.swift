@@ -58,6 +58,8 @@ final class VideoEditorDocument {
     /// Folder for the project file and any imported background image.
     let projectDirectory: URL?
     private let projectURL: URL?
+    /// The added sounds' files, and everything known about what sounds.
+    private(set) lazy var sounds = VideoSoundLibrary(document: self)
 
     private(set) var project: VideoProject
     private(set) var selection: VideoSelection? {

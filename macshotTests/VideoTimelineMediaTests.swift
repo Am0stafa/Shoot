@@ -336,11 +336,12 @@ final class VideoTimelineMediaTests: XCTestCase {
     }
 
     func testDraggingVisualItemsIsNotATimingChange() {
-        for selection: VideoSelection in [.zoom(UUID()), .censor(UUID()), .text(UUID()), .caption(UUID())] {
+        for selection: VideoSelection in [.zoom(UUID()), .censor(UUID()), .text(UUID()), .caption(UUID()), .overlay(UUID())] {
             XCTAssertFalse(VideoTimelineView.dragChange(for: selection).contains(.timing), "\(selection)")
             XCTAssertTrue(VideoTimelineView.dragChange(for: selection).contains(.render), "\(selection)")
         }
-        for selection: VideoSelection in [.cut(UUID()), .speed(UUID()), .freeze(UUID())] {
+        // A drawing can carry the freeze that holds the video while it shows.
+        for selection: VideoSelection in [.cut(UUID()), .speed(UUID()), .freeze(UUID()), .annotation(UUID())] {
             XCTAssertTrue(VideoTimelineView.dragChange(for: selection).contains(.timing), "\(selection)")
         }
     }

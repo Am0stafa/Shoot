@@ -970,3 +970,42 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Kivágja a 0,7 mp-nél hosszabb csendeket és az olyan habozásokat, mint az „ööö”, egy kis levegőt hagyva. A visszavonás visszahozza őket.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Azok a pillanatok, amikor valami mozog vagy változik a képernyőn, megmaradnak, ahogy a szövegek, a nagyítások és a kimerevített képek is.";
 "%d kept for on-screen activity or your edits" = "%d megtartva a képernyőn történtek vagy a szerkesztéseid miatt";
+/* Pause-and-annotate (video editor) */
+"Annotate" = "Jegyzetelés";
+"Annotate Frame" = "Képkocka jegyzetelése";
+"Annotation" = "Jegyzet";
+"Edit Drawing…" = "Rajz szerkesztése…";
+"Hold video while shown" = "Videó megállítása a megjelenítés alatt";
+"Discard Drawing?" = "Rajz elvetése?";
+"Your drawing will be lost if you close without adding it." = "A rajz elvész, ha hozzáadás nélkül zársz be.";
+"Couldn't capture this frame" = "Nem sikerült rögzíteni ezt a képkockát";
+
+/* Annotation entrance/exit animation (video editor) */
+"Entrance" = "Bejövő";
+"Exit" = "Kimenő";
+"Animation" = "Animáció";
+"Timing" = "Időzítés";
+"Pop" = "Felbukkanás";
+"Draw In" = "Berajzolás";
+"Draw Out" = "Kirajzolás";
+"Slide Up" = "Felcsúszás";
+"Slide" = "Csúszás";
+"Wipe" = "Áttörlés";
+"Stagger" = "Késleltetés";
+"Stagger only applies when the drawing has more than one item." = "A késleltetés csak akkor érvényesül, ha a rajz több elemet is tartalmaz.";
+"Draw In traces lines, arrows, freehand strokes and shape outlines as they enter; other items pop in." = "A berajzolás megjelenéskor kirajzolja a vonalakat, nyilakat, szabadkézi vonásokat és alakzatkörvonalakat; a többi elem egyszerűen felbukkan.";
+
+/* Overlay clips (video editor) */
+"Overlay…" = "Rátét…";
+"Overlay" = "Rátét";
+"This project doesn't have a folder to import files into." = "Ehhez a projekthez nincs mappa a fájlok importálásához.";
+"Importing overlay..." = "Rátét importálása...";
+"That file couldn't be read as a video or image." = "Ez a fájl nem volt olvasható videóként vagy képként.";
+"Couldn't copy that file into the project." = "Ezt a fájlt nem sikerült a projektbe másolni.";
+"This video has no transparency — it will cover the picture" = "Ennek a videónak nincs átlátszósága — el fogja takarni a képet";
+"Replace Media…" = "Médiaelem cseréje…";
+"The overlay file is missing. Replace it to bring the overlay back." = "A rátét fájlja hiányzik. Cserélje ki a rátét visszaállításához.";
+"Media" = "Média";
+"Opacity" = "Átlátszatlanság";
+"Reset Size" = "Méret visszaállítása";
+"Opaque" = "Átlátszatlan";

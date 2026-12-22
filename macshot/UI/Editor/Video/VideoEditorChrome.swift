@@ -166,7 +166,7 @@ final class VideoTransportBar: NSView {
                                          action: #selector(VideoEditorWindowController.previousEditAction))
         nextButton = VideoIconButton(symbol: "forward.end.fill", size: 12, tooltip: L("Next edit"), target: target,
                                      action: #selector(VideoEditorWindowController.nextEditAction))
-        muteButton = VideoIconButton(symbol: "speaker.wave.2.fill", size: 13, tooltip: L("Mute"), target: target,
+        muteButton = VideoIconButton(symbol: "speaker.wave.2.fill", size: 13, tooltip: L("Mute the recording"), target: target,
                                      action: #selector(VideoEditorWindowController.toggleMuteAction))
         zoomOutButton = VideoIconButton(symbol: "minus.magnifyingglass", size: 13, tooltip: L("Zoom out timeline"),
                                         target: target, action: #selector(VideoEditorWindowController.timelineZoomOut))
@@ -244,7 +244,8 @@ final class VideoTransportBar: NSView {
     func setMuted(_ muted: Bool) {
         muteButton.image = VideoEditorStyle.symbol(muted ? "speaker.slash.fill" : "speaker.wave.2.fill", size: 13)
         muteButton.isActive = muted
-        muteButton.toolTip = muted ? L("Unmute") : L("Mute")
+        muteButton.toolTip = muted ? L("Unmute the recording") : L("Mute the recording")
+        muteButton.setAccessibilityLabel(muteButton.toolTip)
     }
 
     static func format(_ seconds: Double) -> String {

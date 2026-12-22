@@ -1112,3 +1112,5 @@
 "Key presses" = "Key presses";
 /* Under a switch that is off because the recording holds no key presses */
 "Not recorded. Turn on Show Keystrokes before you record." = "Not recorded. Turn on Show Keystrokes before you record.";
+/* Tooltip of the loudspeaker button, which silences the recording but not added music */
+"Unmute the recording" = "Unmute the recording";

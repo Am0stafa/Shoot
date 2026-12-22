@@ -13,7 +13,7 @@ import Cocoa
 final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
 
     private var window: NSWindow?
-    private var overlayView: EditorView?
+    private var overlayView: VideoFrameCanvas?
     private var completion: (([Annotation]?) -> Void)?
     /// Undo identity captured right after the starting annotations were
     /// applied, so a close can tell whether the user changed anything.
@@ -24,18 +24,28 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
 
     private static var activeControllers: [VideoFrameAnnotator] = []
 
+    /// Without its window, for tests.
+    convenience init(windowlessFor view: VideoFrameCanvas, completion: @escaping ([Annotation]?) -> Void) {
+        self.init()
+        self.completion = completion
+        view.overlayDelegate = self
+        overlayView = view
+        baselineUndoState = view.undoStateIdentity
+    }
+
     /// Opens the annotator over `frame`, shown at `canvasSize` points so
     /// canvas coordinates equal annotation coordinates on both sides — no
     /// scaling math when the result is turned into a `VideoAnnotationSegment`.
     /// `completion` receives the finished (possibly empty) annotation list,
     /// or nil if the user cancelled.
     static func open(frame: CGImage, canvasSize: CGSize, annotations: [Annotation], title: String,
-                      completion: @escaping ([Annotation]?) -> Void) {
+                      completion: @escaping ([Annotation]?) -> Void) -> VideoFrameAnnotator {
         let controller = VideoFrameAnnotator()
         controller.completion = completion
         controller.show(frame: frame, canvasSize: canvasSize, annotations: annotations, title: title)
         activeControllers.append(controller)
         if activeControllers.count == 1 { NSApp.setActivationPolicy(.regular) }
+        return controller
     }
 
     private func show(frame: CGImage, canvasSize: CGSize, annotations: [Annotation], title: String) {
@@ -45,9 +55,8 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
         let minH: CGFloat = 400
         let maxW = screenFrame.width * 0.9
         let maxH = screenFrame.height * 0.9
-        // Space for the top bar plus the same toolbar chrome allowance the
-        // detached editor reserves (right tool strip, bottom strip, options row).
-        let chromeW: CGFloat = 46 + 60
+        // Space for the top bar and the tool strip with its options row.
+        let chromeW: CGFloat = 60
         let chromeH: CGFloat = 36 + 44 + 40 + 40
         let winW = min(maxW, max(minW, canvasSize.width + chromeW))
         let winH = min(maxH, max(minH, canvasSize.height + chromeH))
@@ -65,26 +74,13 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
         win.delegate = self
         win.collectionBehavior = [.fullScreenAuxiliary]
 
-        // EditorView as the document view inside an NSScrollView, exactly like
+        // The canvas as the document view inside an NSScrollView, exactly like
         // the detached editor — canvas points equal view points, no manual
         // coordinate math.
-        let view = EditorView()
-        view.frame = NSRect(origin: .zero, size: canvasSize)
+        let view = VideoFrameCanvas(frame: NSRect(origin: .zero, size: canvasSize))
         view.autoresizingMask = []
         view.screenshotImage = NSImage(cgImage: frame, size: canvasSize)
         view.overlayDelegate = self
-        // A paused video frame is the whole picture; it never gets beautify's
-        // gradient background like a screenshot capture would.
-        view.beautifyEnabled = false
-        // Deliberately not touching currentTool/currentColor/currentStrokeWidth
-        // otherwise: those already loaded the user's last-used choices from
-        // UserDefaults. Crop is the one exception — there's no crop button
-        // here to turn it off again, and cropping this view would resize the
-        // canvas out from under `VideoAnnotationSegment`'s fixed coordinate
-        // mapping. If the user's last tool (anywhere in the app) was crop,
-        // fall back to the ordinary initial tool instead.
-        if view.currentTool == .crop { view.currentTool = .arrow }
-        view.offersMoveArea = false
 
         let topBarHeight: CGFloat = 36
         let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: winW, height: winH - topBarHeight))
@@ -103,8 +99,8 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
         scrollView.verticalScrollElasticity = .none
         scrollView.usesPredominantAxisScrolling = false
         scrollView.automaticallyAdjustsContentInsets = false
-        scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 84, right: 50)
-        scrollView.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: -84, right: -50)
+        scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 84, right: 0)
+        scrollView.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: -84, right: 0)
 
         let clipView = CenteringClipView(frame: scrollView.contentView.frame)
         clipView.drawsBackground = false
@@ -125,7 +121,6 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
         view.chromeParentView = container
         view.applySelection(NSRect(origin: .zero, size: canvasSize))
         if !annotations.isEmpty { view.setAnnotations(annotations) }
-        view.ensureCustomBeautifyBackgroundLoaded()
 
         // Baseline for the close-confirmation dirty check, captured after the
         // starting annotations are in place (editing them counts as a change,
@@ -143,45 +138,111 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
 
         self.window = win
         self.overlayView = view
+        NotificationCenter.default.addObserver(self, selector: #selector(macshotWillQuit),
+                                               name: NSApplication.willTerminateNotification, object: nil)
     }
 
-    private func isDirty(_ view: EditorView) -> Bool {
+    /// Whether closing without Done throws something away: what was drawn, what
+    /// is still being typed, or what a redaction that is still searching is
+    /// about to cover.
+    func closeNeedsConfirmation() -> Bool {
+        guard !resolved, let view = overlayView else { return false }
+        view.commitTextFieldIfNeeded()
         view.commitOptionChange()
-        return view.undoStateIdentity != baselineUndoState
+        return view.undoStateIdentity != baselineUndoState || view.redactions.isBusy
     }
 
     /// Finishes annotating: hands the drawn annotations back to the caller
     /// and closes. `isMovable` filters out `.select`/`.translateOverlay`
     /// pseudo-annotations, matching how the detached editor extracts what the
     /// user actually drew (see `currentAnnotationData`).
+    ///
+    /// An automatic redaction still being searched for is waited for, like
+    /// every other output does: the drawing would go into the video without its
+    /// covers, and nobody would be told.
     private func complete() {
         guard let view = overlayView else { return }
-        // Done is outside the canvas, so a text box still being typed hasn't
-        // been committed yet.
-        view.commitTextFieldIfNeeded()
-        let result = view.annotations.filter { $0.isMovable }.map { $0.clone() }
-        resolved = true
-        completion?(result)
-        completion = nil
+        if view.holdForRedactions({ [weak self] in self?.complete() }) { return }
+        handOver(finishedDrawing(on: view))
+        // The question whether to discard it may be open by now.
+        if let sheet = window?.attachedSheet { window?.endSheet(sheet) }
         window?.close()
+    }
+
+    /// Done is outside the canvas, so a text box still being typed hasn't been
+    /// committed yet.
+    private func finishedDrawing(on view: VideoFrameCanvas) -> [Annotation] {
+        view.commitTextFieldIfNeeded()
+        view.sealCensors()
+        return view.annotations.filter { $0.isMovable }.map { finished($0, on: view) }
+    }
+
+    private func handOver(_ drawing: [Annotation]?) {
+        resolved = true
+        completion?(drawing)
+        completion = nil
+    }
+
+    /// A copy that needs neither the canvas nor its frame any more. A loupe
+    /// keeps what its lens shows, with every redaction drawn here on it.
+    private func finished(_ annotation: Annotation, on view: VideoFrameCanvas) -> Annotation {
+        let copy = annotation.clone()
+        if copy.tool == .loupe {
+            let pixelsPerPoint = view.screenshotImage?.backingCGImage.map { CGFloat($0.width) / max(1, view.captureDrawRect.width) } ?? 1
+            copy.bakedBlurNSImage = view.annotations.asDrawn(annotation).loupePicture(pixelsPerPoint: pixelsPerPoint)
+        }
+        return copy
+    }
+
+    // MARK: The editor and Quit
+
+    /// Whether the editor this drawing is for may close now. Done would have
+    /// nothing left to add it to, so one that was begun is asked about as when
+    /// this window is closed. `closeEditor` runs once it may go.
+    func editorMayClose(_ closeEditor: @escaping () -> Void) -> Bool {
+        guard closeNeedsConfirmation() else {
+            handOver(nil)
+            window?.close()
+            return true
+        }
+        window?.bringEditorForward()
+        askToDiscard(then: closeEditor)
+        return false
+    }
+
+    /// Quit asks nothing. What was drawn goes into the video, as Done does it,
+    /// and can be deleted there. Not while a redaction still searches: it would
+    /// come without its covers.
+    @objc func macshotWillQuit() {
+        guard closeNeedsConfirmation(), let view = overlayView, !view.redactions.isBusy else { return }
+        let drawing = finishedDrawing(on: view)
+        // An emptied one deletes the drawing it was; that takes a Done.
+        if !drawing.isEmpty { handOver(drawing) }
     }
 
     // MARK: - NSWindowDelegate
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard !resolved, let view = overlayView, isDirty(view) else { return true }
+        guard closeNeedsConfirmation() else { return true }
+        askToDiscard()
+        return false
+    }
+
+    private func askToDiscard(then done: @escaping () -> Void = {}) {
+        // One question at a time.
+        guard let window, window.attachedSheet == nil else { return }
         let alert = NSAlert()
         alert.messageText = L("Discard Drawing?")
         alert.informativeText = L("Your drawing will be lost if you close without adding it.")
         alert.addButton(withTitle: L("Discard"))
         alert.addButton(withTitle: L("Cancel"))
         alert.alertStyle = .warning
-        alert.beginSheetModal(for: sender) { [weak self] response in
+        alert.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn else { return }
             self.resolved = true
-            sender.close()
+            self.window?.close()
+            done()
         }
-        return false
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -201,10 +262,10 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
 
 extension VideoFrameAnnotator: OverlayViewDelegate {
     func overlayViewDidCancel() { window?.performClose(nil) }
-    /// Return, and the double-click "confirm" gesture some tools use, both
-    /// finish annotating exactly like the Done button.
-    func overlayViewDidConfirm() { complete() }
+    /// Return finishes annotating, like the Done button.
     func overlayViewDidRequestQuickSave() { complete() }
+    /// ⌘C with nothing selected. It used to finish as well, and copied nothing.
+    func overlayViewDidConfirm() {}
 
     func overlayViewDidFinishSelection(_ rect: NSRect) {}
     func overlayViewSelectionDidChange(_ rect: NSRect) {}

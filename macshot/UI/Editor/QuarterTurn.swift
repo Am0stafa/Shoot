@@ -135,4 +135,3 @@ extension Array where Element == Annotation {
         }
     }
 }
-

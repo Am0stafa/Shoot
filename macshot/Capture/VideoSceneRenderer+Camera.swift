@@ -66,14 +66,26 @@ nonisolated struct CameraMoment: Sendable {
     var camera: CameraState {
         CameraState(zoom: pose.recording.scale, focus: CGPoint(x: 0.5, y: 0.5), placement: pose.recording.transform)
     }
+
+    /// Places what keeps its place in the picture while the recording fills it:
+    /// all of it fits into the recording's part of the canvas.
+    func still(on layout: VideoSceneLayout) -> CameraState {
+        let picture = layout.videoRect, area = pose.window
+        let scale = min(area.width / max(picture.width, 1), area.height / max(picture.height, 1))
+        let place = CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: area.midX - picture.midX * scale,
+                                      ty: area.midY - picture.midY * scale)
+        return CameraState(zoom: scale, focus: CGPoint(x: 0.5, y: 0.5), placement: place)
+    }
 }
 
 nonisolated extension VideoSceneSnapshot {
     /// `nil` while the camera has its own look.
-    /// - Parameter zoomed: false for where everything would be without a zoom.
-    func cameraMoment(at time: Double, zoomed: Bool = true) -> CameraMoment? {
+    /// - Parameters:
+    ///   - frame: See `CameraPath.state`.
+    ///   - zoomed: false for where everything would be without a zoom.
+    func cameraMoment(at time: Double, of frame: Double? = nil, zoomed: Bool = true) -> CameraMoment? {
         guard let webcam, let state = cameraLayouts?.path.state(at: time) else { return nil }
-        let zoom = zoomed ? camera.state(at: time) : .identity
+        let zoom = zoomed ? camera.state(at: time, of: frame) : camera.unzoomed(at: time, of: frame)
         let bubble = VideoSceneRenderer.webcamRect(style: webcam.style, placement: webcam.placement, layout: layout,
                                                    zoom: zoom.zoom, time: time, pictureAspect: webcam.aspect)
         let context = CameraStage.Context(layout: layout, zoom: zoom,
@@ -89,8 +101,8 @@ nonisolated extension VideoSceneSnapshot {
     func liesOnWebcam(startingAt time: Double) -> Bool { cameraLayouts?.path.look(at: time) == .fullScreen }
 
     /// Where the recording is at `time`: the zoom, or a camera layout.
-    func recordingCamera(at time: Double, laidOut: Bool) -> CameraState {
-        (laidOut ? cameraMoment(at: time)?.camera : nil) ?? camera.state(at: time)
+    func recordingCamera(at time: Double, of frame: Double? = nil, laidOut: Bool) -> CameraState {
+        (laidOut ? cameraMoment(at: time, of: frame)?.camera : nil) ?? camera.state(at: time, of: frame)
     }
 }
 
@@ -149,7 +161,9 @@ nonisolated extension VideoSceneRenderer {
         if pose.fullness >= 1 { return stage }
         var result = image
         if moment.movesRecording {
-            let area = flipped(pose.area, height: canvas.height).intersection(canvas)
+            // A recording that fills the canvas has an edge of its own in a file of
+            // another shape.
+            let area = flipped(layout.fill == nil ? pose.area : pose.window, height: canvas.height).intersection(canvas)
             result = rounded(image, to: area, radius: pose.areaRadius)
                 .composited(over: movedRecording(content, moment: moment, layouts: layouts, scene: scene, time: time))
         }
@@ -178,7 +192,7 @@ nonisolated extension VideoSceneRenderer {
             return windowedRecording(content, moment: moment, layouts: layouts, layout: layout).composited(over: caster ?? ground)
         }
         let shutter = maxShutter * Double(scene.cameraMotionBlur)
-        guard shutter > 0, let earlier = scene.cameraMoment(at: time - shutter) else { return still() }
+        guard shutter > 0, let earlier = scene.cameraMoment(at: time - shutter, of: time) else { return still() }
         // How far a corner of the picture, and what it shows, have moved.
         let window = moment.pose.window, before = earlier.pose.window
         let shown = moment.pose.recording.transform.inverted().concatenating(earlier.pose.recording.transform)
@@ -193,7 +207,7 @@ nonisolated extension VideoSceneRenderer {
         var accumulated = CIImage.empty()
         for k in 0..<samples {
             let t = time - shutter * (1 - Double(k) / Double(samples - 1))
-            let sample = scaled(windowedRecording(content, moment: scene.cameraMoment(at: t) ?? moment, layouts: layouts, layout: layout),
+            let sample = scaled(windowedRecording(content, moment: scene.cameraMoment(at: t, of: time) ?? moment, layouts: layouts, layout: layout),
                                 1 / CGFloat(samples))
             accumulated = k == 0 ? sample
                 : sample.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: accumulated])
@@ -247,10 +261,10 @@ nonisolated extension VideoSceneRenderer {
         let canvas = CGRect(origin: .zero, size: layout.canvasSize)
         let pose = moment.pose, state = moment.state
         // Straight from the frame's pixels: one resampling, however it moves.
-        let crop = layout.crop
+        let crop = layout.reach
         let cw = layout.contentSize.width, ch = layout.contentSize.height
         let source = CGRect(x: crop.minX * cw, y: (1 - crop.maxY) * ch, width: crop.width * cw, height: crop.height * ch)
-        let place = mapping(source, to: flipped(layout.videoRect, height: canvas.height))
+        let place = mapping(source, to: flipped(layout.reachRect, height: canvas.height))
             .concatenating(coreImageTransform(pose.recording.transform, height: canvas.height))
         // As in the frame: enlarging blends an image's border with what lies
         // outside it, a dark line where the recording touches the canvas's edge.

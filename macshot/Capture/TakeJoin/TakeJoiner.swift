@@ -35,6 +35,8 @@ enum TakeJoiner {
         case unreadable(URL)
         /// Bytes that would have to be free.
         case noSpace(Int64)
+        /// The pointer data has no room to describe them all.
+        case tooManyTakes
         /// What was written isn't what the takes add up to.
         case incomplete
     }
@@ -45,8 +47,10 @@ enum TakeJoiner {
     /// Builds the take in a scratch folder and moves it into the library as a
     /// whole when it is done. Until then nothing is there, and after a failure
     /// or Cancel nothing is left.
+    /// - Parameter scratchRoot: Where it is built, nil for macshot's own
+    ///   scratch folder, which every process of this user shares.
     /// - Returns: The new take's folder.
-    static func join(_ folders: [URL], filename: String, root: URL = RecordingSessionStore.rootURL,
+    static func join(_ folders: [URL], filename: String, root: URL = RecordingSessionStore.rootURL, scratchRoot: URL? = nil,
                      cancellation: MediaExportCancellation = MediaExportCancellation(),
                      freeBytes: @escaping @Sendable (URL) -> Int64? = { TakeJoiner.freeBytes(at: $0) },
                      progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> URL {
@@ -64,7 +68,7 @@ enum TakeJoiner {
                                  encodedAt: encoding?.bitRate, duration: clock.duration.seconds)
         if let free = try await MediaExportIO.perform({ freeBytes(root) }), free < needed { throw JoinError.noSpace(needed) }
 
-        let scratch = TmpScratchDirectory.makeURL(filename: "take").deletingLastPathComponent()
+        let scratch = (scratchRoot ?? TmpScratchDirectory.url).appendingPathComponent(UUID().uuidString, isDirectory: true)
         let hold = ScratchHold(folder: scratch)
         let result: Result<URL, Error>
         do {
@@ -80,7 +84,12 @@ enum TakeJoiner {
                               filename: String, in scratch: URL, root: URL, cancellation: MediaExportCancellation,
                               progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let clips = sources.map(\.clip), cameras = sources.map(\.camera)
-        let store = try await MediaExportIO.perform { try RecordingSessionStore(filename: filename, root: scratch) }
+        let store = try await MediaExportIO.perform {
+            let store = try RecordingSessionStore(filename: filename, root: scratch)
+            // First, since it is done at once and can find too many takes.
+            try writeData(of: sources, on: clock, canvas: TakeJoinMovie.canvas(of: clips), to: store.directoryURL)
+            return store
+        }
         let hasWebcam = cameras.contains { $0 != nil }
         let share = hasWebcam ? 0.85 : 1
         try await TakeJoinMovie.write(clips, on: clock, encoding: encoding, to: store.mediaURL) { progress($0 * share) }
@@ -91,7 +100,6 @@ enum TakeJoiner {
             }
         }
         return try await MediaExportIO.perform {
-            try writeData(of: sources, on: clock, canvas: TakeJoinMovie.canvas(of: clips), to: store.directoryURL)
             guard let joined = try? TakeJoinClip(movie: store.mediaURL),
                   abs((joined.duration - clock.duration).seconds) < CursorRecording.cutTolerance else { throw JoinError.incomplete }
             try store.update(status: RecordingSessionStore.Status.complete, error: nil)

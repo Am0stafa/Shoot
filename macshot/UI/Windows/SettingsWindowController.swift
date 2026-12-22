@@ -62,6 +62,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var ocrActionPopup: NSPopUpButton!
     private var ocrJoinLinesCheckbox: NSButton!
     private var pinPlacementPopup: NSPopUpButton!
+    private var keepPinsCheckbox: NSButton!
     private var copySoundCheckbox: NSButton!
     private var magnifierModePopup: NSPopUpButton!
     private let soundVolumeSlider = NSSlider()
@@ -80,6 +81,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var historyUnlimitedCheckbox: NSButton!
     private var historyOrderByLastEditCheckbox: NSButton!
     private let redactionSettings = RedactionSettings()
+    private let recordingLibrarySettings = RecordingLibrarySettings()
     private var thumbnailScaleLabel: NSTextField!
     private var launchAtLoginCheckbox: NSButton!
     /// Says why macOS won't open macshot at login although it is turned on.
@@ -871,6 +873,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         pinPlacementPopup.action = #selector(pinPlacementChanged(_:))
 
         stack.addArrangedSubview(labeledRow(L("Pin position:"), controls: [pinPlacementPopup]))
+        stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
+
+        keepPinsCheckbox = NSButton(checkboxWithTitle: L("Keep pins after restart"), target: self, action: #selector(keepPinsChanged(_:)))
+        keepPinsCheckbox.toolTip = L("Pins come back where you left them the next time macshot starts. Their pictures are stored on this Mac until you close them. The 20 newest are kept.")
+        stack.addArrangedSubview(indented(keepPinsCheckbox))
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
 
         // OCR & QR action dropdown
@@ -2216,6 +2223,8 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(webcamSnapCheckbox)
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
+        addRecordingLibraryRows(to: stack)
+
         // ── Scroll Capture ────────────────────────────────────
         stack.addArrangedSubview(sectionHeader(L("Scroll Capture")))
         stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
@@ -2275,6 +2284,29 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         ])
 
         return scroll
+    }
+
+    /// The recordings macshot keeps, and the optional clean-up.
+    private func addRecordingLibraryRows(to stack: NSStackView) {
+        func add(_ row: NSView, spacing: CGFloat) {
+            stack.addArrangedSubview(row)
+            stack.setCustomSpacing(spacing, after: row)
+        }
+        func note(_ label: NSTextField) -> NSView {
+            label.font = .systemFont(ofSize: 10)
+            label.textColor = .secondaryLabelColor
+            label.preferredMaxLayoutWidth = 420
+            return indented(label)
+        }
+        let settings = recordingLibrarySettings
+        add(sectionHeader(L("Recordings")), spacing: 10)
+        add(indented(settings.libraryButton), spacing: 4)
+        add(note(NSTextField(wrappingLabelWithString: settings.libraryNote)), spacing: 10)
+        add(indented(settings.cleanupCheckbox), spacing: 8)
+        add(labeledRow(L("Older than:"), controls: [settings.daysPopup]), spacing: 8)
+        add(indented(settings.editedCheckbox), spacing: 4)
+        add(note(NSTextField(wrappingLabelWithString: settings.cleanupNote)), spacing: 4)
+        add(note(settings.statusLabel), spacing: 20)
     }
 
     /// What happens to a take with microphone and system audio that isn't
@@ -3041,6 +3073,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private func loadSettings(reconcilingLoginItem: Bool = true) {
         // Load shortcut fields
         refreshShortcutDisplaysForKeyboardLayout()
+        recordingLibrarySettings.load()
 
         savePathField.stringValue = SaveDirectoryAccess.displayPath
         selectSaveAction(SaveActionPreference.current)
@@ -3057,6 +3090,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             magnifierModePopup.itemArray.first { $0.representedObject as? Int == MagnifierMode.current.rawValue })
         ocrJoinLinesCheckbox.state = OCRScanResult.joinsLines ? .on : .off
         pinPlacementPopup.selectItem(at: pinPlacementPopup.indexOfItem(withRepresentedObject: PinPlacement.current.rawValue))
+        keepPinsCheckbox.state = UserDefaults.standard.bool(forKey: PinStore.userDefaultsKey) ? .on : .off
         captureMenuOrder = CaptureMenuItemID.orderedItems()
         rebuildCaptureMenuOrderRows()
 
@@ -3288,6 +3322,10 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
               let action = SaveActionPreference(rawValue: raw) else { return }
         SaveActionPreference.current = action
     }
+    @objc private func keepPinsChanged(_ sender: NSButton) {
+        UserDefaults.standard.set(sender.state == .on, forKey: PinStore.userDefaultsKey)
+    }
+
     @objc private func pinPlacementChanged(_ sender: NSPopUpButton) {
         guard let raw = sender.selectedItem?.representedObject as? Int,
               let placement = PinPlacement(rawValue: raw) else { return }

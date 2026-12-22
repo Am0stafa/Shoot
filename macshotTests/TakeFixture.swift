@@ -139,18 +139,25 @@ struct TakeFixture {
     /// Eight black or white blocks across the middle, on the take's own shade
     /// of red.
     static func numbered(_ index: Int, size: CGSize, tint: UInt8) throws -> CVPixelBuffer {
-        let pixels = try RecordingMediaFixture.pixels(red: tint, green: 20, width: Int(size.width), height: Int(size.height))
+        var made: CVPixelBuffer?
+        CVPixelBufferCreate(nil, Int(size.width), Int(size.height), kCVPixelFormatType_32BGRA,
+                            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &made)
+        let pixels = try XCTUnwrap(made)
         CVPixelBufferLockBaseAddress(pixels, [])
         defer { CVPixelBufferUnlockBaseAddress(pixels, []) }
-        let bytes = try XCTUnwrap(CVPixelBufferGetBaseAddress(pixels)).assumingMemoryBound(to: UInt8.self)
-        let stride = CVPixelBufferGetBytesPerRow(pixels)
-        for bit in 0..<8 {
-            let value: UInt8 = index & (1 << bit) == 0 ? 0 : 255, area = block(bit, in: CGRect(origin: .zero, size: size))
+        let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(pixels)), stride = CVPixelBufferGetBytesPerRow(pixels)
+        // A row at once: without the optimizer, a loop over the pixels takes
+        // longer than all that a test does with them.
+        func fill(_ area: CGRect, _ color: [UInt8]) {
             for y in Int(area.minY)..<Int(area.maxY) {
-                for x in Int(area.minX)..<Int(area.maxX) {
-                    for component in 0..<3 { bytes[y * stride + x * 4 + component] = value }
-                }
+                memset_pattern4(base + y * stride + Int(area.minX) * 4, color, (Int(area.maxX) - Int(area.minX)) * 4)
             }
+        }
+        let picture = CGRect(origin: .zero, size: size)
+        fill(picture, [20, 20, tint, 255])
+        for bit in 0..<8 {
+            let value: UInt8 = index & (1 << bit) == 0 ? 0 : 255
+            fill(block(bit, in: picture), [value, value, value, 255])
         }
         return pixels
     }
@@ -178,15 +185,13 @@ struct TakeFixture {
             self.duration = duration
             CVPixelBufferLockBaseAddress(pixels, .readOnly)
             defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
-            width = CVPixelBufferGetWidth(pixels)
-            height = CVPixelBufferGetHeight(pixels)
-            let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(pixels)).assumingMemoryBound(to: UInt8.self)
-            let stride = CVPixelBufferGetBytesPerRow(pixels)
-            var bytes = [UInt8](repeating: 0, count: width * height * 4)
-            for y in 0..<height {
-                for x in 0..<(width * 4) { bytes[y * width * 4 + x] = base[y * stride + x] }
+            let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels), row = width * 4
+            let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(pixels)), stride = CVPixelBufferGetBytesPerRow(pixels)
+            (self.width, self.height) = (width, height)
+            bytes = [UInt8](unsafeUninitializedCapacity: row * height) { copy, count in
+                for y in 0..<height { memcpy(copy.baseAddress! + y * row, base + y * stride, row) }
+                count = row * height
             }
-            self.bytes = bytes
         }
 
         /// Red, green and blue, from the top left.

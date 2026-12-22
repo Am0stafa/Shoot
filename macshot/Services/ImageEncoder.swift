@@ -287,6 +287,9 @@ enum ImageEncoder {
 
     private nonisolated static let clipboardGeneration = ClipboardCopyGeneration()
 
+    /// How many copies were asked for since launch, finished or not.
+    nonisolated static var copiesStarted: Int { clipboardGeneration.current }
+
     /// No file URL: it points into our sandbox, which Teams/RDP/web apps prefer but can't read (#309, #393).
     /// Opt-in: also offer the configured format (e.g. AVIF) to apps that read it (#373).
     static var clipboardIncludesImageFormat: Bool {
@@ -388,6 +391,8 @@ enum ImageEncoder {
             value += 1
             return value
         }
+
+        var current: Int { lock.withLock { value } }
 
         func isCurrent(_ generation: Int) -> Bool {
             lock.lock()

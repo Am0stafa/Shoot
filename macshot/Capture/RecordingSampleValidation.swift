@@ -66,6 +66,11 @@ enum RecordingSampleValidation {
         return trimmedPlanarPCM(sample, skipping: frames, count: count, start: presentationTime)
     }
 
+    /// The last PCM frame of `sample`, to be written once more at `time`.
+    nonisolated static func lastFrame(of sample: CMSampleBuffer, at time: CMTime) -> CMSampleBuffer? {
+        audio(sample, droppingLeadingFrames: CMSampleBufferGetNumSamples(sample) - 1, presentationTime: time)
+    }
+
     /// Copies PCM into memory the recorder owns, keeping format and timing.
     /// Capture sources hand out buffers from small fixed pools: ScreenCaptureKit
     /// stops delivering system audio for the rest of the take once the app
@@ -198,6 +203,12 @@ nonisolated enum AudioBoundaryPolicy {
     /// Overlaps shorter than this, in a continuous stream, are clock jitter
     /// and drift rather than a pause, a stop or pre-roll.
     static let continuityTolerance = CMTime(value: 20, timescale: 1000)
+
+    /// How far a continuous stream may run behind its clock before a frame of
+    /// each buffer is written twice to catch up. A clock that runs slow leaves
+    /// gaps of a fraction of a frame, which AVFoundation closes: at 50 parts
+    /// per million the sound of an hour ended 180 ms early.
+    static let slowClockTolerance = CMTime(value: 5, timescale: 1000)
 
     /// - Parameters:
     ///   - continuous: The boundary is the end of this stream's previous

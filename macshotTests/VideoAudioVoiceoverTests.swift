@@ -91,9 +91,9 @@ final class VideoAudioVoiceoverTests: XCTestCase {
         XCTAssertTrue(condition(), what)
     }
 
-    /// The preview's clock, for the microphone's queue. With headphones over
-    /// Bluetooth one look at it takes longer than a sample lasts, so there is
-    /// one every few milliseconds.
+    /// The preview's clock, for the microphone's queue, looked at once every few
+    /// milliseconds of sound. With headphones over Bluetooth, two tests failed
+    /// every time while it was looked at for each sample.
     private func previewClock() throws -> @Sendable (Double) -> Double? {
         let timebase = try XCTUnwrap(playback.player.currentItem?.timebase)
         final class Reading: @unchecked Sendable { var host = -Double.infinity; var time: Double? }

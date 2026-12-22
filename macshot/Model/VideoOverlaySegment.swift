@@ -92,7 +92,7 @@ final class VideoOverlaySegment: Codable {
         let size = c.decode(.mediaSize, or: CGSize(width: 1, height: 1))
         mediaSize = size.width.isFinite && size.height.isFinite && size.width > 0 && size.height > 0
             ? size : CGSize(width: 1, height: 1)
-        rect = VideoProjectLimits.normalizedRect(c.decode(.rect, or: CGRect(x: 0.35, y: 0.35, width: 0.3, height: 0.3)))
+        rect = Self.clampedRect(c.decode(.rect, or: Self.fallbackRect))
         let alpha = c.decode(.opacity, or: 1.0)
         opacity = alpha.isFinite ? min(1, max(0, alpha)) : 1
         fadeIn = c.decode(.fadeIn, or: Self.defaultFade)
@@ -142,6 +142,27 @@ final class VideoOverlaySegment: Codable {
     /// clock, same as `opacity(atLocal:)`): keyframed when animated, else static.
     func transform(atLocal local: Double) -> VideoTransformValue {
         VideoKeyframes.sample(keyframes, at: local) ?? staticTransform
+    }
+
+    private static let fallbackRect = CGRect(x: 0.35, y: 0.35, width: 0.3, height: 0.3)
+    /// An overlay smaller than this part of the picture is hard to see and to take
+    /// hold of. Nobody can make one smaller by hand (`VideoEditorDocument.scaled`).
+    static let minSide: CGFloat = 0.05
+    /// What a file can hold. A window on the recording is a few times narrower than
+    /// the recording, and what is small in it comes to much less than `minSide`.
+    private static let smallestSide: CGFloat = 0.002
+
+    /// `rect` moved into the picture, and scaled if it is larger than that or
+    /// too small to use. Its shape always stays that of the media: with width
+    /// and height cut one by one, an overlay that was dragged past an edge, or
+    /// scaled there, stayed squashed.
+    static func clampedRect(_ rect: CGRect) -> CGRect {
+        let side = max(rect.width, rect.height)
+        guard [rect.minX, rect.minY, side].allSatisfy(\.isFinite), rect.width > 0, rect.height > 0 else { return fallbackRect }
+        let factor = min(1, max(smallestSide, side)) / side
+        let width = rect.width * factor, height = rect.height * factor
+        return CGRect(x: max(0, min(1 - width, rect.minX + (rect.width - width) / 2)),
+                      y: max(0, min(1 - height, rect.minY + (rect.height - height) / 2)), width: width, height: height)
     }
 
     /// Content-normalized rect of height `height` centered on the frame,

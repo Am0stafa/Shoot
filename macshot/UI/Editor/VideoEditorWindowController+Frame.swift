@@ -41,11 +41,11 @@ extension VideoEditorExporter {
 
 // What a drawing is drawn over where the webcam fills the picture.
 extension VideoEditorExporter {
-    /// The webcam at `time` of the recording, over the whole picture, and
-    /// nothing else. A drawing that starts there lies on it
+    /// The webcam at `time` of the recording, over the whole picture, with
+    /// nothing on it but what hides something. A drawing that starts there lies on it
     /// (`VideoSceneSnapshot.liesOnWebcam`), in the recording's place on the
     /// canvas, so that place is what this shows.
-    func webcamPicture(at time: Double) async throws -> CGImage {
+    func webcamPicture(at time: Double, reopening drawing: UUID? = nil) async throws -> CGImage {
         // The same canvas and webcam on the recording's own clock, in a layout
         // that is never on its way.
         let project = VideoProject(sourceDuration: document.duration, look: document.project.look)
@@ -54,18 +54,7 @@ extension VideoEditorExporter {
         project.cameraLayouts = [VideoCameraLayoutSegment(startTime: 0, endTime: document.duration, layout: .fullScreen, transition: 0)]
         var options = VideoRenderPlanner.Options()
         options.exactPointer = true
-        guard let layout = VideoRenderPlanner(document: document).layout(for: project, options: options) else { throw ExportError.invalidSetup }
-        let prepared = try prepare(options, project: project, includeAudio: false, frameDuration: document.frameDuration)
-        let picture = try await VideoFrameGrab.image(VideoFrameGrab.Request(
-            asset: prepared.processed.composition,
-            videoTracks: [prepared.processed.videoTrack] + Self.additionalVideoTracks(prepared.processed),
-            composition: prepared.composition,
-            time: VideoFrameGrab.frameTime(at: time, frameDuration: document.frameDuration, duration: prepared.processed.duration),
-            pointSize: prepared.composition.renderSize, isTransparent: false, sourceLease: document.source.lease))
-        guard let part = VideoFrameGrab.part(layout.canvasRect(forContent: CGRect(x: 0, y: 0, width: 1, height: 1)), of: picture) else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        return part
+        return try await picture(of: project, options: options, at: time, reopening: drawing)
     }
 }
 
@@ -134,11 +123,11 @@ extension VideoEditorWindowController {
 
     @objc func copyFrameAction() {
         playback.pause()
-        let clipboard = NSPasteboard.general.changeCount
+        let clipboard = ClipboardMoment()
         grabFrame(L("Copy Frame"), failure: L("Export failed")) { image, pointSize, reporter in
             let flavors = try await MediaExportIO.perform { try VideoFrameGrab.clipboardFlavors(image, pointSize: pointSize) }
             // Whatever was copied meanwhile is newer.
-            guard NSPasteboard.general.changeCount == clipboard else {
+            guard clipboard.isCurrent else {
                 reporter.failed(L("Not copied: the clipboard changed during the export."))
                 return
             }

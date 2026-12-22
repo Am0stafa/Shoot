@@ -71,6 +71,9 @@ enum SettingsPortability {
         // Hidden, for hunting a slow capture on one Mac. Nothing in Settings shows
         // it, so nobody would find out that an import had turned it on.
         CaptureTimingTrace.enabledKey,
+        // The clean-up of old recordings (RecordingCleanup): a settings file from
+        // elsewhere must not start moving this Mac's recordings to the Trash.
+        "recordingCleanupEnabled", "recordingCleanupDays", "recordingCleanupIncludesEdited",
         // Account PII / history that isn't credential-named but shouldn't leave the machine.
         "gdriveUserEmail",
         "imgbbUploads",   // uploaded image links + delete URLs

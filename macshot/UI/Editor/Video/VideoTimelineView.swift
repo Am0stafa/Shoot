@@ -18,6 +18,16 @@ protocol VideoTimelineDelegate: AnyObject {
     /// Whether an insert's file is there and can be read.
     func timeline(_ timeline: VideoTimelineView, canShow insert: VideoInsertSegment) -> Bool
     func timeline(_ timeline: VideoTimelineView, drop files: VideoDroppedFiles, at time: Double)
+    /// An overlay `time` seconds after it appeared, also where that is during a
+    /// freeze, when the recording stands still.
+    func timeline(_ timeline: VideoTimelineView, show overlay: VideoOverlaySegment, at time: Double)
+}
+
+extension VideoTimelineDelegate {
+    /// For one without a preview.
+    func timeline(_ timeline: VideoTimelineView, show overlay: VideoOverlaySegment, at time: Double) {
+        self.timeline(timeline, seekTo: overlay.startTime + time)
+    }
 }
 
 /// Multi-lane editing timeline. Lanes: clip (thumbnails, waveform, trim,
@@ -49,11 +59,19 @@ final class VideoTimelineView: NSView {
         /// `start` and (for overlays) output-clock keyframe times the pill's
         /// own layout already uses for its end edge.
         var keyframes: [VideoKeyframe] = []
+        /// Covers that share this bar, see `coverItems`.
+        var folded: [UUID] = []
+        /// Where nobody knows whether a cover is right.
+        var unsure: [ClosedRange<Double>] = []
+        /// Belongs to its moments of the recording: only its edges can be dragged.
+        var staysInPlace = false
     }
 
     weak var delegate: VideoTimelineDelegate?
     let document: VideoEditorDocument
     let inserts = VideoTimelineInserts()
+    let lookup = VideoTimelineLookup()
+    let cutting = VideoTimelineCutting()
 
     // Geometry
     static let leadingInset: CGFloat = 14
@@ -66,11 +84,11 @@ final class VideoTimelineView: NSView {
     var pointsPerSecond: CGFloat = 0 { didSet { layoutInserts(); invalidateIntrinsicContentSize(); needsLayout = true; needsDisplay = true } }
     var fitWidth: CGFloat = 800 { didSet { if pointsPerSecond == 0 { layoutInserts(); invalidateIntrinsicContentSize(); needsDisplay = true } } }
 
-    private(set) var items: [Item] = []
+    private(set) var items: [Item] = [] { didSet { itemsMoved() } }
     /// Lanes shown below the clip, top to bottom, with their row counts.
     /// Layout, hints and the gutter all read this one list.
     private(set) var visibleLanes: [(lane: Lane, rows: Int)] = [(.zoom, 1), (.edits, 1), (.overlays, 1)]
-    private lazy var thumbnails = TimelineThumbnails(asset: document.asset, lease: document.source.lease,
+    private(set) lazy var thumbnails = TimelineThumbnails(asset: document.asset, lease: document.source.lease,
                                                      duration: document.duration) { [weak self] in
         guard let self else { return }
         setNeedsDisplay(laneRect(.clip))
@@ -102,6 +120,9 @@ final class VideoTimelineView: NSView {
     }
     enum Edge { case start, end, body }
     private var drag: Drag?
+    /// Where the dragged item began, and its motion then. Every new length is
+    /// cut from these, so an edge that moves back brings its motion back.
+    private var grabbed: (start: Double, keyframes: [VideoKeyframe]) = (0, [])
     private var hoverX: CGFloat?
     private var tracking: NSTrackingArea?
 
@@ -124,7 +145,7 @@ final class VideoTimelineView: NSView {
         layer?.addSublayer(hoverLayer)
         layer?.addSublayer(playheadLayer)
         layer?.addSublayer(playheadKnob)
-        for insertLayer in [inserts.position, inserts.dropLane, inserts.dropLine] { layer?.addSublayer(insertLayer) }
+        for insertLayer in [inserts.position, inserts.dropLane, inserts.dropLine, cutting.range, cutting.edge] { layer?.addSublayer(insertLayer) }
         acceptDroppedFiles()
         observerID = document.observe { [weak self] change in
             guard let self else { return }
@@ -147,6 +168,7 @@ final class VideoTimelineView: NSView {
         liveScrollObservers.forEach { NotificationCenter.default.removeObserver($0) }
         liveScrollObservers = []
         thumbnails.cancel()
+        removeToolTips()
         waveformTask?.cancel()
     }
 
@@ -215,7 +237,7 @@ final class VideoTimelineView: NSView {
         for z in p.zooms {
             let mode = z.followsCursor ? L("Follow") : L("Fixed")
             result.append(Item(selection: .zoom(z.id), lane: .zoom, row: 0, start: z.startTime, end: z.endTime,
-                               title: String(format: "%.1f×", z.zoomLevel), subtitle: z.isAutomatic ? L("Auto") : mode,
+                               title: String(format: "%.1f×", z.shownLevel(in: document.fillWindow)), subtitle: z.isAutomatic ? L("Auto") : mode,
                                color: VideoEditorStyle.zoom, symbol: "plus.magnifyingglass"))
         }
         for c in p.cuts {
@@ -225,7 +247,8 @@ final class VideoTimelineView: NSView {
         }
         for s in p.speeds {
             result.append(Item(selection: .speed(s.id), lane: .edits, row: 0, start: s.startTime, end: s.endTime,
-                               title: Self.speedLabel(s.speedFactor), color: VideoEditorStyle.speed, symbol: "gauge.with.dots.needle.67percent"))
+                               title: Self.speedLabel(s.speedFactor), subtitle: s.automatic != nil ? L("Auto") : nil,
+                               color: VideoEditorStyle.speed, symbol: "gauge.with.dots.needle.67percent"))
         }
         for f in p.freezes {
             result.append(Item(selection: .freeze(f.id), lane: .edits, row: 0, start: f.atTime,
@@ -249,16 +272,7 @@ final class VideoTimelineView: NSView {
                  title: t.text.isEmpty ? L("Text") : t.text.replacingOccurrences(of: "\n", with: " "),
                  color: VideoEditorStyle.text, symbol: "textformat")
         }
-        overlays += p.censors.map { c in
-            let label: String
-            switch c.style {
-            case .blur: label = L("Blur")
-            case .pixelate: label = L("Pixelate")
-            case .solid: label = L("Solid")
-            }
-            return Item(selection: .censor(c.id), lane: .overlays, row: 0, start: c.startTime, end: c.endTime,
-                        title: label, color: VideoEditorStyle.censor, symbol: "eye.slash")
-        }
+        overlays += Self.coverItems(p.censors, selected: document.selection)
         overlays += p.annotations.map { a in
             Item(selection: .annotation(a.id), lane: .overlays, row: 0, start: a.startTime, end: a.endTime,
                  title: annotationSummary(for: a), color: VideoEditorStyle.annotation, symbol: "scribble.variable",
@@ -373,23 +387,13 @@ final class VideoTimelineView: NSView {
         return title
     }
 
-    static func speedLabel(_ factor: Double) -> String {
+    nonisolated static func speedLabel(_ factor: Double) -> String {
         factor >= 1 ? String(format: factor.rounded() == factor ? "%.0f×" : "%.1f×", factor)
             : String(format: "%.2g×", factor)
     }
 
-    /// Longest a marker's flag gets on the ruler.
-    static let maxMarkerWidth: CGFloat = 120
-
     func itemRect(_ item: Item) -> NSRect {
-        if case .marker = item.selection {
-            let title = item.title.isEmpty ? 0
-                : ceil((item.title as NSString).size(withAttributes: [.font: VideoEditorStyle.font(9.5, .semibold)]).width) + 10
-            // Never covers the next marker's flag.
-            let next = items.filter { if case .marker = $0.selection { return $0.start > item.start }; return false }.map(\.start).min()
-            let room = next.map { max(11, x(for: $0) - x(for: item.start) - 2) } ?? Self.maxMarkerWidth
-            return NSRect(x: x(for: item.start) - 1, y: 2, width: min(max(11, title), Self.maxMarkerWidth, room), height: 14)
-        }
+        if case .marker(let id) = item.selection { return flagRect(of: id, at: item.start) }
         let lane = laneRect(item.lane, row: item.row)
         if let block = insertBlock(item.selection, in: lane) { return block }
         if item.isPoint {
@@ -420,6 +424,7 @@ final class VideoTimelineView: NSView {
         playheadKnob.frame = bounds
         CATransaction.commit()
         updateInsertPosition()
+        updatePendingCut(to: time)
     }
 
     // MARK: Drawing
@@ -432,8 +437,8 @@ final class VideoTimelineView: NSView {
         drawClip(dirtyRect)
         drawInsertPoles(dirtyRect)
         let selection = document.selection
-        for item in items {
-            let rect = itemRect(item)
+        for index in itemIndices(from: dirtyRect.minX - 8, to: dirtyRect.maxX + 8) {
+            let item = items[index], rect = itemRect(item)
             guard rect.intersects(dirtyRect.insetBy(dx: -8, dy: -2)) else { continue }
             drawItem(item, rect: rect, selected: item.selection == selection)
         }
@@ -466,7 +471,8 @@ final class VideoTimelineView: NSView {
                 let width = label.size(withAttributes: attrs).width
                 // The end label would clip past the view edge; put it left of its tick.
                 let labelX = x + 4 + width > bounds.maxX - 2 ? x - 4 - width : x + 4
-                label.draw(at: NSPoint(x: labelX, y: 4), withAttributes: attrs)
+                // Above the markers' flags (`flagTop`).
+                label.draw(at: NSPoint(x: labelX, y: 0), withAttributes: attrs)
             }
         }
         NSColor(white: 1, alpha: 0.18).setStroke()
@@ -521,12 +527,14 @@ final class VideoTimelineView: NSView {
         // Speed regions and cuts over the thumbnails.
         for s in p.speeds {
             let r = NSRect(x: x(for: s.startTime), y: clip.minY, width: x(for: s.endTime) - x(for: s.startTime), height: clip.height)
+            guard r.intersects(dirty) else { continue }
             VideoEditorStyle.speed.withAlphaComponent(0.22).setFill()
             r.fill(using: .sourceOver)
         }
         for c in p.cuts {
             let r = NSRect(x: x(for: c.startTime), y: clip.minY, width: max(1, x(for: c.endTime) - x(for: c.startTime)),
                            height: clip.height)
+            guard r.intersects(dirty) else { continue }
             NSColor(white: 0, alpha: 0.62).setFill()
             r.fill(using: .sourceOver)
             Self.hatch(r, color: VideoEditorStyle.cut.withAlphaComponent(0.55))
@@ -571,16 +579,18 @@ final class VideoTimelineView: NSView {
 
     private func drawThumbnails(in clip: NSRect, dirty: NSRect) {
         guard thumbnails.count > 0, let context = NSGraphicsContext.current?.cgContext else { return }
+        let covers = document.project.censors.map(VideoCensorSnapshot.init)
         context.saveGState()
         context.interpolationQuality = .medium
         for tile in thumbnailTiles(in: dirty) {
-            guard let image = thumbnails.picture(at: tile.time) else { continue }
+            guard let frame = thumbnails.frame(at: tile.time) else { continue }
             // Flipped view: draw with a local flip so images stay upright.
             context.saveGState()
             context.translateBy(x: 0, y: tile.rect.maxY + tile.rect.minY)
             context.scaleBy(x: 1, y: -1)
-            context.draw(image, in: tile.rect)
+            context.draw(frame.image, in: tile.rect)
             context.restoreGState()
+            VideoCensorSnapshot.paint(covers, over: tile.rect, shown: frame.shown, for: frame.time, in: context)
         }
         context.restoreGState()
         // Soften thumbnails so chips and handles read clearly.
@@ -642,21 +652,6 @@ final class VideoTimelineView: NSView {
         path.stroke()
     }
 
-    /// A flag on the ruler, its pole at the marked moment.
-    private func drawMarker(_ item: Item, rect: NSRect, selected: Bool) {
-        let color = selected ? NSColor.white : item.color
-        color.withAlphaComponent(selected ? 0.9 : 0.75).setFill()
-        NSRect(x: rect.minX, y: rect.minY, width: 1.5, height: Self.rulerHeight - rect.minY).fill(using: .sourceOver)
-        color.withAlphaComponent(selected ? 1 : 0.9).setFill()
-        NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).fill()
-        guard rect.width > 16 else { return }
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byTruncatingTail
-        (item.title as NSString).draw(in: rect.insetBy(dx: 5, dy: 1), withAttributes: [
-            .font: VideoEditorStyle.font(9.5, .semibold), .foregroundColor: NSColor.black, .paragraphStyle: paragraph,
-        ])
-    }
-
     private func drawItem(_ item: Item, rect: NSRect, selected: Bool) {
         if case .marker = item.selection {
             drawMarker(item, rect: rect, selected: selected)
@@ -672,6 +667,7 @@ final class VideoTimelineView: NSView {
         (selected ? base.withAlphaComponent(0.92) : base.withAlphaComponent(0.34)).setFill()
         path.fill()
         if case .audio(let id) = item.selection { drawSound(id, in: rect, selected: selected) }
+        drawUnsure(item, in: rect)
         if item.selection == .cut(item.selection.id), case .cut = item.selection {
             Self.hatch(rect.insetBy(dx: 2, dy: 2), color: NSColor(white: 1, alpha: 0.18))
         }
@@ -689,36 +685,7 @@ final class VideoTimelineView: NSView {
             }
         }
 
-        // Label.
-        let textColor = selected ? NSColor.white : NSColor.white.withAlphaComponent(0.9)
-        // Keep the label visible when the chip starts left of the viewport.
-        var x = max(rect.minX, min(visibleRect.minX, rect.maxX - 60)) + 7
-        if let symbol = item.symbol, rect.width > 30, let image = VideoEditorStyle.symbol(symbol, size: 10, weight: .semibold) {
-            let tinted = image.tinted(textColor)
-            let size = tinted.size
-            tinted.draw(in: NSRect(x: x, y: rect.midY - size.height / 2, width: size.width, height: size.height))
-            x += size.width + 4
-        }
-        let available = rect.maxX - x - 6
-        guard available > 12 else { return }
-        let title = NSMutableAttributedString(string: item.title, attributes: [
-            .font: VideoEditorStyle.font(11, .semibold), .foregroundColor: textColor,
-        ])
-        if let subtitle = item.subtitle {
-            title.append(NSAttributedString(string: "  " + subtitle, attributes: [
-                .font: VideoEditorStyle.font(10, .medium), .foregroundColor: textColor.withAlphaComponent(0.7),
-            ]))
-        }
-        let size = title.size()
-        title.draw(with: NSRect(x: x, y: rect.midY - size.height / 2, width: available, height: size.height),
-                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-
-        if selected && !item.isPoint {
-            for edgeX in [rect.minX + 3, rect.maxX - 5] {
-                NSColor.white.setFill()
-                NSBezierPath(roundedRect: NSRect(x: edgeX, y: rect.midY - 6, width: 2, height: 12), xRadius: 1, yRadius: 1).fill()
-            }
-        }
+        drawLabel(of: item, in: rect, selected: selected)
     }
 
     // MARK: Thumbnails and waveform
@@ -729,6 +696,7 @@ final class VideoTimelineView: NSView {
         let width = thumbnailWidth, scale = window?.backingScaleFactor ?? 2
         thumbnails.load(thumbnailTiles(in: visibleRect).map(\.time), spacing: Double(width / effectivePointsPerSecond),
                         size: CGSize(width: width * scale, height: Self.clipHeight * scale))
+        toolTipsChanged()
     }
 
     private func loadWaveform() {
@@ -749,13 +717,11 @@ final class VideoTimelineView: NSView {
 
     // MARK: Hit testing
 
-    private func hitItem(at p: NSPoint) -> (Int, Edge)? {
-        let selection = document.selection
-        // Selected item first so its handles win over neighbors.
-        let order = items.indices.sorted { a, b in (items[a].selection == selection ? 0 : 1) < (items[b].selection == selection ? 0 : 1) }
-        for i in order {
+    func hitItem(at p: NSPoint) -> (Int, Edge)? {
+        for i in itemIndices(near: p.x) {
             let rect = itemRect(items[i])
             guard rect.insetBy(dx: -4, dy: 0).contains(p) else { continue }
+            if !items[i].folded.isEmpty { return (i, .body) }
             if items[i].isPoint { return (i, items[i].resizesEnd && abs(p.x - rect.maxX) <= 6 ? .end : .body) }
             if abs(p.x - rect.minX) <= 6 { return (i, .start) }
             if abs(p.x - rect.maxX) <= 6 { return (i, .end) }
@@ -767,9 +733,7 @@ final class VideoTimelineView: NSView {
     /// A keyframe diamond, checked before `hitItem` so it wins over the
     /// pill's own body/edge hit-testing at the same point.
     private func hitKeyframe(at p: NSPoint) -> (item: Int, keyframeID: UUID)? {
-        let selection = document.selection
-        let order = items.indices.sorted { a, b in (items[a].selection == selection ? 0 : 1) < (items[b].selection == selection ? 0 : 1) }
-        for i in order where !items[i].keyframes.isEmpty {
+        for i in itemIndices(near: p.x) where !items[i].keyframes.isEmpty {
             let rect = itemRect(items[i])
             for kf in items[i].keyframes {
                 let kx = x(for: VideoKeyframeEditing.timelinePosition(itemStart: items[i].start, keyframeTime: kf.time))
@@ -820,8 +784,10 @@ final class VideoTimelineView: NSView {
             if abs(p.x - s) < 8 || abs(p.x - e) < 8 { NSCursor.resizeLeftRight.set(); return }
         }
         if let cursor = insertCursor(at: p) { cursor.set(); return }
-        if let (_, edge) = hitItem(at: p), edge != .body { NSCursor.resizeLeftRight.set(); return }
-        if hitItem(at: p) != nil { NSCursor.openHand.set(); return }
+        if let (index, edge) = hitItem(at: p) {
+            (edge != .body ? NSCursor.resizeLeftRight : items[index].staysInPlace ? .pointingHand : .openHand).set()
+            return
+        }
         NSCursor.arrow.set()
     }
 
@@ -849,7 +815,7 @@ final class VideoTimelineView: NSView {
             let item = items[index]
             document.select(item.selection)
             if let kf = item.keyframes.first(where: { $0.id == keyframeID }) {
-                delegate?.timeline(self, seekTo: clampTime(VideoKeyframeEditing.timelinePosition(itemStart: item.start, keyframeTime: kf.time)))
+                show(keyframeAt: kf.time, of: item.selection, startingAt: item.start)
             }
             beginDrag(.keyframe(selection: item.selection, keyframeID: keyframeID, itemStart: item.start))
             return
@@ -863,6 +829,7 @@ final class VideoTimelineView: NSView {
         }
         if let (index, edge) = hitItem(at: p) {
             let item = items[index]
+            if item.staysInPlace, edge == .body { selectCover(in: item, at: time(for: p.x)); return }
             document.select(item.selection)
             if case .insert(let id) = item.selection {
                 guard let drag = insertDrag(id, edge: edge, at: p) else { return }
@@ -874,6 +841,7 @@ final class VideoTimelineView: NSView {
                 // A marker is a place to go to.
                 delegate?.timeline(self, seekTo: clampTime(item.start))
             }
+            grabbed = (item.start, item.keyframes)
             beginDrag(.item(selection: item.selection, edge: edge, grab: time(for: p.x) - item.start,
                             originalStart: item.start, originalEnd: item.end))
             if edge == .body { NSCursor.closedHand.set() }
@@ -928,17 +896,24 @@ final class VideoTimelineView: NSView {
             switch edge {
             case .body:
                 let length = originalEnd - originalStart
+                // The pointer can be past the end of the recording, where an
+                // item that reaches there may be held.
+                let wanted = time(for: p.x) - grab
                 // Freezes, inserts and markers are moments: only where they
                 // start is a place on the recording.
                 // How far a sound reaches there depends on where it starts.
                 let isMoment = Self.isMoment(selection) || Self.isSound(selection)
-                start = snap(t - grab, excluding: selection)
+                start = snap(wanted, excluding: selection)
                 let snappedEnd = isMoment ? start + length : snap(start + length, excluding: selection)
                 if !isMoment, abs(snappedEnd - (start + length)) > 0.0001,
-                   abs(snappedEnd - (start + length)) < abs(start - (t - grab)) + 0.0001 {
+                   abs(snappedEnd - (start + length)) < abs(start - wanted) + 0.0001 {
                     start = snappedEnd - length
                 }
-                start = min(max(0, start), isMoment ? document.duration : max(0, document.duration - length))
+                var latest = isMoment ? document.duration : max(0, document.duration - length)
+                // A picture added near the end reaches past it. Kept before it, the
+                // item jumped away as soon as it was touched.
+                if case .overlay = selection { latest = max(0, document.duration - VideoOverlaySegment.minDuration) }
+                start = min(max(0, start), latest)
                 end = start + length
             case .start:
                 start = min(snap(t, excluding: selection), end - Self.minDragLength(for: selection))
@@ -949,11 +924,19 @@ final class VideoTimelineView: NSView {
         case let .keyframe(selection, keyframeID, itemStart):
             let local = VideoKeyframeEditing.keyframeTime(forTimelinePosition: t, itemStart: itemStart)
             applyKeyframeRetime(selection: selection, keyframeID: keyframeID, to: local)
-            delegate?.timeline(self, seekTo: t)
+            show(keyframeAt: local, of: selection, startingAt: itemStart)
         case .insert(var insert):
             dragInsert(&insert, to: p)
             self.drag = .insert(insert)
         }
+    }
+
+    private func show(keyframeAt time: Double, of selection: VideoSelection, startingAt start: Double) {
+        guard case .overlay(let id) = selection, let overlay = document.project.overlays.first(where: { $0.id == id }) else {
+            delegate?.timeline(self, seekTo: clampTime(VideoKeyframeEditing.timelinePosition(itemStart: start, keyframeTime: time)))
+            return
+        }
+        delegate?.timeline(self, show: overlay, at: min(max(0, time), overlay.duration))
     }
 
     /// Drags a keyframe diamond to a new local time, clamped to the
@@ -1047,7 +1030,7 @@ final class VideoTimelineView: NSView {
 
     /// Writes a dragged range back to the model, preventing overlaps where
     /// the renderer requires exclusivity (zooms, speeds).
-    private func apply(selection: VideoSelection, start: Double, end: Double, edge: Edge) {
+    func apply(selection: VideoSelection, start: Double, end: Double, edge: Edge) {
         document.edit(Self.dragChange(for: selection)) { project in
             switch selection {
             case .zoom(let id):
@@ -1055,12 +1038,14 @@ final class VideoTimelineView: NSView {
                 let others = project.zooms.filter { $0.id != id }.map { ($0.startTime, $0.endTime) }
                 let (s, e) = Self.resolve(start: start, end: end, edge: edge, others: others,
                                           fallback: (z.startTime, z.endTime))
+                if (s, e) != (z.startTime, z.endTime) { z.takeOver(in: document.fillWindow) }
                 z.startTime = s; z.endTime = e
             case .speed(let id):
                 guard let seg = project.speeds.first(where: { $0.id == id }) else { return }
                 let others = project.speeds.filter { $0.id != id }.map { ($0.startTime, $0.endTime) }
                 let (s, e) = Self.resolve(start: start, end: end, edge: edge, others: others,
                                           fallback: (seg.startTime, seg.endTime))
+                if (s, e) != (seg.startTime, seg.endTime) { seg.automatic = nil }
                 seg.startTime = s; seg.endTime = e
             case .cut(let id):
                 guard let seg = project.cuts.first(where: { $0.id == id }) else { return }
@@ -1070,7 +1055,7 @@ final class VideoTimelineView: NSView {
                 if edge == .body { seg.atTime = min(max(0, start), document.duration - 0.01) }
             case .censor(let id):
                 guard let seg = project.censors.first(where: { $0.id == id }) else { return }
-                seg.startTime = start; seg.endTime = end
+                if edge == .body { seg.place(start: start, end: end) } else { seg.startTime = start; seg.endTime = end }
             case .text(let id):
                 guard let seg = project.texts.first(where: { $0.id == id }) else { return }
                 seg.startTime = start; seg.endTime = end
@@ -1079,21 +1064,18 @@ final class VideoTimelineView: NSView {
                 // `holdTime` moves with `startTime`; keep an attached "hold
                 // video while shown" freeze with it, in the same undo step.
                 let oldHold = seg.holdTime
-                let oldStart = seg.startTime
                 seg.startTime = start; seg.endTime = end
                 // Keys are relative to `startTime`, so a body move (both
-                // edges shift together) needs no change. Trimming the start
-                // edge keeps keys at the same absolute moment; trimming the
-                // end edge drops keys past the new end.
-                switch edge {
-                case .start: seg.keyframes = VideoKeyframeEditing.shiftedForStartTrim(seg.keyframes, delta: start - oldStart)
-                case .end: seg.keyframes = VideoKeyframeEditing.trimmedForEndTrim(seg.keyframes, newDuration: seg.duration)
-                case .body: break
-                }
+                // edges shift together) needs no change.
+                if edge != .body { seg.keyframes = grabbedKeyframes(from: seg.startTime, for: seg.duration) }
                 document.relocateAnnotationFreeze(in: project, from: oldHold, to: seg.holdTime)
             case .caption(let id):
                 guard let i = project.captions.firstIndex(where: { $0.id == id }) else { return }
-                project.captions[i].startTime = start; project.captions[i].endTime = end
+                let caption = project.captions[i]
+                let others = project.captions.filter { $0.id != id }.map { ($0.startTime, $0.endTime) }
+                let (s, e) = Self.resolve(start: start, end: end, edge: edge, others: others,
+                                          fallback: (caption.startTime, caption.endTime))
+                if edge == .body { project.captions[i].move(to: s) } else { project.captions[i].trim(start: s, end: e) }
             case .overlay(let id):
                 guard let seg = project.overlays.first(where: { $0.id == id }) else { return }
                 switch edge {
@@ -1103,7 +1085,7 @@ final class VideoTimelineView: NSView {
                     seg.duration = VideoOverlayEditing.resizedDuration(proposedEnd: end, startTime: seg.startTime,
                                                                        minDuration: VideoOverlaySegment.minDuration,
                                                                        maxDuration: seg.maxDuration)
-                    seg.keyframes = VideoKeyframeEditing.trimmedForEndTrim(seg.keyframes, newDuration: seg.duration)
+                    seg.keyframes = grabbedKeyframes(from: seg.startTime, for: seg.duration)
                 case .start:
                     // The out point (`mediaStart + duration`) stays pinned;
                     // recomputing from the segment's own current fields each
@@ -1112,14 +1094,10 @@ final class VideoTimelineView: NSView {
                     let trim = VideoOverlayEditing.trimHead(kind: seg.kind, proposedStart: start, originalStart: seg.startTime,
                                                             originalMediaStart: seg.mediaStart, originalDuration: seg.duration,
                                                             minDuration: VideoOverlaySegment.minDuration)
-                    let delta = trim.startTime - seg.startTime
                     seg.startTime = trim.startTime
                     seg.mediaStart = trim.mediaStart
                     seg.duration = trim.duration
-                    // Keeps keys at the same absolute moment — same
-                    // start-trim shift as an annotation's, expressed in the
-                    // same seconds `duration`/keyframe times already use.
-                    seg.keyframes = VideoKeyframeEditing.shiftedForStartTrim(seg.keyframes, delta: delta)
+                    seg.keyframes = grabbedKeyframes(from: seg.startTime, for: seg.duration)
                 }
             // Dragged by its block (`dragInsert`).
             case .insert: break
@@ -1145,6 +1123,11 @@ final class VideoTimelineView: NSView {
                 project.markers.sort { $0.time < $1.time }
             }
         }
+    }
+
+    /// The dragged item's motion for its new extent.
+    private func grabbedKeyframes(from start: Double, for duration: Double) -> [VideoKeyframe] {
+        VideoKeyframes.trimmed(grabbed.keyframes, from: start - grabbed.start, to: start - grabbed.start + duration)
     }
 
     /// Keeps a range from overlapping `others`: moves stop at neighbors,
@@ -1174,8 +1157,8 @@ final class VideoTimelineView: NSView {
             return keyframeMenu(selection: items[index].selection, keyframeID: keyframeID)
         }
         if let (index, _) = hitItem(at: p) {
-            document.select(items[index].selection)
-            return (window?.windowController as? VideoEditorWindowController)?.menu(for: items[index].selection)
+            if items[index].folded.isEmpty { document.select(items[index].selection) } else { selectCover(in: items[index], at: time(for: p.x)) }
+            return (window?.windowController as? VideoEditorWindowController)?.menu(for: document.selection ?? items[index].selection)
         }
         let t = clampTime(time(for: p.x))
         let menu = NSMenu()
@@ -1191,6 +1174,7 @@ final class VideoTimelineView: NSView {
             item.representedObject = [lane.rawValue, t] as [Any]
             menu.addItem(item)
         }
+        (window?.windowController as? VideoEditorWindowController)?.addQuickMenuItems(to: menu, at: t)
         return menu
     }
 
@@ -1392,20 +1376,20 @@ final class VideoTimelineView: NSView {
         liveScrollOriginX = nil
     }
 
-    /// Playback tick: pages forward while following, never backward, and
-    /// follows again once the playhead is back in view.
-    func revealPlayhead(time: Double) {
+    /// Playback tick: pages the way it plays while following, never the other
+    /// way, and follows again once the playhead is back in view.
+    func revealPlayhead(time: Double, backwards: Bool = false) {
         let x = x(for: time)
         defer { lastPlayheadX = x }
         guard drag == nil, pointsPerSecond > 0, let scroll = enclosingScrollView else { return }
         let visible = scroll.contentView.bounds
         if !followsPlayhead, !isLiveScrolling,
            ProcessInfo.processInfo.systemUptime - lastUserScroll >= Self.followResumeDelay,
-           PlayheadFollowPolicy.isInView(visible: visible, playheadX: x) {
+           PlayheadFollowPolicy.isInView(visible: visible, playheadX: x, backwards: backwards) {
             followsPlayhead = true
         }
         guard let origin = PlayheadFollowPolicy.newOrigin(visible: visible, playheadX: x, previousX: lastPlayheadX,
-                                                          follows: followsPlayhead) else { return }
+                                                          follows: followsPlayhead, backwards: backwards) else { return }
         scrollTimeline(toX: origin)
     }
 
@@ -1448,7 +1432,7 @@ final class VideoTimelineView: NSView {
 /// Where the zoomed timeline scrolls to keep the playhead in view during
 /// playback (#506). Pure, so the rules are testable without a window.
 nonisolated enum PlayheadFollowPolicy {
-    /// Playback pages forward once the playhead is this close to the right edge.
+    /// Playback pages on once the playhead is this close to the edge it runs to.
     static let edgeMargin: CGFloat = 40
     /// A page moves the view by about this fraction of its width, the way
     /// Final Cut pages: the playhead lands near the left edge.
@@ -1460,8 +1444,15 @@ nonisolated enum PlayheadFollowPolicy {
     /// A playhead already past it (the window narrowed, or it got there
     /// during a drag) is paged to as well; at the end of the take the view
     /// can't move, which the caller detects.
-    static func newOrigin(visible: CGRect, playheadX: CGFloat, previousX: CGFloat?, follows: Bool) -> CGFloat? {
+    /// - Parameter backwards: While J plays towards the start: the same the
+    ///   other way round.
+    static func newOrigin(visible: CGRect, playheadX: CGFloat, previousX: CGFloat?, follows: Bool, backwards: Bool = false) -> CGFloat? {
         guard follows, visible.width > edgeMargin else { return nil }
+        if backwards {
+            guard playheadX < visible.minX + edgeMargin else { return nil }
+            if let previousX, previousX < playheadX { return nil }
+            return min(visible.minX, max(0, playheadX - visible.width + lead(visible.width)))
+        }
         let edge = visible.maxX - edgeMargin
         guard playheadX > edge else { return nil }
         if let previousX, previousX > playheadX { return nil }
@@ -1475,10 +1466,11 @@ nonisolated enum PlayheadFollowPolicy {
         return max(0, playheadX - lead(visible.width))
     }
 
-    /// Inside the view and clear of the right margin: following can resume
-    /// there without an immediate page.
-    static func isInView(visible: CGRect, playheadX: CGFloat) -> Bool {
-        playheadX >= visible.minX && playheadX <= visible.maxX - edgeMargin
+    /// Inside the view and clear of the margin where it would page: following
+    /// can resume there without an immediate page.
+    static func isInView(visible: CGRect, playheadX: CGFloat, backwards: Bool = false) -> Bool {
+        backwards ? playheadX >= visible.minX + edgeMargin && playheadX <= visible.maxX
+            : playheadX >= visible.minX && playheadX <= visible.maxX - edgeMargin
     }
 
     /// Where the zoom keys and buttons zoom around: the playhead while it is

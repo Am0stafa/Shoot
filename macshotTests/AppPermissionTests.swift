@@ -97,4 +97,28 @@ final class AppPermissionTests: XCTestCase {
         }
         XCTAssertEqual(Set(MissingPermission.allCases.map(\.explanation)).count, MissingPermission.allCases.count)
     }
+
+    /// macOS 27 renamed the list, and nobody finds "Accessibility" there.
+    func testTheNameInSystemSettingsIsSaidWhereItIsAnother() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func page(_ strings: String) throws -> Bundle {
+            let bundle = folder.appendingPathComponent(UUID().uuidString + ".bundle"), words = bundle.appendingPathComponent("en.lproj")
+            try FileManager.default.createDirectory(at: words, withIntermediateDirectories: true)
+            try Data(strings.utf8).write(to: words.appendingPathComponent("Localizable.strings"))
+            return try XCTUnwrap(Bundle(url: bundle))
+        }
+        let renamed = try page(#""ACCESSIBILITY" = "Device Control";"#)
+        XCTAssertEqual(AppPermission.accessibility.nameInSettings(from: renamed), "Device Control")
+        XCTAssertNil(AppPermission.microphone.nameInSettings(from: renamed), "the others kept their names")
+        XCTAssertNil(AppPermission.accessibility.nameInSettings(from: try page("\"ACCESSIBILITY\" = \"\(AppPermission.accessibility.title)\";")))
+        XCTAssertNil(AppPermission.accessibility.nameInSettings(from: try page(#""OTHER" = "Other";"#)), "not the key itself")
+        XCTAssertNil(AppPermission.accessibility.nameInSettings(from: nil))
+
+        // What this Mac's System Settings says is in the alert and on the page.
+        guard let name = AppPermission.accessibility.nameInSettings() else { return }
+        XCTAssertTrue(MissingPermission.autoScroll.alert().informativeText.contains(name))
+        XCTAssertFalse(MissingPermission.microphone.alert().informativeText.contains(name))
+        XCTAssertTrue(AppPermission.accessibility.note(for: .off).contains(name))
+    }
 }

@@ -219,14 +219,7 @@ nonisolated enum CursorTelemetry {
     /// unusable; damaged trailing records are dropped.
     static func decode(_ data: Data) throws -> (header: Header, events: [Event]) {
         var reader = ByteReader(data: data)
-        guard let magicBytes = reader.bytes(4), Array(magicBytes) == magic else { throw FormatError.notTelemetry }
-        guard let fileVersion = reader.u32() else { throw FormatError.invalidHeader }
-        guard fileVersion == version else { throw FormatError.unsupportedVersion }
-        guard let headerLength = reader.u32(), headerLength <= maxHeaderBytes,
-              let headerBytes = reader.bytes(Int(headerLength)),
-              let header = try? JSONDecoder().decode(Header.self, from: headerBytes) else {
-            throw FormatError.invalidHeader
-        }
+        let header = try readHeader(&reader)
         var events: [Event] = []
         events.reserveCapacity(max(0, (data.count - reader.offset) / 17))
         while !reader.isAtEnd {
@@ -238,6 +231,26 @@ nonisolated enum CursorTelemetry {
             if let event { events.append(event) }
         }
         return (header, events)
+    }
+
+    /// What a file says about itself, without the events behind it.
+    static func header(ofFileAt url: URL) -> Header? {
+        // Mapped: only the pages that are looked at are read.
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        var reader = ByteReader(data: data)
+        return try? readHeader(&reader)
+    }
+
+    private static func readHeader(_ reader: inout ByteReader) throws -> Header {
+        guard let magicBytes = reader.bytes(4), Array(magicBytes) == magic else { throw FormatError.notTelemetry }
+        guard let fileVersion = reader.u32() else { throw FormatError.invalidHeader }
+        guard fileVersion == version else { throw FormatError.unsupportedVersion }
+        guard let headerLength = reader.u32(), headerLength <= maxHeaderBytes,
+              let headerBytes = reader.bytes(Int(headerLength)),
+              let header = try? JSONDecoder().decode(Header.self, from: headerBytes) else {
+            throw FormatError.invalidHeader
+        }
+        return header
     }
 
     /// Returns nil when the record is truncated or unrecognizable (stop
@@ -318,6 +331,10 @@ nonisolated struct CursorRecording: Sendable {
 
     var isEmpty: Bool { times.isEmpty }
 
+    /// Longer than any take. A time beyond it comes from a damaged file, and what
+    /// is made of the times is as long as the last of them.
+    static let longest = 48 * 60 * 60.0
+
     /// Builds the media-clock view of raw events.
     init(header: CursorTelemetry.Header, events: [CursorTelemetry.Event]) {
         self.header = header
@@ -358,6 +375,12 @@ nonisolated struct CursorRecording: Sendable {
             }
             guard pausedSince == nil else { continue }
             func media(_ host: Double) -> Double { host - origin - pausedTotal }
+            switch event {
+            case let .move(time, _, _), let .button(time, _, _, _, _), let .shape(time, _), let .key(time, _, _, _, _):
+                guard media(time) <= Self.longest else { continue }
+            default:
+                break
+            }
             switch event {
             case let .move(time, x, y):
                 let t = media(time)

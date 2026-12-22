@@ -975,8 +975,13 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
         // Hide editor window while capturing
         editorWindow.orderOut(nil)
         ColorCopyToastController.dismiss()
+        let app = NSApp.delegate as? AppDelegate
+        app?.addCaptureStarts()
 
+        let windowsBefore = FrozenWindow.windowsOnScreen()
         ScreenCaptureManager.captureAllScreens { [weak self] captures in
+            // The overlays are up by then, and hide the pins that come back.
+            defer { app?.addCaptureEnded() }
             guard let self = self else { return }
             guard !captures.isEmpty else {
                 editorWindow.makeKeyAndOrderFront(nil)
@@ -997,8 +1002,10 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
             self.addCaptureHandler = handler
 
             NSApp.activate(ignoringOtherApps: true)
+            let frozenWindows = FrozenWindow.windowsOnScreen(since: windowsBefore)
             for capture in captures {
                 let controller = OverlayWindowController(capture: capture)
+                controller.frozenWindows = frozenWindows
                 controller.overlayDelegate = handler
                 controller.setAutoConfirmMode()  // no toolbars, auto-confirm on selection
                 controller.showOverlay()

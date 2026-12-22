@@ -697,9 +697,8 @@ final class MoveAreaTests: XCTestCase {
                 view.rebuildToolbarLayout()
                 return view.bottomButtons.contains { if case .tool(.moveArea) = $0.action { return true } else { return false } }
             }
-            let view = canvas()
-            XCTAssertTrue(offers(view))
-            view.offersMoveArea = false
+            XCTAssertTrue(offers(canvas()))
+            let view = VideoFrameCanvas(frame: NSRect(x: 0, y: 0, width: 320, height: 200))
             XCTAssertFalse(offers(view))
             view.currentTool = .arrow
             view.handleToolbarAction(.tool(.moveArea))

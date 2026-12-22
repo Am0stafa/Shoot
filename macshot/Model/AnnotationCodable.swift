@@ -164,7 +164,8 @@ struct CodableAnnotation: Codable {
 
 extension Annotation {
 
-    func toCodable() -> CodableAnnotation {
+    /// - Parameter loupePictures: See `AnnotationSerializer.encode`.
+    func toCodable(loupePictures: Bool = false) -> CodableAnnotation {
         var c = CodableAnnotation(
             tool: tool.rawValue,
             startX: startPoint.x,
@@ -229,7 +230,7 @@ extension Annotation {
 
         // Baked censor result (pixelate/blur/erase) — skip loupe since it
         // needs re-baking from the editor's source image at the correct coordinates.
-        if tool != .loupe, let baked = bakedBlurNSImage { c.bakedBlurPNG = Self.encodeImage(baked) }
+        if tool != .loupe || loupePictures, let baked = bakedBlurNSImage { c.bakedBlurPNG = Self.encodeImage(baked) }
 
         // Loupe
         c.loupeMagnification = loupeMagnification
@@ -422,8 +423,12 @@ extension Annotation {
 
 enum AnnotationSerializer {
 
-    static func encode(_ annotations: [Annotation]) -> Data? {
-        let codables = annotations.map { $0.toCodable() }
+    /// - Parameter loupePictures: Whether a loupe keeps what its lens shows.
+    ///   Not for a screenshot: that is made again from the image saved with it,
+    ///   and would hold an unredacted piece of it. A drawing in a video has no
+    ///   image (`VideoAnnotationSegment.data(for:)`).
+    static func encode(_ annotations: [Annotation], loupePictures: Bool = false) -> Data? {
+        let codables = annotations.map { $0.toCodable(loupePictures: loupePictures) }
         return try? JSONEncoder().encode(codables)
     }
 

@@ -31,6 +31,8 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
     private let onAction: (TakeAction, TakeActionSource) -> Void
     private let onSpeakerNotes: () -> Void
     var areNotesOpen = false
+    /// Rows for the end of the menu that aren't about the take.
+    var extraItems: () -> [NSMenuItem] = { [] }
     /// How the button looked and listened before the take.
     private let normal: (font: NSFont?, imagePosition: NSControl.ImagePosition, toolTip: String?, eventMask: Int)
     private let font = UIFonts.monospacedDigit(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
@@ -228,6 +230,9 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
             count.isEnabled = false
             menu.addItem(count)
         }
+        let extraItems = extraItems()
+        if !extraItems.isEmpty { menu.addItem(.separator()) }
+        extraItems.forEach(menu.addItem)
         return menu
     }
 

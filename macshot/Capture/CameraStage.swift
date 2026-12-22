@@ -96,7 +96,8 @@ nonisolated enum CameraStage {
         let along = max(2, (stacked ? area.height : area.width) - gap)
         let across = max(2, stacked ? area.width : area.height)
         let cameraLength = along * split
-        let ratio = video.width / max(video.height, 1)
+        let free = stacked ? CGSize(width: across, height: along - cameraLength) : CGSize(width: along - cameraLength, height: across)
+        let ratio = layout.fill == nil ? video.width / max(video.height, 1) : filledTileRatio(layout, free: free)
         let recordingRatio = max(0.01, stacked ? 1 / ratio : ratio)
         let recordingLength = min(along - cameraLength, across * recordingRatio)
         let recordingBreadth = recordingLength / recordingRatio
@@ -115,6 +116,15 @@ nonisolated enum CameraStage {
         let camera = rect(at: leads ? start : start + recordingLength + gap, length: cameraLength, breadth: cameraBreadth)
         let shortest = min(recording.width, recording.height, camera.width, camera.height)
         return Tiles(recording: recording, camera: camera, radius: min(layout.cornerRadius, shortest / 2))
+    }
+
+    /// The shape of the tile of a recording that fills the canvas: that of the
+    /// room there is for it, as far as the recording has something to show beside
+    /// or above its window.
+    private static func filledTileRatio(_ layout: VideoSceneLayout, free: CGSize) -> CGFloat {
+        let window = layout.videoRect.size, reach = layout.reachRect.size
+        let a = window.width / max(window.height, 1), b = reach.width / max(reach.height, 1)
+        return min(max(free.width / max(free.height, 1), min(a, b)), max(a, b))
     }
 
     /// The canvas without the frame's padding. A side the recording runs off has none.
@@ -157,7 +167,11 @@ nonisolated enum CameraStage {
         let layout = context.layout
         let canvas = CGRect(origin: .zero, size: layout.canvasSize)
         let zoom = placement(of: context.zoom, canvas: layout.canvasSize)
-        var pose = CameraPose(backdrop: zoom, recording: zoom, window: zoom.applied(to: layout.videoRect),
+        // The edges of a recording that fills the canvas are the canvas's: the
+        // recording moves behind them.
+        let fills = layout.fill != nil
+        var pose = CameraPose(backdrop: fills ? .identity : zoom, recording: zoom,
+                              window: fills ? layout.videoRect : zoom.applied(to: layout.videoRect),
                               windowRadius: layout.cornerRadius * zoom.scale, area: canvas, areaRadius: 0, areaScale: 1,
                               camera: context.bubble, reach: context.bubble, cameraRadius: context.bubbleRadius,
                               cameraOpacity: 1, framing: 1, rim: 1, fullness: 0)
@@ -183,7 +197,7 @@ nonisolated enum CameraStage {
         case .fullScreen:
             // The zoom pauses: nothing of the recording is left to look at.
             pose.backdrop = .identity
-            pose.recording = .identity
+            if !fills { pose.recording = .identity }
             pose.window = layout.videoRect
             pose.windowRadius = layout.cornerRadius
             pose.camera = canvas
@@ -200,7 +214,9 @@ nonisolated enum CameraStage {
             pose.windowRadius = tiles.radius
             pose.area = tiles.recording
             pose.areaRadius = tiles.radius
-            pose.areaScale = tiles.recording.width / max(layout.videoRect.width, 1)
+            // A window is narrower than the canvas in a file of another shape, and its
+            // tile shows more than the window.
+            pose.areaScale = tiles.recording.width / max(fills ? canvas.width : layout.videoRect.width, 1)
             pose.camera = context.isCutOut ? grounded(tiles.camera, above: tiles.recording, canvas: canvas) : tiles.camera
             // Not below the floor they stand on.
             pose.reach = CGRect(x: 0, y: 0, width: canvas.width, height: pose.camera.maxY)
@@ -211,16 +227,21 @@ nonisolated enum CameraStage {
     }
 
     /// Fills `tile` with the part of the recording the zoom looks at.
+    /// Where the recording fills the canvas, a tile of another shape shows more of it
+    /// beside its window, not less of the window.
     static func recordingPlacement(in tile: CGRect, layout: VideoSceneLayout, zoom: CameraState) -> CanvasPlacement {
-        let video = layout.videoRect
+        let video = layout.videoRect, reach = layout.reachRect
         let level = max(1, zoom.zoom)
-        let scale = max(tile.width / max(video.width, 1), tile.height / max(video.height, 1)) * level
+        let across = tile.width / max(video.width, 1), down = tile.height / max(video.height, 1)
+        let share = layout.fill == nil ? max(across, down)
+            : max(min(across, down), tile.width / max(reach.width, 1), tile.height / max(reach.height, 1))
+        let scale = share * level
         // Half of what is visible around the zoom's focus, kept inside the
         // recording: the padding around it stays out of the tile.
-        let halfW = min(tile.width / scale, video.width) / 2, halfH = min(tile.height / scale, video.height) / 2
-        let focus = CameraState.clampedFocus(zoom.focus, zoom: level)
-        let x = min(max(focus.x * layout.canvasSize.width, video.minX + halfW), video.maxX - halfW)
-        let y = min(max(focus.y * layout.canvasSize.height, video.minY + halfH), video.maxY - halfH)
+        let halfW = min(tile.width / scale, reach.width) / 2, halfH = min(tile.height / scale, reach.height) / 2
+        let focus = layout.fill == nil ? CameraState.clampedFocus(zoom.focus, zoom: level) : zoom.focus
+        let x = min(max(focus.x * layout.canvasSize.width, reach.minX + halfW), reach.maxX - halfW)
+        let y = min(max(focus.y * layout.canvasSize.height, reach.minY + halfH), reach.maxY - halfH)
         return CanvasPlacement(scale: scale, x: tile.midX - x * scale, y: tile.midY - y * scale)
     }
 

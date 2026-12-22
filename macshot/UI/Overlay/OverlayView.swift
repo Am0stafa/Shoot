@@ -289,8 +289,6 @@ class OverlayView: NSView {
     var isActivelyDrawing: Bool { currentAnnotation != nil }
 
     // MARK: - Tool handlers
-    /// Off for a video frame: the pixels moved in it would stay while the video plays on.
-    var offersMoveArea = true
     lazy var toolHandlers: [AnnotationTool: AnnotationToolHandler] = {
         let handlers: [AnnotationToolHandler] = [
             PencilToolHandler(),
@@ -598,6 +596,8 @@ class OverlayView: NSView {
         }
     }
     private var cachedBeautifyBgCGImage: CGImage?
+    /// The stored data that `customBeautifyBackground` was read from.
+    private var loadedBeautifyBackground: Data?
 
     func prepareBeautifyBackgroundCache() {
         guard let bg = customBeautifyBackground else { return }
@@ -617,6 +617,7 @@ class OverlayView: NSView {
         if let data = UserDefaults.standard.data(forKey: "beautifyCustomBgImageData"),
            let img = NSImage(data: data) {
             customBeautifyBackground = img
+            loadedBeautifyBackground = data
             prepareBeautifyBackgroundCache()
         }
     }
@@ -1172,8 +1173,11 @@ class OverlayView: NSView {
     private static let preSelectionPresetAspectKey = "preSelectionResolutionPresetAspect"
     private static let preSelectionPresetWidthKey = "preSelectionResolutionPresetWidth"
     private static let preSelectionPresetHeightKey = "preSelectionResolutionPresetHeight"
+    /// The windows on the screen when it was frozen, front to back. A snapped
+    /// window is taken as it was then (`FrozenWindow`).
+    var frozenWindows: [WindowSelectionCandidate] = []
     var snappedWindowID: CGWindowID? = nil
-    /// The snapped window captured on its own: transparent outside its rounded
+    /// The snapped window's own picture: transparent outside its rounded
     /// corners, with its system shadow when Settings includes it. Every output
     /// of a window snap is rendered from this, not from the frozen screen.
     /// The rest of a window snap lives in OverlayView+SnappedWindow.
@@ -1897,6 +1901,23 @@ class OverlayView: NSView {
 
     // MARK: - Subclass override points
 
+    /// What this canvas offers. Its toolbars show nothing else, and the keys of
+    /// the rest do nothing.
+    func offers(_ action: ToolbarButtonAction) -> Bool { true }
+
+    /// In the editor Crop has a key of its own. Where there is no Crop, a key it
+    /// shares belongs to the other tool, as in the capture overlay.
+    var hasCrop: Bool { isEditorMode && offers(.tool(.crop)) }
+
+    /// Editor only: whether the canvas grows to hold what lies past its edges.
+    var canvasGrows: Bool { true }
+
+    /// Editor only: where an added picture goes. Below the canvas, left-aligned;
+    /// the canvas then grows to hold it.
+    func placeForAddedImage(of size: NSSize) -> NSRect {
+        NSRect(x: 0, y: -size.height, width: size.width, height: size.height)
+    }
+
     /// Override to handle cursor for editor chrome (top bar). Base returns false.
     func updateCursorForChrome(at point: NSPoint) -> Bool { return false }
 
@@ -1928,7 +1949,7 @@ class OverlayView: NSView {
     /// plus image stamps (the canvas grows to fit those when a drag ends).
     private func clipToEditorCanvasContent() {
         guard isEditorMode else { return }
-        let imageStamps = annotations.filter { $0.tool == .stamp && $0.stampImage != nil }
+        let imageStamps = canvasGrows ? annotations.filter { $0.tool == .stamp && $0.stampImage != nil } : []
         // With an image stamp the canvas grows to fit everything once a drag
         // ends, so whatever is being dragged must not look cut off meanwhile.
         if !imageStamps.isEmpty && (isDraggingAnnotation || isResizingAnnotation || isRotatingAnnotation) { return }
@@ -4073,19 +4094,15 @@ class OverlayView: NSView {
         selectionRect = NSRect(origin: .zero, size: picture.size)
     }
 
-    /// Add a captured image as a draggable stamp annotation, placed below the current canvas.
+    /// Add a captured image as a draggable stamp annotation (`placeForAddedImage`).
     /// The canvas auto-expands to fit. Used by "Add Capture" in the editor.
     func addCaptureImage(_ newImage: NSImage) {
-        let imgW = newImage.size.width
-        let imgH = newImage.size.height
-
-        // Place below the current canvas, left-aligned
-        let placeY = -imgH  // just below origin (canvas will expand)
+        let place = placeForAddedImage(of: newImage.size)
 
         let ann = Annotation(
             tool: .stamp,
-            startPoint: NSPoint(x: 0, y: placeY),
-            endPoint: NSPoint(x: imgW, y: placeY + imgH),
+            startPoint: place.origin,
+            endPoint: NSPoint(x: place.maxX, y: place.maxY),
             color: NSColor.white.withAlphaComponent(0),
             strokeWidth: 0)
         ann.stampImage = newImage
@@ -4117,7 +4134,7 @@ class OverlayView: NSView {
     /// Grows or shrinks as needed. Shifts everything so origin stays at (0,0).
     /// Only runs the expensive pixel scan when add-capture stamps are present.
     func expandCanvasToFitAnnotations() {
-        guard isEditorMode, let original = screenshotImage,
+        guard isEditorMode, canvasGrows, let original = screenshotImage,
               let oldCG = original.backingCGImage
         else { return }
 
@@ -5806,9 +5823,6 @@ class OverlayView: NSView {
             hasAnnotations: movableAnnotations, isRecording: isRecording,
             effectsActive: effectsActive
         )
-        if !offersMoveArea {
-            bottomButtons.removeAll { if case .tool(.moveArea) = $0.action { return true } else { return false } }
-        }
         if showBeautifyInOptionsRow {
             for i in bottomButtons.indices {
                 if case .tool = bottomButtons[i].action {
@@ -5823,6 +5837,8 @@ class OverlayView: NSView {
             hasAnnotations: movableAnnotations, translateEnabled: translateEnabled,
             isRecording: isRecording,
             isEditorMode: isEditorMode)
+        bottomButtons.removeAll { !offers($0.action) }
+        rightButtons.removeAll { !offers($0.action) }
         if startsInSelectionMoveMode {
             for i in rightButtons.indices {
                 if case .moveSelection = rightButtons[i].action {
@@ -8979,6 +8995,7 @@ class OverlayView: NSView {
     }
 
     func handleToolbarAction(_ action: ToolbarButtonAction, mousePoint: NSPoint = .zero) {
+        guard offers(action) else { return }
         // A text box still being typed in is not an annotation yet. Toolbar
         // buttons are their own views, so clicking one never reaches the
         // canvas's mouseDown, which is where typing used to get committed:
@@ -8992,8 +9009,6 @@ class OverlayView: NSView {
             commitTextFieldIfNeeded()
             if currentTool == .crop { endCropMode() } else { currentTool = .crop }
             needsDisplay = true
-        case .tool(.moveArea) where !offersMoveArea:
-            break
         case .tool(let tool):
             commitTextFieldIfNeeded()
             showBeautifyInOptionsRow = false  // switch back to tool options
@@ -10180,7 +10195,7 @@ class OverlayView: NSView {
             // The reposition feature only owns Space during an active drag, so an
             // idle press must go through the same dispatch as every other key (#292).
             if !event.isARepeat, state == .selected,
-               let action = ToolShortcutManager.lookupAction(for: " ", inEditor: isEditorMode) {
+               let action = ToolShortcutManager.lookupAction(for: " ", inEditor: hasCrop) {
                 switch action {
                 case .moveSelection:
                     if !isKeyboardMoveSelectionActive {
@@ -10276,7 +10291,7 @@ class OverlayView: NSView {
             {
                 let action = KeyboardShortcutMatcher.toolCharacters(for: event)
                     .lazy
-                    .compactMap { [isEditorMode] in ToolShortcutManager.lookupAction(for: $0, inEditor: isEditorMode) }
+                    .compactMap { [hasCrop] in ToolShortcutManager.lookupAction(for: $0, inEditor: hasCrop) }
                     .first
                 if let action {
                     if case .tool(.crop) = action, event.isARepeat { return }
@@ -11263,12 +11278,18 @@ class OverlayView: NSView {
         currentTool = OverlayView.initialTool
         hasChosenCaptureTool = false
         reloadSavedSettings()
+        // `reset()` read the picture there was then. Another one is read when the
+        // screenshot arrives; doing that every time would hold up the capture.
+        if UserDefaults.standard.data(forKey: "beautifyCustomBgImageData") != loadedBeautifyBackground {
+            customBeautifyBackground = nil
+        }
     }
 
     func reset() {
         cancelRedactions()
         presetSession = PresetSession()
         frozenScreenUnderSnappedWindow = nil  // the image goes away, don't put it back
+        frozenWindows = []
         toolbarMover.reset()
         state = .idle
         selectionRect = .zero

@@ -128,6 +128,28 @@ final class ScreenChangeDetectorTests: XCTestCase {
         XCTAssertEqual(thumb.luma[2 * 320 - 1], 200)
     }
 
+    func testEveryBlockIsTheAverageOfItsPixels() throws {
+        // Sizes and crops that leave narrower and lower blocks at the edges.
+        for (width, height, crop) in [(1920, 90, CGRect(x: 0, y: 0, width: 1, height: 1)), (1003, 77, CGRect(x: 0, y: 0, width: 1, height: 1)),
+                                      (700, 50, CGRect(x: 0.1, y: 0.2, width: 0.77, height: 0.6)), (31, 9, CGRect(x: 0, y: 0, width: 1, height: 1))] {
+            let bytesPerRow = width + 13
+            let plane = (0..<bytesPerRow * height).map { UInt8(truncatingIfNeeded: ($0 &* 40503 &+ 17) >> 7) }
+            let thumb = try thumbnail(plane, width: width, height: height, bytesPerRow: bytesPerRow, crop: crop)
+            let region = ScreenChangeDetector.pixelRegion(crop: crop, width: width, height: height)
+            let block = (region.x.count + ScreenChangeDetector.maxThumbnailWidth - 1) / ScreenChangeDetector.maxThumbnailWidth
+            var expected: [UInt8] = []
+            for top in stride(from: region.y.lowerBound, to: region.y.upperBound, by: block) {
+                for left in stride(from: region.x.lowerBound, to: region.x.upperBound, by: block) {
+                    let pixels = (top..<min(top + block, region.y.upperBound)).flatMap { y in
+                        (left..<min(left + block, region.x.upperBound)).map { Int(plane[y * bytesPerRow + $0]) }
+                    }
+                    expected.append(UInt8(pixels.reduce(0, +) / pixels.count))
+                }
+            }
+            XCTAssertEqual(thumb.luma, expected, "\(width) × \(height)")
+        }
+    }
+
     func testOnlyTheCroppedPartOfTheFrameCounts() throws {
         // A clock ticking in the menu bar, cropped out of the edit.
         let width = 100, height = 100
@@ -205,8 +227,14 @@ final class ScreenChangeDetectorTests: XCTestCase {
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let tracks = try await asset.loadTracks(withMediaType: .video)
         let track = try XCTUnwrap(tracks.first)
+        let shares = Locked<[Double]>([])
         let found = try await ScreenChangeDetector.changeTimes(.init(asset: asset, track: track,
-            spans: [(2.5, 4.0), (7.0, 9.5)], crop: CGRect(x: 0, y: 0, width: 1, height: 1), lease: nil))
+            spans: [(2.5, 4.0), (7.0, 9.5)], crop: CGRect(x: 0, y: 0, width: 1, height: 1), lease: nil)) { shares.value.append($0) }
+        // Both spans are one way to go, forward and to its end.
+        XCTAssertEqual(shares.value, shares.value.sorted())
+        XCTAssertGreaterThan(shares.value.count, 10)
+        XCTAssertGreaterThan(shares.value.last ?? 0, 0.9)
+        XCTAssertLessThanOrEqual(shares.value.last ?? 2, 1)
         // The window, once.
         let window = found.filter { (2.5...4.0).contains($0) }
         XCTAssertEqual(window.count, 1, "\(found)")

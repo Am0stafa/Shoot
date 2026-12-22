@@ -43,7 +43,7 @@ enum MissingPermission: CaseIterable {
     func alert() -> NSAlert {
         let alert = NSAlert()
         alert.messageText = title
-        alert.informativeText = explanation
+        alert.informativeText = [explanation, permission.whereInSettings].compactMap { $0 }.joined(separator: "\n\n")
         alert.alertStyle = .warning
         alert.addButton(withTitle: L("Open Settings"))
         alert.addButton(withTitle: L("Cancel"))

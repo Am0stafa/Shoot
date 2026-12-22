@@ -45,6 +45,12 @@ nonisolated enum ScrollFrameAnalyzer {
             guard offset + 3 < CFDataGetLength(data) else { return nil }
             return offset
         }
+
+        /// Brightness (0...255) of a pixel, or nil outside the frame.
+        func luma(x: Int, y: Int) -> Int? {
+            guard let o = offset(x: x, y: y) else { return nil }
+            return (Int(bytes[o + redOffset]) * 299 + Int(bytes[o + greenOffset]) * 587 + Int(bytes[o + blueOffset]) * 114) / 1000
+        }
     }
 
     /// Wraps a `CGImage` for scanning. Returns nil for anything that isn't

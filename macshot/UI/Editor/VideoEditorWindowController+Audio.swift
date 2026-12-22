@@ -37,7 +37,7 @@ extension VideoEditorWindowController {
                     .replaceFile(media.fileName, displayName: media.displayName, mediaDuration: media.info.duration)
             }
             // The panel says something else about a file that was missing.
-            self.inspector.rebuild()
+            self.inspector.rebuildWhenFree()
         }
     }
 
@@ -51,7 +51,7 @@ extension VideoEditorWindowController {
                                   // chime is meant to be heard.
                                   ducks: speaks && media.info.duration >= 10)
         editorDocument.edit([.segments, .render, .timing]) { $0.audioClips.append(clip) }
-        editorDocument.select(.audio(clip.id))
+        selectImported(.audio(clip.id))
     }
 
     func addSoundMenuItems(id: UUID, add: (String, String?, @escaping () -> Void) -> Void) {

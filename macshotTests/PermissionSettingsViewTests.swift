@@ -45,7 +45,7 @@ final class PermissionSettingsViewTests: XCTestCase {
         XCTAssertEqual(performed, [], "macOS must not ask because somebody looked")
         for permission in AppPermission.allCases {
             XCTAssertTrue(texts(of: view).contains(permission.title))
-            XCTAssertTrue(texts(of: view).contains(permission.purpose))
+            XCTAssertTrue(texts(of: view).contains(permission.note(for: states[permission] ?? .off)))
         }
     }
 
@@ -102,7 +102,7 @@ final class PermissionSettingsViewTests: XCTestCase {
         XCTAssertTrue(view.isLive, "back again")
     }
 
-    /// Settings comes up with the tab that was open last.
+    /// Or it would come up empty and fill a moment later.
     func testAPageInAWindowThatIsStillHiddenIsFilledOnce() {
         isOnScreen = false
         let view = makeView()
@@ -160,6 +160,19 @@ final class PermissionSettingsViewTests: XCTestCase {
             XCTAssertNotNil(NSImage(systemSymbolName: permission.symbolName, accessibilityDescription: nil), permission.symbolName)
             for state in AppPermission.State.allCases {
                 XCTAssertNotNil(NSImage(systemSymbolName: permission.look(for: state).symbolName, accessibilityDescription: nil))
+            }
+        }
+    }
+
+    /// macshot runs on macOS 12, which shows nothing for a symbol it does not know.
+    func testThePicturesExistOnTheOldestMacOS() throws {
+        let list = URL(fileURLWithPath: "/System/Library/CoreServices/CoreGlyphs.bundle/Contents/Resources/name_availability.plist")
+        let data = try? Data(contentsOf: list)
+        let symbols = try data.flatMap { try PropertyListSerialization.propertyList(from: $0, format: nil) as? [String: Any] }?["symbols"]
+        guard let years = symbols as? [String: String] else { throw XCTSkip("this macOS does not list its symbols") }
+        for permission in AppPermission.allCases {
+            for name in [permission.symbolName] + AppPermission.State.allCases.map({ permission.look(for: $0).symbolName }) {
+                XCTAssertLessThan(try XCTUnwrap(years[name], name), "2022", "\(name) came with macOS 13")
             }
         }
     }

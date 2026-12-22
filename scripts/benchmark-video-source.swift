@@ -1,7 +1,7 @@
 import Foundation
 
 // Build from the repository root:
-// swiftc -O -swift-version 5 -parse-as-library \
+// swiftc -O -swift-version 5 -default-isolation MainActor -parse-as-library macshot/Services/MediaExportPace.swift \
 //   macshot/Services/AtomicMediaSave.swift macshot/Services/MediaExportCoordinator.swift \
 //   macshot/Services/Log.swift macshot/Services/PrivateTextScrubber.swift \
 //   macshot/Services/VideoSourceSnapshot.swift macshot/Capture/RecordingSessionStore.swift \
@@ -11,6 +11,8 @@ import Foundation
 // /usr/bin/time -l /tmp/macshot-source-benchmark
 // Measures preparation of a 256 MiB synthetic source, not full-editor loading
 // or network/external-volume throughput. Each run owns and removes its files.
+func L(_ key: String) -> String { key }
+
 @main struct VideoSourceBenchmark {
     static func main() throws {
         let fm = FileManager.default

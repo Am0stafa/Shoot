@@ -177,6 +177,31 @@ final class RecordingHUDTests: XCTestCase {
         }
     }
 
+    /// Nobody can have read the question in the middle of a double-click.
+    func testTheEndOfADoubleClickIsNoAnswer() throws {
+        for (action, texts) in givingUp {
+            // A button takes only the first made-up press, so each has its own.
+            for clicks in 1...2 {
+                let (hud, done) = makeGuardedHUD(recorded: 31)
+                defer { hud.close() }
+                let asked = try button(L(texts.button), in: hud)
+                asked.performClick(nil)
+                XCTAssertEqual(try status(of: hud), L(texts.question))
+
+                let place = asked.convert(NSPoint(x: asked.bounds.midX, y: asked.bounds.midY), to: nil)
+                func event(_ type: NSEvent.EventType) throws -> NSEvent {
+                    try XCTUnwrap(NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                     windowNumber: hud.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1))
+                }
+                // A button waits for the release, which is on its way already.
+                NSApplication.shared.postEvent(try event(.leftMouseUp), atStart: false)
+                asked.mouseDown(with: try event(.leftMouseDown))
+                NSApplication.shared.discardEvents(matching: .any, before: nil)
+                XCTAssertEqual(done(), clicks == 1 ? [action] : [])
+            }
+        }
+    }
+
     func testDoingAnythingElseTakesTheQuestionBack() throws {
         let (hud, done) = makeGuardedHUD(recorded: 600)
         defer { hud.close() }
@@ -351,6 +376,36 @@ final class RecordingHUDTests: XCTestCase {
     }
 
     // MARK: - The line next to the bar
+
+    /// "Paused: … can't be left out of the recording. Hide it, then resume." was cut
+    /// off before it said what to do, with a long name or in most languages.
+    func testALongHintGetsASecondLine() throws {
+        let hint = RecordingHUDHintPanel()
+        defer { hint.close() }
+        let pill = try XCTUnwrap(hint.contentView?.subviews.first), label = try XCTUnwrap(pill.subviews.first as? NSTextField)
+        let above = NSRect(x: 500, y: 100, width: 300, height: 40), screen = NSRect(x: 0, y: 0, width: 1440, height: 875)
+        hint.place(nextTo: above, in: screen)
+        hint.show("Pause")
+        let line = pill.frame
+        XCTAssertEqual(line.minY, 0, "next to the bar")
+        XCTAssertEqual(line.midX, hint.frame.width / 2, accuracy: 1)
+
+        let long = String(format: L("Paused: %@ can't be left out of the recording. Hide it, then resume."),
+                          TakeExclusionState.quoted(["Remote Desktop Connection Manager", "Password Manager for Teams"]))
+        hint.show(long)
+        XCTAssertEqual(pill.frame.height, line.height + 14, accuracy: 2)
+        XCTAssertTrue(hint.contentLayoutRect.contains(pill.frame), "\(pill.frame)")
+        let whole = (long as NSString).boundingRect(with: NSSize(width: label.frame.width - 4, height: 1000),
+                                                    options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: try XCTUnwrap(label.font)])
+        XCTAssertLessThanOrEqual(whole.height, label.frame.height + 0.5, "all of it can be read")
+        XCTAssertEqual(pill.frame.minY, 0)
+
+        hint.place(nextTo: NSRect(x: 500, y: 830, width: 300, height: 40), in: screen)
+        XCTAssertEqual(pill.frame.maxY, RecordingHUDHintPanel.size.height, "below the bar, and still next to it")
+        hint.show("Pause")
+        XCTAssertEqual(pill.frame.height, line.height)
+        XCTAssertEqual(pill.frame.maxY, RecordingHUDHintPanel.size.height)
+    }
 
     func testTheHintStaysOnTheScreenAndOffTheBar() {
         let screen = NSRect(x: 0, y: 0, width: 1440, height: 875)

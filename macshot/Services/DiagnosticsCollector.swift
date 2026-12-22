@@ -7,7 +7,7 @@ import AVFoundation
 enum DiagnosticsCollector {
     /// The log service answers in a moment or, on a busy Mac, in seconds. A
     /// report without the log is better than none.
-    static func reportText(logWithin seconds: TimeInterval = 10) async -> String {
+    static func reportText(logWithin seconds: TimeInterval = 20) async -> String {
         var report = current()
         var lines: DiagnosticsReport.OwnLines?
         let inTime = await RecordingEngine.waitAtMost(seconds) {

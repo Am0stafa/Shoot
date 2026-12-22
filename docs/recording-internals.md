@@ -1,8 +1,8 @@
 # How recording works inside
 
-What a take leaves out, its format, and the speaker notes: the rules behind them, for whoever
-changes this code. The pipeline itself, its durable folders and its controls are described in the
-project notes at the root of the repository. How to use all of it is in the
+What a take leaves out, its format and sound, the speaker notes, and the library of finished takes:
+the rules behind them, for whoever changes this code. The pipeline itself, its durable folders and its
+controls are described in the project notes at the root of the repository. How to use all of it is in the
 [user guide](USER_GUIDE.md#recording-the-screen).
 
 ## What a take leaves out
@@ -60,6 +60,32 @@ the user's choices (`CleanRecordingOptions`), from its start to its end.
   of the *movie*, and `RecordingOutput.pixelsPerPoint` sizes the GIF. Pointer data and camera
   placement are relative to the recorded area and don't change.
 
+## Sound
+
+- **A gap in a sound is written as silence.** AVFoundation writes a track's samples end to end,
+  whatever their times say (macOS 27.2); only the time before a track's first sample is kept. A
+  source that leaves out a quiet stretch would have everything after it play too early for the rest of
+  the take. `MP4WriterSession.silenceTarget` therefore fills every gap of 20 ms or more
+  (`AudioBoundaryPolicy.continuityTolerance`) before the next buffer, for both tracks, in buffers of at
+  most 4,800 frames and a bounded number per turn. `RecordingAudioGapTests` reads the finished files.
+- A quiet system track follows the picture one second behind once it lags by more than two, but only
+  when no system sound has arrived for several turns: a heartbeat can run before sound that was
+  captured earlier. A source that never had a sound gets no track. The microphone gets no silence
+  while nothing waits behind it.
+- **A slow clock is caught up with.** Gaps of a fraction of a frame are closed by AVFoundation too: at
+  50 parts per million the sound of an hour ended 180 ms early. A stream more than 5 ms behind
+  (`slowClockTolerance`) writes one frame of each buffer twice. A fast clock loses whole frames of
+  overlap (`AudioBoundaryPolicy.decision`).
+- If silence can't be made in a source's format, its sound is written without: sound that comes back
+  too early is better than no take.
+- **Mixing two tracks keeps their levels.** `AudioTrackMixer` (merged takes) reads through
+  `AudioMixdown`, which adds the sounds up at the volumes that were set and limits only what would
+  clip, so nothing is turned down to make room. Don't mix with an `AVAudioMix` instead: AVFoundation's
+  own mixer can hang once one of the tracks changes speed.
+- **A finished take doesn't take the clipboard back.** Mixing takes a while. If something else was
+  copied since the recording was stopped (`ClipboardMoment`), the recording isn't copied, and a toast
+  offers to.
+
 ## Speaker notes
 
 - **They take the keyboard only after a click into their text.** `SpeakerNotesPanel.canBecomeKey`
@@ -69,3 +95,46 @@ the user's choices (`CleanRecordingOptions`), from its start to its end.
   hidden while macshot takes a screenshot. It opens no other window (menu, completion, Look Up,
   tooltip, drag image): macOS would draw that in a window of its own, which a take shows.
 - The text is in no exported settings and no diagnostics report (`speakerNotesText`).
+
+## The library
+
+`Services/Recordings/` reads and cleans up the folder every take is kept in, and
+`UI/Windows/Recordings/` shows it (menu bar › Recordings...).
+
+- **The list is what the folders say.** `RecordingLibraryScan` reads manifests and file names and
+  opens no movie; a folder that can't be read is listed as such. `TakeFactsLoader` reads length, size
+  and picture of what is on screen, two at a time.
+- **A movie that took macshot down isn't opened again on its own.** Every movie macshot opens without
+  being asked to is noted on disk first (`TakeReadingJournal.noting`), and only when
+  `Manifest.mayOpenMovie` allows it. Whoever lists takes calls `TakeReadingJournal.settle` first. The
+  user may open any take; a doubtful one is asked about.
+- **Change a manifest only through `RecordingSessionStore`** (`update`, `setStatus`, `setName`,
+  `setPlayable`). They read it, set their own fields and write it back under one lock. Never write a
+  whole one.
+- **`TakeRemoval.moveToTrash` is the only way out of the library** (Discard, during a take, has its
+  own: `RecordingTrash`). It refuses while a take is recorded, open in Studio, read by an export (the
+  lock on `Editor Sources/<id>/.readers`) or held by a `ScratchHold`. Code that reads a take's files
+  outside Studio holds one for as long as it does.
+- **The clean-up decides in `RecordingCleanup.due` and nowhere else.** It is off by default, leaves
+  named, edited, unfinished and used takes alone, looks at each one again right before it moves it,
+  and only ever uses the Trash. Its settings are never exported or imported.
+
+## Joining takes
+
+`Capture/TakeJoin/` makes one take out of several that Studio can still edit.
+
+- **One clock.** `TakeJoinClock` adds up the exact lengths of the pictures. Everything else (sound,
+  webcam, pointer, markers) moves by the start of its take. What a take doesn't have leaves a gap,
+  never a shift.
+- **Each part keeps its own pointer.** The header of `cursor.mstl` lists the `parts`, because takes can
+  disagree about a hidden pointer, separate overlays and the scale. Ask `CursorRecording.stretches`,
+  `CursorTrack.track(at:)` and `VideoCursorLayer.layer(at:)`, never the header's own flags, or the
+  pointer is drawn twice or not at all. `KeystrokeTimeline.labels(of:shortcutsOnly:)` alone knows whose
+  keys may be drawn. No zoom goes over a join.
+- **Frames are copied when all takes have the same size and format,** and drawn into the first one's
+  picture otherwise. Sound is always encoded again. A copied (compressed) sample keeps the time it had
+  in its own file: place it by its output time.
+- **An encoder can't write a gap in a video track.** A break in a joined webcam file is made by
+  composing finished files and copying them.
+- A joined take is built in a scratch folder and moved into the library as a whole. What can be refused
+  (an unreadable take, too little space, too many takes) is refused before the movie is written.

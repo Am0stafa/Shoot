@@ -212,13 +212,13 @@ final class VideoExportReportingTests: XCTestCase {
         let file = directory.appendingPathComponent("take.mp4")
         try Data("movie".utf8).write(to: file)
         let pasteboard = scratchPasteboard()
-        let requested = pasteboard.changeCount
+        let requested = ClipboardMoment(pasteboard)
         pasteboard.clearContents()
         pasteboard.setString("copied meanwhile", forType: .string)
         XCTAssertFalse(VideoExportClipboard.copy(file, to: pasteboard, ifUnchangedSince: requested))
         XCTAssertEqual(pasteboard.string(forType: .string), "copied meanwhile")
 
-        let unchanged = pasteboard.changeCount
+        let unchanged = ClipboardMoment(pasteboard)
         XCTAssertTrue(VideoExportClipboard.copy(file, to: pasteboard, ifUnchangedSince: unchanged))
         XCTAssertEqual(pasteboard.data(forType: NSPasteboard.PasteboardType(UTType.mpeg4Movie.identifier)),
                        Data("movie".utf8))

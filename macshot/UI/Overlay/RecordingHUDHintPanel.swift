@@ -9,12 +9,16 @@ import Cocoa
 /// the time: one that opened during a take would have to wait until the take
 /// leaves it out.
 final class RecordingHUDHintPanel: NSPanel {
-    static let size = NSSize(width: 520, height: 24)
+    /// Room for two lines. A line about an app with a long name, or in a language
+    /// with long words, doesn't fit in one, and its end says what to do.
+    static let size = NSSize(width: 520, height: 38)
+    private static let margin = NSSize(width: 8, height: 4)
     private let pill = NSView()
-    private let label = NSTextField(labelWithString: "")
+    private let label = NSTextField(wrappingLabelWithString: "")
     private var hideTimer: Timer?
     /// The middle of the bar, in this panel's coordinates.
     private var barMidX = size.width / 2
+    private var isBelowBar = false
     private(set) var text: String?
     /// What the line says while nothing else does.
     var restingText: String? {
@@ -38,7 +42,9 @@ final class RecordingHUDHintPanel: NSPanel {
         pill.layer?.cornerRadius = 6
         pill.isHidden = true
         label.font = .systemFont(ofSize: 11, weight: .medium)
-        label.lineBreakMode = .byTruncatingTail
+        label.isSelectable = false
+        label.maximumNumberOfLines = 2
+        label.cell?.truncatesLastVisibleLine = true
         pill.addSubview(label)
         content.addSubview(pill)
         contentView = content
@@ -56,7 +62,9 @@ final class RecordingHUDHintPanel: NSPanel {
     func place(nextTo bar: NSRect, in visible: NSRect?) {
         let origin = Self.origin(for: bar, in: visible)
         barMidX = bar.midX - origin.x
+        isBelowBar = origin.y < bar.minY
         setFrameOrigin(origin)
+        layoutPill()
     }
 
     /// Shows `text` until `hide()`, or for `seconds`.
@@ -65,13 +73,7 @@ final class RecordingHUDHintPanel: NSPanel {
         hideTimer = nil
         self.text = text
         label.stringValue = text
-        label.sizeToFit()
-        let width = min(Self.size.width, ceil(label.frame.width) + 16)
-        // Over the middle of the bar, or as close as the panel's ends allow.
-        let x = max(0, min(barMidX - width / 2, Self.size.width - width))
-        pill.frame = NSRect(x: x.rounded(), y: 1, width: width, height: 22)
-        label.frame = NSRect(x: 8, y: ((22 - label.frame.height) / 2).rounded(),
-                             width: width - 16, height: label.frame.height)
+        layoutPill()
         pill.isHidden = false
         guard let seconds else { return }
         let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in
@@ -79,6 +81,18 @@ final class RecordingHUDHintPanel: NSPanel {
         }
         RunLoop.main.add(timer, forMode: .common)
         hideTimer = timer
+    }
+
+    private func layoutPill() {
+        let room = NSSize(width: Self.size.width - 2 * Self.margin.width, height: Self.size.height)
+        let fitting = label.sizeThatFits(room)
+        let width = min(room.width, ceil(fitting.width)) + 2 * Self.margin.width
+        let height = min(Self.size.height, ceil(fitting.height) + 2 * Self.margin.height)
+        // Over the middle of the bar, or as close as the panel's ends allow.
+        let x = max(0, min(barMidX - width / 2, Self.size.width - width))
+        // Next to the bar, whichever side of it this is.
+        pill.frame = NSRect(x: x.rounded(), y: isBelowBar ? Self.size.height - height : 0, width: width, height: height)
+        label.frame = pill.bounds.insetBy(dx: Self.margin.width, dy: Self.margin.height)
     }
 
     func hide() {

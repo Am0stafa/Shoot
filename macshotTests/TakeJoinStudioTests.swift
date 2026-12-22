@@ -61,7 +61,7 @@ final class TakeJoinStudioTests: XCTestCase {
         ]
         var folders: [URL] = []
         for take in takes { folders.append(try await take.write(into: library)) }
-        let joined = try await TakeJoiner.join(folders, filename: "Joined", root: library)
+        let joined = try await TakeJoiner.join(folders, filename: "Joined", root: library, scratchRoot: directory.appendingPathComponent("Scratch"))
 
         let document = try await open(joined)
         defer { document.saveNow(synchronously: true) }
@@ -139,7 +139,7 @@ final class TakeJoinStudioTests: XCTestCase {
             return take
         }
         let folders = [try await take(hidden: false).write(into: library), try await take(hidden: true).write(into: library)]
-        let document = try await open(try await TakeJoiner.join(folders, filename: "Joined", root: library))
+        let document = try await open(try await TakeJoiner.join(folders, filename: "Joined", root: library, scratchRoot: directory.appendingPathComponent("Scratch")))
         defer { document.saveNow(synchronously: true) }
         XCTAssertTrue(document.overlaysAreEditable)
         document.edit([.render]) { project in

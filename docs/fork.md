@@ -207,7 +207,7 @@ Rules:
 - **`fork-ci.yml`** (this fork only) runs on pushes and pull requests to
   `production-ready`, weekly, and on demand. It runs:
   - the unit tests for both variants on Xcode 27.2 and macOS 27 (the
-    `xcode-27` image);
+    `xcode-27` image), one job each;
   - the `build-local.sh` script tests;
   - `build-local.sh --build-only` for both variants, with the bundle checks.
     The job fails unless each build leaves its signed app;

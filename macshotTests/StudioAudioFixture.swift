@@ -16,8 +16,10 @@ enum StudioAudioFixture {
 
     /// A take like macshot's: H.264, then the microphone (mono) and system
     /// audio (stereo) as AAC, both exactly as long as the picture. Frame n
-    /// shows its number (`frameNumbers`).
-    static func take(in directory: URL, seconds: Double, fps: Int = 30, microphone: Sound?, system: Sound? = nil) async throws -> URL {
+    /// shows its number (`frameNumbers`), or the one `shows` gives it: a screen
+    /// on which nothing changes shows the same all the time.
+    static func take(in directory: URL, seconds: Double, fps: Int = 30, microphone: Sound?, system: Sound? = nil,
+                     shows: (Int) -> Int = { $0 }) async throws -> URL {
         let url = directory.appendingPathComponent(UUID().uuidString + ".mp4")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let video = AVAssetWriterInput(mediaType: .video, outputSettings:
@@ -44,7 +46,7 @@ enum StudioAudioFixture {
         for index in 0..<frames {
             let time = CMTime(value: CMTimeValue(index * samplesPerFrame), timescale: CMTimeScale(rate))
             try await ready(video, writer)
-            XCTAssertTrue(adaptor.append(try numberedFrame(index), withPresentationTime: time))
+            XCTAssertTrue(adaptor.append(try numberedFrame(shows(index)), withPresentationTime: time))
             for sound in sounds {
                 var samples: [Float] = []
                 samples.reserveCapacity(samplesPerFrame * sound.channels)
@@ -68,12 +70,12 @@ enum StudioAudioFixture {
 
     /// A take in the recording library, with what the pointer and the keyboard
     /// did. Times count from its first frame.
-    static func recordedTake(in directory: URL, seconds: Double, microphone: Sound?, clicks: [ClosedRange<Double>] = [],
-                             keys: [Double] = []) async throws -> URL {
+    static func recordedTake(in directory: URL, seconds: Double, microphone: Sound?, system: Sound? = nil, clicks: [ClosedRange<Double>] = [],
+                             keys: [Double] = [], shows: (Int) -> Int = { $0 }) async throws -> URL {
         let folder = library(in: directory).appendingPathComponent("take")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let movie = folder.appendingPathComponent("Recording.mp4")
-        try FileManager.default.moveItem(at: try await take(in: directory, seconds: seconds, microphone: microphone), to: movie)
+        try FileManager.default.moveItem(at: try await take(in: directory, seconds: seconds, microphone: microphone, system: system, shows: shows), to: movie)
         let start = 100.0, size = CGSize(width: 64, height: 64)
         var data = try CursorTelemetry.encodeHeader(.init(sourcePointSize: size, pixelSize: size, frameRate: 30,
                                                           cursorHiddenInVideo: false, overlaysInTelemetry: false))

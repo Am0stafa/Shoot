@@ -153,6 +153,21 @@ extension VideoEditorWindowController {
         })
     }
 
+    /// Selects what an import brought, unless the user is in the middle of
+    /// something: it is on the timeline then.
+    func selectImported(_ selection: VideoSelection) {
+        if !inspector.isInUse { editorDocument.select(selection) }
+    }
+
+    /// Deletes the copies of files that the edit of a closed editor doesn't use, if
+    /// the edit was saved while it was open. They stay while anything may still read
+    /// one, such as an export, or another movie of the take is open, and go another time.
+    static func removeUnusedImports(of document: VideoEditorDocument) {
+        guard document.wasSaved, let folder = document.projectDirectory, !MediaExportCoordinator.shared.hasActiveJobs,
+              editors(ofTakeIn: folder).isEmpty else { return }
+        VideoProjectFolder.removeUnusedCopies(in: folder)
+    }
+
     /// Turns down a file without a picture.
     static func pictureRefusal(_ info: VideoMediaInfo) -> String? {
         info.kind == .audio ? L("That file has no picture. Add it as a sound instead.") : nil

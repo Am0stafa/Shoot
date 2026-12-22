@@ -73,4 +73,28 @@ final class SpeechDetectorTests: XCTestCase {
                                             (7.7, 0), (7.9, 0.5), (8, 1), (9, 1), (9.6, 0), (20, 0)]
         for (time, value) in expected { XCTAssertEqual(curve.value(after: time), value, accuracy: 0.001, "at \(time)") }
     }
+
+    /// Music hardly ever stops, so nothing of it stands out. It is heard all
+    /// the same.
+    func testEverythingTheMacPlaysIsHeard() {
+        let music = levels(60, noise: { (10..<50).contains($0) ? 0.2 : 0 }, bursts: [])
+        XCTAssertEqual(SpeechDetector.spans(in: music).filter { $0.contains(30) }, [])
+        for hasNoise in [false, true] {
+            assertSpans(SpeechDetector.sounding(in: music, hasNoise: hasNoise), [10...50], accuracy: 0.05)
+            // Without a quiet moment it is still music.
+            assertSpans(SpeechDetector.sounding(in: levels(60, noise: { _ in 0.2 }, bursts: []), hasNoise: hasNoise), [0...60], accuracy: 0.05)
+        }
+        // A chime counts, however short, and what comes right after it belongs to it.
+        assertSpans(SpeechDetector.sounding(in: levels(20, noise: { _ in 0 }, bursts: [(3, 3.06, 0.5), (3.3, 3.4, 0.1), (9, 9.04, 0.1)]), hasNoise: false),
+                    [3...3.4, 9...9.04], accuracy: 0.05)
+        XCTAssertEqual(SpeechDetector.sounding(in: [], hasNoise: false), [])
+        XCTAssertEqual(SpeechDetector.sounding(in: [Float](repeating: 0, count: 500), hasNoise: true), [])
+    }
+
+    /// A microphone mixed into the track brings its noise along.
+    func testNoiseUnderTheMacsSoundDoesNotCount() {
+        let mixed = levels(60, noise: { (20..<40).contains($0) ? 0.2 : 0.01 }, bursts: [])
+        assertSpans(SpeechDetector.sounding(in: mixed, hasNoise: true), [20...40], accuracy: 0.05)
+        assertSpans(SpeechDetector.sounding(in: mixed, hasNoise: false), [0...60], accuracy: 0.05)
+    }
 }

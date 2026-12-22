@@ -90,6 +90,10 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         setUp(discardButton, symbol: "trash", label: L("Discard Recording"), action: #selector(discardClicked)) { [weak self] in
             self?.instruction(for: .discard) ?? L("Stop and move this recording to the Trash.")
         }
+        // Both ask first in a long take, and the answer is another click on the
+        // same button: the end of a double-click isn't one.
+        restartButton.ignoresMultiClick = true
+        discardButton.ignoresMultiClick = true
         statusLabel.lineBreakMode = .byTruncatingTail
         containerView.addSubview(recordDot)
         containerView.addSubview(statusLabel)

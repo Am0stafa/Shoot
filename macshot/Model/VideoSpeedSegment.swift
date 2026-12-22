@@ -33,19 +33,27 @@ final class VideoSpeedSegment: Codable {
     /// (use "Delete Speed" instead).
     static let presetFactors: [Double] = [0.25, 0.5, 0.75, 2.0, 3.0, 5.0, 10.0]
 
+    /// What a run that looks for dull parts found.
+    enum Automatic: String, Codable, Sendable { case idle, typing }
+
     var id: UUID
     var startTime: Double
     var endTime: Double
     var speedFactor: Double
+    /// Set while the segment is as such a run made it. The next run replaces
+    /// it, and all of them can be removed together. One that was changed by
+    /// hand is the user's.
+    var automatic: Automatic?
 
-    init(id: UUID = UUID(), startTime: Double, endTime: Double, speedFactor: Double) {
+    init(id: UUID = UUID(), startTime: Double, endTime: Double, speedFactor: Double, automatic: Automatic? = nil) {
         self.id = id
         self.startTime = startTime
         self.endTime = endTime
         self.speedFactor = VideoSpeedSegment.clampFactor(speedFactor)
+        self.automatic = automatic
     }
 
-    private enum CodingKeys: String, CodingKey { case id, startTime, endTime, speedFactor }
+    private enum CodingKeys: String, CodingKey { case id, startTime, endTime, speedFactor, automatic }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -54,6 +62,13 @@ final class VideoSpeedSegment: Codable {
         endTime = c.decode(.endTime, or: 0)
         let factor = c.decode(.speedFactor, or: 2.0)
         speedFactor = VideoSpeedSegment.clampFactor(factor.isFinite ? factor : 2)
+        automatic = c.decodeOptional(.automatic)
+    }
+
+    /// A speed someone chose: the segment is theirs from then on.
+    func chooseFactor(_ factor: Double) {
+        speedFactor = VideoSpeedSegment.clampFactor(factor)
+        automatic = nil
     }
 
     /// Source-asset duration of the segment (before speed scaling).

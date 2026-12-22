@@ -137,9 +137,28 @@ enum VideoOverlayEditing {
     }
 }
 
-// MARK: - Keyframe editing (auto-keying, navigator, trim-shift)
+extension VideoOverlaySegment {
+    /// Shows another file in place of this one, at the same time and in the
+    /// same place: as large as its shape fits there. A shorter movie ends the
+    /// overlay earlier; until then it moves as it did.
+    func replaceMedia(with info: VideoMediaInfo, fileName: String, displayName: String, contentSize: CGSize) {
+        self.fileName = fileName
+        self.displayName = displayName
+        kind = info.kind == .image ? .image : .video
+        mediaDuration = info.duration
+        mediaSize = info.size
+        mediaStart = 0
+        duration = min(max(Self.minDuration, duration), maxDuration)
+        keyframes = VideoKeyframes.trimmed(keyframes, to: duration)
+        let aspect = VideoOverlayEditing.normalizedAspect(mediaSize: info.size, canvasSize: contentSize)
+        let width = min(rect.width, rect.height * aspect), height = width / aspect
+        rect = Self.clampedRect(CGRect(x: rect.midX - width / 2, y: rect.midY - height / 2, width: width, height: height))
+    }
+}
 
-/// Pure helpers for auto-keying transform edits and for navigating/trimming
+// MARK: - Keyframe editing (auto-keying, navigator)
+
+/// Pure helpers for auto-keying transform edits and for navigating
 /// keyframes, shared by the stage, inspector and timeline so "animated" —
 /// `keyframes` non-empty — means the same thing everywhere, and so a partial
 /// edit (e.g. a move) never clobbers scale/rotation/opacity keyframed
@@ -155,27 +174,6 @@ enum VideoKeyframeEditing {
     static func drawingLocalTime(sourceTime: Double, startTime: Double, duration: Double) -> Double {
         guard duration.isFinite, duration > 0, sourceTime.isFinite else { return 0 }
         return min(duration, max(0, sourceTime - startTime))
-    }
-
-    /// An overlay's segment-local time: OUTPUT/composition seconds since it
-    /// appeared — composition time of the playhead minus composition time of
-    /// `overlayStartTime` — via the playback's own source↔composition
-    /// mapping (injected so this stays pure and testable), clamped to
-    /// `[0, duration]`. See `VideoOverlaySegment`'s doc comment.
-    static func overlayLocalTime(sourceTime: Double, overlayStartTime: Double, duration: Double,
-                                 compositionTime: (Double) -> Double) -> Double {
-        guard duration.isFinite, duration > 0 else { return 0 }
-        let local = compositionTime(sourceTime) - compositionTime(overlayStartTime)
-        guard local.isFinite else { return 0 }
-        return min(duration, max(0, local))
-    }
-
-    /// The source time that lands exactly on an overlay's local `time` — the
-    /// inverse of `overlayLocalTime`, used to seek the playhead to a
-    /// keyframe (previous/next navigation, clicking a timeline diamond).
-    static func overlaySourceTime(forLocal time: Double, overlayStartTime: Double,
-                                  compositionTime: (Double) -> Double, sourceTime: (Double) -> Double) -> Double {
-        sourceTime(compositionTime(overlayStartTime) + time)
     }
 
     /// Where a keyframe diamond sits on the timeline: the pill's own layout
@@ -256,28 +254,6 @@ enum VideoKeyframeEditing {
         var result = keyframes
         if let i = result.firstIndex(where: { $0.id == target.id }) { result[i].easing = easing }
         return result
-    }
-
-    // MARK: Trim shift
-
-    /// Trimming a segment's start edge by `delta` seconds (positive = the
-    /// segment now starts `delta` later) keeps every keyframe at the same
-    /// *absolute* moment: subtract `delta` from each local time, and drop
-    /// any that now fall before the new start.
-    static func shiftedForStartTrim(_ keyframes: [VideoKeyframe], delta: Double) -> [VideoKeyframe] {
-        guard delta != 0 else { return keyframes }
-        return keyframes.compactMap { kf in
-            let t = kf.time - delta
-            guard t >= -VideoKeyframes.timeTolerance else { return nil }
-            var shifted = kf
-            shifted.time = max(0, t)
-            return shifted
-        }
-    }
-
-    /// Trimming a segment's end edge drops keyframes past the new duration.
-    static func trimmedForEndTrim(_ keyframes: [VideoKeyframe], newDuration: Double) -> [VideoKeyframe] {
-        keyframes.filter { $0.time <= newDuration + VideoKeyframes.timeTolerance }
     }
 }
 

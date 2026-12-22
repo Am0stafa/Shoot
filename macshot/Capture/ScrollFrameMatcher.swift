@@ -859,11 +859,21 @@ nonisolated enum ScrollFrameMatcher {
         var pinnedColumns: ClosedRange<Int>?   // where that row's pinned stretch is
         for offset in 0..<cap {
             let row = current.height - 1 - offset
-            var start = band.lowerBound, low: Float = 255, high: Float = 0, evidence = 0
+            var start = band.lowerBound, low: Float = 255, high: Float = 0, evidence = 0, edges = 0
+            var block = 0, widestBlock = 0
             for column in band {
                 let value = current.value(row, column)
                 if movesAbove[column], unchanged(row, column) {
                     low = min(low, value); high = max(high, value)
+                    // A banner's row shows text or controls: the brightness
+                    // changes again and again along it, or a block (a button,
+                    // a line of text) stands out over several samples. A line
+                    // one or two samples wide does neither: the border or
+                    // scrollbar of a sidebar that just stuck (Wikipedia's
+                    // contents), above its blank rows.
+                    if column > start, abs(value - current.value(row, column - 1)) > 24 { edges += 1 }
+                    block = abs(value - current.value(row, start)) > 24 ? block + 1 : 0
+                    widestBlock = max(widestBlock, block)
                     // Evidence of pinning: the same here, but not what scrolling
                     // would have brought. Flat colour (a big purple graphic after
                     // a small scroll) is the same both ways and proves nothing.
@@ -872,7 +882,8 @@ nonisolated enum ScrollFrameMatcher {
                     // evidence by itself.
                     if shift > 0, row + shift >= current.height
                         || abs(value - previous.value(row + shift, column)) > 4 { evidence += 1 }
-                    if column - start + 1 >= minimumRun, high - low > 24, shift == 0 || evidence >= max(2, minimumRun / 4) {
+                    if column - start + 1 >= minimumRun, high - low > 24, edges >= 3 || widestBlock >= 4,
+                       shift == 0 || evidence >= max(2, minimumRun / 4) {
                         highest = offset
                         hits += 1
                         // Extend the stretch to its full unchanged width.
@@ -882,7 +893,7 @@ nonisolated enum ScrollFrameMatcher {
                         break
                     }
                 } else {
-                    start = column + 1; low = 255; high = 0; evidence = 0
+                    start = column + 1; low = 255; high = 0; evidence = 0; edges = 0; block = 0; widestBlock = 0
                 }
             }
             // A banner's own padding rows have no detail; allow a gap, but

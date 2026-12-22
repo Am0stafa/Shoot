@@ -55,7 +55,7 @@ nonisolated enum RecordingRecovery {
                   let mediaURL = manifest.mediaURL(in: folder), isRegularFile(mediaURL),
                   let duration = await playableDuration(of: mediaURL) else { continue }
             // It plays: it stays on offer until the user answers the notice.
-            try? RecordingSessionStore.setStatus(RecordingSessionStore.Status.undelivered, note: nil, in: folder)
+            try? RecordingSessionStore.setStatus(RecordingSessionStore.Status.undelivered, note: nil, plays: true, in: folder)
             takes.append(Take(directoryURL: folder, mediaURL: mediaURL, createdAt: createdAt, duration: duration))
         }
         return takes.sorted { $0.createdAt > $1.createdAt }

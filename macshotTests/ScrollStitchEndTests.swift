@@ -19,6 +19,16 @@ final class ScrollStitchEndTests: XCTestCase {
         return stitcher
     }
 
+    /// The last step of a page is often a few pixels, too few to be a strip of its own.
+    func testTheLastFewRowsOfAPageAreKept() {
+        for rest in [1, 3, 7] {
+            let page = page(length: viewport + 110 + rest)
+            let image = stitcher(page, [0, 60, 110, 110 + rest]).finish()
+            XCTAssertEqual(image.height, page.length, "the last \(rest) rows")
+            assertSamePixels(image, page.whole(), rows: 0..<min(image.height, page.length), "with \(rest) rows left")
+        }
+    }
+
     /// The rows above a pinned banner that are kept for the end have to come from
     /// the frame the image ends with, not from wherever the page was last.
     func testScrollingBackUpBeforeStoppingLeavesTheEndAlone() {
@@ -30,5 +40,66 @@ final class ScrollStitchEndTests: XCTestCase {
             assertSamePixels(image.cropping(to: CGRect(x: 0, y: image.height - 40, width: page.width, height: 40))!,
                              page.frame(at: 150).cropping(to: CGRect(x: 0, y: viewport - 40, width: page.width, height: 40))!, rows: 0..<40)
         }
+    }
+
+    /// A banner that comes up while the page is scrolled back lies over rows the
+    /// image has already. They aren't added again for it.
+    func testABannerThatComesUpWhileScrolledBackAddsNothingTwice() {
+        let before = page(length: 1200), after = page(length: 1200, banner: 40)
+        let stitcher = stitcher(before, [0, 60, 120, 180, 150])
+        for offset in [110, 80, 110, 140, 165] { stitcher.add(after.frame(at: offset)) }
+        let image = stitcher.finish()
+        XCTAssertEqual(image.height, 180 + viewport)
+        assertSamePixels(image, before.whole(), rows: 0..<min(image.height, 180 + viewport))
+    }
+
+    /// A page scrolled past everything that was on screen before leaves a hole.
+    /// Whatever comes after it must not be glued to what comes before.
+    func testAGapIsNeverClosedByGluingItsEdgesTogether() {
+        let page = page(length: 4000)
+        let stitcher = stitcher(page, [0, 60] + (0..<10).map { 1260 + $0 * 50 })
+        XCTAssertTrue(stitcher.isLost)
+        let image = stitcher.finish()
+        XCTAssertEqual(image.height, 60 + viewport)
+        assertSamePixels(image, page.whole(), rows: 0..<min(image.height, page.length))
+    }
+
+    /// After coming back to where it lost the page the capture goes on, and the
+    /// hole is filled.
+    func testScrollingBackAfterAGapJoinsOnWithoutASeam() {
+        let page = page(length: 4000)
+        let stitcher = stitcher(page, [0, 60] + (0..<9).map { 1260 + $0 * 50 } + [140, 215, 300])
+        XCTAssertFalse(stitcher.isLost)
+        let image = stitcher.finish()
+        XCTAssertEqual(image.height, 300 + viewport)
+        assertSamePixels(image, page.whole(), rows: 0..<min(image.height, page.length))
+    }
+
+    /// Pulled past its end a page shows its background there, and springs back.
+    /// None of that is part of the page.
+    func testWhatShowsBeyondTheEndOfAPageIsTakenBack() {
+        let page = page(length: viewport + 100)
+        // Down to 60 rows past the end, then back to rest without being scrolled up.
+        let stitcher = stitcher(page, [0, 60, 100, 160, 138, 112, 103, 100])
+        XCTAssertEqual(stitcher.offset, 100)
+        XCTAssertTrue(stitcher.dropOverscroll())
+        XCTAssertEqual(stitcher.offset, 100)
+        let image = stitcher.finish()
+        XCTAssertEqual(image.height, page.length)
+        assertSamePixels(image, page.whole(), rows: 0..<min(image.height, page.length))
+    }
+
+    /// Rows are only beyond the end when the page went back by itself a little,
+    /// and never those of the first frame.
+    func testNothingElseIsTakenForOverscroll() {
+        let page = page(length: 1200)
+        let farBack = stitcher(page, [0, 60, 120, 180, 150, 120, 90, 60])
+        XCTAssertFalse(farBack.dropOverscroll(), "scrolled back by more than a page can be pulled")
+        XCTAssertEqual(farBack.finish().height, 180 + viewport)
+        let still = stitcher(page, [0, 60, 120, 120])
+        XCTAssertFalse(still.dropOverscroll())
+        let above = stitcher(page, [100, 130, 100, 60])
+        XCTAssertFalse(above.dropOverscroll(), "above the first frame")
+        XCTAssertEqual(above.finish().height, 30 + viewport)
     }
 }

@@ -31,8 +31,8 @@ nonisolated final class ScrollStitcher {
 
     /// The stitched image so far, without the held-back bottom banner.
     private let canvas: ScrollCanvas
-    /// Rows of the image so far, without the held-back bottom banner.
-    var length: Int { canvas.rows }
+    /// Rows of the image if it were finished now.
+    var length: Int { canvas.rows + placedBottomRows }
     /// Pixels across the scroll direction.
     var breadth: Int { firstFrame.width }
 
@@ -51,11 +51,12 @@ nonisolated final class ScrollStitcher {
 
     private var reference: CGImage
     private var referenceSamples: ScrollFrameMatcher.Samples?
-    /// The latest frame appended: its row (height - bottomRows) is the image's
-    /// bottom, so the held-back bottom is drawn from it at the end. Not the
+    /// The latest frame appended, and how many of its rows lie below the image's
+    /// bottom: what is held back until the end is drawn from those. Not the
     /// reference, which moves on without an append when the page is scrolled
     /// back up.
     private var placedFrame: CGImage
+    private var placedBottomRows = 0
 
     // Fixed by the first downward match, so every strip lines up.
     private var geometryDecided = false
@@ -94,10 +95,28 @@ nonisolated final class ScrollStitcher {
     /// Frames compared with the current reference so far: the expected shift
     /// grows with them while small moves accumulate or frames fail to match.
     private var framesSinceReference = 0
-    private var consecutiveFailures = 0
-    /// A reference that can't be matched for this many frames was outrun;
-    /// start again from the current frame (leaving a gap).
-    static let reanchorAfterFailures = 8
+    /// Frames in a row that show nothing of the reference. It is kept however
+    /// many there are: going on from another frame would glue two parts of the
+    /// page together that don't belong next to each other. The capture goes on
+    /// once the page is back where it was lost.
+    private(set) var failures = 0
+    static let failuresUntilLost = 8
+    var isLost: Bool { failures >= Self.failuresUntilLost }
+
+    /// The latest frame that moved too little for a strip of its own. If the
+    /// page stops there, its rows are the last ones: they are added at the end.
+    private var nearby: Placement?
+    private struct Placement {
+        let frame: CGImage
+        let samples: ScrollFrameMatcher.Samples
+        let pointer: CGRect?
+        let match: ScrollFrameMatcher.Match
+    }
+
+    /// Pixels the page has moved since the first frame, as far as is known.
+    var offset: Int { canvas.rows + bottomRows - firstFrame.height - rowsToRevisit + (nearby?.match.shift ?? 0) }
+    /// Rows of a frame that scroll, without what stays put above and below them.
+    private(set) var scrollingRows: Int
 
     /// - Parameter maximumLength: rows at which the caller ends the capture; nil
     ///   for as many as an image can hold. Room is kept for the strip that gets
@@ -110,51 +129,57 @@ nonisolated final class ScrollStitcher {
         firstFrameRows = firstFrame.height
         reference = firstFrame
         placedFrame = firstFrame
+        scrollingRows = firstFrame.height
         referenceSamples = ScrollFrameMatcher.samples(of: firstFrame)
         self.handlesPinnedContent = handlesPinnedContent
     }
 
     /// Aligns `frame` with the reference and appends the rows it reveals.
-    @discardableResult
     /// - Parameter pointer: where the mouse pointer is in `frame` (pixels,
     ///   top-left origin), if the frames include it. It stays put while the
     ///   page scrolls under it, so it looks like a small changing region; it
     ///   must not be pasted into the image as one.
+    @discardableResult
     func add(_ frame: CGImage, pointer: CGRect? = nil) -> Outcome {
         guard finishedImage == nil else { return .pending }
-        // Whole pixels: what it hides is copied back from here one to one.
-        let pointer = pointer?.integral
         guard let referenceSamples, frame.width == reference.width, frame.height == reference.height,
-              let samples = ScrollFrameMatcher.samples(of: frame) else {
-            reference = frame
-            self.referenceSamples = ScrollFrameMatcher.samples(of: frame)
-            return .noMatch
-        }
+              let samples = ScrollFrameMatcher.samples(of: frame) else { return missed() }
         framesSinceReference += 1
-        let hint = lastShift > 0 ? lastShift * min(framesSinceReference, Self.reanchorAfterFailures) : lastShift
-        guard let match = ScrollFrameMatcher.match(previous: referenceSamples, current: samples, hint: hint, pinnedBottom: bottomRows) else {
-            // Keep the reference: a transient mismatch (an animation, a blank
-            // stretch) usually resolves on a later frame.
-            consecutiveFailures += 1
-            if consecutiveFailures >= Self.reanchorAfterFailures {
-                consecutiveFailures = 0
-                reference = frame
-                self.referenceSamples = samples
-                framesSinceReference = 0
-            }
-            return .noMatch
-        }
-        consecutiveFailures = 0
-        if match.shift == 0 { return .noMovement }
+        let hint = lastShift > 0 ? lastShift * min(framesSinceReference, Self.failuresUntilLost) : lastShift
+        guard let match = ScrollFrameMatcher.match(previous: referenceSamples, current: samples, hint: hint, pinnedBottom: bottomRows)
+        else { return missed() }
+        // Rows still under something pinned would be left out, so it has to be
+        // possible to see all the new ones.
+        let held = geometryDecided || !handlesPinnedContent ? bottomRows : Self.heldRows(match.staticBottomRows, height: frame.height)
+        guard match.shift - min(rowsToRevisit, max(0, match.shift)) <= frame.height - held else { return missed() }
+        failures = 0
+        if match.shift == 0 { nearby = nil; return .noMovement }
+        // Whole pixels: what the pointer hides is copied back from here one to one.
+        let placement = Placement(frame: frame, samples: samples, pointer: pointer?.integral, match: match)
         // Let small moves accumulate against the same reference: fewer seams,
         // and one exact large shift beats many small ones.
-        guard abs(match.shift) >= max(6, frame.height / 24) else { return .pending }
+        guard abs(match.shift) >= max(6, frame.height / 24) else { nearby = placement; return .pending }
+        return place(placement)
+    }
 
+    /// Keeps the reference: a transient mismatch (an animation, a blank
+    /// stretch) usually resolves on a later frame.
+    private func missed() -> Outcome {
+        failures += 1
+        // Wherever the page comes back, it isn't where it was heading.
+        if isLost { lastShift = 0 }
+        return .noMatch
+    }
+
+    /// Makes an aligned frame the reference and appends the rows it reveals.
+    private func place(_ placement: Placement) -> Outcome {
+        let frame = placement.frame, match = placement.match, pointer = placement.pointer
+        nearby = nil
         lastShift = match.shift / max(1, framesSinceReference)
         if match.shift > 0, lastShift == 0 { lastShift = 1 }
         let previousFrame = reference
         reference = frame
-        self.referenceSamples = samples
+        referenceSamples = placement.samples
         framesSinceReference = 0
         if match.shift < 0 {
             rowsToRevisit += -match.shift
@@ -162,9 +187,10 @@ nonisolated final class ScrollStitcher {
         }
         var grown = 0
         if !geometryDecided { decideGeometry(match) } else { grown = pinnedGrowth(match) }
+        scrollingRows = max(1, frame.height - max(bottomRows, grown) - match.followingRows.lowerBound)
         let revisited = min(rowsToRevisit, match.shift)
         rowsToRevisit -= revisited
-        let newRows = min(match.shift - revisited, frame.height - bottomRows)
+        let newRows = match.shift - revisited
         guard newRows > 0,
               let strip = frame.cropping(to: CGRect(x: 0, y: frame.height - bottomRows - newRows,
                                                     width: frame.width, height: newRows)) else {
@@ -292,6 +318,7 @@ nonisolated final class ScrollStitcher {
                                                 min(frameBottom, match.followingRows.upperBound)))
         appendedStrips += 1
         placedFrame = frame
+        placedBottomRows = bottomRows
         for paste in pastes where CGFloat(frameTop) + paste.minY < CGFloat(firstFrameRows) {
             pastedFirstFrameColumns.append(Self.clampedRange(max(0, Int(paste.minX)), min(frame.width, Int(paste.maxX.rounded(.up)))))
         }
@@ -324,6 +351,7 @@ nonisolated final class ScrollStitcher {
             return
         }
         canvas.truncate(to: canvas.rows - cut)
+        placedBottomRows = grown
         bottomRows = grown
         let top = max(frame.height / 8, match.followingRows.lowerBound)
         let rows = min(frame.height - grown - top, stripRows - cut)
@@ -371,13 +399,41 @@ nonisolated final class ScrollStitcher {
     /// `low...high` as frame rows, collapsed to `low` when `high` is below it.
     static func clampedRows(_ low: Int, _ high: Int) -> ClosedRange<CGFloat> { CGFloat(low)...CGFloat(max(low, high)) }
 
-    /// The finished image: adds the held-back bottom banner, once. The capture
-    /// is over afterwards; its pixels belong to the image.
+    /// Takes back what a page showed while it was pulled past its end (rubber
+    /// banding). Call it once the page has come to rest, and only if it wasn't
+    /// scrolled up: when it then shows less than the image has, the rest came
+    /// from beyond the page.
+    /// - Returns: whether rows were removed.
+    @discardableResult
+    func dropOverscroll() -> Bool {
+        let extra = rowsToRevisit - (nearby?.match.shift ?? 0)
+        // A page can be pulled a good part of its window, never further; and
+        // the first frame stays as it was seen.
+        guard finishedImage == nil, geometryDecided, extra > 0, extra <= reference.height / 2,
+              canvas.rows - extra >= firstFrameRows else { return false }
+        canvas.truncate(to: canvas.rows - extra)
+        if let nearby {
+            reference = nearby.frame
+            referenceSamples = nearby.samples
+            framesSinceReference = 0
+        }
+        // The image now ends with what this frame shows.
+        placedFrame = reference
+        placedBottomRows = bottomRows
+        rowsToRevisit = 0
+        nearby = nil
+        return true
+    }
+
+    /// The finished image: adds the last rows, too few for a strip until now,
+    /// and the held-back bottom banner, once. The capture is over afterwards;
+    /// its pixels belong to the image.
     func finish() -> CGImage {
         if let finishedImage { return finishedImage }
-        if geometryDecided, bottomRows > 0,
-           let strip = placedFrame.cropping(to: CGRect(x: 0, y: placedFrame.height - bottomRows,
-                                                       width: placedFrame.width, height: bottomRows)) {
+        if let nearby, nearby.match.shift > 0 { _ = place(nearby) }
+        if placedBottomRows > 0,
+           let strip = placedFrame.cropping(to: CGRect(x: 0, y: placedFrame.height - placedBottomRows,
+                                                       width: placedFrame.width, height: placedBottomRows)) {
             canvas.append(strip)
         }
         let image = canvas.handOver() ?? firstFrame
@@ -480,6 +536,7 @@ nonisolated final class ScrollStitcher {
         if bottomRows > 0 {
             canvas.truncate(to: canvas.rows - bottomRows)
             firstFrameRows = canvas.rows
+            placedBottomRows = bottomRows
         }
     }
 

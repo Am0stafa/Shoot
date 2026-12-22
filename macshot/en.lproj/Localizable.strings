@@ -1219,3 +1219,8 @@
 "  Double-click action:" = "  Double-click action:";
 /* Double-click action: does what pressing the Enter key does. */
 "Same as Enter" = "Same as Enter";
+/* Checkbox in the text recognition window. */
+"Join lines" = "Join lines";
+"Puts the lines of a paragraph on one line. Lists and separate paragraphs stay as they are." = "Puts the lines of a paragraph on one line. Lists and separate paragraphs stay as they are.";
+/* Settings › Capture, below "OCR & QR Capture:". */
+"Join lines of the same paragraph" = "Join lines of the same paragraph";

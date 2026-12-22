@@ -2827,7 +2827,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
                     if shouldShowWindow {
                         self.ocrController?.close()
-                        let ocr = OCRResultController(text: result.text, image: image, qrCodes: result.qrCodes)
+                        let ocr = OCRResultController(result: result, image: image)
                         // Drop our reference when the window closes (incl. red-X),
                         // but only if it's still this controller (a newer OCR run
                         // may have replaced it).
@@ -3451,7 +3451,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
         if shouldShowWindow {
             ocrController?.close()
-            let ocr = OCRResultController(text: result.text, image: image, qrCodes: result.qrCodes)
+            let ocr = OCRResultController(result: result, image: image)
             ocr.onClose = { [weak self, weak ocr] in
                 if self?.ocrController === ocr { self?.ocrController = nil }
             }

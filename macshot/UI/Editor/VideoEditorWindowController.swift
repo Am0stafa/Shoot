@@ -1546,7 +1546,7 @@ extension VideoEditorWindowController {
             let labels = content.subviews.compactMap { $0 as? NSTextField }.map { "\($0.frame)" }
             return "result-toast \(url.path) size=\(content.bounds.size) buttons=\(buttons) labels=\(labels)"
         case "quit": window?.close(); NSApp.terminate(nil)
-        default: return probeLooks(command, args) ?? "unknown \(command)"
+        default: return probeLooks(command, args) ?? probeFill(command, args) ?? "unknown \(command)"
         }
         return "ok \(line)"
     }

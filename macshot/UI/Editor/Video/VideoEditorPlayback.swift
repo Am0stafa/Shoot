@@ -376,18 +376,8 @@ final class VideoEditorPlayback {
 
     /// Source time → edited (output) time for display.
     func outputTime(forSource t: Double) -> Double {
-        let pieces = VideoRenderPlanner.pieces(project: document.project, from: document.project.trimStart,
-                                               to: document.project.trimEnd)
-        var elapsed = 0.0
-        for piece in pieces {
-            if piece.kind == .freeze {
-                if t > piece.srcStart { elapsed += piece.compositionDuration }
-                continue
-            }
-            if t >= piece.srcEnd { elapsed += piece.compositionDuration; continue }
-            if t > piece.srcStart { elapsed += (t - piece.srcStart) / max(piece.factor, 0.0001) }
-            break
-        }
-        return elapsed
+        let project = document.project
+        return VideoOutputClock.time(forSource: t, in: VideoRenderPlanner.pieces(project: project, from: project.trimStart,
+                                                                                 to: project.trimEnd))
     }
 }

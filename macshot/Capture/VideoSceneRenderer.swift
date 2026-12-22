@@ -174,6 +174,9 @@ nonisolated final class VideoSceneSnapshot: @unchecked Sendable {
     let captionStyle: VideoCaptionStyle
     let webcam: VideoWebcamLayer?
     let overlays: [VideoOverlayLayer]
+    /// Clips, pictures and cards shown instead of the scene, in playing
+    /// order. Set once, before the snapshot is handed to the compositor.
+    var inserts: [VideoInsertLayer] = []
     let textCache = OverlayTextCache()
 
     init(layout: VideoSceneLayout, background: CIImage?, foreground: CIImage?, camera: CameraPath,
@@ -211,7 +214,8 @@ nonisolated enum VideoSceneRenderer {
                        compositionTime: Double = 0,
                        overlayFrames: [UUID: CIImage] = [:],
                        annotationLayers: [EffectsCompositionInstruction.AnnotationLayerSnapshot] = [],
-                       webcamFrame: CIImage? = nil) -> CIImage {
+                       webcamFrame: CIImage? = nil,
+                       insertFrames: [Int32: CIImage] = [:]) -> CIImage {
         let layout = scene.layout
         let canvas = CGRect(origin: .zero, size: layout.canvasSize)
         let H = layout.canvasSize.height
@@ -372,7 +376,8 @@ nonisolated enum VideoSceneRenderer {
         if scene.captionStyle.show, let (caption, opacity) = CaptionTimeline.active(at: time, in: scene.captions) {
             composed = drawCaption(caption.text, opacity: opacity, on: composed, scene: scene)
         }
-        return composed.cropped(to: canvas)
+        return VideoInsertRenderer.cover(composed.cropped(to: canvas), at: compositionTime, layers: scene.inserts,
+                                         frames: insertFrames, canvas: canvas)
     }
 
     /// Places one animated annotation layer for this frame: reveal mask (if

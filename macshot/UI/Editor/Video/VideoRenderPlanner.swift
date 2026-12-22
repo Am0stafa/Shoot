@@ -25,6 +25,8 @@ final class VideoRenderPlanner {
 
     private let document: VideoEditorDocument
     private let art = VideoSceneArtCache()
+    /// Media of the clips, pictures and cards between recorded moments.
+    private(set) lazy var inserts = VideoInsertLibrary(document: document)
     private lazy var assets = VideoSceneBuilder.makeAssets(recording: document.recording)
     private var textCache: [UUID: (spec: VideoTextRasterizer.Spec, image: CIImage)] = [:]
 
@@ -78,17 +80,21 @@ final class VideoRenderPlanner {
                                             frame: project.look.frame)
     }
 
-    /// Kept source ranges → timeline pieces for a trim range.
+    /// Kept source ranges → timeline pieces for a trim range, with the
+    /// project's inserts between them.
     static func pieces(project: VideoProject, from start: Double, to end: Double) -> [VideoSpeeds.Piece] {
         let kept = VideoCuts.keptRanges(trimStart: start, trimEnd: end, cuts: project.cuts)
-        return VideoSpeeds.pieces(keptRanges: kept, speeds: project.speeds, freezes: project.freezes)
+        let recording = VideoSpeeds.pieces(keptRanges: kept, speeds: project.speeds, freezes: project.freezes)
+        return VideoInsertPlan.adding(project.inserts, to: recording,
+                                      trimStart: project.trimStart, trimEnd: project.trimEnd)
     }
 
     func processed(project: VideoProject, from start: Double, to end: Double,
                    includeAudio: Bool) throws -> VideoCompositionBuilder.Result {
         var result = try VideoCompositionBuilder.build(asset: document.asset, pieces: Self.pieces(project: project, from: start, to: end),
                                                        includeAudio: includeAudio, sourceFrameDuration: document.frameDuration,
-                                                       camera: cameraAsset, overlays: videoOverlayInputs(project: project))
+                                                       camera: cameraAsset, overlays: videoOverlayInputs(project: project),
+                                                       inserts: inserts.inputs(for: project))
         result.audioMix = VideoAudioMix.make(for: result.sounds, project: project)
         return result
     }
@@ -126,6 +132,7 @@ final class VideoRenderPlanner {
         let scene = snapshot(project: project, layout: layout, options: options,
                              webcamTrackID: processed.cameraTrack?.trackID, timeMap: processed.timeMap,
                              overlayPlacements: processed.overlayPlacements, onTrackReady: onTrackReady)
+        scene.inserts = inserts.layers(for: project, layout: layout, placements: processed.insertPlacements, options: options)
         let censors = project.censors.filter { $0.endTime > $0.startTime }.sorted { $0.startTime < $1.startTime }
             .map(VideoCensorSnapshot.init)
         let texts = textSnapshots(project: project, layout: layout, hidden: options.hiddenTextID, camera: scene.camera)
@@ -204,7 +211,8 @@ final class VideoRenderPlanner {
                     duration: segment.duration, opacity: segment.opacity, fadeIn: segment.fadeIn, fadeOut: segment.fadeOut,
                     rotation: segment.rotation, keyframes: segment.keyframes))
             case .image:
-                guard let compStart = VideoCompositionBuilder.compositionTime(forSource: segment.startTime, timeMap: timeMap),
+                guard let compStart = VideoCompositionBuilder.compositionTime(forSource: segment.startTime, timeMap: timeMap,
+                                                                              afterInserts: true),
                       let url = document.overlayURL(for: segment) else { continue }
                 liveImages.insert(segment.fileName)
                 let image: CIImage
@@ -355,7 +363,7 @@ final class VideoRenderPlanner {
         return (entry.pivot, union)
     }
 
-    /// Timeline duration after cuts, speed and freezes within the trim.
+    /// Timeline duration after cuts, speed, freezes and inserts within the trim.
     static func outputDuration(project: VideoProject) -> Double {
         VideoSpeeds.totalCompositionDuration(pieces(project: project, from: project.trimStart, to: project.trimEnd))
     }

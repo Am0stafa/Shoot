@@ -370,23 +370,24 @@ final class VideoEditorExporter {
 
     /// Every track beyond the main video track the custom compositor may
     /// fetch a source frame from (`request.sourceFrame(byTrackID:)`): the
-    /// webcam and any placed video overlay. The manual reader path (medium/
-    /// low MP4, GIF) must open all of them or those frames come back nil;
-    /// `AVAssetExportSession`'s own pipeline (high-quality MP4) does this
-    /// itself from `requiredSourceTrackIDs` and needs no help.
+    /// webcam, any placed video overlay and the inserted clips. The manual
+    /// reader path (medium/low MP4, GIF) must open all of them or those frames
+    /// come back nil; `AVAssetExportSession`'s own pipeline (high-quality MP4)
+    /// does this itself from `requiredSourceTrackIDs` and needs no help.
     private static func additionalVideoTracks(_ processed: VideoCompositionBuilder.Result) -> [AVAssetTrack] {
         var tracks: [AVAssetTrack] = []
         if let cameraTrack = processed.cameraTrack { tracks.append(cameraTrack) }
         for placement in processed.overlayPlacements.values {
             if let track = processed.composition.track(withTrackID: placement.trackID) { tracks.append(track) }
         }
+        tracks += processed.insertTracks
         return tracks
     }
 
     private func encodingPlan(_ settings: VideoExportSettings, canvas: CGSize, project: VideoProject) -> VideoExportEncodingPlan? {
         let pieces = VideoRenderPlanner.pieces(project: project, from: project.trimStart, to: project.trimEnd)
         let outputDuration = pieces.reduce(0) { $0 + $1.compositionDuration }
-        let consumed = max(0.001, pieces.reduce(0) { $0 + $1.sourceDuration })
+        let consumed = max(0.001, pieces.reduce(0) { $0 + ($1.kind == .insert ? $1.compositionDuration : $1.sourceDuration) })
         var source = document.encodingSource ?? VideoExportEncodingPlan.Source(
             size: canvas, averageBitrate: 0, codec: nil, nominalFPS: 1 / document.frameDuration.seconds,
             minimumFrameDuration: document.frameDuration.seconds)
@@ -394,6 +395,7 @@ final class VideoEditorExporter {
         source = VideoExportEncodingPlan.Source(size: canvas, averageBitrate: source.averageBitrate, codec: source.codec,
             nominalFPS: source.nominalFPS, minimumFrameDuration: source.minimumFrameDuration,
             frameDuration: source.frameDuration)
+            .joined(with: project.inserts, playing: pieces)
         return VideoExportEncodingPlan.make(source: source, scale: 1, quality: settings.quality,
                                             sourceDuration: consumed, outputDuration: max(0.001, outputDuration))
     }
@@ -407,7 +409,7 @@ final class VideoEditorExporter {
         // The pieces the export builds its composition from.
         let pieces = VideoRenderPlanner.pieces(project: project, from: project.trimStart, to: project.trimEnd)
         let audioTracks = Self.keptAudioTrackCount(audioTimeRanges: document.audioTimeRanges, pieces: pieces,
-                                                   muted: project.muted)
+                                                   muted: project.muted) + Self.insertSoundCount(project, pieces: pieces)
         return plan.estimatedBytes(duration: VideoSpeeds.totalCompositionDuration(pieces),
                                    audioBitrate: VideoTranscoder.outputAudioBitrate(trackCount: audioTracks))
     }
@@ -420,14 +422,15 @@ final class VideoEditorExporter {
     /// - Parameters:
     ///   - audioTimeRanges: Source time range of each played audio track.
     ///   - pieces: The timeline the export builds (`VideoRenderPlanner.pieces`).
-    ///     A freeze holds a frame in silence, so it keeps no audio.
+    ///     A freeze or an insert holds a frame in silence, so it keeps no
+    ///     audio of the recording.
     static func keptAudioTrackCount(audioTimeRanges: [CMTimeRange], pieces: [VideoSpeeds.Piece], muted: Bool) -> Int {
         guard !muted else { return 0 }
         return audioTimeRanges.filter { range in
             let start = range.start.seconds, end = range.end.seconds
             guard start.isFinite, end.isFinite else { return false }
             return pieces.contains { piece in
-                piece.kind != .freeze && min(piece.srcEnd, end) > max(piece.srcStart, start)
+                !piece.holdsSource && min(piece.srcEnd, end) > max(piece.srcStart, start)
             }
         }.count
     }
@@ -436,15 +439,6 @@ final class VideoEditorExporter {
     func captionsSRT() -> String {
         let project = document.project
         let pieces = VideoRenderPlanner.pieces(project: project, from: project.trimStart, to: project.trimEnd)
-        return CaptionTimeline.srt(project.captions) { t in
-            var elapsed = 0.0
-            for piece in pieces {
-                if piece.kind == .freeze { if t > piece.srcStart { elapsed += piece.compositionDuration }; continue }
-                if t >= piece.srcEnd { elapsed += piece.compositionDuration; continue }
-                if t > piece.srcStart { elapsed += (t - piece.srcStart) / max(piece.factor, 0.0001) }
-                break
-            }
-            return elapsed
-        }
+        return CaptionTimeline.srt(VideoOutputClock.captions(project.captions, in: pieces)) { $0 }
     }
 }

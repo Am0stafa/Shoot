@@ -42,6 +42,8 @@ nonisolated struct VideoMediaInfo: Equatable, Sendable {
     var size: CGSize = .zero
     var hasAlpha = false
     var hasAudio = false
+    /// Average bits per second of an H.264 movie's picture; 0 for the rest.
+    var videoBitrate: Double = 0
 
     /// Throws for a file that is neither a picture, a movie nor a sound.
     static func read(_ url: URL) async throws -> VideoMediaInfo {
@@ -65,7 +67,10 @@ nonisolated struct VideoMediaInfo: Equatable, Sendable {
             throw CocoaError(.fileReadCorruptFile)
         }
         let formats = (try? await track.load(.formatDescriptions)) ?? []
+        let isH264 = !formats.isEmpty && formats.allSatisfy { $0.mediaSubType == .h264 }
+        let rate = isH264 ? Double((try? await track.load(.estimatedDataRate)) ?? 0) : 0
         return VideoMediaInfo(kind: .video, duration: duration, size: geometry.uprightSize,
-                              hasAlpha: VideoOverlayEditing.hasAlpha(formatDescriptions: formats), hasAudio: hasAudio)
+                              hasAlpha: VideoOverlayEditing.hasAlpha(formatDescriptions: formats), hasAudio: hasAudio,
+                              videoBitrate: rate.isFinite ? max(0, rate) : 0)
     }
 }

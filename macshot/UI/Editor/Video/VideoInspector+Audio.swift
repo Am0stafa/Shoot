@@ -5,6 +5,7 @@ extension VideoInspectorView {
 
     func buildAudioPanel() {
         buildRecordingSoundRows()
+        buildCleanupRow()
         buildAddedSoundRows()
         add(InspectorSectionHeader(L("Fades")))
         add(InspectorCard([
@@ -35,6 +36,34 @@ extension VideoInspectorView {
         }
         dim()
         refreshers.append(dim)
+    }
+
+    private func buildCleanupRow() {
+        guard document.audioTrackCount > 0 else { return }
+        add(InspectorCard([
+            toggle(L("Clean up audio"), subtitle: L("Takes out the noise behind a voice and evens out how loud it is"),
+                   get: { [unowned self] in document.project.audio.cleansMicrophone }) { p, on in p.audio.cleansMicrophone = on },
+        ]))
+        let progress = note(" ", symbol: "wand.and.stars")
+        let label = progress.subviews.compactMap { $0 as? NSTextField }.first
+        add(progress)
+        let show = { [weak self, weak progress, weak label] in
+            guard let self else { return }
+            let text = Self.cleanupText(document.sounds.cleaner.state)
+            progress?.isHidden = text == nil
+            if let text, label?.stringValue != text { label?.stringValue = text }
+        }
+        show()
+        refreshers.append(show)
+    }
+
+    /// What there is to say about the clean-up; nil when it is done or off.
+    static func cleanupText(_ state: VideoMicrophoneCleaner.State) -> String? {
+        switch state {
+        case .running(let fraction): return fraction.map { String(format: L("Cleaning up audio... %d%%"), Int($0 * 100)) }
+        case .failed: return VideoMicrophoneCleaner.failureMessage
+        case .idle, .ready: return nil
+        }
     }
 
     private func buildAddedSoundRows() {

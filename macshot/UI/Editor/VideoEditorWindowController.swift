@@ -45,6 +45,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// True while a file is copied into the project and probed, so a second
     /// import can't start meanwhile.
     var isImportingMedia = false
+    /// What the clean-up last said in the status line.
+    var cleanupStatus = ""
 
     /// Opens a video in the editor.
     /// - Parameter deleteOnClose: Temporary input is removed after the editor
@@ -240,6 +242,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         }
         playback.onError = { [weak self] message in self?.showStatus(message, isError: true) }
         observerID = editorDocument.observe { [weak self] change in self?.documentChanged(change) }
+        observeCleanup()
         topBar.titleLabel.stringValue = window.title
         refreshChrome()
         timeChanged(0)
@@ -328,6 +331,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         inspector?.tearDown()
         timeline?.tearDown()
         playback?.tearDown()
+        editorDocument?.sounds.cleaner.onChange = nil
         if let observerID { editorDocument?.removeObserver(observerID) }
         NotificationCenter.default.removeObserver(self)
         Self.activeControllers.removeAll { $0 === self }

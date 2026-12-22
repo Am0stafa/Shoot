@@ -77,6 +77,35 @@ extension VideoEditorWindowController {
     }
 }
 
+// MARK: Clean-up
+
+extension VideoEditorWindowController {
+    /// Follows the clean-up in the status line.
+    func observeCleanup() {
+        editorDocument.sounds.cleaner.onChange = { [weak self] in self?.cleanupChanged() }
+    }
+
+    private func cleanupChanged() {
+        let state = editorDocument.sounds.cleaner.state
+        inspector.refreshLiveValues()
+        // Whatever else reports there, such as an export, goes first.
+        let isFree = topBar.statusLabel.stringValue.isEmpty || topBar.statusLabel.stringValue == cleanupStatus
+        switch state {
+        case .running:
+            guard isFree, let text = VideoInspectorView.cleanupText(state) else { return }
+            cleanupStatus = text
+            showStatus(text, persist: true)
+        case .failed:
+            let message = VideoMicrophoneCleaner.failureMessage
+            if isFree { showStatus(message, isError: true) } else { (NSApp.delegate as? AppDelegate)?.showFailureToast(message) }
+            cleanupStatus = ""
+        case .ready, .idle:
+            if isFree, !cleanupStatus.isEmpty { showStatus(state == .ready ? L("Audio cleaned up") : "") }
+            cleanupStatus = ""
+        }
+    }
+}
+
 #if VIDEO_EDITOR_PROBE
 extension VideoEditorWindowController {
     /// audio volume|system|duck|fadein|fadeout <value> · audio mute on|off ·
@@ -114,6 +143,8 @@ extension VideoEditorWindowController {
             let index = Int(number(1))
             guard document.project.audioClips.indices.contains(index) else { return "no such sound" }
             return menu(for: .audio(document.project.audioClips[index].id)).items.map(\.title).joined(separator: " | ")
+        case "clean": document.edit([.render]) { $0.audio.cleansMicrophone = isOn }
+        case "clean-state": return "cleanup \(document.sounds.cleaner.state) \(document.sounds.cleaner.media?.asset.url.lastPathComponent ?? "none")"
         case "state":
             let clock = document.sounds.clock
             return "edit=\(clock.edit) ready=\(document.sounds.isReady(for: document.project)) sounds="

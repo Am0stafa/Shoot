@@ -91,7 +91,8 @@ final class VideoRenderPlanner {
                    includeAudio: Bool, isPreview: Bool = false) throws -> VideoCompositionBuilder.Result {
         var result = try VideoCompositionBuilder.build(asset: document.asset, pieces: Self.pieces(project: project, from: start, to: end),
                                                        includeAudio: includeAudio && (isPreview || !project.muted), sourceFrameDuration: document.frameDuration,
-                                                       camera: cameraAsset, overlays: videoOverlayInputs(project: project))
+                                                       camera: cameraAsset, overlays: videoOverlayInputs(project: project),
+                                                       microphone: document.sounds.cleanedMicrophone(for: project)?.tracks.first)
         if includeAudio { document.sounds.addSounds(to: &result, project: project, isPreview: isPreview) }
         return result
     }

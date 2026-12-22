@@ -1077,3 +1077,10 @@
 "Plays quieter while someone speaks in the video" = "Plays quieter while someone speaks in the video";
 "Lower While Speaking" = "Lower While Speaking";
 "Keep Volume While Speaking" = "Keep Volume While Speaking";
+/* Switch: removes noise from the recorded microphone */
+"Clean up audio" = "Clean up audio";
+"Takes out the noise behind a voice and evens out how loud it is" = "Takes out the noise behind a voice and evens out how loud it is";
+/* %d is a percentage */
+"Cleaning up audio... %d%%" = "Cleaning up audio... %d%%";
+"Audio cleaned up" = "Audio cleaned up";
+"The audio couldn't be cleaned up. The original sound plays instead." = "The audio couldn't be cleaned up. The original sound plays instead.";

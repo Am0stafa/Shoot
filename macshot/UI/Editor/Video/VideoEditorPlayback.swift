@@ -164,13 +164,14 @@ final class VideoEditorPlayback {
     /// What the tracks of the added sounds hold. Volumes and fades are not part
     /// of it: they only change the audio mix, set on the same item. A sound
     /// follows the trim start only while its own start is trimmed away, and the
-    /// trim end only stops playback.
+    /// trim end only stops playback. The cleaned-up microphone is a file of its
+    /// own as well.
     private func soundTopologyKey() -> String {
         let p = document.project
         return p.audioClips.map {
             "a\($0.id)|\($0.fileName)|\($0.startTime.bitPattern)|\(max($0.startTime, p.trimStart).bitPattern)"
                 + "|\($0.duration.bitPattern)|\($0.mediaStart.bitPattern)|\($0.loops)"
-        }.joined(separator: "|")
+        }.joined(separator: "|") + (document.sounds.cleanedMicrophone(for: p) == nil ? "" : "|clean")
     }
 
     /// Whether `project` has edits the untouched source can't play, so the
@@ -178,7 +179,7 @@ final class VideoEditorPlayback {
     private func needsComposition(_ project: VideoProject) -> Bool {
         !project.cuts.isEmpty || !project.speeds.isEmpty || !project.freezes.isEmpty || !project.inserts.isEmpty
             || planner.hasCamera || VideoRenderPlanner.hasVideoOverlays(project: project)
-            || !project.audioClips.isEmpty
+            || !project.audioClips.isEmpty || document.sounds.cleanedMicrophone(for: project) != nil
     }
 
     /// Rebuilds the preview. Keeps the current item unless the timeline's
@@ -187,6 +188,7 @@ final class VideoEditorPlayback {
     /// (its composition can't describe the new structure).
     func rebuild(forceItem: Bool = false) {
         guard !isTornDown else { return }
+        document.sounds.cleaner.update()
         let project = document.project
         let key = topologyKey(), soundKey = soundTopologyKey()
         let needsComposition = needsComposition(project)

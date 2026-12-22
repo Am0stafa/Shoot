@@ -59,7 +59,7 @@ final class VideoSoundLibrary {
         case file(String)
     }
 
-    private struct Analysis {
+    struct Analysis {
         let levels: SoundLevels
         /// Where someone speaks, in the file's own time. Only looked for in
         /// the microphone.
@@ -130,10 +130,29 @@ final class VideoSoundLibrary {
         return Analysis(levels: levels, speech: onlyFirstTrack ? SpeechDetector.spans(in: levels.voice) : [])
     }
 
+    /// The microphone's: nil while it is still being worked out, and inside
+    /// that nil when it can't be read.
+    var microphoneAnalysis: Analysis?? {
+        if let known = analysis(of: .microphone) { return .some(known) }
+        return analyses[.microphone] != nil || document.audioTrackCount == 0 ? .some(nil) : nil
+    }
+
+    // MARK: Cleaned-up microphone
+
+    /// Makes the project's cleaned-up microphone.
+    private(set) lazy var cleaner = VideoMicrophoneCleaner(document: document, library: self)
+
+    /// What plays in place of the recorded microphone, when the project wants
+    /// that and it is ready.
+    func cleanedMicrophone(for project: VideoProject) -> Media? {
+        project.audio.cleansMicrophone && document.audioTrackCount > 0 ? cleaner.media : nil
+    }
+
     // MARK: Waiting
 
     /// Whether everything an edit's sound depends on is known.
     func isReady(for project: VideoProject) -> Bool {
+        if waitsForCleanMicrophone(project), !cleaner.isSettled { return false }
         guard listensForSpeech(project) else { return true }
         return analysis(of: .microphone) != nil || analyses[.microphone] != nil
     }
@@ -141,8 +160,13 @@ final class VideoSoundLibrary {
     /// Waits until it is, reporting how far along it is (0 to 1). The preview
     /// starts without; a file can't.
     func waitUntilReady(for project: VideoProject, progress: @escaping @MainActor (Double) -> Void = { _ in }) async throws {
+        if waitsForCleanMicrophone(project) { try await cleaner.wait(progress: progress) }
         while !isReady(for: project) { try await Task.sleep(nanoseconds: 50_000_000) }
         try Task.checkCancellation()
+    }
+
+    private func waitsForCleanMicrophone(_ project: VideoProject) -> Bool {
+        project.audio.cleansMicrophone && document.audioTrackCount > 0 && !project.muted && project.audio.microphoneVolume > 0
     }
 
     /// Whether a sound makes way for what is said in the recording.

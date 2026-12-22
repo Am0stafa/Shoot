@@ -87,13 +87,21 @@ extension VideoEditorExporter {
         return VideoExportJob.Limit(goal: goal, plan: plan)
     }
 
+    /// Whether something moves over a screen that may hold still: the view in
+    /// a zoom, another video or the webcam's picture.
+    static func addsMovement(_ project: VideoProject, hasCamera: Bool) -> Bool {
+        !project.zooms.isEmpty || !project.inserts.isEmpty || !project.overlays.isEmpty
+            || (hasCamera && (project.look.camera.show || !project.cameraLayouts.isEmpty))
+    }
+
     private func sizeGoal(_ settings: VideoExportSettings, limit: Int64) -> VideoExportSizePlan.Goal? {
         let project = document.project
         guard let codec = settings.format.compression,
               let layout = VideoRenderPlanner(document: document).layout(for: project, options: options(for: settings)) else { return nil }
         var share = VideoExportSizePlan.readableShare(source: document.encodingSource, isTake: document.recording != nil)
-        // A still take is not still any more once the camera moves over it.
-        if !project.zooms.isEmpty || !project.inserts.isEmpty || !project.overlays.isEmpty { share = max(share, 0.1) }
+        // Measured with a webcam over the whole of a 1080p picture: 35 dB at a
+        // twentieth of High's bitrate, 38 at a tenth, hardly more at a fifth.
+        if Self.addsMovement(project, hasCamera: document.cameraURL != nil) { share = max(share, 0.1) }
         // A file from elsewhere doesn't say how large its text is: it counts
         // as a screen 1440 points wide.
         let pixelsPerPoint = document.recording == nil ? max(document.contentSize.width, document.contentSize.height) / 1440

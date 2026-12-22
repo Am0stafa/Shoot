@@ -583,7 +583,8 @@ class OverlayView: NSView {
             cornerRadius: beautifyCornerRadius,
             shadowRadius: beautifyShadowRadius,
             bgRadius: 0,
-            isWindowSnap: selectionIsWindowSnap,
+            isWindowSnap: beautifyTreatsSelectionAsWindow,
+            windowShadowInsets: snappedWindowSystemShadow,
             customBackgroundImage: beautifyStyleIndex == -1 ? customBeautifyBackground : nil,
             backgroundBlur: beautifyBackgroundBlur,
             backgroundEnabled: beautifyBackgroundEnabled,
@@ -1110,8 +1111,22 @@ class OverlayView: NSView {
     private static let preSelectionPresetWidthKey = "preSelectionResolutionPresetWidth"
     private static let preSelectionPresetHeightKey = "preSelectionResolutionPresetHeight"
     var snappedWindowID: CGWindowID? = nil
-    /// Independently captured window image (with transparent corners) for beautify snap mode.
+    /// The snapped window captured on its own: transparent outside its rounded
+    /// corners, with its system shadow when Settings includes it. Every output
+    /// of a window snap is rendered from this, not from the frozen screen.
+    /// The rest of a window snap lives in OverlayView+SnappedWindow.
     var snappedWindowImage: NSImage? = nil
+    /// The snapped window's whole frame in view coordinates. `selectionRect` is
+    /// clipped to the screen; this isn't. Nil: the image covers the selection.
+    var snappedWindowFrame: NSRect? = nil
+    /// How far the shadow in `snappedWindowImage` reaches past the window frame.
+    var snappedWindowShadowInsets: WindowShadowInsets = .zero
+    /// True between clicking a window and its capture arriving. The selection
+    /// is final but its image isn't, so only Escape is accepted meanwhile.
+    var isCapturingSnappedWindow = false
+    var snappedWindowCaptureGeneration = 0
+    /// Editor: the shape read back from the image it was measured on.
+    var measuredEditorShape: (image: NSImage, shape: WindowShadowGeometry.Shape?)?
     private var snapQueryInFlight: Bool = false
     private var pendingSnapQueryPoint: NSPoint?
     private var browserAccessibilityRetryWorkItems: [DispatchWorkItem] = []
@@ -3370,6 +3385,11 @@ class OverlayView: NSView {
 
     private func drawBeautifyPreview(context: NSGraphicsContext) {
         let config = beautifyConfig
+        if let canvas = beautifyShadowedWindowCanvas {
+            drawShadowedWindowBeautifyPreview(
+                context: context, config: config, canvas: canvas, currentAnnotation: currentAnnotation)
+            return
+        }
         let pad = config.padding
         let cornerRadius = config.isWindowSnap ? 10 : config.cornerRadius  // native macOS corner radius for snapped windows
         let shadowRadius = config.shadowRadius
@@ -5777,7 +5797,7 @@ class OverlayView: NSView {
         let config = beautifyConfig
         let bPad = config.padding
         let titleBarH: CGFloat = config.mode == .window ? 28 : 0
-        let expandedAnchor = NSRect(
+        let expandedAnchor = beautifyShadowedWindowCanvas ?? NSRect(
             x: selectionRect.minX - bPad, y: selectionRect.minY - bPad,
             width: selectionRect.width + bPad * 2,
             height: selectionRect.height + titleBarH + bPad * 2)
@@ -6158,7 +6178,7 @@ class OverlayView: NSView {
     // MARK: - Mouse Events
 
     override func mouseDown(with event: NSEvent) {
-        if isRecognizingText { return }
+        if isRecognizingText || isCapturingSnappedWindow { return }
         // A second click whose mouse-up never arrived (window ordered out
         // mid-press) must not turn the next press into a copy.
         pendingDoubleClickCopy = nil
@@ -7400,50 +7420,47 @@ class OverlayView: NSView {
         let opensEditor = UserDefaults.standard.bool(forKey: "openEditorAfterSelection")
             && !autoEnterRecordingMode && !autoOCRMode && !autoTranslateOverlayMode
             && !autoQuickSaveMode && !autoScrollCaptureMode && !autoConfirmMode
+        let finish = { [weak self] in
+            guard let self else { return }
+            if !self.hasPendingSelectionAction && !opensEditor { self.showToolbars = true }
+            self.overlayDelegate?.overlayViewDidFinishSelection(self.selectionRect)
+            // Update cursor to match the selected tool (replaces resize cursor from dragging)
+            if let win = self.window {
+                self.updateCursorForPoint(self.convert(win.mouseLocationOutsideOfEventStream, from: nil))
+            }
+            self.runPendingSelectionActions()
+            if opensEditor {
+                self.overlayDelegate?.overlayViewDidRequestDetach()
+            }
+            self.needsDisplay = true
+        }
+        let snapRect = hoveredSnapRect
+        hoveredSnapRect = nil
         if selectionRect.width > 5 || selectionRect.height > 5 {
             // Real drag — use drawn rect as-is
             state = .selected
             applyPreSelectionLockAfterSelection()
-            if !hasPendingSelectionAction && !opensEditor { showToolbars = true }
-            overlayDelegate?.overlayViewDidFinishSelection(selectionRect)
-        } else if snapMode != .off, let snapRect = hoveredSnapRect, !snapRect.isEmpty {
+            finish()
+        } else if snapMode != .off, let snapRect, !snapRect.isEmpty {
             // Click (no drag) with snap on — select the hovered target.
-            selectionRect = snapRect
-            selectionIsWindowSnap = snapMode == .window
-            snappedWindowID = selectionIsWindowSnap ? hoveredSnapWindowID : nil
-            // Only whole-window snaps use the independent capture that preserves
-            // transparent corners. Element snaps are ordinary screen crops.
-            if selectionIsWindowSnap, let wid = hoveredSnapWindowID, let screen = window?.screen {
-                Task {
-                    if let cgImage = await ScreenCaptureManager.captureWindow(windowID: wid, screen: screen) {
-                        self.snappedWindowImage = NSImage(cgImage: cgImage,
-                            size: NSSize(width: CGFloat(cgImage.width) / screen.backingScaleFactor,
-                                         height: CGFloat(cgImage.height) / screen.backingScaleFactor))
-                        self.needsDisplay = true
-                    }
-                }
-            }
-            state = .selected
-            if !hasPendingSelectionAction && !opensEditor { showToolbars = true }
-            overlayDelegate?.overlayViewDidFinishSelection(selectionRect)
+            selectHoveredSnapTarget(snapRect, then: finish)
         } else {
             // Click (no drag), snap off — expand to full screen
             selectionRect = bounds
             state = .selected
-            if !hasPendingSelectionAction && !opensEditor { showToolbars = true }
-            overlayDelegate?.overlayViewDidFinishSelection(selectionRect)
-        }
-        hoveredSnapRect = nil
-        // Update cursor to match the selected tool (replaces resize cursor from dragging)
-        if let win = window {
-            let point = convert(win.mouseLocationOutsideOfEventStream, from: nil)
-            updateCursorForPoint(point)
-        }
-        runPendingSelectionActions()
-        if opensEditor {
-            overlayDelegate?.overlayViewDidRequestDetach()
+            finish()
         }
         needsDisplay = true
+    }
+
+    /// Selects the hovered snap target. A whole-window snap is captured on its
+    /// own before `finish` runs; an element snap is an ordinary screen crop.
+    private func selectHoveredSnapTarget(_ snapRect: NSRect, then finish: @escaping () -> Void) {
+        selectionRect = snapRect
+        selectionIsWindowSnap = snapMode == .window
+        snappedWindowID = selectionIsWindowSnap ? hoveredSnapWindowID : nil
+        state = .selected
+        captureSnappedWindow(then: finish)
     }
 
     /// True while the capture entry point (OCR, Quick Capture, Scroll Capture,
@@ -7633,41 +7650,29 @@ class OverlayView: NSView {
     /// tiny (no-move) rectangle.
     private func commitAnchoredSelection() {
         isAnchoredSelecting = false
+        let finish = { [weak self] in
+            guard let self else { return }
+            if !self.hasPendingSelectionAction { self.showToolbars = true }
+            self.overlayDelegate?.overlayViewDidFinishSelection(self.selectionRect)
+            if let win = self.window {
+                self.updateCursorForPoint(self.convert(win.mouseLocationOutsideOfEventStream, from: nil))
+            }
+            self.runPendingSelectionActions()
+            self.needsDisplay = true
+        }
+        let snapRect = hoveredSnapRect
+        hoveredSnapRect = nil
         if selectionRect.width > 5 || selectionRect.height > 5 {
             state = .selected
             applyPreSelectionLockAfterSelection()
-            if !hasPendingSelectionAction { showToolbars = true }
-            overlayDelegate?.overlayViewDidFinishSelection(selectionRect)
-        } else if snapMode != .off, let snapRect = hoveredSnapRect, !snapRect.isEmpty {
-            selectionRect = snapRect
-            selectionIsWindowSnap = snapMode == .window
-            snappedWindowID = selectionIsWindowSnap ? hoveredSnapWindowID : nil
-            if selectionIsWindowSnap, let wid = hoveredSnapWindowID, let screen = window?.screen {
-                Task {
-                    if let cgImage = await ScreenCaptureManager.captureWindow(windowID: wid, screen: screen) {
-                        self.snappedWindowImage = NSImage(
-                            cgImage: cgImage,
-                            size: NSSize(
-                                width: CGFloat(cgImage.width) / screen.backingScaleFactor,
-                                height: CGFloat(cgImage.height) / screen.backingScaleFactor))
-                        self.needsDisplay = true
-                    }
-                }
-            }
-            state = .selected
-            if !hasPendingSelectionAction { showToolbars = true }
-            overlayDelegate?.overlayViewDidFinishSelection(selectionRect)
+            finish()
+        } else if snapMode != .off, let snapRect, !snapRect.isEmpty {
+            selectHoveredSnapTarget(snapRect, then: finish)
         } else {
             selectionRect = bounds
             state = .selected
-            if !hasPendingSelectionAction { showToolbars = true }
-            overlayDelegate?.overlayViewDidFinishSelection(selectionRect)
+            finish()
         }
-        hoveredSnapRect = nil
-        if let win = window {
-            updateCursorForPoint(convert(win.mouseLocationOutsideOfEventStream, from: nil))
-        }
-        runPendingSelectionActions()
         needsDisplay = true
     }
 
@@ -7683,7 +7688,7 @@ class OverlayView: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) {
-        if isRecognizingText { return }
+        if isRecognizingText || isCapturingSnappedWindow { return }
         let point = convert(event.locationInWindow, from: nil)
 
         // Text Fill/Outline color picking handled by ToolOptionsRowView
@@ -9856,7 +9861,7 @@ class OverlayView: NSView {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if isRecognizingText { return true }
+        if isRecognizingText || isCapturingSnappedWindow { return true }
         // Typing in a popover's text field over this canvas (hex color code,
         // emoji search): its shortcuts belong to that field, not the capture.
         if ForeignTextEditing.isActive(outside: window) {
@@ -9961,8 +9966,8 @@ class OverlayView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
-        if isRecognizingText {
-            if event.keyCode == 53 {  // Escape abandons the OCR run
+        if isRecognizingText || isCapturingSnappedWindow {
+            if event.keyCode == 53 {  // Escape abandons the OCR run or window capture
                 overlayDelegate?.overlayViewDidCancel()
             }
             return
@@ -10730,6 +10735,9 @@ class OverlayView: NSView {
 
     private func renderSelectedRegion(includeAnnotations: Bool) -> NSImage? {
         guard selectionRect.width > 0, selectionRect.height > 0 else { return nil }
+        if exportsSnappedWindow, let windowImage = snappedWindowImage {
+            return renderSnappedWindow(windowImage, includeAnnotations: includeAnnotations)
+        }
 
         let scale = captureRenderScale
         let snappedRect = Self.pixelSnapped(selectionRect, scale: scale)
@@ -11071,6 +11079,9 @@ class OverlayView: NSView {
         selectionIsWindowSnap = false
         snappedWindowID = nil
         snappedWindowImage = nil
+        snappedWindowFrame = nil
+        snappedWindowShadowInsets = .zero
+        isCapturingSnappedWindow = false
         remoteSelectionRect = .zero
         remoteSelectionFullRect = .zero
         annotations.removeAll()

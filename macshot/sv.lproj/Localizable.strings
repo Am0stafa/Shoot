@@ -966,3 +966,4 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Klipper bort tystnad över 0,7 s och tvekljud som ”öh”, med lite andrum kvar. Ångra tar tillbaka dem.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Stunder när något rör sig eller ändras på skärmen behålls, liksom texter, zoomningar och stillbilder.";
 "%d kept for on-screen activity or your edits" = "%d behölls på grund av aktivitet på skärmen eller dina redigeringar";
+"Include shadow in window captures" = "Ta med skugga i skärmbilder av fönster";

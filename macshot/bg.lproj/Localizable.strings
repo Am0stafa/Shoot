@@ -970,3 +970,4 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Изрязва паузи, по-дълги от 0,7 с, и колебания като „ъъъ“, като оставя малко място за дишане. „Отмяна“ ги връща.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Моментите, в които нещо се движи или променя на екрана, се запазват, както и текстовете, мащабиранията и замразените кадри.";
 "%d kept for on-screen activity or your edits" = "Запазени заради действия на екрана или ваши редакции: %d";
+"Include shadow in window captures" = "Включване на сянката в снимките на прозорци";

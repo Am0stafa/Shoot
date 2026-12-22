@@ -970,3 +970,4 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Recorta silencios de más de 0,7 s y titubeos como «eh», dejando un pequeño margen para respirar. Deshacer los recupera.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Se conservan los momentos en que algo se mueve o cambia en la pantalla, y también los textos, los zooms y las imágenes congeladas.";
 "%d kept for on-screen activity or your edits" = "%d conservadas por actividad en pantalla o por tus ediciones";
+"Include shadow in window captures" = "Incluir la sombra en las capturas de ventanas";

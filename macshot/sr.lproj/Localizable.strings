@@ -972,3 +972,4 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Изрезује тишину дужу од 0,7 с и оклевања попут „ммм“, остављајући мало простора за дах. Опозови их враћа.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Тренуци у којима се нешто на екрану помера или мења се задржавају, као и текстови, увеличања и замрзнути кадрови.";
 "%d kept for on-screen activity or your edits" = "Задржано због активности на екрану или ваших измена: %d";
+"Include shadow in window captures" = "Укључи сенку у снимке прозора";

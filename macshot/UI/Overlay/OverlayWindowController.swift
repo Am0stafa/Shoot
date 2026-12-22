@@ -554,10 +554,15 @@ class OverlayWindowController {
         CaptureSound.shared.play()
     }
 
+    /// The selection as every output sees it. A window snap is its own
+    /// capture, whole even where the window runs past this screen.
     private func captureRegion() -> NSImage? {
         // Every output path renders through here; typing still in the text
         // box belongs in the result.
         overlayView?.commitTextFieldIfNeeded()
+        if overlayView?.exportsSnappedWindow == true {
+            return overlayView?.captureSelectedRegion()
+        }
         return overlayDelegate?.overlayCrossScreenImage(self)
             ?? overlayView?.captureSelectedRegion()
     }
@@ -570,9 +575,10 @@ class OverlayWindowController {
         let editState = view.captureEditState()
         guard !annotations.isEmpty || editState.hasEditableState else { return nil }
 
-        // The raw image is the snapped selection, so annotations are placed
-        // relative to its origin, not the drag's sub-pixel one.
-        let origin = view.pixelSnappedSelectionRect.origin
+        // The raw image is the snapped selection or the window's own capture,
+        // so annotations are placed relative to its origin, not the drag's
+        // sub-pixel one.
+        let origin = view.capturedRegionRect.origin
         let shifted = annotations.map { ann -> Annotation in
             let c = ann.clone()
             c.moveWithImage(dx: -origin.x, dy: -origin.y)
@@ -588,37 +594,11 @@ class OverlayWindowController {
     private func currentAnnotationDataForHistory() -> CaptureAnnotationData? {
         guard let view = overlayView else { return nil }
         let editState = view.captureEditState()
-        let snapWindowImg = view.snappedWindowImage
         let hasAnnotations = view.annotations.contains(where: { $0.isMovable })
-        guard hasAnnotations || editState.hasEditableState else { return nil }
-        let rawImage: NSImage? = (editState.beautifyIsWindowSnap && snapWindowImg != nil)
-            ? snapWindowImg : view.captureSelectedRegionRaw()
-        guard let rawImage else { return nil }
+        guard hasAnnotations || editState.hasEditableState,
+              let rawImage = view.captureSelectedRegionRaw()
+        else { return nil }
         return snapshotAnnotationData(rawImage: rawImage)
-    }
-
-    /// Composite annotations onto the snapped window image (preserving transparency).
-    private func compositeAnnotationsOnSnappedWindow(_ windowImage: NSImage, annotations: [Annotation], selectionRect: NSRect) -> NSImage {
-        guard !annotations.isEmpty else { return windowImage }
-        let sel = selectionRect
-        let size = windowImage.size
-        let result = NSImage(size: size, flipped: false) { _ in
-            windowImage.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .copy, fraction: 1.0)
-            guard let ctx = NSGraphicsContext.current else { return true }
-            // Translate so annotation coords (relative to selectionRect) map to image coords
-            ctx.cgContext.translateBy(x: -sel.origin.x, y: -sel.origin.y)
-            // Match the live order: censor, then the spotlight dim (union of
-            // highlight rects, clipped to the selection), then shapes on top.
-            for annotation in annotations where annotation.tool == .pixelate {
-                annotation.draw(in: ctx)
-            }
-            Annotation.drawHighlightDim(for: annotations, in: sel)
-            for annotation in annotations where annotation.tool != .pixelate {
-                annotation.draw(in: ctx)
-            }
-            return true
-        }
-        return result
     }
 
     /// Where a pin of the current selection came from. Read before dismiss()
@@ -626,7 +606,7 @@ class OverlayWindowController {
     /// same snapped rect.
     private func pinSource(capturedSize: NSSize) -> PinSource? {
         guard let view = overlayView else { return nil }
-        let rect = view.pixelSnappedSelectionRect.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
+        let rect = view.capturedRegionRect.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
         let contentOrigin = view.beautifyEnabled
             ? BeautifyRenderer.contentRect(forImageSize: capturedSize, config: view.beautifyConfig).origin
             : nil
@@ -684,7 +664,6 @@ extension OverlayWindowController: OverlayViewDelegate {
         let effectsCfg = overlayView?.effectsConfig ?? ImageEffectsConfig()
         let hasBeautify = overlayView?.beautifyEnabled ?? false
         let beautifyCfg = overlayView?.beautifyConfig ?? BeautifyConfig()
-        let snapWindowImg = overlayView?.snappedWindowImage
 
         // Capture the composited image (screenshot + annotations baked in).
         // This is a single render — no double capture.
@@ -694,19 +673,13 @@ extension OverlayWindowController: OverlayViewDelegate {
             return
         }
 
-        // Snapshot annotations + selection rect before dismiss (view will be torn down)
-        let snapshotAnnotations = overlayView?.annotations ?? []
-        let snapshotSelRect = overlayView?.selectionRect ?? .zero
-
         // Snapshot annotation data using the raw screenshot (without annotations).
-        // For window snaps, use the independently captured window image (transparent corners)
-        // so the editor shows clean corners when re-editing.
+        // A window snap's raw image is its own capture, so re-editing keeps
+        // the transparent corners and the shadow.
         let hasAnnotations = overlayView?.annotations.contains(where: { $0.isMovable }) ?? false
         let annotationData: CaptureAnnotationData?
         if hasAnnotations || hasEffects || hasBeautify {
-            let rawImage: NSImage? = (beautifyCfg.isWindowSnap && snapWindowImg != nil)
-                ? snapWindowImg : overlayView?.captureSelectedRegionRaw()
-            if let raw = rawImage {
+            if let raw = overlayView?.captureSelectedRegionRaw() {
                 annotationData = snapshotAnnotationData(rawImage: raw)
             } else {
                 annotationData = nil
@@ -725,18 +698,7 @@ extension OverlayWindowController: OverlayViewDelegate {
             finalImage = ImageEffects.apply(to: finalImage, config: effectsCfg)
         }
         if hasBeautify {
-            // For snapped windows, use the independently captured window image (transparent corners)
-            // with annotations composited on top (using pre-dismiss snapshot)
-            var beautifyInput = finalImage
-            if beautifyCfg.isWindowSnap, let snapWindowImg {
-                // The snapped window is its own capture, so the effects applied
-                // to `finalImage` above have to be applied to it as well —
-                // otherwise turning on beautify silently discarded them.
-                let snapped = compositeAnnotationsOnSnappedWindow(
-                    snapWindowImg, annotations: snapshotAnnotations, selectionRect: snapshotSelRect)
-                beautifyInput = hasEffects ? ImageEffects.apply(to: snapped, config: effectsCfg) : snapped
-            }
-            finalImage = BeautifyRenderer.render(image: beautifyInput, config: beautifyCfg)
+            finalImage = BeautifyRenderer.render(image: finalImage, config: beautifyCfg)
         }
 
         // Copy button / Cmd+C always copies to clipboard
@@ -932,14 +894,15 @@ extension OverlayWindowController: OverlayViewDelegate {
         overlayDelegate?.overlayDidFinishRemoteResize(self, globalRect: globalRect)
     }
 
-    /// What Open in Editor hands over: the stitched cross-display image, or
-    /// exactly the pixels Copy renders without annotations (the snapped
-    /// selection, 8-bit, never resampled: #525), plus the annotations moved
-    /// into that image's coordinates. Both images start at the snapped origin.
+    /// What Open in Editor hands over: a snapped window's own capture, the
+    /// stitched cross-display image, or exactly the pixels Copy renders without
+    /// annotations (the snapped selection, 8-bit, never resampled: #525), plus
+    /// the annotations moved into that image's coordinates.
     static func editorHandoff(from view: OverlayView, crossScreenImage: NSImage?)
         -> (image: NSImage, annotations: [Annotation])? {
-        guard let image = crossScreenImage ?? view.captureSelectedRegionRaw() else { return nil }
-        let origin = view.pixelSnappedSelectionRect.origin
+        let stitched = view.exportsSnappedWindow ? nil : crossScreenImage
+        guard let image = stitched ?? view.captureSelectedRegionRaw() else { return nil }
+        let origin = view.capturedRegionRect.origin
         let annotations = view.annotations.map { annotation -> Annotation in
             let copy = annotation.clone()
             copy.moveWithImage(dx: -origin.x, dy: -origin.y)
@@ -1053,7 +1016,6 @@ extension OverlayWindowController: OverlayViewDelegate {
         let effectsCfg = overlayView?.effectsConfig ?? ImageEffectsConfig()
         let hasBeautify = overlayView?.beautifyEnabled ?? false
         let beautifyCfg = overlayView?.beautifyConfig ?? BeautifyConfig()
-        let snapWindowImg = overlayView?.snappedWindowImage
 
         guard let compositedImage = captureRegion() else {
             dismiss()
@@ -1061,17 +1023,11 @@ extension OverlayWindowController: OverlayViewDelegate {
             return
         }
 
-        // Snapshot annotations + selection rect before dismiss
-        let snapshotAnns = overlayView?.annotations ?? []
-        let snapshotSel = overlayView?.selectionRect ?? .zero
-
-        // Snapshot annotation data — use snapped window image for clean corners
+        // Snapshot annotation data from the raw image (a window snap's own capture)
         let hasAnnotations = overlayView?.annotations.contains(where: { $0.isMovable }) ?? false
         let annotationData: CaptureAnnotationData?
         if hasAnnotations || hasEffects || hasBeautify {
-            let rawImage: NSImage? = (beautifyCfg.isWindowSnap && snapWindowImg != nil)
-                ? snapWindowImg : overlayView?.captureSelectedRegionRaw()
-            if let raw = rawImage {
+            if let raw = overlayView?.captureSelectedRegionRaw() {
                 annotationData = snapshotAnnotationData(rawImage: raw)
             } else {
                 annotationData = nil
@@ -1085,15 +1041,7 @@ extension OverlayWindowController: OverlayViewDelegate {
         // Apply post-processing
         var image = compositedImage
         if hasEffects { image = ImageEffects.apply(to: image, config: effectsCfg) }
-        if hasBeautify {
-            var beautifyInput = image
-            if beautifyCfg.isWindowSnap, let snapWindowImg {
-                let snapped = compositeAnnotationsOnSnappedWindow(
-                    snapWindowImg, annotations: snapshotAnns, selectionRect: snapshotSel)
-                beautifyInput = hasEffects ? ImageEffects.apply(to: snapped, config: effectsCfg) : snapped
-            }
-            image = BeautifyRenderer.render(image: beautifyInput, config: beautifyCfg)
-        }
+        if hasBeautify { image = BeautifyRenderer.render(image: image, config: beautifyCfg) }
 
         let mode = QuickCaptureMode.current
 
@@ -1179,22 +1127,13 @@ extension OverlayWindowController: OverlayViewDelegate {
         let effectsCfg = overlayView?.effectsConfig ?? ImageEffectsConfig()
         let hasBeautify = overlayView?.beautifyEnabled ?? false
         let beautifyCfg = overlayView?.beautifyConfig ?? BeautifyConfig()
-        let snapWindowImg = overlayView?.snappedWindowImage
-        let snapshotAnns = overlayView?.annotations ?? []
-        let snapshotSel = overlayView?.selectionRect ?? .zero
 
         guard var image = captureRegion() else { return nil }
         if hasEffects {
             image = ImageEffects.apply(to: image, config: effectsCfg)
         }
         if hasBeautify {
-            var beautifyInput = image
-            if beautifyCfg.isWindowSnap, let snapWindowImg {
-                let snapped = compositeAnnotationsOnSnappedWindow(
-                    snapWindowImg, annotations: snapshotAnns, selectionRect: snapshotSel)
-                beautifyInput = hasEffects ? ImageEffects.apply(to: snapped, config: effectsCfg) : snapped
-            }
-            image = BeautifyRenderer.render(image: beautifyInput, config: beautifyCfg)
+            image = BeautifyRenderer.render(image: image, config: beautifyCfg)
         }
         return image
     }

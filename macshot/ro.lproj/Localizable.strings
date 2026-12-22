@@ -970,3 +970,4 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Taie liniștea mai lungă de 0,7 s și ezitările precum „ăă”, lăsând puțin loc de respirat. Anulează le readuce.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Momentele în care ceva se mișcă sau se schimbă pe ecran sunt păstrate, la fel ca textele, zoomurile și cadrele înghețate.";
 "%d kept for on-screen activity or your edits" = "%d păstrate din cauza activității pe ecran sau a modificărilor tale";
+"Include shadow in window captures" = "Capturi de fereastră cu umbră";

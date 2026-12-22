@@ -970,3 +970,4 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Memotong senyap lebih daripada 0.7 s dan teragak-agak seperti “err”, dengan sedikit ruang untuk bernafas. Buat Asal mengembalikannya.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Detik apabila sesuatu bergerak atau berubah pada skrin dikekalkan, begitu juga teks, zum dan bingkai beku.";
 "%d kept for on-screen activity or your edits" = "%d dikekalkan kerana aktiviti pada skrin atau suntingan anda";
+"Include shadow in window captures" = "Sertakan bayang dalam tangkapan tetingkap";

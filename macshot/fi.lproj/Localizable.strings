@@ -966,3 +966,4 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Leikkaa yli 0,7 sekunnin hiljaisuudet ja epäröinnit, kuten ”öö”, jättäen hieman hengitystilaa. Kumoa palauttaa ne.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Hetket, joissa jokin liikkuu tai muuttuu näytöllä, säilytetään, samoin tekstit, zoomaukset ja pysäytyskuvat.";
 "%d kept for on-screen activity or your edits" = "%d säilytettiin näytön tapahtumien tai muokkaustesi vuoksi";
+"Include shadow in window captures" = "Sisällytä varjo ikkunakaappauksiin";

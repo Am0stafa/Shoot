@@ -970,3 +970,4 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Vystrihne ticho dlhšie ako 0,7 s a zaváhania ako „ehm“ a ponechá trochu priestoru na nádych. Späť ich vráti.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Okamihy, keď sa na obrazovke niečo pohne alebo zmení, zostanú zachované, rovnako ako texty, priblíženia a zastavené snímky.";
 "%d kept for on-screen activity or your edits" = "Ponechané pre dianie na obrazovke alebo vaše úpravy: %d";
+"Include shadow in window captures" = "Zahrnúť tieň do snímok okien";

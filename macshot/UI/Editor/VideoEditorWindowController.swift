@@ -550,7 +550,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         let center = editorDocument.recording?.rawPosition(at: t).map { CGPoint(x: min(1, max(0, $0.x)), y: min(1, max(0, $0.y))) }
             ?? CGPoint(x: 0.5, y: 0.5)
         let transition = p.look.zoom.transition.duration
-        let zoom = VideoZoomSegment(startTime: start, endTime: end, zoomLevel: CGFloat(p.look.zoom.defaultLevel),
+        let zoom = VideoZoomSegment(startTime: start, endTime: end, zoomLevel: editorDocument.defaultZoomLevel,
                                     center: center, fadeIn: transition, fadeOut: transition * 0.85, followsCursor: follows)
         editorDocument.edit([.segments, .render]) { $0.zooms.append(zoom) }
         editorDocument.select(.zoom(zoom.id))
@@ -590,8 +590,9 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     /// Where something new starts: where it shows, in a recording that runs
     /// off the canvas too.
-    private func startingRect(_ usual: (CGSize) -> CGRect) -> CGRect {
-        playback.planner.layout(for: editorDocument.project)?.startingRect(usual) ?? usual(editorDocument.contentSize)
+    /// - Parameter shown: The scene it shows in, when that isn't the usual one.
+    private func startingRect(in shown: VideoSceneLayout? = nil, _ usual: (CGSize) -> CGRect) -> CGRect {
+        (shown ?? playback.planner.layout(for: editorDocument.project))?.startingRect(usual) ?? usual(editorDocument.contentSize)
     }
 
     private func addText(at t: Double) {
@@ -608,7 +609,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     private func addCensor(at t: Double) {
         let start = min(max(0, t), max(0, editorDocument.duration - 3))
         let censor = VideoCensorSegment(startTime: start, endTime: min(editorDocument.duration, start + 3), style: .blur)
-        censor.rect = VideoCensorSegment.clampedRect(startingRect { _ in censor.rect })
+        censor.rect = VideoCensorSegment.clampedRect(startingRect(in: stage.shownLayout) { _ in censor.rect })
         editorDocument.edit([.segments, .render]) { $0.censors.append(censor) }
         editorDocument.select(.censor(censor.id))
         playback.pause()
@@ -854,7 +855,9 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         case .zoom(let id):
             for level in [1.25, 1.5, 1.8, 2.2, 3.0] {
                 add(String(format: "%.2g×", level), nil) { [weak self] in
-                    self?.editorDocument.edit([.render, .segments]) { $0.zooms.first { $0.id == id }?.zoomLevel = CGFloat(level) }
+                    guard let self else { return }
+                    let window = self.editorDocument.fillWindow
+                    self.editorDocument.edit([.render, .segments]) { $0.zooms.first { $0.id == id }?.set(level: CGFloat(level), in: window) }
                 }
             }
             menu.addItem(.separator())
@@ -864,7 +867,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                     self?.editorDocument.edit([.render, .segments]) { p in
                         guard let z = p.zooms.first(where: { $0.id == id }) else { return }
                         z.followsCursor.toggle()
-                        z.isAutomatic = false
+                        z.takeOver(in: self?.editorDocument.fillWindow)
                     }
                 }
             }

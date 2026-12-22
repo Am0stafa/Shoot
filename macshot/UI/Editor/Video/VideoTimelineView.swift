@@ -215,7 +215,7 @@ final class VideoTimelineView: NSView {
         for z in p.zooms {
             let mode = z.followsCursor ? L("Follow") : L("Fixed")
             result.append(Item(selection: .zoom(z.id), lane: .zoom, row: 0, start: z.startTime, end: z.endTime,
-                               title: String(format: "%.1f×", z.zoomLevel), subtitle: z.isAutomatic ? L("Auto") : mode,
+                               title: String(format: "%.1f×", z.shownLevel(in: document.fillWindow)), subtitle: z.isAutomatic ? L("Auto") : mode,
                                color: VideoEditorStyle.zoom, symbol: "plus.magnifyingglass"))
         }
         for c in p.cuts {

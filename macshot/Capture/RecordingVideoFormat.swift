@@ -40,14 +40,15 @@ nonisolated enum RecordingVideoFormat {
     /// next to nothing, and one that moves gets what it needs.
     ///
     /// Measured on an M1 Max at 1920×1200 and 60 fps against the H.264 above:
-    /// a page that is read, typed into and scrolled for 20 s takes 7 MB
+    /// a page that is read, typed into and scrolled for 20 s takes 6 MB
     /// instead of 49 and looks the same at five times its size. Pictures that
-    /// move all the time take 60% of the bitrate for the same quality. From
-    /// 0.78 on they would take more than with H.264. A limit on the data rate
-    /// is no way around that: the encoder ignores the quality then.
+    /// move all the time take 60% of the bitrate for nearly the same quality.
+    /// From 0.78 on they would take as much as with H.264, or more. A limit on the
+    /// data rate is no way around that: the encoder ignores the quality then.
     ///
     /// Key frames are most of what a still screen costs, so one every 4 s has
-    /// to do. Finding a frame between them took no longer than with H.264.
+    /// to do. On average, finding a frame between them took no longer than with
+    /// H.264.
     private static func hevcSettings(width: Int, height: Int, fps: Int) -> [String: Any] {
         var settings = VideoEncodingSettings.outputSettings(width: width, height: height, fps: fps,
                                                             codec: .hevc, quality: .high)

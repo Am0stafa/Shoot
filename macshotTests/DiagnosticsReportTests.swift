@@ -174,6 +174,15 @@ final class DiagnosticsReportTests: XCTestCase {
         XCTAssertEqual(keys.filter { SettingsPortability.looksSecret($0) || $0.hasPrefix("gdrive") || $0.hasPrefix("lastSelection") }, [])
     }
 
+    /// A setting that gets another name would silently leave the report.
+    func testTheAppStoresEverySettingOnTheList() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("macshot")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil)).compactMap { $0 as? URL }
+            .filter { $0.pathExtension == "swift" && $0.lastPathComponent != "DiagnosticsSettings.swift" }
+        let quoted = try files.reduce(into: Set<String>()) { $0.formUnion(try String(contentsOf: $1, encoding: .utf8).components(separatedBy: "\"")) }
+        XCTAssertEqual(DiagnosticsSettings.all.map(\.key).filter { !quoted.contains($0) }, [])
+    }
+
     // MARK: - A report of this Mac
 
     /// Everything at once, with real devices and accounts that a line of the

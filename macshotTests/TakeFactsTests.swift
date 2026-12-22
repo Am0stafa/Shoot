@@ -161,7 +161,7 @@ final class TakeFactsTests: XCTestCase {
     func testLengthSizeAndPictureOfARecording() async throws {
         let root = try LibraryFixture.root(for: self)
         let folder = try await TakeFixture(frames: 60, size: CGSize(width: 640, height: 384), tint: 200).write(into: root)
-        let take = RecordingLibraryScan.take(in: folder, launchedAt: Date())
+        let take = RecordingLibraryScan.take(in: folder)
         XCTAssertEqual(take.state, .ready)
         let facts = try TakeFacts.read(XCTUnwrap(take.movie))
         XCTAssertEqual(facts.duration, 2, accuracy: 0.05)
@@ -205,15 +205,15 @@ final class TakeReadingJournalTests: XCTestCase {
 
     func testAMovieAnEarlierLaunchWentDownWithIsNotOpenedAgain() throws {
         let folder = try LibraryFixture.take(in: root), fine = try LibraryFixture.take(in: root)
-        XCTAssertEqual(RecordingLibraryScan.take(in: folder, launchedAt: Date()).state, .ready)
+        XCTAssertEqual(RecordingLibraryScan.take(in: folder).state, .ready)
         try PropertyListSerialization.data(fromPropertyList: [folder.lastPathComponent, "../elsewhere", UUID().uuidString], format: .xml, options: 0).write(to: journal)
         _ = TakeReadingJournal(url: journal, root: root)
-        XCTAssertEqual(RecordingLibraryScan.take(in: folder, launchedAt: Date()).state, .doubtful)
-        XCTAssertEqual(RecordingLibraryScan.take(in: fine, launchedAt: Date()).state, .ready)
+        XCTAssertEqual(RecordingLibraryScan.take(in: folder).state, .doubtful)
+        XCTAssertEqual(RecordingLibraryScan.take(in: fine).state, .ready)
         XCTAssertNil(names(), "settled")
         // The user opened it in Studio, and it plays.
         RecordingSessionStore.noteMovieOpened(folder.appendingPathComponent("Take.mp4"), root: root)
-        XCTAssertEqual(RecordingLibraryScan.take(in: folder, launchedAt: Date()).state, .ready)
+        XCTAssertEqual(RecordingLibraryScan.take(in: folder).state, .ready)
     }
 
     /// Quitting in the middle of a movie says nothing about it.

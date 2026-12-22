@@ -17,7 +17,7 @@ final class RecordingsWindowTests: XCTestCase {
     override func setUp() async throws {
         _ = NSApplication.shared
         root = try LibraryFixture.root(for: self)
-        library = RecordingLibrary(root: root, launchedAt: Date(timeIntervalSince1970: 1_800_000_000))
+        library = RecordingLibrary(root: root)
         // Every take is 90 seconds long, whatever its file holds.
         controller = RecordingsWindowController(library: library, loader: TakeFactsLoader { _ in
             TakeFacts(duration: 90, size: CGSize(width: 1920, height: 1080), picture: nil)
@@ -245,6 +245,31 @@ final class RecordingsWindowTests: XCTestCase {
         XCTAssertEqual(opened, ["Cut off.mp4"])
     }
 
+    /// A full disk takes neither the end of its manifest nor any other change,
+    /// so nothing in the folder tells the window. Nobody watches it here.
+    func testATakeThatEndsOnAFullDiskDoesntStayBeingRecorded() async throws {
+        let store = try RecordingSessionStore(filename: "Take", root: root), folder = store.directoryURL
+        try Data(repeating: 7, count: 1000).write(to: store.mediaURL)
+        await library.refreshed()
+        XCTAssertEqual(library.takes.map(\.state), [.recording])
+        XCTAssertFalse(library.takes[0].canOpen)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+        store.close(status: RecordingSessionStore.Status.complete, error: nil)
+        let deadline = ProcessInfo.processInfo.systemUptime + 20
+        while library.takes.map(\.state) == [.recording], ProcessInfo.processInfo.systemUptime < deadline {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(library.takes.map(\.state), [.doubtful])
+        controller.view.select([folder.lastPathComponent])
+        press(36, "\r")
+        XCTAssertEqual(alerts.map(\.messageText), ["Open \"Take\"?"], "like one that was cut off")
+        XCTAssertEqual(opened, ["Take.mp4"])
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        controller.view.trashButton.performClick(nil)
+        XCTAssertEqual(trashed, [folder.lastPathComponent])
+    }
+
     func testSeveralWithOneThatWasCutOffAskOnce() async throws {
         let ids = try [take("Fine", day: 1), take("Cut off", day: 2, status: RecordingSessionStore.Status.interrupted)]
         await library.refreshed()
@@ -470,7 +495,7 @@ final class JoinTakesTests: XCTestCase {
         var folders: [URL] = []
         for name in ["Intro", "Demo"] { folders.append(try await TakeFixture(name: name, frames: 30, size: CGSize(width: 64, height: 64)).write(into: root)) }
         try RecordingSessionStore.setName("My intro", in: folders[0])
-        let takes = folders.map { RecordingLibraryScan.take(in: $0, launchedAt: Date()) }
+        let takes = folders.map { RecordingLibraryScan.take(in: $0) }
         XCTAssertEqual(takes.map(\.state), [.ready, .ready])
 
         let done = expectation(description: "joined")
@@ -481,13 +506,13 @@ final class JoinTakesTests: XCTestCase {
         }
         XCTAssertNotNil(job)
         XCTAssertTrue(MediaExportCoordinator.shared.hasActiveJobs, "Quit waits for it")
-        XCTAssertEqual(folders.map(TakeRemoval.use(of:)), [.copying, .copying])
+        XCTAssertEqual(folders.map { TakeRemoval.use(of: $0) }, [.copying, .copying])
         await fulfillment(of: [done], timeout: 120)
-        XCTAssertEqual(folders.map(TakeRemoval.use(of:)), [nil, nil])
-        let take = RecordingLibraryScan.take(in: try XCTUnwrap(joined), launchedAt: Date())
+        XCTAssertEqual(folders.map { TakeRemoval.use(of: $0) }, [nil, nil])
+        let take = RecordingLibraryScan.take(in: try XCTUnwrap(joined))
         XCTAssertEqual(take.name, "My intro (joined)")
         XCTAssertEqual(take.state, .ready)
-        XCTAssertEqual(try RecordingLibraryScan.takes(in: root, launchedAt: Date()).count, 3)
+        XCTAssertEqual(try RecordingLibraryScan.takes(in: root).count, 3)
     }
 
     func testAFailureNamesTheTake() {

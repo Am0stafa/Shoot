@@ -67,7 +67,6 @@ final class RecordingCleanupRunner {
     private let root: URL
     private let defaults: UserDefaults
     private let trash: TakeRemoval.Trash?
-    private var launch = Date()
     private var lastRun: Date?
     private var isRunning = false
     private var timer: Timer?
@@ -80,8 +79,7 @@ final class RecordingCleanupRunner {
 
     /// The first look comes a little after launch: unfinished takes are
     /// recovered first, and starting up shouldn't wait for this.
-    func start(launchedAt launch: Date) {
-        self.launch = launch
+    func start() {
         timer?.invalidate()
         let timer = Timer(timeInterval: 60 * 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.runIfDue() }
@@ -114,7 +112,7 @@ final class RecordingCleanupRunner {
             // The user may have turned it off while it runs, or named, edited
             // or opened a take that is next.
             guard RecordingCleanup.Settings.stored(in: defaults).isOn else { break }
-            let current = RecordingLibraryScan.take(in: take.folder, launchedAt: launch)
+            let current = RecordingLibraryScan.take(in: take.folder)
             guard !RecordingCleanup.due([current], now: Date(), settings: .stored(in: defaults), isInUse: Self.isInUse).isEmpty else { continue }
             do {
                 try TakeRemoval.moveToTrash(take.folder, root: root, trash: trash)
@@ -130,10 +128,10 @@ final class RecordingCleanupRunner {
     }
 
     private func takes() async -> [RecordedTake] {
-        let root = root, launch = launch
+        let root = root
         return (try? await MediaExportIO.perform {
             TakeReadingJournal.settle(in: root)
-            return try RecordingLibraryScan.takes(in: root, launchedAt: launch)
+            return try RecordingLibraryScan.takes(in: root)
         }) ?? []
     }
 

@@ -67,25 +67,25 @@ nonisolated struct RecordedTake: Identifiable, Equatable, Sendable {
 nonisolated enum RecordingLibraryScan {
     /// Every take, newest first. Throws when the folder is there but can't be
     /// read; without one there are no takes yet.
-    ///
-    /// - Parameter launch: When this macshot started. A take from before that
-    ///   can't be running any more, whatever its manifest says.
-    static func takes(in root: URL = RecordingSessionStore.rootURL, launchedAt launch: Date) throws -> [RecordedTake] {
+    static func takes(in root: URL = RecordingSessionStore.rootURL) throws -> [RecordedTake] {
         let names: [String]
         do {
             names = try FileManager.default.contentsOfDirectory(atPath: root.path)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [] }
         return names.map { root.appendingPathComponent($0, isDirectory: true) }
             .filter { RecordingTrash.isTake($0, root: root) && isFolder($0) }
-            .map { take(in: $0, launchedAt: launch) }
+            .map { take(in: $0) }
             .sorted {
                 let first = $0.createdAt ?? .distantPast, second = $1.createdAt ?? .distantPast
                 return first == second ? $0.id < $1.id : first > second
             }
     }
 
-    static func take(in folder: URL, launchedAt launch: Date) -> RecordedTake {
+    static func take(in folder: URL, copies: RunningCopies = .system) -> RecordedTake {
         var take = RecordedTake(id: folder.lastPathComponent, folder: folder)
+        // Asked before the manifest is read. The other way round, a take that
+        // ends in between would look like one that was cut off.
+        let isBeingRecorded = RecordingSessionStore.isBeingRecorded(folder, copies: copies)
         let manifest = RecordingSessionStore.manifest(in: folder)
         take.status = manifest?.status
         take.name = manifest?.name ?? manifest?.filename.map(nameWithoutExtension) ?? ""
@@ -121,9 +121,7 @@ nonisolated enum RecordingLibraryScan {
         }
         take.byteCount = files.reduce(0) { $0 + $1.byteCount } + bytesInSubfolders(of: folder, beside: files)
 
-        if take.status == RecordingSessionStore.Status.recording, let started = manifest?.createdAt,
-           // Manifests store whole seconds.
-           started.timeIntervalSince1970 >= launch.timeIntervalSince1970.rounded(.down) {
+        if isBeingRecorded {
             take.state = .recording
         } else if movie == nil {
             take.state = .withoutMovie

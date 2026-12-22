@@ -1717,3 +1717,99 @@
 "Old recordings moved to the Trash: %1$d (%2$@)" = "Old recordings moved to the Trash: %1$d (%2$@)";
 /* %2$@ is the reason macOS gives. */
 "Old recordings that could not be moved to the Trash: %1$d. %2$@" = "Old recordings that could not be moved to the Trash: %1$d. %2$@";
+/* r2-studio-timeline */
+/* Tooltip of a switch beside the video editor's play button, also a row in its list of shortcuts. Loop: play over and over. */
+"Loop the video or the selected item" = "Loop the video or the selected item";
+/* The next three are the headings in the video editor's list of keyboard shortcuts. */
+"Playback" = "Playback";
+"Editing" = "Editing";
+"Video" = "Video";
+/* The next ones stand beside the keys they explain in that list, in a narrow column. */
+"Play or pause" = "Play or pause";
+/* The key L */
+"Play, then faster with each press" = "Play, then faster with each press";
+/* The key J. "Twice": pressed two times. */
+"Back one second; twice plays backwards" = "Back one second; twice plays backwards";
+"Back or forward one frame" = "Back or forward one frame";
+"Back or forward one second" = "Back or forward one second";
+"Previous or next edit" = "Previous or next edit";
+/* The keys I and O: what comes before or after is trimmed away. */
+"Start or end the video here" = "Start or end the video here";
+/* The key X, pressed where the cut starts and again where it ends. */
+"Cut between two points: press it at both" = "Cut between two points: press it at both";
+"Cut one second here" = "Cut one second here";
+"Add a zoom" = "Add a zoom";
+"Add a text" = "Add a text";
+"Draw on this frame" = "Draw on this frame";
+"Add a marker" = "Add a marker";
+"Move the selected item one frame, with ⇧ ten" = "Move the selected item one frame, with ⇧ ten";
+"Duplicate the selected item" = "Duplicate the selected item";
+"Delete the selected item" = "Delete the selected item";
+"Zoom the timeline" = "Zoom the timeline";
+/* Menu entries. "Here" is where the menu was opened or where the video is paused. The first one marks where a cut starts, after that the second one makes the cut. */
+"Start a Cut Here" = "Start a Cut Here";
+"Cut to Here" = "Cut to Here";
+"Add Marker Here" = "Add Marker Here";
+/* Menu entry for the selected item. */
+"Duplicate" = "Duplicate";
+/* Status line after the first of two presses of X. Esc is the Escape key. */
+"The cut starts here. Press X again where it ends, or Esc to cancel." = "The cut starts here. Press X again where it ends, or Esc to cancel.";
+"There is nothing to cut between these two points" = "There is nothing to cut between these two points";
+/* A panel of the video editor: how fast parts of the video play, and the markers on its timeline */
+"Speed & Markers" = "Speed & Markers";
+/* Markers name moments on the video's timeline. A zoom can be made at each, and chapters for a YouTube description. */
+"All Markers" = "All Markers";
+"Press M where a moment matters, or use Mark Moment while you record. Each marker can become a zoom or a chapter." = "Press M where a moment matters, or use Mark Moment while you record. Each marker can become a zoom or a chapter.";
+/* A marker without a name of its own. %d counts them. */
+"Marker %d" = "Marker %d";
+"Zoom Here" = "Zoom Here";
+"Add Zooms at Markers" = "Add Zooms at Markers";
+"Every marker has a zoom" = "Every marker has a zoom";
+"Added a zoom" = "Added a zoom";
+/* A marker's place in the recording, as minutes and seconds */
+"Time" = "Time";
+/* Next to the time at which the video shows a marker once it is cut and sped up */
+"In the finished video" = "In the finished video";
+"Not in the finished video" = "Not in the finished video";
+/* In place of that time, for a marker whose part of the recording is trimmed away */
+"Not shown" = "Not shown";
+"Copy Chapters" = "Copy Chapters";
+"Chapters copied" = "Chapters copied";
+"One line for each marker, for the description of a YouTube video" = "One line for each marker, for the description of a YouTube video";
+/* Name of the chapter before the first marker */
+"Intro" = "Intro";
+"Chapter %d" = "Chapter %d";
+/* %1$d is a number of chapters, %2$d of seconds */
+"YouTube shows chapters when there are at least %1$d and each lasts %2$d seconds or longer." = "YouTube shows chapters when there are at least %1$d and each lasts %2$d seconds or longer.";
+/* %@: names of chapters */
+"Too short: %@" = "Too short: %@";
+/* The zoom before or after the selected one */
+"Previous zoom" = "Previous zoom";
+"Next zoom" = "Next zoom";
+/* The selected zoom is the first number, and there are as many as the second one says */
+"Zoom %1$d of %2$d" = "Zoom %1$d of %2$d";
+/* How many zooms the video has */
+"Zooms: %d" = "Zooms: %d";
+/* Buttons for the selected zoom. Level: how close it goes. Speed: how fast the camera moves in and out. */
+"Use This Level for All Zooms" = "Use This Level for All Zooms";
+"Use This Speed for All Zooms" = "Use This Speed for All Zooms";
+"Remove All Zooms" = "Remove All Zooms";
+/* Heading above buttons that make dull parts of the video play faster */
+"Speed Up" = "Speed Up";
+/* Idle time: parts of the recording in which nothing happens */
+"Speed Up Idle Time" = "Speed Up Idle Time";
+/* Typing: parts in which somebody only types */
+"Speed Up Typing" = "Speed Up Typing";
+"Remove Automatic Speed-Ups" = "Remove Automatic Speed-Ups";
+"Automatic speed-ups removed" = "Automatic speed-ups removed";
+"Looking for idle time…" = "Looking for idle time…";
+"Looking for typing…" = "Looking for typing…";
+"No idle time found" = "No idle time found";
+"No typing found" = "No typing found";
+/* %@ is a length, such as 0:12 */
+"One part plays faster. The video is %@ shorter." = "One part plays faster. The video is %@ shorter.";
+/* %1$d is a number, %2$@ a length, such as 0:12 */
+"%1$d parts play faster. The video is %2$@ shorter." = "%1$d parts play faster. The video is %2$@ shorter.";
+"Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed." = "Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed.";
+/* Show Keystrokes is a recording setting */
+"Typing is only known in recordings made with Show Keystrokes." = "Typing is only known in recordings made with Show Keystrokes.";

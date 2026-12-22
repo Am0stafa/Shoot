@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 /// build their rows with the internal helpers below.
 final class VideoInspectorView: NSView {
     enum Section: Int, CaseIterable {
-        case background, cursor, zoom, keystrokes, camera, audio, captions
+        case background, cursor, zoom, keystrokes, camera, audio, captions, timeline
 
         var symbol: String {
             switch self {
@@ -21,6 +21,7 @@ final class VideoInspectorView: NSView {
             case .camera: return "person.crop.square"
             case .audio: return "speaker.wave.2"
             case .captions: return "captions.bubble"
+            case .timeline: return "timeline.selection"
             }
         }
 
@@ -33,6 +34,7 @@ final class VideoInspectorView: NSView {
             case .camera: return L("Camera")
             case .audio: return L("Audio")
             case .captions: return L("Captions")
+            case .timeline: return L("Speed & Markers")
             }
         }
     }
@@ -64,7 +66,7 @@ final class VideoInspectorView: NSView {
             guard let self else { return }
             if change.contains(.selection) {
                 // Undo changes everything but what is selected: stay where the user is.
-                if self.document.selection == self.shownSelection { self.rebuildInPlace() } else { self.rebuild() }
+                if self.staysInPlace(from: self.shownSelection, to: self.document.selection) { self.rebuildInPlace() } else { self.rebuild() }
             } else {
                 self.refreshers.forEach { $0() }
             }
@@ -181,6 +183,7 @@ final class VideoInspectorView: NSView {
             case .camera: buildCameraPanel()
             case .audio: buildAudioPanel()
             case .captions: buildCaptionsPanel()
+            case .timeline: buildTimelinePanel()
             }
         }
         for view in content.arrangedSubviews {
@@ -608,6 +611,8 @@ final class VideoInspectorView: NSView {
         if document.project.zooms.contains(where: { $0.isAutomatic }) {
             add(button(L("Remove Automatic Zooms"), symbol: "trash", action: #selector(removeAutoZooms)))
         }
+        addRemoveAllZoomsButton()
+        addZoomNavigator()
         add(InspectorSectionHeader(L("Motion")))
         let transitions = VideoZoomStyle.Transition.allCases
         add(InspectorCard([
@@ -631,7 +636,11 @@ final class VideoInspectorView: NSView {
         }
     }
 
-    @objc private func autoZoom() { controller?.autoZoom() }
+    @objc private func autoZoom() {
+        controller?.autoZoom()
+        // Now there are zooms to remove and to go through.
+        rebuildSoon()
+    }
 
     @objc private func removeAutoZooms() {
         document.edit([.render, .segments]) { $0.zooms.removeAll { $0.isAutomatic } }
@@ -753,6 +762,7 @@ final class VideoInspectorView: NSView {
         case .zoom(let id):
             titleLabel.stringValue = L("Zoom")
             guard p.zooms.contains(where: { $0.id == id }) else { return }
+            addZoomNavigator(selected: id)
             func zoom(_ project: VideoProject) -> VideoZoomSegment? { project.zooms.first { $0.id == id } }
             add(slider(L("Zoom level"), Double(VideoZoomSegment.minZoom)...Double(VideoZoomSegment.maxZoom),
                        get: { [unowned self] in Double(zoom(self.document.project)?.zoomLevel ?? 2) },
@@ -774,6 +784,7 @@ final class VideoInspectorView: NSView {
                        format: { String(format: "%.2fs", $0) }) { p, v in zoom(p)?.fadeOut = v },
             ]))
             add(note(L("Drag the frame on the preview to choose where the zoom looks.")))
+            addZoomForAllButtons(id: id)
         case .censor(let id):
             titleLabel.stringValue = L("Blur")
             let styles: [VideoCensorSegment.Style] = [.blur, .pixelate, .solid]
@@ -801,7 +812,7 @@ final class VideoInspectorView: NSView {
                        get: { [unowned self] in self.document.project.speeds.first { $0.id == id }?.speedFactor ?? 2 },
                        format: { VideoTimelineView.speedLabel($0) }, change: [.render, .segments, .timing]) { p, v in
                 let snapped = [0.25, 0.5, 0.75, 1.5, 2, 3, 4, 5, 8, 10].min { abs($0 - v) < abs($1 - v) } ?? v
-                p.speeds.first { $0.id == id }?.speedFactor = abs(snapped - v) < 0.08 ? snapped : (v * 20).rounded() / 20
+                p.speeds.first { $0.id == id }?.chooseFactor(abs(snapped - v) < 0.08 ? snapped : (v * 20).rounded() / 20)
             })
         case .freeze(let id):
             titleLabel.stringValue = L("Freeze Frame")
@@ -838,6 +849,7 @@ final class VideoInspectorView: NSView {
         let delete = button(L("Delete"), symbol: "trash", action: #selector(deleteSelection))
         delete.textColor = NSColor(srgbRed: 1, green: 0.45, blue: 0.45, alpha: 1)
         add(delete)
+        if case .marker = selection { buildMarkerList() }
     }
 
     @objc private func captionEdited(_ sender: NSTextField) {

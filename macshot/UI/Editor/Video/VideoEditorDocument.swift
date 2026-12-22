@@ -163,6 +163,7 @@ final class VideoEditorDocument {
             project = VideoProject(sourceDuration: prepared.duration, look: start.look)
             project.lookPresetID = start.preset
             isNewProject = true
+            if sessionOwned { project.markers = VideoMarker.recorded(besides: original.resolvingSymlinksInPath(), lasting: prepared.duration) }
         }
         savedState = project.encoded()
         initialState = savedState

@@ -47,6 +47,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     private var isAnnotatorOpen = false
     /// Files on their way into the project, one at a time.
     let imports = VideoImportQueue()
+    let keys = VideoEditingKeys()
+    let dullParts = VideoDullPartsSearch()
     /// The voice-over being recorded, and what covers the window meanwhile.
     var voiceover: (session: VoiceoverSession, overlay: VoiceoverOverlayView)?
     /// What the clean-up last said in the status line.
@@ -258,8 +260,10 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         playback.onTime = { [weak self] t in self?.timeChanged(t) }
         playback.onPlayStateChange = { [weak self] playing in
             self?.transport.setPlaying(playing)
+            self?.transport.setPreviewRate(self?.playback.rate ?? 1)
             self?.stage.isPlaying = playing
         }
+        playback.onLoop = { [weak self] in self?.loopWentRound() }
         playback.onError = { [weak self] message in self?.showStatus(message, isError: true) }
         observerID = editorDocument.observe { [weak self] change in self?.documentChanged(change) }
         observeCleanup()
@@ -268,6 +272,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         refreshChrome()
         timeChanged(0)
         DispatchQueue.main.async { [weak self] in self?.layoutTimeline() }
+        // Someone who marked moments while recording wants something from them.
+        if editorDocument.isNewProject, !editorDocument.project.markers.isEmpty { inspector.show(section: .timeline) }
         // Like Screen Studio: a fresh recording opens with zooms already placed.
         if editorDocument.takesFirstAutoZoom() {
             DispatchQueue.main.async { [weak self] in self?.autoZoom(quiet: true) }
@@ -322,7 +328,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     private func timeChanged(_ t: Double) {
         transport.timeLabel.stringValue = VideoTransportBar.format(playback.currentOutputTime)
         timeline.updatePlayhead(time: t)
-        if playback.isPlaying { timeline.revealPlayhead(time: t) }
+        if playback.isPlaying { timeline.revealPlayhead(time: t, backwards: playback.rate < 0) }
         // An animated annotation/overlay's stage chrome and inspector values
         // are sampled at the playhead — keep them live while scrubbing.
         // Playback itself hides stage chrome (`hidesForPlayback`), and the
@@ -355,6 +361,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         voiceover?.session.finishNow()
         captionTask?.cancel()
+        dullParts.cancel()
         cancelPauseRun()
         // Commit an in-progress inline text edit before the final save.
         stage?.tearDown()
@@ -371,8 +378,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Actions
 
-    @objc func undoAction() { stage.overlay.endTextEditing(commit: true); inspector.endTyping(); editorDocument.undo() }
-    @objc func redoAction() { stage.overlay.endTextEditing(commit: true); inspector.endTyping(); editorDocument.redo() }
+    @objc func undoAction() { stage.overlay.endTextEditing(commit: true); inspector.endTyping(); endNudging(); editorDocument.undo() }
+    @objc func redoAction() { stage.overlay.endTextEditing(commit: true); inspector.endTyping(); endNudging(); editorDocument.redo() }
     @objc func togglePlayAction() { togglePlayback() }
 
     @objc func showPreviewSpeedMenu(_ sender: NSView) {
@@ -465,10 +472,13 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         }
         menu.addItem(item(L("Zoom"), "plus.magnifyingglass", .zoom))
         if editorDocument.hasPointerData { menu.addItem(item(L("Auto Zoom"), "wand.and.stars", nil, #selector(autoZoomAction))) }
+        if !editorDocument.project.markers.isEmpty { menu.addItem(item(L("Add Zooms at Markers"), "flag", nil, #selector(addZoomsAtMarkers))) }
         menu.addItem(.separator())
         menu.addItem(item(L("Cut"), "scissors", .edits))
+        menu.addItem(item(cutMenuTitle, "scissors", nil, #selector(cutToPlayheadAction)))
         let speed = item(L("Speed"), "gauge.with.dots.needle.67percent", nil, #selector(addSpeedAction))
         menu.addItem(speed)
+        menu.addItem(item(L("Speed Up Idle Time"), "hare", nil, #selector(speedUpIdleTimeAction)))
         menu.addItem(item(L("Freeze Frame"), "snowflake", nil, #selector(addFreezeAction)))
         menu.addItem(.separator())
         menu.addItem(item(L("Text"), "textformat", .overlays))
@@ -868,10 +878,11 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                     }
                 }
             }
+            addZoomMenuItems(id: id, add: add)
         case .speed(let id):
             for factor in VideoSpeedSegment.presetFactors {
                 add(VideoTimelineView.speedLabel(factor), nil) { [weak self] in
-                    self?.editorDocument.edit([.render, .segments, .timing]) { $0.speeds.first { $0.id == id }?.speedFactor = factor }
+                    self?.editorDocument.edit([.render, .segments, .timing]) { $0.speeds.first { $0.id == id }?.chooseFactor(factor) }
                 }
             }
         case .freeze(let id):
@@ -904,6 +915,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
             break
         }
         if menu.items.count > 0 { menu.addItem(.separator()) }
+        add(L("Duplicate"), "plus.square.on.square") { [weak self] in self?.duplicateSelection() }
         add(L("Delete"), "trash") { [weak self] in self?.editorDocument.deleteSelection() }
         return menu
     }
@@ -943,10 +955,11 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         // nudge it — those only take over while the stage itself has focus
         // and something spatial is selected, so playback scrubbing from
         // anywhere else in the window (the common case) is unaffected.
-        if [123, 124, 125, 126].contains(event.keyCode), window?.firstResponder === stage.overlay,
+        if [123, 124, 125, 126].contains(event.keyCode), !mods.contains(.option), window?.firstResponder === stage.overlay,
            stage.overlay.nudgeSelection(keyCode: event.keyCode, shift: mods.contains(.shift)) {
             return true
         }
+        if handleQuickEditingKey(event, mods) { return true }
         switch event.keyCode {
         case 49 where mods.isEmpty: togglePlayback(); return true
         case 123: mods.contains(.shift) ? seekBy(-1) : step(frames: -1); return true
@@ -971,9 +984,6 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if characters.contains("c") { addCut(at: playback.currentSourceTime); return true }
         if characters.contains("t") { addText(at: playback.currentSourceTime); return true }
         if characters.contains("a") { beginAnnotate(); return true }
-        if characters.contains("k") { playback.pause(); return true }
-        if characters.contains("l") { startPlayback(); return true }
-        if characters.contains("j") { step(frames: -Int(max(1, 1 / editorDocument.frameDuration.seconds))); return true }
         if characters.contains("=") || characters.contains("+") { timelineZoomIn(); return true }
         if characters.contains("-") { timelineZoomOut(); return true }
         return false
@@ -996,7 +1006,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if KeyboardShortcutMatcher.matches(event, character: "s", modifiers: [.command, .shift]) { saveVideoAs(); return true }
         if KeyboardShortcutMatcher.matches(event, character: "c", modifiers: [.command]) { copyAction(); return true }
         if KeyboardShortcutMatcher.matches(event, character: "e", modifiers: [.command]) { showExportPanel(topBar.exportButton); return true }
-        return false
+        return handleQuickEditingKeyEquivalent(event)
     }
 
     func seekBy(_ seconds: Double) {
@@ -1111,7 +1121,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                 var protected = activity + transcript.unrecognized + Self.editRanges(in: self.editorDocument.project)
                 // Frames are read only where a cut is still planned.
                 let candidates = PauseTrimmer.excluding(protected, from: planned).cuts
-                let changes = try await self.screenChanges(in: candidates)
+                let changes = try await Self.screenChanges(in: candidates, of: self.editorDocument)
                 guard !Task.isCancelled else { return }
                 protected += PauseTrimmer.ranges(around: changes)
                 self.applyPauseCuts(planned, protecting: protected)
@@ -1142,19 +1152,20 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// of each freeze and insert. (An overlay whose start is cut out never
     /// appears.) So does the picture under a voice-over, which was spoken to
     /// it; music just plays on over a cut.
-    private static func editRanges(in project: VideoProject) -> [(Double, Double)] {
+    /// - Parameter zooms: What to leave of the zooms; all of each when nil.
+    static func editRanges(in project: VideoProject, zooms: [(Double, Double)]? = nil) -> [(Double, Double)] {
         PauseTrimmer.editRanges(texts: project.texts.map { ($0.startTime, $0.endTime) }
                                     + project.annotations.map { ($0.startTime, $0.endTime) }
                                     + project.overlays.map { ($0.startTime, $0.startTime + $0.duration) }
                                     + project.audioClips.filter { $0.kind == .voiceover }
                                         .map { ($0.startTime, VideoSoundClock(project: project).end(of: $0)) },
-                                zooms: project.zooms.map { ($0.startTime, $0.endTime) },
+                                zooms: zooms ?? project.zooms.map { ($0.startTime, $0.endTime) },
                                 freezes: project.freezes.map(\.atTime) + project.inserts.map(\.atTime))
     }
 
     /// Times in `spans` where the recording visibly changes, within the
     /// crop the edit shows.
-    private func screenChanges(in spans: [(Double, Double)]) async throws -> [Double] {
+    static func screenChanges(in spans: [(Double, Double)], of editorDocument: VideoEditorDocument) async throws -> [Double] {
         guard !spans.isEmpty else { return [] }
         // A reader of its own, so the scan never shares a track with playback.
         let asset = AVURLAsset(url: editorDocument.source.mediaURL,
@@ -1282,7 +1293,7 @@ extension VideoEditorWindowController {
         let args = Array(parts.dropFirst())
         let doc = editorDocument!
         func number(_ i: Int) -> Double { i < args.count ? Double(args[i]) ?? 0 : 0 }
-        if let answer = probeCamera(command, args) { return answer }
+        if let answer = probeCamera(command, args) ?? probeQuickEditing(command, args) { return answer }
         switch command {
         case "snapshot":
             let name = args.first ?? "snapshot"
@@ -1295,7 +1306,7 @@ extension VideoEditorWindowController {
         case "section":
             let map: [String: VideoInspectorView.Section] = ["background": .background, "cursor": .cursor, "zoom": .zoom,
                                                               "keystrokes": .keystrokes, "camera": .camera, "audio": .audio,
-                                                              "captions": .captions]
+                                                              "captions": .captions, "timeline": .timeline]
             if let s = map[args.first ?? ""] { inspector.show(section: s) }
         case "audio": return probeAudio(args)
         case "voiceover": return probeVoiceover(args)
@@ -1465,11 +1476,11 @@ extension VideoEditorWindowController {
             return probeMouse(at: NSPoint(x: number(0), y: number(1)), to: NSPoint(x: number(2), y: number(3)), clicks: 1,
                               modifiers: [])
         case "key":
-            // key <keyCode> [characters] [cmd|shift|cmdshift]
+            // key <keyCode> [characters] [cmd, shift, option or several, like cmdshift]
             let code = UInt16(number(0))
             let chars = args.count > 1 ? args[1].replacingOccurrences(of: "SPACE", with: " ").replacingOccurrences(of: "RETURN", with: "\r").replacingOccurrences(of: "ESC", with: "\u{1b}") : ""
             var mods: NSEvent.ModifierFlags = []
-            if args.count > 2 { if args[2].contains("cmd") { mods.insert(.command) }; if args[2].contains("shift") { mods.insert(.shift) } }
+            if args.count > 2 { if args[2].contains("cmd") { mods.insert(.command) }; if args[2].contains("shift") { mods.insert(.shift) }; if args[2].contains("option") { mods.insert(.option) } }
             guard let window, let down = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                 characters: chars, charactersIgnoringModifiers: chars.lowercased(), isARepeat: false, keyCode: code) else { return "no event" }

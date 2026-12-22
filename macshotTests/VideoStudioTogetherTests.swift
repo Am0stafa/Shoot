@@ -504,4 +504,37 @@ final class VideoStudioTogetherTests: XCTestCase {
         try await addEverything(document)
         try checkPreview(document, Self.withEverything)
     }
+
+    /// A title card, then a take whose waiting part plays twice as fast. A
+    /// marker near its end keeps what comes after it at its own pace.
+    private static let withSpeedUp = Expected(stretches: [
+        Stretch(0...1, insert: .blue),
+        Stretch(1...1.1, 0.5),               // 0.6 to 1.2 cut
+        Stretch(1.1...3, 1.2, speed: 2),     // 1.2 to 5
+        Stretch(3...4, 5),
+    ], pictures: [])
+
+    func testAutomaticSpeedUpsKeepEverythingTogether() async throws {
+        let document = try await document()
+        defer {
+            document.saveNow(synchronously: true)
+            VideoDullParts.factor = VideoDullParts.defaultFactor
+        }
+        VideoDullParts.factor = 2
+        document.edit([.timing, .segments, .render]) { project in
+            project.trimStart = 0.5
+            project.cuts = [VideoCutSegment(startTime: 0.6, endTime: 1.2)]
+            project.inserts = [InsertFixture.card(.blue, at: 0.5, for: 1)]
+            // Stays on what it covers, at any speed.
+            project.censors = [VideoCensorSegment(startTime: 2.2, endTime: 3.4, rect: CGRect(x: 0, y: 0.4, width: 0.2, height: 0.2),
+                                                  style: .solid, fadeIn: 0, fadeOut: 0)]
+            project.markers = [VideoMarker(time: 5 + MarkerZoomPlanner.lead)]
+        }
+        let found = VideoDullParts(document: document).apply([(0, 6)], as: .idle)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.saved, 1.9, accuracy: 0.001)
+        XCTAssertEqual(Self.withSpeedUp.sounds().count, 10)
+        try await checkMovies(document, Self.withSpeedUp)
+        try checkPreview(document, Self.withSpeedUp)
+    }
 }

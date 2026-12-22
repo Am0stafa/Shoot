@@ -96,6 +96,17 @@ final class VideoCensorSegment: Codable {
         self.path = path
     }
 
+    /// Moves the item, and the way its cover takes, to another place on the
+    /// timeline.
+    func place(start: Double, end: Double) {
+        path?.shift(by: start - startTime)
+        (startTime, endTime) = (start, end)
+    }
+
+    /// A copy belongs to whoever made it: it stays when what a search has added
+    /// is removed, and nobody knows what it hides.
+    func leaveSearch() { (group, finding) = (nil, nil) }
+
     static func autoFade(for duration: Double) -> Double { defaultFade }
 
     var effectiveFadeIn: Double { VideoEffectTiming.effectiveFade(fadeIn, duration: duration) }

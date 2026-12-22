@@ -123,6 +123,50 @@ final class VideoCoverFollowerTests: XCTestCase {
         XCTAssertEqual(VideoCensorSegment.subtracting([0...5], from: 1...2), [])
     }
 
+    // MARK: Copies, nudges and edges
+
+    /// Wherever a followed cover goes on the timeline, the way it takes goes
+    /// with it. Its edges only show more or less of that way.
+    func testTheWayGoesWithTheItem() async throws {
+        let document = try await InsertFixture.document(in: directory), timeline = VideoTimelineView(document: document)
+        defer { timeline.tearDown() }
+        let cover = VideoCensorSegment(startTime: 0.5, endTime: 1.5, style: .solid), group = UUID()
+        func key(_ time: Double, _ x: CGFloat) -> VideoCensorPath.Key { .init(time: time, rect: CGRect(x: x, y: 0.4, width: 0.1, height: 0.05)) }
+        cover.path = VideoCensorPath(keys: [key(0.5, 0.1), key(0.8, 0.3), key(1.2, 0.6)], lost: [1.2...1.3], followed: 0.5...1.5)
+        (cover.group, cover.finding) = (group, "email")
+        document.edit([.segments, .render]) { $0.censors = [cover] }
+        document.select(.censor(cover.id))
+        let before = stride(from: 0.0, through: 1, by: 0.05).map { cover.place(at: 0.5 + $0) }
+        func places(of cover: VideoCensorSegment) -> [CGRect] { stride(from: 0.0, through: 1, by: 0.05).map { cover.place(at: cover.startTime + $0) } }
+
+        let copy = try XCTUnwrap(VideoItemCopies(document: document).duplicate(.censor(cover.id)))
+        let copied = try XCTUnwrap(document.project.censors.first { .censor($0.id) == copy })
+        XCTAssertEqual([copied.startTime, copied.endTime], [1.5, 2.5])
+        for (place, expected) in zip(places(of: copied), before) { XCTAssertEqual(place.minX, expected.minX, accuracy: 0.0001) }
+        XCTAssertEqual(copied.unsure.first?.lowerBound ?? 0, 2.2, accuracy: 0.0001)
+        XCTAssertNil(copied.group, "removing what a search has found leaves the copy")
+        XCTAssertNil(copied.finding)
+        XCTAssertEqual(cover.group, group)
+        XCTAssertEqual(places(of: cover), before, "the original stays as it was")
+
+        document.select(.censor(cover.id))
+        timeline.nudge(.censor(cover.id), by: 0.2)
+        XCTAssertEqual([cover.startTime, cover.endTime], [0.7, 1.7])
+        for (place, expected) in zip(places(of: cover), before) { XCTAssertEqual(place.minX, expected.minX, accuracy: 0.0001) }
+        // The frame at its very end is covered, too, where the path ends.
+        XCTAssertEqual(cover.opacity(at: 1.7), 1)
+        XCTAssertEqual(VideoCensorSnapshot(cover).opacity(at: 1.7), 1)
+        timeline.nudge(.censor(cover.id), by: -0.2)
+        for (place, expected) in zip(places(of: cover), before) { XCTAssertEqual(place.minX, expected.minX, accuracy: 0.0001) }
+
+        timeline.apply(selection: .censor(cover.id), start: 0.9, end: 1.5, edge: .start)
+        XCTAssertEqual(cover.place(at: 1).minX, 0.3, accuracy: 0.0001, "what is left of the item is where it was")
+        timeline.apply(selection: .censor(cover.id), start: 0.9, end: 1.1, edge: .end)
+        timeline.apply(selection: .censor(cover.id), start: 0.5, end: 1.1, edge: .start)
+        timeline.apply(selection: .censor(cover.id), start: 0.5, end: 1.5, edge: .end)
+        for (place, expected) in zip(places(of: cover), before) { XCTAssertEqual(place.minX, expected.minX, accuracy: 0.0001, "nothing got lost") }
+    }
+
     // MARK: The timeline and the stage
 
     private func covers(_ spans: [(Double, Double)], group: UUID?) -> [VideoCensorSegment] {

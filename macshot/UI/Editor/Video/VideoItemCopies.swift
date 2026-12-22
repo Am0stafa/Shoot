@@ -44,7 +44,7 @@ struct VideoItemCopies {
         case .cameraLayout(let id): return add(of: id, to: \.cameraLayouts, stacks: false, selection)
         case .caption(let id): return add(of: id, to: \.captions, stacks: false, selection)
         case .text(let id): return add(of: id, to: \.texts, stacks: true, selection)
-        case .censor(let id): return add(of: id, to: \.censors, stacks: true, selection)
+        case .censor(let id): return add(of: id, to: \.censors, stacks: true, selection) { $0.leaveSearch() }
         case .annotation(let id): return add(of: id, to: \.annotations, stacks: true, selection)
         case .overlay(let id): return addOverlay(of: id, selection)
         case .audio(let id): return addSound(of: id, selection)

@@ -1048,7 +1048,7 @@ final class VideoTimelineView: NSView {
                 if edge == .body { seg.atTime = min(max(0, start), document.duration - 0.01) }
             case .censor(let id):
                 guard let seg = project.censors.first(where: { $0.id == id }) else { return }
-                seg.startTime = start; seg.endTime = end
+                if edge == .body { seg.place(start: start, end: end) } else { seg.startTime = start; seg.endTime = end }
             case .text(let id):
                 guard let seg = project.texts.first(where: { $0.id == id }) else { return }
                 seg.startTime = start; seg.endTime = end

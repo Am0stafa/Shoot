@@ -185,6 +185,14 @@ nonisolated struct VideoCensorPath: Equatable, Sendable {
         if let joined = VideoCensorPath(keys: next, lost: rest, followed: all) { self = joined }
     }
 
+    /// The same way at another time, for an item that is moved or copied.
+    mutating func shift(by seconds: Double) {
+        guard seconds.isFinite, seconds != 0 else { return }
+        for index in keys.indices { keys[index].time += seconds }
+        lost = lost.map { $0.lowerBound + seconds...$0.upperBound + seconds }
+        followed = followed.map { $0.lowerBound + seconds...$0.upperBound + seconds }
+    }
+
     // MARK: Keeping it small
 
     /// Fewer keys that cover at least the same: neighbours become one that is

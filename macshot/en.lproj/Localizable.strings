@@ -1076,3 +1076,13 @@
 "The finished file is %@ instead of %@." = "The finished file is %@ instead of %@.";
 "The finished file has the wrong format." = "The finished file has the wrong format.";
 "The sound of the finished file is missing or wrong." = "The sound of the finished file is missing or wrong.";
+/* A size limit was exceeded, so the video is exported once more, smaller */
+"Too large, exporting again..." = "Too large, exporting again...";
+/* Last step of an export, after everything is rendered */
+"Finishing file…" = "Finishing file…";
+/* Time an export still takes; %d is a number of seconds */
+"About %d s left" = "About %d s left";
+/* Time an export still takes; %d is a number of minutes */
+"About %d min left" = "About %d min left";
+/* Time an export still takes: hours and minutes */
+"About %d h %d min left" = "About %d h %d min left";

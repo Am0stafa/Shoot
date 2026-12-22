@@ -146,14 +146,11 @@ final class AudioMergeController: NSObject {
                 }
             })
         mergeJob = job
-        job.onChange = { [weak self, weak job] in
+        job.observe { [weak self, weak job] in
             guard let self, let job, !job.isFinished else { return }
             self.skipButton?.isEnabled = job.canCancel
-            self.titleLabel?.stringValue = job.isCancelling ? L("Cancelling...") : job.status
-            if let fraction = job.progress, !job.isCancelling {
-                self.progressIndicator?.doubleValue = fraction
-                self.titleLabel?.stringValue += " \(Int(fraction * 100))%"
-            }
+            self.titleLabel?.stringValue = job.statusText
+            if let fraction = job.progress, !job.isCancelling { self.progressIndicator?.doubleValue = fraction }
         }
     }
 

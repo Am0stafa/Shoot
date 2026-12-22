@@ -25,7 +25,8 @@ final class TakeWindowRoleTests: XCTestCase {
     }
 
     private func leftOut(_ windows: [NSWindow?], hidesPreviewsAndPins: Bool) -> Set<CGWindowID> {
-        TakeWindowRole.leftOutWindows(among: windows.compactMap { $0 }, hidesPreviewsAndPins: hidesPreviewsAndPins)
+        Set(TakeWindowRole.leftOutWindows(among: windows.compactMap { $0 }, hidesPreviewsAndPins: hidesPreviewsAndPins)
+            .map { CGWindowID($0.windowNumber) })
     }
 
     private func ids(_ windows: NSWindow?...) -> Set<CGWindowID> {

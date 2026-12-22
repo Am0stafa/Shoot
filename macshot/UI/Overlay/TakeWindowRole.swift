@@ -25,10 +25,10 @@ enum TakeWindowRole {
     }
 
     /// The windows on screen that a take has to leave out.
-    static func leftOutWindows(among windows: [NSWindow], hidesPreviewsAndPins: Bool) -> Set<CGWindowID> {
-        Set(windows.filter {
+    static func leftOutWindows(among windows: [NSWindow], hidesPreviewsAndPins: Bool) -> [NSWindow] {
+        windows.filter {
             $0.isVisible && $0.windowNumber > 0 && $0.takeRole.isLeftOut(hidesPreviewsAndPins: hidesPreviewsAndPins)
-        }.map { CGWindowID($0.windowNumber) })
+        }
     }
 }
 

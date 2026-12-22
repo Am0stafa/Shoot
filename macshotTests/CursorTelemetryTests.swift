@@ -704,6 +704,26 @@ final class PointerSamplerTests: XCTestCase {
         XCTAssertEqual(pressed, [.button(time: 10.016, button: .left, down: true, x: 0.6, y: 0.5)])
     }
 
+    /// The take leaves the recording bar out, so a click on it is none to
+    /// whoever watches, and Studio must not zoom in on it.
+    func testAPressOnSomethingHiddenIsNoClick() {
+        var sampler = PointerSampler()
+        let up = [false, false, false], down = [true, false, false]
+        var events = sampler.sample(time: 0, x: 0.1, y: 0.1, buttons: up, pressCounts: [1, 0])
+        // Pressed on it and released beside it. Then a tap on it between two polls.
+        events += sampler.sample(time: 0.008, x: 0.2, y: 0.1, isHidden: true, buttons: down, pressCounts: [2, 0])
+        events += sampler.sample(time: 0.016, x: 0.3, y: 0.1, buttons: up, pressCounts: [2, 0])
+        events += sampler.sample(time: 0.024, x: 0.2, y: 0.1, isHidden: true, buttons: up, pressCounts: [3, 0]) { _ in 0.003 }
+        XCTAssertEqual(events, [.move(time: 0, x: 0.1, y: 0.1), .move(time: 0.008, x: 0.2, y: 0.1),
+                                .move(time: 0.016, x: 0.3, y: 0.1), .move(time: 0.024, x: 0.2, y: 0.1)], "the pointer is still there")
+
+        // A drag that only ends there stays whole.
+        events = sampler.sample(time: 0.032, x: 0.5, y: 0.5, buttons: down, pressCounts: [4, 0])
+        events += sampler.sample(time: 0.040, x: 0.2, y: 0.1, isHidden: true, buttons: up, pressCounts: [4, 0])
+        XCTAssertEqual(events, [.button(time: 0.032, button: .left, down: true, x: 0.5, y: 0.5),
+                                .button(time: 0.040, button: .left, down: false, x: 0.2, y: 0.1)])
+    }
+
     func testHoldSamplesKeepThePointerStillAndIdleHidingWorking() {
         var sampler = PointerSampler()
         var events: [CursorTelemetry.Event] = [.start(time: 0)]

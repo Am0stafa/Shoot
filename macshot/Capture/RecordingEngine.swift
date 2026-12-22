@@ -332,14 +332,20 @@ final class RecordingEngine: NSObject {
         let exclusions = RecordingExclusions(
             source: source, options: configuration.cleanRecording, region: configuration.pointerRegion,
             hiddenWindows: {
-                Set(configuration.excludedWindows).union(TakeWindowRole.leftOutWindows(
-                    among: NSApplication.shared.windows,
-                    hidesPreviewsAndPins: configuration.cleanRecording.hidesPreviewsAndPins))
+                Set(configuration.excludedWindows).union(
+                    Self.leftOutWindows(configuration).map { CGWindowID($0.windowNumber) })
             },
             keptWindows: Set(configuration.keptWindows), cameraWindow: configuration.cameraWindowID)
         exclusions.onChange = { [weak self] in self?.onExclusions?($0) }
         exclusions.onBlocked = { [weak self] in self?.takeIsBlocked(by: $0) }
         return exclusions
+    }
+
+    /// macshot's own windows on screen that this take leaves out, apart from the
+    /// overlays that the editor redraws.
+    private static func leftOutWindows(_ configuration: RecordingConfiguration) -> [NSWindow] {
+        TakeWindowRole.leftOutWindows(among: NSApplication.shared.windows,
+                                      hidesPreviewsAndPins: configuration.cleanRecording.hidesPreviewsAndPins)
     }
 
     /// Waits until a window of macshot's that just opened can be shown without
@@ -428,7 +434,11 @@ final class RecordingEngine: NSObject {
             if let region = configuration.pointerRegion {
                 cursorTelemetry = try? CursorTelemetryRecorder(
                     url: stored.directoryURL.appendingPathComponent(CursorTelemetry.filename), region: region,
-                    header: configuration.telemetryHeader(pointerRegion: region))
+                    header: configuration.telemetryHeader(pointerRegion: region),
+                    hiddenAreas: {
+                        Self.leftOutWindows(configuration).filter { !$0.ignoresMouseEvents }
+                            .map { CursorTelemetryRecorder.globalRegion(forAppKitRect: $0.frame) }
+                    })
             }
             let telemetry = cursorTelemetry
             let camera = cameraRecorder

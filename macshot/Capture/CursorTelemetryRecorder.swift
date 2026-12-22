@@ -96,8 +96,12 @@ nonisolated struct PointerSampler {
     private var pressCounts: [UInt32?] = [nil, nil, nil]
     /// Presses the button state showed before the press count included them.
     private var uncountedPresses: [Int] = [0, 0, 0]
+    /// Pressed on a hidden area, until the next press.
+    private var isPressHidden: [Bool] = [false, false, false]
 
     /// - Parameters:
+    ///   - isHidden: The pointer is on something the take doesn't show, so a press
+    ///     is none to whoever watches it. A drag that starts elsewhere stays one.
     ///   - buttons: Left, right and other button states.
     ///   - pressCounts: The window server's running press count for each
     ///     button, read before `buttons`, or fewer (or none) where there is
@@ -105,7 +109,8 @@ nonisolated struct PointerSampler {
     ///   - pressAge: Seconds since a button's latest press. Called only when
     ///     the polls missed one of its presses; an age outside the time
     ///     since the previous poll (or NaN) spreads the changes evenly.
-    mutating func sample(time now: Double, x: Float, y: Float, buttons: [Bool], pressCounts counts: [UInt32] = [],
+    mutating func sample(time now: Double, x: Float, y: Float, isHidden: Bool = false, buttons: [Bool],
+                         pressCounts counts: [UInt32] = [],
                          pressAge: (Int) -> Double = { _ in 0 }) -> [CursorTelemetry.Event] {
         let kinds: [CursorTelemetry.Button] = [.left, .right, .other]
         var changes: [(time: Double, button: CursorTelemetry.Button, down: Bool)] = []
@@ -119,7 +124,10 @@ nonisolated struct PointerSampler {
             let times = transitions.count > 1
                 ? Self.times(for: transitions, after: lastSampleTime ?? now, until: now, latestPress: now - pressAge(index))
                 : [now]
-            for (isDown, time) in zip(transitions, times) { changes.append((time, kinds[index], isDown)) }
+            for (isDown, time) in zip(transitions, times) {
+                if isDown { isPressHidden[index] = isHidden }
+                if !isPressHidden[index] { changes.append((time, kinds[index], isDown)) }
+            }
         }
         // Several buttons' recovered clicks interleave in time. Ties keep
         // their order, so a tap's release never precedes its press.
@@ -218,12 +226,15 @@ final class CursorTelemetryRecorder {
     nonisolated(unsafe) private var writer: CursorTelemetryWriter?
     nonisolated(unsafe) private var sampler = PointerSampler()
     nonisolated(unsafe) private var paused = false
+    nonisolated(unsafe) private var hiddenAreas: [CGRect] = []
     nonisolated(unsafe) private var lastFlush = CFAbsoluteTimeGetCurrent()
     private var positionTimer: DispatchSourceTimer?
     private var shapeTimer: Timer?
     private var knownShapes: [Int: UInt32] = [:]
     private var nextShapeID: UInt32 = 1
     private var currentShapeID: UInt32 = 0
+    private let findHiddenAreas: () -> [CGRect]
+    private var knownHiddenAreas: [CGRect] = []
     /// Global display region (Core Graphics coordinates: top-left origin of
     /// the primary display, points) that the video covers.
     private let regionOrigin: CGPoint
@@ -233,10 +244,14 @@ final class CursorTelemetryRecorder {
 
     /// - Parameters:
     ///   - region: Recorded area in global Core Graphics coordinates.
-    init(url: URL, region: CGRect, header: CursorTelemetry.Header) throws {
+    ///   - hiddenAreas: Where the take leaves out what is under the pointer:
+    ///     the recording bar, for example. Studio would zoom in on a click
+    ///     there. In the same coordinates, and asked for again and again.
+    init(url: URL, region: CGRect, header: CursorTelemetry.Header, hiddenAreas: @escaping () -> [CGRect] = { [] }) throws {
         self.url = url
         regionOrigin = region.origin
         regionSize = region.size
+        findHiddenAreas = hiddenAreas
         writer = try CursorTelemetryWriter(url: url, header: header)
     }
 
@@ -261,11 +276,15 @@ final class CursorTelemetryRecorder {
         timer.resume()
 
         let shapes = Timer(timeInterval: 1.0 / 15.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.sampleShape() }
+            MainActor.assumeIsolated {
+                self?.sampleShape()
+                self?.followHiddenAreas()
+            }
         }
         RunLoop.main.add(shapes, forMode: .common)
         shapeTimer = shapes
         sampleShape()
+        followHiddenAreas()
     }
 
     /// Called on the writer queue with the host time of the first video frame.
@@ -336,7 +355,8 @@ final class CursorTelemetryRecorder {
         let buttons = [CGMouseButton.left, .right, .center].map {
             CGEventSource.buttonState(.combinedSessionState, button: $0)
         }
-        let events = sampler.sample(time: now, x: x, y: y, buttons: buttons, pressCounts: presses) { index in
+        let isHidden = hiddenAreas.contains { $0.contains(location) }
+        let events = sampler.sample(time: now, x: x, y: y, isHidden: isHidden, buttons: buttons, pressCounts: presses) { index in
             guard Self.pressEventTypes.indices.contains(index) else { return .nan }
             return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: Self.pressEventTypes[index])
         }
@@ -346,6 +366,13 @@ final class CursorTelemetryRecorder {
             writer.flush()
             lastFlush = wall
         }
+    }
+
+    private func followHiddenAreas() {
+        let areas = findHiddenAreas()
+        guard areas != knownHiddenAreas else { return }
+        knownHiddenAreas = areas
+        queue.async { [weak self] in self?.hiddenAreas = areas }
     }
 
     private func sampleShape() {

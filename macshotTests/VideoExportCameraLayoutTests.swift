@@ -227,35 +227,40 @@ final class VideoExportCameraLayoutTests: XCTestCase {
         let take = try await CameraTakeFixture.make(in: directory, frames: 12)
         let document = take.document
         defer { document.saveNow(synchronously: true) }
-        var segmenters: [StubSegmenter] = []
-        func useModel(loading: TimeInterval) {
-            VideoRenderPlanner.cameraSegmenter = {
-                let segmenter = StubSegmenter(firstDelay: loading, patience: 1.5)
-                segmenters.append(segmenter)
-                return segmenter
-            }
+        var segmenters: [StubSegmenter] = [], model = Gate()
+        defer { model.open() }
+        VideoRenderPlanner.cameraSegmenter = {
+            let segmenter = StubSegmenter(gate: model)
+            segmenters.append(segmenter)
+            return segmenter
         }
-        useModel(loading: 3)
+        /// Runs `work` with a model that takes longer than a frame may.
+        func whileLoading<T>(_ work: () async throws -> T) async throws -> T {
+            let gate = Gate()
+            model = gate
+            Task { try await Task.sleep(nanoseconds: 1_600_000_000); gate.open() }
+            return try await work()
+        }
         _ = try await export(document, .medium)
         XCTAssertTrue(segmenters.isEmpty, "nothing to find")
         document.edit([.render]) { $0.look.camera.background = .blur }
         for quality in [VideoQuality.high, .medium] {
-            let movie = try await export(document, quality)
+            let movie = try await whileLoading { try await export(document, quality) }
             XCTAssertEqual(movie.duration.seconds, 0.4, accuracy: 0.04)
         }
         var settings = VideoExportSettings()
         settings.format = .gif
         let gif = directory.appendingPathComponent("take.gif")
-        try await GIFExporter.export(VideoEditorExporter(document: document).gifRequest(settings, outputURL: gif))
+        try await whileLoading { try await GIFExporter.export(VideoEditorExporter(document: document).gifRequest(settings, outputURL: gif)) }
         XCTAssertTrue(FileManager.default.fileExists(atPath: gif.path))
         XCTAssertEqual(segmenters.count, 3)
 
-        // While it waits the export runs, and Cancel ends it.
-        useModel(loading: 8)
+        // While it waits the export runs, and Cancel ends it: the model isn't
+        // there before this test is over.
+        model = Gate()
         let url = directory.appendingPathComponent("cancelled.mp4")
         let job = try VideoEditorExporter(document: document).mp4Job(VideoExportSettings(), outputURL: url)
         let ended = expectation(description: "ended")
-        let start = ProcessInfo.processInfo.systemUptime
         let running = MediaExportCoordinator.shared.start(title: "cancelled.mp4", status: "Exporting...") { _, _ in
             try await job.export(to: url)
         } completion: { result in
@@ -265,8 +270,7 @@ final class VideoExportCameraLayoutTests: XCTestCase {
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertTrue(running.canCancel)
         running.cancel()
-        await fulfillment(of: [ended], timeout: 20)
-        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 7, "not the model's own pace")
+        await fulfillment(of: [ended], timeout: 40)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 

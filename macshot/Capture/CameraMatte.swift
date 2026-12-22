@@ -87,8 +87,9 @@ nonisolated final class CameraMatte: @unchecked Sendable {
         case exact
     }
 
-    /// Seconds an export waits for the model. The first time on a Mac it has to
-    /// be compiled, which takes about a minute when the Mac is busy.
+    /// Seconds an export waits for the model. A Mac that never ran it may have
+    /// to compile it first, which takes about a minute for the model that
+    /// reads text (`OCRServiceClient`).
     static let warmUpLimit: Double = 180
     /// A mask this far away (source seconds) still describes about the same pose.
     static let reach: Double = 0.5

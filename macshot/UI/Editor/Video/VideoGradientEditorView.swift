@@ -36,7 +36,7 @@ final class VideoGradientBar: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    private var bar: NSRect { bounds.insetBy(dx: Self.handle / 2, dy: 4) }
+    private var bar: NSRect { bounds.insetBy(dx: Self.handle / 2 + 1, dy: 4) }
 
     private func center(of index: Int) -> NSPoint {
         NSPoint(x: bar.minX + bar.width * CGFloat(gradient.stops[index].location), y: bounds.midY)
@@ -53,17 +53,19 @@ final class VideoGradientBar: NSView {
         NSBezierPath(roundedRect: bar, xRadius: 6, yRadius: 6).addClip()
         row.draw(in: bar, context: context, flipped: isFlipped)
         context.restoreGState()
-        // The selected handle last, so it stays reachable under others.
+        // The selected handle last and larger: it stays reachable under others,
+        // and it stands out on a gradient of any color.
         for index in gradient.stops.indices.sorted(by: { ($0 == selected ? 1 : 0) < ($1 == selected ? 1 : 0) }) {
-            let c = center(of: index), size = Self.handle - 2
+            let c = center(of: index), ring: CGFloat = index == selected ? 3 : 2
+            let size = (index == selected ? Self.handle : Self.handle - 5) - ring
             let knob = NSBezierPath(ovalIn: NSRect(x: c.x - size / 2, y: c.y - size / 2, width: size, height: size))
             NSColor(gradient.stops[index].color).setFill()
             knob.fill()
             NSColor(white: 0, alpha: 0.45).setStroke()
-            knob.lineWidth = 4
+            knob.lineWidth = ring + 2
             knob.stroke()
-            (index == selected ? VideoEditorStyle.accent : NSColor.white).setStroke()
-            knob.lineWidth = 2.5
+            NSColor.white.setStroke()
+            knob.lineWidth = ring
             knob.stroke()
         }
     }

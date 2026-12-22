@@ -313,6 +313,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         ImageSaveService.onFailure = { [weak self] message in
             self?.showFailureToast(message)
         }
+        FloatingHintPanel.mayAppear = { [weak self] in self?.isCapturingOrRecording != true }
 
         // Disable App Nap. macshot is LSUIElement with no visible windows
         // when idle, so macOS can add wake-up latency to global hotkey

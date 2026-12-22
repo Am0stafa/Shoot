@@ -450,7 +450,6 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         panel.acceptsMouseMovedEvents = true
         // A window that fades out is still in a capture that starts right away.
         panel.animationBehavior = .none
-        panel.allowsToolTipsWhenApplicationIsInactive = true
 
         let view = ThumbnailView(image: image, thumbSize: thumbSize)
         view.frame = NSRect(origin: .zero, size: thumbSize)
@@ -527,7 +526,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         case .suspendPreview:
             updateEditingAppearance()
             pauseAutoDismiss()
-            window?.orderOut(nil)
+            hideWindow()
             onSuspended?()
         }
         onEdit?()
@@ -607,7 +606,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         isScrollDismissHostActive = false
         isWindowExpandedForScrollHost = false
         dismissDragStartFrame = nil
-        window?.orderOut(nil)
+        hideWindow()
         window?.close()
         window = nil
         thumbnailView = nil
@@ -623,7 +622,10 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         return CGWindowID(w.windowNumber)
     }
 
-    func hideWindow() { window?.orderOut(nil) }
+    func hideWindow() {
+        thumbnailView?.hideTooltip()
+        window?.orderOut(nil)
+    }
     func showWindow() {
         guard mayAppearOnScreen else { return }
         window?.orderFront(nil)
@@ -633,7 +635,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     /// otherwise it would be recorded.
     func holdOffScreen() {
         isHeldOffScreen = true
-        window?.orderOut(nil)
+        hideWindow()
     }
 
     /// The take is over or was called off: the preview comes back.
@@ -761,6 +763,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         guard !isInteractiveDismissActive else { return }
         guard targetFrame.origin != origin else { return }
         restoreRestingFrame()
+        thumbnailView?.hideTooltip()
         let newFrame = NSRect(x: origin.x, y: origin.y, width: targetFrame.width, height: targetFrame.height)
         targetFrame = newFrame
         NSAnimationContext.runAnimationGroup { ctx in
@@ -823,6 +826,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
 
     private func beginDismissDrag(kind: ThumbnailDismissGesture) {
         guard let window = window else { return }
+        thumbnailView?.hideTooltip()
         dismissTask?.cancel()
         dismissTask = nil
         isInteractiveDismissActive = true
@@ -1019,21 +1023,23 @@ class ThumbnailView: NSView {
     private(set) var isHovering: Bool = false
     private var trackingArea: NSTrackingArea?
 
-    // AppKit holds tooltip owners weakly, so keep the localized strings with the buttons.
     typealias CornerButton = (
-        corner: FloatingThumbnailCorner, symbol: String, title: NSString, perform: (ThumbnailView) -> Void
+        corner: FloatingThumbnailCorner, symbol: String, title: String, perform: (ThumbnailView) -> Void
     )
     let cornerButtons: [CornerButton] = {
         var buttons: [CornerButton] = [
-            (.topLeft, "xmark", L("Dismiss") as NSString, { $0.onClose?() }),
-            (.topRight, "pin.fill", L("Pin to Screen") as NSString, { $0.onPin?() }),
-            (.bottomLeft, "pencil", L("Open in Editor") as NSString, { $0.onEdit?() }),
+            (.topLeft, "xmark", L("Dismiss"), { $0.onClose?() }),
+            (.topRight, "pin.fill", L("Pin to Screen"), { $0.onPin?() }),
+            (.bottomLeft, "pencil", L("Open in Editor"), { $0.onEdit?() }),
         ]
         #if !OFFLINE
-        buttons.append((.bottomRight, "icloud.and.arrow.up", L("Upload") as NSString, { $0.onUpload?() }))
+        buttons.append((.bottomRight, "icloud.and.arrow.up", L("Upload"), { $0.onUpload?() }))
         #endif
         return buttons
     }()
+    /// Shows the tooltip once the pointer has rested on a button.
+    private(set) var pendingTooltip: DispatchWorkItem?
+    private(set) var tooltip: FloatingHintPanel?
 
     var editBtnRect: NSRect { buttonRect(in: .bottomLeft) }
     private(set) var copyBtnRect:   NSRect = .zero
@@ -1136,13 +1142,6 @@ class ThumbnailView: NSView {
         )
         addTrackingArea(area)
         trackingArea = area
-
-        removeAllToolTips()
-        // During swipe dismissal the panel widens and the thumbnail slides inside it.
-        guard bounds.size == thumbSize else { return }
-        for button in cornerButtons {
-            addToolTip(buttonRect(in: button.corner), owner: button.title, userData: nil)
-        }
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -1154,6 +1153,7 @@ class ThumbnailView: NSView {
     override func mouseExited(with event: NSEvent) {
         isHovering = false
         hoveredRect = .zero
+        hideTooltip()
         needsDisplay = true
         onHoverExit?()
     }
@@ -1164,7 +1164,31 @@ class ThumbnailView: NSView {
         if hit != hoveredRect {
             hoveredRect = hit
             needsDisplay = true
+            hideTooltip()
+            guard let button = cornerButtons.first(where: { buttonRect(in: $0.corner) == hit }) else { return }
+            let task = DispatchWorkItem { [weak self] in self?.showTooltip(of: button) }
+            pendingTooltip = task
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: task)
         }
+    }
+
+    // MARK: - Tooltips
+
+    private func showTooltip(of button: CornerButton) {
+        pendingTooltip = nil
+        guard isHovering, let window, let visible = (window.screen ?? NSScreen.preferred)?.visibleFrame else { return }
+        let panel = tooltip ?? FloatingHintPanel()
+        tooltip = panel
+        func onScreen(_ rect: NSRect) -> NSRect { window.convertToScreen(convert(rect, to: nil)) }
+        panel.show(button.title, in: FloatingHintPlacement.frame(
+            size: FloatingHintPanel.size(for: button.title), button: onScreen(buttonRect(in: button.corner)),
+            card: onScreen(thumbnailDrawRect), visible: visible), over: window)
+    }
+
+    func hideTooltip() {
+        pendingTooltip?.cancel()
+        pendingTooltip = nil
+        tooltip?.hide()
     }
 
     // MARK: - Drawing
@@ -1291,6 +1315,7 @@ class ThumbnailView: NSView {
     // MARK: - Mouse events
 
     override func mouseDown(with event: NSEvent) {
+        hideTooltip()
         cancelScrollDismiss()
         dragStartScreenPoint = screenPoint(for: event)
         dismissDragOffset = 0
@@ -1535,6 +1560,7 @@ class ThumbnailView: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        hideTooltip()
         onContextMenu?(event, self)
     }
 }

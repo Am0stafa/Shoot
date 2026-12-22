@@ -2723,8 +2723,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private static let labelColumnWidth: CGFloat = 180
 
     /// A horizontal row: right-aligned label on the left, controls on the right.
+    /// A label longer than its column wraps: clipped, it lost its end.
     private func labeledRow(_ labelText: String, controls: [NSView]) -> NSView {
-        let lbl = NSTextField(labelWithString: labelText)
+        let lbl = NSTextField(wrappingLabelWithString: labelText)
+        lbl.isSelectable = false
+        lbl.preferredMaxLayoutWidth = Self.labelColumnWidth
         lbl.font = NSFont.systemFont(ofSize: 13)
         lbl.alignment = .right
         lbl.translatesAutoresizingMaskIntoConstraints = false

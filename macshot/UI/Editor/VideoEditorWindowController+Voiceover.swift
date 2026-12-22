@@ -20,17 +20,9 @@ extension VideoEditorWindowController {
                 DispatchQueue.main.async { if granted { start() } }
             }
         default:
-            let alert = NSAlert()
-            alert.messageText = L("Microphone Access Required")
-            alert.informativeText = L("macshot needs microphone permission to record voice audio. Open System Settings to grant access.")
-            alert.alertStyle = .warning
-            alert.addButton(withTitle: L("Open Settings"))
-            alert.addButton(withTitle: L("Cancel"))
             guard let window else { return }
-            alert.beginSheetModal(for: window) { response in
-                guard response == .alertFirstButtonReturn,
-                      let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") else { return }
-                NSWorkspace.shared.open(url)
+            MissingPermission.microphone.alert().beginSheetModal(for: window) { response in
+                if response == .alertFirstButtonReturn { AppPermission.microphone.openSettings() }
             }
         }
     }

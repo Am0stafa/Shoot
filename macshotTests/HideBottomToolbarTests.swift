@@ -94,6 +94,31 @@ final class HideBottomToolbarTests: XCTestCase {
         }
     }
 
+    /// The censor tool has more options than a small editor window or display is wide.
+    func testEveryCensorOptionIsWithinReachInANarrowWindow() throws {
+        try withDefaults(settings(hidden: false)) {
+            let view = OverlayView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+            view.screenshotImage = ImageProbe.quadrantImage(width: 800, height: 600)
+            view.applySelection(NSRect(x: 100, y: 200, width: 600, height: 300))
+            view.currentTool = .pixelate
+            var heights: [CGFloat] = []
+            for width in [800, 1400, 800] {
+                view.setFrameSize(NSSize(width: width, height: 600))
+                view.rebuildToolbarLayout()
+                let row = try XCTUnwrap(optionsRow(view))
+                let options = row.subviews.filter { !$0.isHidden }
+                for (index, option) in options.enumerated() {
+                    XCTAssertTrue(view.bounds.contains(row.convert(option.frame, to: view)), "\(width) pt: \(option)")
+                    XCTAssertFalse(options[(index + 1)...].contains { $0.frame.intersects(option.frame) }, "\(width) pt: \(option)")
+                }
+                XCTAssertFalse(row.frame.intersects(try XCTUnwrap(strip(view, .horizontal)).frame))
+                heights.append(row.frame.height)
+            }
+            XCTAssertGreaterThan(heights[0], heights[1], "one line where there is room for it")
+            XCTAssertEqual(heights[0], heights[2])
+        }
+    }
+
     func testStrokeDisplaysPointUnitsWhenLoadedAndAdjusted() throws {
         try withDefaults(settings(hidden: false)) {
             let view = makeSelectedOverlay()

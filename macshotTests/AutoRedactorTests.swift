@@ -102,6 +102,15 @@ final class AutoRedactorTests: XCTestCase {
         }
     }
 
+    /// Round corners would show the ends of what was found.
+    func testCoversHaveSquareCorners() throws {
+        try withDefaults(["censorCornerRadius": 20.0]) {
+            let reader = Reader { _, _ in ([Self.line("jane@example.com", CGRect(x: 0.1, y: 0.4, width: 0.8, height: 0.2))], nil) }
+            let request = request(image: retina(200, 100), bounds: NSRect(x: 0, y: 0, width: 200, height: 100))
+            XCTAssertEqual(try XCTUnwrap(censors(request, reader).first).rectCornerRadius, 0)
+        }
+    }
+
     func testCensorsAreRealOnesAndOneUndoStep() {
         let reader = Reader { _, _ in
             (["jane@example.com", "10.0.0.1"].enumerated().map { index, text in

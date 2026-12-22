@@ -10,6 +10,14 @@ class ToolOptionsRowView: NSView {
     private(set) var editingAnnotation: Annotation?
     /// Snapshot taken before the first property edit, for undo.
     private var editingSnapshot: Annotation?
+    /// With no spotlight selected, its options change all of them together: each with how it was before.
+    private var spotlightSnapshots: [(Annotation, Annotation)] = []
+    private weak var cornerRadiusSlider: NSSlider?
+    /// What goes on a second line where the window is too narrow for one: a separator, which isn't
+    /// needed there, and the options after it.
+    private var secondLine: [NSView] = []
+    private var isInTwoLines = false
+    private var oneLineWidth: CGFloat = 0
     private let rowHeight: CGFloat = 34
     private let padding: CGFloat = 8
     /// The natural content width calculated during rebuild, before any external resizing.
@@ -111,9 +119,17 @@ class ToolOptionsRowView: NSView {
 
     /// Push the undo entry if we have a snapshot (i.e., at least one property was changed).
     func commitEditingSnapshot() {
+        commitSpotlights()
         guard let ann = editingAnnotation, let snapshot = editingSnapshot else { return }
         overlayView?.pushPropertyChangeUndo(annotation: ann, snapshot: snapshot)
         editingSnapshot = nil
+    }
+
+    private func commitSpotlights() {
+        guard !spotlightSnapshots.isEmpty else { return }
+        overlayView?.undoStack.append(.annotationsChange(annotationSnapshots: spotlightSnapshots))
+        overlayView?.redoStack.removeAll()
+        spotlightSnapshots = []
     }
 
     /// Take a snapshot before the first edit so we can undo.
@@ -122,10 +138,29 @@ class ToolOptionsRowView: NSView {
         editingSnapshot = ann.clone()
     }
 
+    /// Changes the selected spotlight, or with none selected all of them: they are one picture.
+    private func changeSpotlights(_ change: (Annotation) -> Void) {
+        guard let ov = overlayView else { return }
+        if let ann = editingAnnotation, ann.tool == .highlight {
+            ensureSnapshot()
+            change(ann)
+        } else {
+            let spotlights = ov.annotations.filter { $0.tool == .highlight }
+            if spotlightSnapshots.isEmpty { spotlightSnapshots = spotlights.map { ($0, $0.clone()) } }
+            spotlights.forEach(change)
+        }
+        // Highlight bakes nothing: drawn again, the dim has its new strength and shape.
+        ov.cachedCompositedImage = nil
+        ov.needsDisplay = true
+    }
+
     /// Rebuild the options row for the given tool. Call when tool or state changes.
     func rebuild(for tool: AnnotationTool) {
+        commitSpotlights()
         // Remove old subviews
         subviews.forEach { $0.removeFromSuperview() }
+        secondLine = []
+        isInTwoLines = false
         guard let ov = overlayView else { return }
 
         currentTool = tool
@@ -155,6 +190,8 @@ class ToolOptionsRowView: NSView {
             curX = addHighlightDimSlider(at: curX, ov: ov)
             curX = addSeparator(at: curX)
             curX = addHighlightBorderSegment(at: curX, ov: ov)
+            curX = addSeparator(at: curX)
+            curX = addCornerRadiusSlider(at: curX, tool: tool, ov: ov)
             let totalW = max(curX + padding, 200)
             contentWidth = totalW
             frame.size = NSSize(width: totalW, height: rowHeight)
@@ -197,7 +234,7 @@ class ToolOptionsRowView: NSView {
         // ── Corner radius slider (rectangle) ──
         if tool == .rectangle {
             curX = addSeparator(at: curX)
-            curX = addCornerRadiusSlider(at: curX, ov: ov)
+            curX = addCornerRadiusSlider(at: curX, tool: tool, ov: ov)
         }
 
 
@@ -282,7 +319,11 @@ class ToolOptionsRowView: NSView {
         if tool == .pixelate {
             curX = addCensorModeSegment(at: curX, ov: ov)
             curX = addSeparator(at: curX)
+            curX = addCornerRadiusSlider(at: curX, tool: tool, ov: ov)
+            let firstLine = subviews.count
+            curX = addSeparator(at: curX)
             curX = addRedactOptions(at: curX, ov: ov)
+            secondLine = Array(subviews[firstLine...])
         }
 
         // ── Outline toggle + color swatch (line, rectangle, ellipse, number — arrow handled above) ──
@@ -304,6 +345,24 @@ class ToolOptionsRowView: NSView {
         if let cancelBtn = viewWithTag(990) {
             cancelBtn.frame.origin.x = totalW - padding - 28 - 4 - 28
         }
+
+        oneLineWidth = totalW
+        fit()
+    }
+
+    /// Uses two lines where one is wider than the window, so every option stays within reach.
+    func fit() {
+        guard let ov = overlayView, let separator = secondLine.first,
+              (oneLineWidth > ov.toolbarRoom) != isInTwoLines else { return }
+        isInTwoLines.toggle()
+        separator.isHidden = isInTwoLines
+        let options = secondLine.dropFirst(), direction: CGFloat = isInTwoLines ? 1 : -1
+        let lineHeight = rowHeight - 4
+        for view in subviews where !secondLine.contains(view) { view.frame.origin.y += direction * lineHeight }
+        for view in options { view.frame.origin.x -= direction * (separator.frame.maxX + 6 - padding) }
+        contentWidth = isInTwoLines
+            ? max(separator.frame.minX - 6, options.map(\.frame.maxX).max() ?? 0) + padding : oneLineWidth
+        frame.size = NSSize(width: contentWidth, height: isInTwoLines ? rowHeight + lineHeight : rowHeight)
     }
 
     // MARK: - Section builders
@@ -825,7 +884,30 @@ class ToolOptionsRowView: NSView {
         }
     }
 
-    private func addCornerRadiusSlider(at x: CGFloat, ov: OverlayView) -> CGFloat {
+    private static var roundCensorWarning: String { L("Outside the rounded corners, the original stays visible.") }
+
+    /// The remembered corner radius for the next annotation of `tool`.
+    private func nextCornerRadius(for tool: AnnotationTool?) -> CGFloat {
+        switch tool {
+        case .pixelate: return Annotation.savedCornerRadius(PixelateToolHandler.cornerRadiusKey)
+        case .highlight: return Annotation.savedCornerRadius(HighlightToolHandler.cornerRadiusKey)
+        default: return overlayView?.currentRectCornerRadius ?? 0
+        }
+    }
+
+    /// Orange on a censor: with round corners it covers less than it could.
+    private func cornerRadiusColor(_ radius: CGFloat, for tool: AnnotationTool?) -> NSColor {
+        tool == .pixelate && radius > 0 ? .systemOrange : ToolbarLayout.iconColor.withAlphaComponent(0.6)
+    }
+
+    /// Text that is found in a new censor is covered with square corners.
+    private func updateCornerRadiusSlider() {
+        let isUsed = currentTool != .pixelate || editingAnnotation != nil || !UserDefaults.standard.bool(forKey: "censorTextOnly")
+        cornerRadiusSlider?.isEnabled = isUsed
+        viewWithTag(996)?.alphaValue = isUsed ? 1 : 0.35
+    }
+
+    private func addCornerRadiusSlider(at x: CGFloat, tool: AnnotationTool, ov: OverlayView) -> CGFloat {
         var curX = x
         let label = NSTextField(labelWithString: L("Radius"))
         label.font = NSFont.systemFont(ofSize: 9.5, weight: .medium)
@@ -835,24 +917,30 @@ class ToolOptionsRowView: NSView {
         addSubview(label)
         curX += label.frame.width + 4
 
-        let radiusVal = editingAnnotation?.rectCornerRadius ?? ov.currentRectCornerRadius
+        let radiusVal = editingAnnotation?.rectCornerRadius ?? nextCornerRadius(for: tool)
+        let sliderW: CGFloat = tool == .pixelate ? 60 : 80  // its row has the most in it
         let slider = NSSlider(value: Double(radiusVal),
-                              minValue: 0, maxValue: 30,
+                              minValue: 0, maxValue: Double(Annotation.maximumCornerRadius),
                               target: self, action: #selector(cornerRadiusChanged(_:)))
-        slider.frame = NSRect(x: curX, y: (rowHeight - 20) / 2, width: 80, height: 20)
+        slider.frame = NSRect(x: curX, y: (rowHeight - 20) / 2, width: sliderW, height: 20)
         slider.isContinuous = true
         addSubview(slider)
-        curX += 80 + 4
+        cornerRadiusSlider = slider
+        curX += sliderW + 4
 
         let valLabel = NSTextField(labelWithString: "\(Int(radiusVal))px")
         valLabel.font = UIFonts.monospacedDigit(ofSize: 10, weight: .medium)
-        valLabel.textColor = ToolbarLayout.iconColor.withAlphaComponent(0.6)
+        valLabel.textColor = cornerRadiusColor(radiusVal, for: tool)
         valLabel.alignment = .right
         valLabel.frame = NSRect(x: curX, y: (rowHeight - 14) / 2, width: 28, height: 14)
         valLabel.tag = 996  // corner radius value label
         addSubview(valLabel)
         curX += 28
 
+        if tool == .pixelate {
+            for view in [label, slider, valLabel] { view.toolTip = Self.roundCensorWarning }
+            updateCornerRadiusSlider()
+        }
         return curX
     }
 
@@ -1615,48 +1703,17 @@ class ToolOptionsRowView: NSView {
     @objc private func highlightDimChanged(_ sender: NSSlider) {
         guard let ov = overlayView else { return }
         let val = min(0.95, max(0.1, CGFloat(sender.doubleValue)))
-        if let ann = editingAnnotation, ann.tool == .highlight {
-            // Editing a specific selected highlight.
-            ensureSnapshot()
-            ann.dimOpacity = val
-            ov.cachedCompositedImage = nil
-        } else {
-            // Highlight tool active with no specific selection: the dim is a
-            // single spotlight level, so apply it to every placed highlight live
-            // (not just the next one). Highlight bakes nothing — invalidating the
-            // cache re-renders the union dim at the new strength.
-            var changed = false
-            for ann in ov.annotations where ann.tool == .highlight {
-                ann.dimOpacity = val
-                changed = true
-            }
-            if changed { ov.cachedCompositedImage = nil }
-        }
+        changeSpotlights { $0.dimOpacity = val }
         UserDefaults.standard.set(Double(val), forKey: HighlightToolHandler.dimOpacityKey)
         if let label = viewWithTag(993) as? NSTextField {
             label.stringValue = "\(Int((val * 100).rounded()))%"
         }
-        ov.needsDisplay = true
     }
 
     @objc private func highlightBorderChanged(_ sender: NSSegmentedControl) {
-        guard let ov = overlayView else { return }
         let dashed = sender.selectedSegment == 1
-        let style: LineStyle = dashed ? .dashed : .solid
-        if let ann = editingAnnotation, ann.tool == .highlight {
-            ensureSnapshot()
-            ann.lineStyle = style
-            ov.cachedCompositedImage = nil
-        } else {
-            var changed = false
-            for ann in ov.annotations where ann.tool == .highlight {
-                ann.lineStyle = style
-                changed = true
-            }
-            if changed { ov.cachedCompositedImage = nil }
-        }
+        changeSpotlights { $0.lineStyle = dashed ? .dashed : .solid }
         UserDefaults.standard.set(dashed, forKey: HighlightToolHandler.dashedBorderKey)
-        ov.needsDisplay = true
     }
 
     @objc private func lineStyleChanged(_ sender: NSSegmentedControl) {
@@ -1704,15 +1761,31 @@ class ToolOptionsRowView: NSView {
     @objc private func cornerRadiusChanged(_ sender: NSSlider) {
         guard let ov = overlayView else { return }
         let val = CGFloat(sender.floatValue)
-        if let ann = editingAnnotation {
-            ensureSnapshot()
+        let previous = editingAnnotation?.rectCornerRadius ?? nextCornerRadius(for: currentTool)
+        func round(_ ann: Annotation) {
             ann.rectCornerRadius = val
+            ann.outlineGlowImage = nil
+        }
+        if currentTool == .highlight {
+            changeSpotlights(round)
+        } else if let ann = editingAnnotation {
+            ensureSnapshot()
+            round(ann)
             ov.cachedCompositedImage = nil
         }
-        ov.currentRectCornerRadius = val
-        UserDefaults.standard.set(sender.doubleValue, forKey: "currentRectCornerRadius")
+        switch currentTool {
+        case .pixelate:
+            UserDefaults.standard.set(sender.doubleValue, forKey: PixelateToolHandler.cornerRadiusKey)
+            if previous <= 0, val > 0 { ov.showOverlayError(Self.roundCensorWarning, isError: false) }
+        case .highlight:
+            UserDefaults.standard.set(sender.doubleValue, forKey: HighlightToolHandler.cornerRadiusKey)
+        default:
+            ov.currentRectCornerRadius = val
+            UserDefaults.standard.set(sender.doubleValue, forKey: "currentRectCornerRadius")
+        }
         if let label = viewWithTag(996) as? NSTextField {
             label.stringValue = "\(Int(val))px"
+            label.textColor = cornerRadiusColor(val, for: currentTool)
         }
         ov.needsDisplay = true
     }
@@ -1798,6 +1871,7 @@ class ToolOptionsRowView: NSView {
 
     @objc private func drawModeChanged(_ sender: NSSegmentedControl) {
         UserDefaults.standard.set(sender.selectedSegment == 1, forKey: "censorTextOnly")
+        updateCornerRadiusSlider()
     }
 
     @objc private func pencilSmoothModeChanged(_ sender: NSSegmentedControl) {

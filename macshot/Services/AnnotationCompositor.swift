@@ -13,18 +13,57 @@ extension Array where Element == Annotation {
     func asDrawn(_ annotation: Annotation) -> Annotation {
         // The pixels next to the spot count too: they blend into its edge.
         guard let spot = annotation.loupeSampleRect?.insetBy(dx: -4, dy: -4) else { return annotation }
-        let redactions = filter { $0.isRedaction && $0.mayReach(spot) }
+        let redactions = filter { $0.isRedaction && $0.hiddenArea.intersects(spot) }
         return redactions.isEmpty ? annotation
             : AnnotationCompositor.loupe(annotation, magnifying: spot, under: redactions)
     }
-}
 
-private extension Annotation {
-    /// False only when it is certain that nothing of this is drawn in `area`,
-    /// whatever its rotation and line width.
-    func mayReach(_ area: NSRect) -> Bool {
-        let box = boundingRect, reach = hypot(box.width, box.height) / 2 + strokeWidth + 2
-        return NSRect(x: box.midX - reach, y: box.midY - reach, width: 2 * reach, height: 2 * reach).intersects(area)
+    /// Gives every censor its final cover. What another redaction hides must not
+    /// get into it, so it is made again when that has changed nearby. This takes
+    /// all annotations of a canvas: a part of them doesn't know what the rest
+    /// hides. Returns whether a cover is new.
+    @discardableResult
+    func sealCensors(from image: NSImage?, bounds: NSRect) -> Bool {
+        let redactions = filter(\.isRedaction)
+        guard redactions.contains(where: \.isCensor) else { return false }
+        // Erase and Scramble read three pixels around them, and edges are rounded to
+        // whole ones. A pixel can be larger than a point.
+        let columns = image?.representations.map(\.pixelsWide).max() ?? 0
+        let margin = 6 * Swift.max(1, columns > 0 ? bounds.width / CGFloat(columns) : 1)
+        var isNew = false
+        for group in redactions.neighbors(within: margin) {
+            for (index, (censor, _)) in group.enumerated() where censor.isCensor {
+                // Pixelate and Blur show what they cover anyway, except where
+                // something else hides it completely.
+                let hidesCompletely = censor.hidesCompletely
+                let hidden = censor.censorMode == .solid ? [] : group.enumerated()
+                    .filter { $0 != index && (hidesCompletely || $1.annotation.hidesCompletely) }.map(\.element.area)
+                if hidden != censor.hiddenSurroundings {
+                    censor.hiddenSurroundings = hidden
+                    censor.bakedBlurNSImage = nil
+                }
+                guard censor.bakedBlurNSImage == nil else { continue }
+                censor.sealCensor(from: image, bounds: bounds)
+                isNew = true
+            }
+        }
+        return isNew
+    }
+
+    /// Redactions with others close by, and those with more in turn: one with
+    /// others on every side takes its colors from beyond them.
+    private func neighbors(within margin: CGFloat) -> [[(annotation: Annotation, area: NSRect)]] {
+        var groups: [(reach: NSRect, members: [(annotation: Annotation, area: NSRect)])] = []
+        for annotation in self {
+            let area = annotation.hiddenArea
+            var group = (reach: area.insetBy(dx: -margin, dy: -margin), members: [(annotation: annotation, area: area)])
+            while let index = groups.firstIndex(where: { $0.reach.intersects(group.reach) }) {
+                let other = groups.remove(at: index)
+                group = (group.reach.union(other.reach), other.members + group.members)
+            }
+            groups.append(group)
+        }
+        return groups.map(\.members)
     }
 }
 
@@ -93,14 +132,17 @@ enum AnnotationCompositor {
     /// pixels it was made from, so one that reaches over the edge of its
     /// display needs the stitched image to cover the rest.
     static func remade(_ annotations: [Annotation], from image: NSImage) -> [Annotation] {
-        annotations.map { annotation in
+        let bounds = NSRect(origin: .zero, size: image.size)
+        let copies = annotations.map { annotation in
             let copy = annotation.clone()
             guard copy.isCensor || copy.tool == .loupe else { return copy }
             copy.sourceImage = image
-            copy.sourceImageBounds = NSRect(origin: .zero, size: image.size)
+            copy.sourceImageBounds = bounds
             copy.bakedBlurNSImage = nil
-            if copy.tool == .loupe { copy.bakeLoupe() } else { copy.bakePixelate() }
+            copy.bakeLoupe()
             return copy
         }
+        copies.sealCensors(from: image, bounds: bounds)
+        return copies
     }
 }

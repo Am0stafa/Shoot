@@ -1993,6 +1993,9 @@ class OverlayView: NSView {
         super.draw(dirtyRect)
 
         guard let context = NSGraphicsContext.current else { return }
+        // The covers the outputs will have. A dragged censor is only a tint until it
+        // is dropped, so that the user sees what they aim at.
+        if screenshotImage != nil, !isDraggingAnnotation, !isResizingAnnotation, !isRotatingAnnotation { sealCensors() }
 
         // In editor mode: dark background, draw image centered at natural size (no stretch).
         // selectionRect stays at (0, 0, imgW, imgH) — annotations always use image-relative coords.
@@ -10919,11 +10922,13 @@ class OverlayView: NSView {
             for ann in anns {
                 // Every censor gets a source, not just unbaked ones: moving or
                 // resizing it later re-bakes, and without a source it would drop
-                // to its translucent preview. An existing bake is kept.
+                // to its translucent preview. An existing bake is kept, but not one of
+                // Erase: older versions took some of its colors from what it covers.
                 if ann.tool == .loupe || ann.tool == .pixelate || ann.tool == .blur {
                     ann.sourceImage = img
                     ann.sourceImageBounds = bounds
                     if ann.tool == .loupe { ann.bakeLoupe() }
+                    if ann.tool == .pixelate && ann.censorMode == .erase { ann.bakedBlurNSImage = nil }
                     if ann.tool == .pixelate && ann.bakedBlurNSImage == nil { ann.bakePixelate() }
                 }
             }

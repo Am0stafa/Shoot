@@ -173,6 +173,9 @@ class Annotation {
     var sourceImage: NSImage?    // for pixelate: temporary reference during drawing (cleared after bake)
     var sourceImageBounds: NSRect = .zero  // the bounds the image was drawn into
     var bakedBlurNSImage: NSImage?    // baked result for pixelate/blur (NSImage avoids CGImage flip issues)
+    /// What other redactions hide around this censor. Nothing of it may get into
+    /// the cover. `sealCensors` keeps this up to date, and the cover with it.
+    var hiddenSurroundings: [NSRect] = []
     var outlineGlowImage: NSImage?   // cached selection outline glow (invalidated on move/change)
     var outlineGlowRect: NSRect = .zero  // the rect the cached glow covers
     var textImage: NSImage?   // snapshot of the NSTextView at commit time — drawn as-is, no coord math
@@ -275,6 +278,7 @@ class Annotation {
         c.points = points
         c.pressures = pressures
         c.bakedBlurNSImage = bakedBlurNSImage
+        c.hiddenSurroundings = hiddenSurroundings
         c.textImage = textImage
         c.textDrawRect = textDrawRect
         c.fontSize = fontSize
@@ -368,6 +372,7 @@ class Annotation {
             bakedBlurNSImage = src.bakedBlurNSImage
             if bakedBlurNSImage == nil { bakeLoupe() }
         } else if tool == .pixelate || tool == .blur {
+            hiddenSurroundings = src.hiddenSurroundings  // of that cover, maybe not those of now
             bakedBlurNSImage = src.bakedBlurNSImage
             if bakedBlurNSImage == nil { bakePixelate() }
         }
@@ -417,6 +422,22 @@ class Annotation {
         case .rectangle, .ellipse: return rectFillStyle == .fill && color.alphaComponent > 0.9
         default: return false
         }
+    }
+
+    /// Whether nothing at all of what is under it can be seen: everything that
+    /// counts as a redaction but Pixelate and Blur.
+    var hidesCompletely: Bool {
+        isRedaction && !(tool == .blur || tool == .pixelate && (censorMode == .pixelate || censorMode == .blur))
+    }
+
+    /// A box around everything a redaction hides, with its rotation and outline.
+    var hiddenArea: NSRect {
+        let edge = outlineColor == nil || isCensor ? 0 : strokeWidth / 2 + 3
+        let box = boundingRect.insetBy(dx: -edge, dy: -edge)
+        guard supportsRotation, rotation != 0 else { return box }
+        let width = abs(box.width * cos(rotation)) + abs(box.height * sin(rotation))
+        let height = abs(box.width * sin(rotation)) + abs(box.height * cos(rotation))
+        return NSRect(x: box.midX - width / 2, y: box.midY - height / 2, width: width, height: height)
     }
 
     /// Whether this annotation type can be moved
@@ -2147,9 +2168,14 @@ class Annotation {
     /// original show through them, so the image's outermost pixels continue.
     private func cropRegionFromSource() -> CGImage? {
         let rect = boundingRect
-        let bounds = sourceImageBounds
+        var bounds = sourceImageBounds
         guard rect.width > 0, rect.height > 0, bounds.width > 0, bounds.height > 0,
-              let source = sourceImage?.backingCGImage else { return nil }
+              var source = sourceImage?.backingCGImage else { return nil }
+        if !hiddenSurroundings.isEmpty {
+            guard let visible = CensorFill.erasing(hiddenSurroundings, near: rect, of: source, in: bounds)
+            else { return nil }
+            (source, bounds) = (visible.image, visible.rect)
+        }
         let pixels = CGSize(width: (rect.width * CGFloat(source.width) / bounds.width).rounded(.up),
                             height: (rect.height * CGFloat(source.height) / bounds.height).rounded(.up))
         guard pixels.width.isFinite, pixels.height.isFinite, pixels.width * pixels.height < 2.5e8,
@@ -2162,15 +2188,17 @@ class Annotation {
         context.translateBy(x: -rect.minX, y: -rect.minY)
         context.draw(source, in: bounds)
         guard let region = context.makeImage() else { return nil }
-        if bounds.contains(rect) { return region }
+        // The slack is for edges that only a rounding error keeps apart.
+        let slack = 1e-6
+        if bounds.insetBy(dx: -slack, dy: -slack).contains(rect) { return region }
 
         let full = CGRect(origin: .zero, size: pixels)
         let image = CGRect(x: (bounds.minX - rect.minX) * scaleX, y: (bounds.minY - rect.minY) * scaleY,
                            width: bounds.width * scaleX, height: bounds.height * scaleY).intersection(full)
         // Only pixels the image covers completely.
-        let minX = image.minX.rounded(.up), minY = image.minY.rounded(.up)
-        let covered = CGRect(x: minX, y: minY, width: image.maxX.rounded(.down) - minX,
-                             height: image.maxY.rounded(.down) - minY)
+        let minX = (image.minX - slack).rounded(.up), minY = (image.minY - slack).rounded(.up)
+        let covered = CGRect(x: minX, y: minY, width: (image.maxX + slack).rounded(.down) - minX,
+                             height: (image.maxY + slack).rounded(.down) - minY)
         guard !image.isNull, covered.width >= 1, covered.height >= 1 else { return nil }
         return Annotation.ciContext.createCGImage(
             CIImage(cgImage: region).cropped(to: covered).clampedToExtent(),
@@ -2202,8 +2230,9 @@ class Annotation {
         if mode == .erase || mode == .scramble {
             guard let image = sourceImage?.backingCGImage else { return }
             let cover = mode == .erase
-                ? CensorFill.erase(rect, of: image, in: sourceImageBounds)
-                : CensorFill.scramble(rect, of: image, in: sourceImageBounds, seed: randomSeed)
+                ? CensorFill.erase(rect, of: image, in: sourceImageBounds, hidden: hiddenSurroundings)
+                : CensorFill.scramble(rect, of: image, in: sourceImageBounds, seed: randomSeed,
+                                      hidden: hiddenSurroundings)
             bakedBlurNSImage = cover.map { NSImage(cgImage: $0, size: rect.size) }
             return
         }

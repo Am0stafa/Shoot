@@ -2,7 +2,8 @@ import Cocoa
 
 /// Keeps every censor on the canvas opaque.
 ///
-/// Except in Solid mode, a censor is a picture made from the pixels it covers.
+/// Except in Solid mode, a censor is a picture made from the image: from the
+/// pixels it covers (Pixelate, Blur) or those around it (Erase, Scramble).
 /// Moving, resizing, copying or switching the mode of one needs a new picture,
 /// and until there is one it draws only a faint tint so the user can see what
 /// they are aiming at.
@@ -25,11 +26,11 @@ extension OverlayView {
         if annotation.tool == .loupe { annotation.bakeLoupe() } else { annotation.bakePixelate() }
     }
 
-    /// Finishes every censor that has no cover yet. Every output calls this
-    /// before it renders, whatever left the censor unfinished.
+    /// Gives every censor the cover it has among the others. Every output calls
+    /// this before it renders, whatever left a censor unfinished, and so does
+    /// the canvas, so that it looks the same.
     func sealCensors() {
-        for annotation in annotations {
-            annotation.sealCensor(from: effectSource, bounds: captureDrawRect)
-        }
+        guard annotations.sealCensors(from: effectSource, bounds: captureDrawRect) else { return }
+        cachedCompositedImage = nil  // drawn with the covers from before, like the layer it drops too
     }
 }

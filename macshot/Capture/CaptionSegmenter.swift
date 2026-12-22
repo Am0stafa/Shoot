@@ -56,9 +56,28 @@ nonisolated enum CaptionSegmenter {
 
     // MARK: Splitting
 
+    /// What a word means for splitting. Found out once: every word is looked at
+    /// for many ways to split.
+    private struct Traits {
+        let width: Int, endsSentence: Bool, endsClause: Bool, startsSentence: Bool
+        /// 1 when a space goes between it and the next one.
+        let space: Int
+
+        init(_ index: Int, in words: [CaptionTimeline.Word], after previous: Traits?) {
+            let word = words[index].text
+            width = CaptionSegmenter.width(word)
+            endsSentence = CaptionSegmenter.endsSentence(word)
+            endsClause = lastSign(of: word).map(clauseEnds.contains) ?? false
+            startsSentence = previous.map { $0.endsSentence || words[index].start - words[index - 1].end > 2 } ?? true
+            space = index + 1 < words.count && CaptionWords.needsSpace(between: word, and: words[index + 1].text) ? 1 : 0
+        }
+    }
+
     /// Ranges of words that make a caption each.
     private static func split(_ words: [CaptionTimeline.Word], _ limits: Limits) -> [Range<Int>] {
-        let widths = words.map { width($0.text) }
+        var traits: [Traits] = []
+        traits.reserveCapacity(words.count)
+        for index in words.indices { traits.append(Traits(index, in: words, after: traits.last)) }
         let room = Double(limits.characters)
         // The cheapest way to split the first n words, and where its last
         // caption starts.
@@ -75,21 +94,21 @@ nonisolated enum CaptionSegmenter {
                     let gap = words[start + 1].start - words[start].end
                     if gap > 2 { break }
                     if gap >= limits.pause { inside += 40 + 60 * gap }
-                    if endsSentence(words[start].text) { inside += 60 }
-                    width += CaptionWords.needsSpace(between: words[start].text, and: words[start + 1].text) ? 1 : 0
+                    if traits[start].endsSentence { inside += 60 }
+                    width += traits[start].space
                 }
-                width += widths[start]
+                width += traits[start].width
                 let seconds = words[end - 1].end - words[start].start
                 if !isLast, Double(width) > room * 1.15 || seconds > limits.longest { break }
 
-                var price = cost[start] + inside + priceOfBreak(after: end - 1, in: words)
+                var price = cost[start] + inside + priceOfBreak(after: end - 1, in: words, traits[end - 1])
                 price += 4 * max(0, Double(width) - room)
                 // Captions of similar length read better than a long and a short one.
                 let empty = max(0, room - Double(width)) / room
                 price += 10 * empty * empty
                 let shown = min(limits.shortest, (end < words.count ? words[end].start : .infinity) - words[start].start)
                 price += 150 * max(0, limits.shortest - max(shown, seconds))
-                if isLast { price += endsSentence(words[start].text) && startsSentence(start, in: words) ? 70 : 100 }
+                if isLast { price += traits[start].endsSentence && traits[start].startsSentence ? 70 : 100 }
                 if price < cost[end] { cost[end] = price; begins[end] = start }
             }
         }
@@ -103,16 +122,12 @@ nonisolated enum CaptionSegmenter {
     }
 
     /// How much it disturbs to end a caption after a word.
-    private static func priceOfBreak(after index: Int, in words: [CaptionTimeline.Word]) -> Double {
-        guard index + 1 < words.count, !endsSentence(words[index].text) else { return 0 }
+    private static func priceOfBreak(after index: Int, in words: [CaptionTimeline.Word], _ word: Traits) -> Double {
+        guard index + 1 < words.count, !word.endsSentence else { return 0 }
         let gap = words[index + 1].start - words[index].end
         if gap >= 0.3 { return 5 }
-        if let last = lastSign(of: words[index].text), clauseEnds.contains(last) { return 8 }
+        if word.endsClause { return 8 }
         return gap >= 0.15 ? 15 : 25
-    }
-
-    private static func startsSentence(_ index: Int, in words: [CaptionTimeline.Word]) -> Bool {
-        index == 0 || endsSentence(words[index - 1].text) || words[index].start - words[index - 1].end > 2
     }
 
     // MARK: Text
@@ -174,5 +189,31 @@ nonisolated enum CaptionSegmenter {
             return VideoCaptionWord(range: range, start: start, end: max(start, end))
         }
         return VideoCaptionSegment(startTime: words[0].start, endTime: words[words.count - 1].end, text: text, words: timed)
+    }
+}
+
+/// Captions of words while they come in. What was said a while ago isn't split
+/// again every time: an hour of speech has 9,000 words. Used by one thread at a
+/// time.
+nonisolated final class CaptionDraft: @unchecked Sendable {
+    private var settled: [VideoCaptionSegment] = []
+    /// How many words those are, and the last one of them.
+    private var count = 0
+    private var last: CaptionTimeline.Word?
+
+    /// - Parameter words: Everything heard so far. Only the latest words may have
+    ///   changed since the last time; else all of them are looked at again.
+    func captions(of words: [CaptionTimeline.Word]) -> [VideoCaptionSegment] {
+        if let last, words.count < count || words[count - 1].start != last.start || words[count - 1].text != last.text {
+            (settled, count, self.last) = ([], 0, nil)
+        }
+        let recent = CaptionSegmenter.captions(from: Array(words[count...]))
+        let all = settled + recent
+        if recent.count > 60, let next = words.indices.dropFirst(count).first(where: { words[$0].start >= recent[40].startTime }), next > count {
+            settled += recent[..<40]
+            count = next
+            last = words[next - 1]
+        }
+        return all
     }
 }

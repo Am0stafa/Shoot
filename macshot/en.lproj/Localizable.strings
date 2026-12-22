@@ -1914,6 +1914,15 @@
 "Replaced %d" = "Replaced %d";
 /* Tooltip of a caption whose moment is cut out of the video. */
 "This edit never shows this caption." = "This edit never shows this caption.";
+/* First choice of the captions' language; then come the languages themselves. %@ is a language: English (United States). */
+"System: %@" = "System: %@";
+/* The recognizer's model for a language, a download by macOS. %@ is a language. */
+"macOS first downloads the speech model for %@ from Apple." = "macOS first downloads the speech model for %@ from Apple.";
+"Downloading the speech model…" = "Downloading the speech model…";
+/* What went wrong follows. */
+"The speech model could not be downloaded." = "The speech model could not be downloaded.";
+/* When Remove Pauses is used for a language macOS has no model for yet. %@ is a language. */
+"Generate captions first. macOS then downloads the speech model for %@." = "Generate captions first. macOS then downloads the speech model for %@.";
 
 /* r2-editor-extras */
 /* Drawing tool: drag a frame around a part of the screenshot, then drag what is in it somewhere else. */

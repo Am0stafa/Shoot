@@ -972,3 +972,5 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "0.7 வினாடிக்கு மேலான அமைதியையும் “உம்” போன்ற தயக்க ஒலிகளையும் வெட்டுகிறது, மூச்சுவிட சிறிது இடம் விட்டு. செயல்தவிர் அவற்றை மீட்டுத் தரும்.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "திரையில் ஏதாவது நகரும் அல்லது மாறும் தருணங்கள் வைக்கப்படும்; உரைகள், பெரிதாக்கங்கள், உறைந்த பிரேம்களும் வைக்கப்படும்.";
 "%d kept for on-screen activity or your edits" = "திரைச் செயல்பாடு அல்லது உங்கள் திருத்தங்களால் %d வைக்கப்பட்டன";
+"Mark saved images as screenshots" = "சேமித்த படங்களைத் திரைப்பிடிப்புகளாகக் குறி";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "macOS தனது திரைப்பிடிப்புகளுக்கு வழங்கும் அதே மெட்டாடேட்டாவைச் சேர்க்கிறது, இதனால் Spotlight மற்றும் திரைப்பிடிப்புக் கருவிகள் கோப்புகளை அடையாளம் காணும்.";

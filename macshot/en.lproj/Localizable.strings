@@ -1040,3 +1040,6 @@
 "Continues the colors around it" = "Continues the colors around it";
 /* Tooltip of the censor style Scramble; "it" is the censor */
 "Random tiles in the colors around it" = "Random tiles in the colors around it";
+/* Setting: saved image files get the mark that macOS puts on its own screenshots */
+"Mark saved images as screenshots" = "Mark saved images as screenshots";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files.";

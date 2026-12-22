@@ -966,3 +966,5 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Klipper stilhed over 0,7 s og tøven som “øh” væk, med lidt luft omkring. Fortryd bringer dem tilbage.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Øjeblikke, hvor noget bevæger sig eller ændrer sig på skærmen, bevares, og det samme gør tekster, zoom og stillbilleder.";
 "%d kept for on-screen activity or your edits" = "%d bevaret på grund af aktivitet på skærmen eller dine redigeringer";
+"Mark saved images as screenshots" = "Markér gemte billeder som skærmbilleder";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Tilføjer de samme metadata, som macOS giver sine egne skærmbilleder, så Spotlight og skærmbilledværktøjer genkender filerne.";

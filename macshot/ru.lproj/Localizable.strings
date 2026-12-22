@@ -970,3 +970,5 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Вырезает паузы длиннее 0,7 с и запинки вроде «э-э», оставляя немного воздуха. «Отменить» вернёт их.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Моменты, когда на экране что-то движется или меняется, сохраняются, как и тексты, масштабирование и стоп-кадры.";
 "%d kept for on-screen activity or your edits" = "Сохранено из-за действий на экране или ваших правок: %d";
+"Mark saved images as screenshots" = "Отмечать сохранённые изображения как снимки экрана";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Добавляет те же метаданные, что macOS даёт своим снимкам экрана, чтобы Spotlight и программы для снимков экрана распознавали файлы.";

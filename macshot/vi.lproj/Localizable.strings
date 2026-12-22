@@ -968,3 +968,5 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Cắt các khoảng lặng dài hơn 0,7 giây và những tiếng ngập ngừng như “ờ”, chừa lại một chút khoảng thở. Hoàn tác sẽ khôi phục chúng.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Những khoảnh khắc có thứ gì đó chuyển động hoặc thay đổi trên màn hình sẽ được giữ lại, cùng với văn bản, thu phóng và khung hình dừng.";
 "%d kept for on-screen activity or your edits" = "Giữ lại %d khoảng do có hoạt động trên màn hình hoặc chỉnh sửa của bạn";
+"Mark saved images as screenshots" = "Đánh dấu ảnh đã lưu là ảnh chụp màn hình";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Thêm cùng siêu dữ liệu mà macOS gán cho ảnh chụp màn hình của chính nó, để Spotlight và các công cụ ảnh chụp màn hình nhận ra tệp.";

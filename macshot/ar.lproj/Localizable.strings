@@ -972,3 +972,5 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "يقطع فترات الصمت الأطول من 0.7 ثانية وأصوات التردد مثل «إمم»، مع ترك هامش صغير للتنفس. التراجع يعيدها.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "تُحفظ اللحظات التي يتحرك فيها شيء أو يتغيّر على الشاشة، وكذلك النصوص والتكبير وتجميد الإطار.";
 "%d kept for on-screen activity or your edits" = "أُبقي على %d بسبب نشاط على الشاشة أو تعديلاتك";
+"Mark saved images as screenshots" = "وسم الصور المحفوظة كلقطات شاشة";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "يضيف نفس البيانات الوصفية التي يمنحها macOS للقطات الشاشة الخاصة به، لكي يتعرّف Spotlight وأدوات لقطات الشاشة على الملفات.";

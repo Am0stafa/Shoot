@@ -112,7 +112,7 @@ final class VideoInsertTimelineTests: XCTestCase {
                     XCTAssertLessThan(overlap.width * overlap.height, 1, "\(item.title) and \(other.title) at \(zoom)")
                 }
             }
-            let right = timeline.x(for: 4) + VideoTimelineView.trailingInset
+            let right = timeline.x(for: 4) + 0.01
             for insert in inserts { XCTAssertLessThanOrEqual(try block(insert).maxX, right, "an outro stays on the timeline") }
             // Those at one moment read from left to right as they play.
             let (first, second) = (try block(inserts[1]), try block(inserts[2]))

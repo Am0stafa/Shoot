@@ -94,6 +94,8 @@ extension VideoTimelineView {
     /// insert has played, and scrubs through it.
     private static let scrubberHeight: CGFloat = 8
     private static let blockInset: CGFloat = 7
+    /// The icon's box, and where the title starts after it.
+    private static let iconWidth: CGFloat = 13, iconRoom: CGFloat = 17
 
     // MARK: Layout
 
@@ -121,8 +123,7 @@ extension VideoTimelineView {
         }.map { item in let rect = itemRect(item); return rect.minX...rect.maxX }
         let playing = moments.map { moment in moment.inserts.sorted { $0.order < $1.order }.map(\.insert) }
         let blocks = VideoInsertBlocks.layout(zip(moments, playing).map { (x(for: $0.time), $1.map(blockWidth(of:))) }, taken: taken,
-                                              in: Self.leadingInset...max(Self.leadingInset + VideoInsertBlocks.widths.upperBound,
-                                                                          x(for: document.duration) + Self.trailingInset - 4))
+                                              in: Self.leadingInset...max(Self.leadingInset + VideoInsertBlocks.widths.upperBound, x(for: document.duration)))
         for (group, places) in zip(playing, blocks) {
             for (insert, block) in zip(group, places) { inserts.blocks[insert.id] = block }
         }
@@ -135,7 +136,7 @@ extension VideoTimelineView {
     private func blockWidth(of insert: VideoInsertSegment) -> CGFloat {
         let title = (Self.title(of: insert) as NSString).size(withAttributes: [.font: Self.blockTitleFont]).width
         let length = (Self.lengthLabel(insert.duration) as NSString).size(withAttributes: [.font: Self.blockLengthFont]).width
-        let width = ceil(Self.blockInset + 15 + title + 6 + length + Self.blockInset + 3)
+        let width = ceil(Self.blockInset + Self.iconRoom + title + 6 + length + Self.blockInset + 3)
         return min(max(width, VideoInsertBlocks.widths.lowerBound), VideoInsertBlocks.widths.upperBound)
     }
 
@@ -195,9 +196,10 @@ extension VideoTimelineView {
         var left = line.minX
         if let symbol = VideoEditorStyle.symbol(missing ? "exclamationmark.triangle.fill" : item.symbol ?? "film", size: 10, weight: .semibold) {
             let icon = symbol.tinted(missing ? VideoEditorStyle.text : text)
-            icon.draw(in: NSRect(x: left, y: line.midY - icon.size.height / 2, width: icon.size.width, height: icon.size.height),
+            let scale = min(1, Self.iconWidth / icon.size.width), width = icon.size.width * scale, height = icon.size.height * scale
+            icon.draw(in: NSRect(x: left + (Self.iconWidth - width) / 2, y: line.midY - height / 2, width: width, height: height),
                       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-            left += 15
+            left += Self.iconRoom
         }
         let length = NSAttributedString(string: Self.lengthLabel(insert.duration), attributes: [
             .font: Self.blockLengthFont, .foregroundColor: text.withAlphaComponent(text.alphaComponent * 0.8)])

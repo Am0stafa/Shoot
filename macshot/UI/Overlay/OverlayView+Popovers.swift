@@ -489,6 +489,7 @@ extension OverlayView {
     /// text that is read from it, so what a censor covers has to be covered.
     private func imageToTranslate() -> NSImage? {
         guard let screenshot = screenshotImage else { return nil }
+        sealCensors()
         let covers = annotations.filter(\.isRedaction)
         guard !covers.isEmpty else { return screenshot }
         guard let pixels = screenshot.backingCGImage else { return nil }

@@ -1957,6 +1957,9 @@ class OverlayView: NSView {
         super.draw(dirtyRect)
 
         guard let context = NSGraphicsContext.current else { return }
+        // The covers the outputs will have. A dragged censor is only a tint until it
+        // is dropped, so that the user sees what they aim at.
+        if screenshotImage != nil, !isDraggingAnnotation, !isResizingAnnotation, !isRotatingAnnotation { sealCensors() }
 
         // In editor mode: dark background, draw image centered at natural size (no stretch).
         // selectionRect stays at (0, 0, imgW, imgH) — annotations always use image-relative coords.

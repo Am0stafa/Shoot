@@ -36,6 +36,7 @@ enum ProjectRedactions {
     /// that can stay objects. Together they look as before, except that a loupe now
     /// magnifies everything that was drawn into the image. Nil when it can't be drawn.
     static func flatten(_ annotations: [Annotation], into image: NSImage) -> (image: NSImage, annotations: [Annotation])? {
+        annotations.sealCensors(from: image, bounds: NSRect(origin: .zero, size: image.size))
         // Nothing but translated text lies under the censors.
         guard var flat = AnnotationCompositor.render(annotations.underDim, over: image) else { return nil }
         var rest = annotations.overDim

@@ -56,6 +56,7 @@ final class RecordingTakeDispositionTests: XCTestCase {
         for paused in [false, true] {
             XCTAssertTrue(TakeAction.togglePause.isAvailable(hasStarted: true, isPaused: paused))
             XCTAssertTrue(TakeAction.restart.isAvailable(hasStarted: true, isPaused: paused))
+            XCTAssertTrue(TakeAction.markMoment.isAvailable(hasStarted: true, isPaused: paused))
         }
     }
 
@@ -64,6 +65,7 @@ final class RecordingTakeDispositionTests: XCTestCase {
         let links: [String: TakeAction] = [
             "stop-recording": .stop, "pause-recording": .pause, "resume-recording": .resume,
             "toggle-pause-recording": .togglePause, "restart-recording": .restart, "discard-recording": .discard,
+            "mark-moment": .markMoment,
         ]
         for (link, action) in links { XCTAssertEqual(TakeAction(urlAction: link), action, link) }
         XCTAssertEqual(links.count, TakeAction.allCases.count)

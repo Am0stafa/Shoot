@@ -993,7 +993,7 @@
 /* Row behind Restart Recording in the menu bar menu. */
 "Move This Recording to the Trash and Start Over" = "Move This Recording to the Trash and Start Over";
 /* Note in Settings › Shortcuts. */
-"Pause, restart and discard act on a running recording. Once it is longer than %d seconds, press restart or discard twice." = "Pause, restart and discard act on a running recording. Once it is longer than %d seconds, press restart or discard twice.";
+"Pause, restart, discard and Mark Moment work only while recording. Once a recording is longer than %d seconds, press restart or discard twice." = "Pause, restart, discard and Mark Moment work only while recording. Once a recording is longer than %d seconds, press restart or discard twice.";
 "The recording was moved to the Trash." = "The recording was moved to the Trash.";
 "The recording could not be moved to the Trash. It is still in the recordings folder." = "The recording could not be moved to the Trash. It is still in the recordings folder.";
 /* Name of a shortcut in Settings › Shortcuts. */
@@ -1030,3 +1030,8 @@
 "Record Without Microphone" = "Record Without Microphone";
 /* Button. %@ is the name of the Mac's current microphone. */
 "Use %@" = "Use %@";
+/* Button, menu row and shortcut. Notes the time of an important moment while recording, to find it in the video editor. */
+"Mark Moment" = "Mark Moment";
+"Mark this moment for the editor" = "Mark this moment for the editor";
+/* Next to the recording bar for a second, after Mark Moment. */
+"Moment marked" = "Moment marked";

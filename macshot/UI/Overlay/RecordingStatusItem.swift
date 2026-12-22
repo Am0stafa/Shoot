@@ -187,6 +187,7 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
         }
         add(L("Stop Recording"), .stop)
         add(isPaused ? L("Resume") : L("Pause"), .togglePause, shortcut: .pauseResumeRecording)
+        add(L("Mark Moment"), .markMoment, shortcut: .markMoment)
         menu.addItem(.separator())
         add(L("Restart Recording"), .restart, shortcut: .restartRecording,
             confirmation: L("Move This Recording to the Trash and Start Over"))

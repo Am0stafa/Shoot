@@ -12,6 +12,7 @@ extension HotkeyManager {
         .pauseResumeRecording: .togglePause,
         .restartRecording: .restart,
         .discardRecording: .discard,
+        .markMoment: .markMoment,
     ]
 
     /// Holds the take's shortcuts until `releaseTakeHotkeys()`.

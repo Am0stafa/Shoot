@@ -27,6 +27,7 @@ class HotkeyManager {
         case pauseResumeRecording = 16
         case restartRecording = 17
         case discardRecording = 18
+        case markMoment = 20
 
         var keyCodeKey: String {
             switch self {
@@ -46,6 +47,7 @@ class HotkeyManager {
             case .pauseResumeRecording: return "hotkeyPauseResumeRecordingKeyCode"
             case .restartRecording: return "hotkeyRestartRecordingKeyCode"
             case .discardRecording: return "hotkeyDiscardRecordingKeyCode"
+            case .markMoment: return "hotkeyMarkMomentKeyCode"
             }
         }
 
@@ -67,6 +69,7 @@ class HotkeyManager {
             case .pauseResumeRecording: return "hotkeyPauseResumeRecordingModifiers"
             case .restartRecording: return "hotkeyRestartRecordingModifiers"
             case .discardRecording: return "hotkeyDiscardRecordingModifiers"
+            case .markMoment: return "hotkeyMarkMomentModifiers"
             }
         }
 
@@ -92,6 +95,7 @@ class HotkeyManager {
             case .pauseResumeRecording: return L("Pause/Resume Recording")
             case .restartRecording: return L("Restart Recording")
             case .discardRecording: return L("Discard Recording")
+            case .markMoment: return L("Mark Moment")
             }
         }
 
@@ -110,7 +114,7 @@ class HotkeyManager {
             case .pinFromClipboard: return 0    // no default hotkey
             case .clearHistory: return 0        // no default hotkey
             case .recordGIF: return 0           // no default hotkey
-            case .pauseResumeRecording, .restartRecording, .discardRecording: return 0
+            case .pauseResumeRecording, .restartRecording, .discardRecording, .markMoment: return 0
             }
         }
 

@@ -4,19 +4,19 @@ import Foundation
 /// bar, the take shortcuts and macshot:// links all end up here, so none of
 /// them can behave differently.
 nonisolated enum TakeAction: CaseIterable, Equatable, Sendable {
-    case stop, pause, resume, togglePause, restart, discard
+    case stop, pause, resume, togglePause, restart, discard, markMoment
 
     /// Whether the action throws away what has been recorded so far. A long
     /// take asks first (`TakeConfirmation`).
     var givesUpTake: Bool { self == .restart || self == .discard }
 
     /// Whether the action makes sense for the take right now. Until the first
-    /// frame is recorded there is nothing to pause or start over; the take
-    /// can only be called off.
+    /// frame is recorded there is nothing to pause, mark or start over; the
+    /// take can only be called off.
     func isAvailable(hasStarted: Bool, isPaused: Bool) -> Bool {
         switch self {
         case .stop, .discard: return true
-        case .togglePause, .restart: return hasStarted
+        case .togglePause, .restart, .markMoment: return hasStarted
         case .pause: return hasStarted && !isPaused
         case .resume: return hasStarted && isPaused
         }
@@ -31,6 +31,7 @@ nonisolated enum TakeAction: CaseIterable, Equatable, Sendable {
         case .togglePause: return "toggle-pause-recording"
         case .restart: return "restart-recording"
         case .discard: return "discard-recording"
+        case .markMoment: return "mark-moment"
         }
     }
 

@@ -58,6 +58,7 @@ final class RecordingStatusItemTests: XCTestCase {
 
         let starting = statusItem.makeMenu()
         XCTAssertFalse(try item(L("Pause"), in: starting).isEnabled)
+        XCTAssertFalse(try item(L("Mark Moment"), in: starting).isEnabled)
         XCTAssertFalse(try item(L("Restart Recording"), in: starting).isEnabled)
         XCTAssertTrue(try item(L("Discard Recording"), in: starting).isEnabled)
         XCTAssertTrue(try item(L("Stop Recording"), in: starting).isEnabled)
@@ -66,7 +67,7 @@ final class RecordingStatusItemTests: XCTestCase {
         let running = statusItem.makeMenu()
         XCTAssertTrue(running.items.allSatisfy { $0.isSeparatorItem || $0.isEnabled })
         for entry in running.items where !entry.isSeparatorItem { choose(entry) }
-        XCTAssertEqual(Set(log.actions), [.stop, .togglePause, .restart, .discard])
+        XCTAssertEqual(Set(log.actions), [.stop, .togglePause, .markMoment, .restart, .discard])
 
         statusItem.setPaused(true)
         XCTAssertNoThrow(try item(L("Resume"), in: statusItem.makeMenu()))

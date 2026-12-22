@@ -3704,6 +3704,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         case .togglePause: isPaused ? engine.resumeRecording() : engine.pauseRecording()
         case .stop: endTake(engine, as: .deliver)
         case .discard: endTake(engine, as: .discard)
+        case .markMoment: if engine.markMoment() { recordingHUDPanel?.showMomentMarked() }
         case .restart:
             // What shows the take is about the next one from here on.
             takeDisplays.forEach { $0.prepareForTake() }

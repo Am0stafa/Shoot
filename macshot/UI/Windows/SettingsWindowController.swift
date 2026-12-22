@@ -1414,7 +1414,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(indented(note))
         stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
 
-        let takeNote = NSTextField(wrappingLabelWithString: String(format: L("Pause, restart and discard act on a running recording. Once it is longer than %d seconds, press restart or discard twice."), TakeConfirmation.longTakeSeconds))
+        let takeNote = NSTextField(wrappingLabelWithString: String(format: L("Pause, restart, discard and Mark Moment work only while recording. Once a recording is longer than %d seconds, press restart or discard twice."), TakeConfirmation.longTakeSeconds))
         takeNote.font = NSFont.systemFont(ofSize: 10)
         takeNote.textColor = .secondaryLabelColor
         stack.addArrangedSubview(indented(takeNote))
@@ -3785,6 +3785,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             ("macshot://toggle-pause-recording", L("Pause the recording, or resume it")),
             ("macshot://restart-recording",   L("Move the current recording to the Trash and start over")),
             ("macshot://discard-recording",   L("Stop the current recording and move it to the Trash")),
+            ("macshot://mark-moment",         L("Mark this moment for the editor")),
             ("macshot://scroll-capture",      L("Start scroll capture")),
             ("macshot://history",             L("Open the recent captures overlay")),
             ("macshot://settings",            L("Open this settings window")),

@@ -13,6 +13,8 @@ nonisolated struct RecordingHUDLayout: Equatable, Sendable {
     let width: CGFloat
     let stop: CGRect
     let pause: CGRect
+    /// Away from Restart and Discard: it is pressed without looking.
+    let flag: CGRect
     let dot: CGRect
     /// Room for the time, up to 999 minutes.
     let time: CGRect
@@ -30,7 +32,8 @@ nonisolated struct RecordingHUDLayout: Equatable, Sendable {
         }
         stop = button(at: 6)
         pause = button(at: stop.maxX + 2)
-        dot = CGRect(x: pause.maxX + 7, y: (height - 8) / 2, width: 8, height: 8)
+        flag = button(at: pause.maxX + 2)
+        dot = CGRect(x: flag.maxX + 7, y: (height - 8) / 2, width: 8, height: 8)
         time = CGRect(x: dot.maxX + 4, y: 0, width: 54, height: height)
         microphone = showsMicrophone ? CGRect(x: time.maxX + 2, y: 4, width: 22, height: height - 8) : nil
         restart = button(at: (microphone ?? time).maxX + 4)

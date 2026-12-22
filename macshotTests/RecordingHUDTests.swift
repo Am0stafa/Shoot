@@ -46,14 +46,14 @@ final class RecordingHUDTests: XCTestCase {
 
     func testEveryControlHasItsOwnPlaceInTheBar() {
         for layout in [RecordingHUDLayout(), RecordingHUDLayout(showsMicrophone: true)] {
-            let controls = [layout.stop, layout.pause, layout.dot, layout.time, layout.microphone,
+            let controls = [layout.stop, layout.pause, layout.flag, layout.dot, layout.time, layout.microphone,
                             layout.restart, layout.discard, layout.dragZone].compactMap { $0 }
             for (left, right) in zip(controls, controls.dropFirst()) {
                 XCTAssertLessThanOrEqual(left.maxX, right.minX)
             }
             let bar = CGRect(x: 0, y: 0, width: layout.width, height: RecordingHUDLayout.height)
             XCTAssertTrue(controls.allSatisfy { bar.contains($0) })
-            for button in [layout.stop, layout.pause, layout.restart, layout.discard] {
+            for button in [layout.stop, layout.pause, layout.flag, layout.restart, layout.discard] {
                 XCTAssertEqual(button.size, CGSize(width: 24, height: 24))
             }
             // Where they have always been: a hand that knows the bar hits them.
@@ -221,6 +221,39 @@ final class RecordingHUDTests: XCTestCase {
         try button(L("Pause"), in: hud).performClick(nil)
         hud.update(microphone: silence)
         XCTAssertEqual(hud.hintText, L("No sound from the microphone"))
+    }
+
+    // MARK: - Mark Moment
+
+    /// The flag is used while presenting: the bar says that the moment is
+    /// marked, for as long as that is news.
+    func testMarkingAMomentIsConfirmedForAnInstant() async throws {
+        let (hud, asked) = makeHUD()
+        defer { hud.close() }
+        hud.prepareForTake()
+        let flag = try button(L("Mark Moment"), in: hud)
+        XCTAssertFalse(flag.isEnabled, "nothing is recorded yet")
+        hud.takeStarted()
+        let usualColor = flag.contentTintColor
+        flag.performClick(nil)
+        XCTAssertEqual(asked(), [.markMoment])
+        XCTAssertNil(hud.hintText, "the click only asks")
+
+        hud.showMomentMarked(for: 60)
+        XCTAssertEqual(hud.hintText, L("Moment marked"))
+        XCTAssertNotEqual(flag.contentTintColor, usualColor)
+        hud.prepareForTake()
+        XCTAssertNil(hud.hintText, "that take is gone")
+        XCTAssertEqual(flag.contentTintColor, usualColor)
+
+        hud.takeStarted()
+        hud.showMomentMarked(for: 0.05)
+        XCTAssertNotNil(hud.hintText)
+        let deadline = ProcessInfo.processInfo.systemUptime + 5
+        while hud.hintText != nil || flag.contentTintColor != usualColor {
+            guard ProcessInfo.processInfo.systemUptime < deadline else { return XCTFail("still shown") }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
     }
 
     // MARK: - The line next to the bar

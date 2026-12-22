@@ -1,8 +1,8 @@
 import Cocoa
 
-/// Floating recording control bar: stop, pause/resume, elapsed time, the
-/// microphone, restart, discard and a drag handle. One bar serves a take and
-/// its restarts. Sits at `.statusBar + 2` so it's above all recording
+/// Floating recording control bar: stop, pause/resume, mark, elapsed time,
+/// the microphone, restart, discard and a drag handle. One bar serves a take
+/// and its restarts. Sits at `.statusBar + 2` so it's above all recording
 /// overlays; the take leaves `captureExcludedWindowIDs` out of the recording.
 final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
 
@@ -28,9 +28,12 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
     }
     /// The bar has said by itself that no sound comes from the microphone.
     private var hasWarnedOfSilence = false
+    private var hasJustMarked = false
+    private var markedTimer: Timer?
     private(set) var layout = RecordingHUDLayout()
     private let stopButton = NSButton()
     private let pauseButton = NSButton()
+    private let flagButton = NSButton()
     private let restartButton = NSButton()
     private let discardButton = NSButton()
     private let recordDot = RecordDotView()
@@ -70,6 +73,9 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         setUp(stopButton, symbol: "stop.fill", label: L("Stop Recording"), action: #selector(stopClicked)) { L("Stop Recording") }
         setUp(pauseButton, symbol: "pause.fill", label: L("Pause"), action: #selector(pauseClicked)) { [weak self] in
             self?.phase == .paused ? L("Resume") : L("Pause")
+        }
+        setUp(flagButton, symbol: "flag", label: L("Mark Moment"), action: #selector(flagClicked)) {
+            L("Mark this moment for the editor")
         }
         setUp(restartButton, symbol: "arrow.counterclockwise", label: L("Restart Recording"),
               action: #selector(restartClicked)) { [weak self] in
@@ -112,6 +118,8 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         question = nil
         hasWarnedOfSilence = false
         microphoneView.reset()
+        markedTimer?.invalidate()
+        hasJustMarked = false
         hideHint()
         refresh()
     }
@@ -158,6 +166,23 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         }
     }
 
+    /// Shows for a moment that the mark was taken. Only the bar does: it is
+    /// never in the recording, as the menu bar can be.
+    func showMomentMarked(for seconds: TimeInterval = 1.5) {
+        showHint(L("Moment marked"), for: seconds)
+        hasJustMarked = true
+        refresh()
+        markedTimer?.invalidate()
+        let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.hasJustMarked = false
+                self?.refresh()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        markedTimer = timer
+    }
+
     /// The bar and its hint line, as the take must leave them out of the
     /// recording. Ask once the bar is on screen: a window has no number before.
     var captureExcludedWindowIDs: [CGWindowID] {
@@ -201,6 +226,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
 
     override func close() {
         hoverTimer?.invalidate()
+        markedTimer?.invalidate()
         removeChildWindow(hint)
         hint.close()
         super.close()
@@ -276,6 +302,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         containerView.frame = NSRect(x: 0, y: 0, width: layout.width, height: RecordingHUDLayout.height)
         stopButton.frame = layout.stop
         pauseButton.frame = layout.pause
+        flagButton.frame = layout.flag
         recordDot.frame = layout.dot
         if let microphone = layout.microphone { microphoneView.frame = microphone }
         restartButton.frame = layout.restart
@@ -314,6 +341,9 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         pauseButton.isEnabled = phase != .starting
         pauseButton.image = Self.symbol(phase == .paused ? "play.fill" : "pause.fill")
         pauseButton.setAccessibilityLabel(phase == .paused ? L("Resume") : L("Pause"))
+        flagButton.isEnabled = phase != .starting
+        flagButton.image = Self.symbol(hasJustMarked ? "flag.fill" : "flag")
+        flagButton.contentTintColor = hasJustMarked ? ToolbarLayout.accentColor : ToolbarLayout.iconColor
         microphoneView.isHidden = layout.microphone == nil || message != nil
         microphoneView.isPaused = phase == .paused
         restartButton.isHidden = message != nil && !asksToRestart
@@ -343,6 +373,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
 
     @objc private func stopClicked() { ask(.stop) }
     @objc private func pauseClicked() { ask(.togglePause) }
+    @objc private func flagClicked() { ask(.markMoment) }
     @objc private func restartClicked() { ask(.restart) }
     @objc private func discardClicked() { ask(.discard) }
 

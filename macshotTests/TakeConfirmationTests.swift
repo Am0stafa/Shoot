@@ -28,10 +28,10 @@ final class TakeConfirmationTests: XCTestCase {
         }
     }
 
-    /// Pausing, resuming and stopping lose nothing.
+    /// Pausing, resuming, marking and stopping lose nothing.
     func testWhatKeepsTheTakeNeverAsks() {
         for source in TakeActionSource.allCases {
-            for action in [TakeAction.stop, .pause, .resume, .togglePause] {
+            for action in [TakeAction.stop, .pause, .resume, .togglePause, .markMoment] {
                 XCTAssertEqual(request(action, from: source), .perform, "\(action) \(source)")
             }
         }

@@ -185,6 +185,26 @@ final class ScrollStitcherTests: XCTestCase {
         assertSameRows(stitched, expected, rows: 0..<total, columns: article)
     }
 
+    /// Wikipedia's contents scrolling itself beside the article, as in the
+    /// test above, with the selection reaching past the screen's bottom
+    /// edge: the missing rows stay put like a bar pinned to the bottom. Rows
+    /// that came out from under the bar line up in no column, and counted
+    /// when judging the side's columns, they made the article look like a
+    /// side: the fill wiped up to 400 pixels of its lines.
+    func testContentsScrollingAtItsOwnRateAboveAPinnedBarLeavesTheArticleWhole() {
+        let contents = 0..<40, article = 34..<360, bar = 70
+        let path = [0, 40, 82, 121, 160, 204, 243, 280, 322, 361, 400]
+        let stitched = stitch(path) { context, scroll in
+            self.pageWithContents(context, scroll: scroll, contents: contents, article: article)
+            context.setFillColor(CGColor(gray: 0, alpha: 1))
+            context.fill(CGRect(x: 0, y: self.height - bar, width: self.width, height: bar))
+        }
+        let total = height + path.last!
+        XCTAssertEqual(stitched.height, total)
+        let expected = image(height: total) { self.drawPage($0, scroll: 0, height: total, columns: article) }
+        assertSameRows(stitched, expected, rows: 0..<(total - bar), columns: article)
+    }
+
     /// The same pair on its own: a side reaching into the article, judged on
     /// rows that reach under the bar, keeps none of the article's columns.
     func testSideFillLeavesTheArticleOnRowsFromUnderAPinnedBar() throws {
@@ -207,6 +227,22 @@ final class ScrollStitcherTests: XCTestCase {
         })
         XCTAssertLessThanOrEqual(kept.upperBound, firstInk)
         XCTAssertGreaterThanOrEqual(kept.upperBound, 30, "the contents' own columns stay in the fill")
+    }
+
+    /// A glass bar at the bottom (macOS toolbars, bars that blur the page) lets
+    /// the page show through, so it isn't still like a banner. Taken for
+    /// content, it lay over the end of every strip.
+    func testTranslucentBarAtTheBottomAppearsOnceAtTheEnd() {
+        let bar = 44
+        let stitched = stitch(positions) { context, scroll in
+            self.drawPage(context, scroll: scroll, height: self.height)
+            context.setFillColor(CGColor(gray: 0.95, alpha: 0.7))
+            context.fill(CGRect(x: 0, y: self.height - bar, width: self.width, height: bar))
+        }
+        let total = height + positions.last!
+        XCTAssertEqual(stitched.height, total)
+        let expected = image(height: total) { self.drawPage($0, scroll: 0, height: total) }
+        assertSameRows(stitched, expected, rows: 0..<(total - bar))
     }
 
     /// Vercel: a cookie box floating at the bottom appears once, at the end.

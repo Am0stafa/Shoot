@@ -150,7 +150,7 @@ nonisolated final class ScrollStitcher {
         else { return missed() }
         // Rows still under something pinned would be left out, so it has to be
         // possible to see all the new ones.
-        let held = geometryDecided || !handlesPinnedContent ? bottomRows : Self.heldRows(match.staticBottomRows, height: frame.height)
+        let held = geometryDecided || !handlesPinnedContent ? bottomRows : heldBottom(match)
         guard match.shift - min(rowsToRevisit, max(0, match.shift)) <= frame.height - held else { return missed() }
         failures = 0
         if match.shift == 0 { nearby = nil; return .noMovement }
@@ -512,7 +512,7 @@ nonisolated final class ScrollStitcher {
     /// disappears just costs a little of each strip.
     private func pinnedGrowth(_ match: ScrollFrameMatcher.Match) -> Int {
         guard handlesPinnedContent else { return 0 }
-        let seen = Self.heldRows(match.staticBottomRows, height: reference.height)
+        let seen = heldBottom(match)
         defer { pendingBottomRows = seen > bottomRows ? seen : 0 }
         guard seen > bottomRows, pendingBottomRows > bottomRows else { return 0 }
         return min(seen, pendingBottomRows)
@@ -528,10 +528,28 @@ nonisolated final class ScrollStitcher {
         return min(height * 3 / 4, staticRows + max(4, height / 60))
     }
 
+    /// Rows at the bottom of the frame that changed without following the
+    /// scroll: a translucent bar showing the page washed out through it
+    /// (macOS glass toolbars, blurred bottom bars). They aren't static, so
+    /// `staticBottomRows` misses them, and stitched as content they'd leave a
+    /// veiled band at the end of every strip. The rows that follow end that
+    /// far above the overlap's bottom. Holding back a few rows more than
+    /// needed costs nothing: they come from the final frame.
+    private func translucentBottomRows(_ match: ScrollFrameMatcher.Match) -> Int {
+        guard match.shift > 0, !match.followingRows.isEmpty else { return 0 }
+        let gap = (firstFrame.height - match.shift) - match.followingRows.upperBound
+        return gap > 0 ? min(gap, firstFrame.height / 3) : 0
+    }
+
+    /// Rows to hold back until the end, going by what one pair shows.
+    private func heldBottom(_ match: ScrollFrameMatcher.Match) -> Int {
+        max(Self.heldRows(match.staticBottomRows, height: firstFrame.height), translucentBottomRows(match))
+    }
+
     private func decideGeometry(_ match: ScrollFrameMatcher.Match) {
         geometryDecided = true
         guard handlesPinnedContent else { return }
-        bottomRows = Self.heldRows(match.staticBottomRows, height: canvas.rows)
+        bottomRows = heldBottom(match)
         // The first frame's own banner is replaced by the final frame's at the end.
         if bottomRows > 0 {
             canvas.truncate(to: canvas.rows - bottomRows)

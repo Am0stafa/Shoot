@@ -381,6 +381,9 @@ class Annotation {
         return NSRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
+    /// The censor tool in any of its modes, and the blur tool it replaced.
+    var isCensor: Bool { tool == .pixelate || tool == .blur }
+
     /// Whether this annotation hides what is under it: the censor tool (pixelate,
     /// blur, solid fill, erase), the legacy blur tool and the opaque filled rectangle.
     var isRedaction: Bool {
@@ -1977,21 +1980,40 @@ class Annotation {
 
     // MARK: - Shared region crop
 
-    /// Render the source image region matching boundingRect into a new NSImage.
-    /// Uses NSImage drawing which handles all coordinate transforms correctly.
-    private func cropRegionFromSource() -> NSImage? {
-        guard let sourceImage = sourceImage else { return nil }
+    /// The source pixels under this annotation, filled out to its edges. Where a
+    /// censor reaches past the image there is nothing to sample, and transparent
+    /// pixels there would spread into the blurred or averaged ones and let the
+    /// original show through them, so the image's outermost pixels continue.
+    private func cropRegionFromSource() -> CGImage? {
         let rect = boundingRect
-        guard rect.width > 4, rect.height > 4 else { return nil }
+        let bounds = sourceImageBounds
+        guard rect.width > 0, rect.height > 0, bounds.width > 0, bounds.height > 0,
+              let source = sourceImage?.backingCGImage else { return nil }
+        let pixels = CGSize(width: (rect.width * CGFloat(source.width) / bounds.width).rounded(.up),
+                            height: (rect.height * CGFloat(source.height) / bounds.height).rounded(.up))
+        guard pixels.width.isFinite, pixels.height.isFinite, pixels.width * pixels.height < 2.5e8,
+              let context = CGContext(data: nil, width: Int(pixels.width), height: Int(pixels.height),
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: source.rgbaContextColorSpace,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        let scaleX = pixels.width / rect.width, scaleY = pixels.height / rect.height
+        context.scaleBy(x: scaleX, y: scaleY)
+        context.translateBy(x: -rect.minX, y: -rect.minY)
+        context.draw(source, in: bounds)
+        guard let region = context.makeImage() else { return nil }
+        if bounds.contains(rect) { return region }
 
-        let srcBounds = sourceImageBounds
-        let regionImage = NSImage(size: rect.size, flipped: false) { _ in
-            sourceImage.draw(in: NSRect(x: -rect.minX, y: -rect.minY,
-                                         width: srcBounds.width, height: srcBounds.height),
-                             from: .zero, operation: .copy, fraction: 1.0)
-            return true
-        }
-        return regionImage
+        let full = CGRect(origin: .zero, size: pixels)
+        let image = CGRect(x: (bounds.minX - rect.minX) * scaleX, y: (bounds.minY - rect.minY) * scaleY,
+                           width: bounds.width * scaleX, height: bounds.height * scaleY).intersection(full)
+        // Only pixels the image covers completely.
+        let minX = image.minX.rounded(.up), minY = image.minY.rounded(.up)
+        let covered = CGRect(x: minX, y: minY, width: image.maxX.rounded(.down) - minX,
+                             height: image.maxY.rounded(.down) - minY)
+        guard !image.isNull, covered.width >= 1, covered.height >= 1 else { return nil }
+        return Annotation.ciContext.createCGImage(
+            CIImage(cgImage: region).cropped(to: covered).clampedToExtent(),
+            from: full, format: .RGBA8, colorSpace: source.rgbaContextColorSpace)
     }
 
     // MARK: - Pixelate
@@ -2011,13 +2033,7 @@ class Annotation {
 
         // Solid mode: no source image needed — just a filled rect
         if mode == .solid {
-            let opaqueColor = color.withAlphaComponent(1)
-            let img = NSImage(size: rect.size, flipped: false) { drawRect in
-                opaqueColor.setFill()
-                NSBezierPath(rect: drawRect).fill()
-                return true
-            }
-            bakedBlurNSImage = img
+            bakedBlurNSImage = solidCover()
             return
         }
 
@@ -2028,10 +2044,7 @@ class Annotation {
             return
         }
 
-        guard let _ = sourceImage, let regionImage = cropRegionFromSource() else { return }
-        guard let tiffData = regionImage.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiffData),
-              let cgImage = bitmap.cgImage else { return }
+        guard let cgImage = cropRegionFromSource() else { return }
 
         if mode == .blur {
             guard let blurredCG = applyGaussianBlur(to: cgImage) else { return }
@@ -2039,7 +2052,7 @@ class Annotation {
         } else {
             // Pixelate: down-sample → up-scale with nearest-neighbor
             // Blocks are 8 pt on every display (4 pt here, halved again below).
-            // The region is rasterized at the screen's scale, so count pixels
+            // The region has the source's density, so count pixels
             // per point: a fixed 8 px made 16 px = 8 pt blocks on Retina but
             // 16 pt blocks on a 1x screen, about one block per letter.
             let pixelsPerPoint = Double(cgImage.width) / Double(rect.width)
@@ -2075,6 +2088,29 @@ class Annotation {
         }
     }
 
+    /// An opaque fill in the censor's color, whatever the swatch's opacity.
+    private func solidCover() -> NSImage {
+        let opaqueColor = color.withAlphaComponent(1)
+        return NSImage(size: boundingRect.size, flipped: false) { drawRect in
+            opaqueColor.setFill()
+            NSBezierPath(rect: drawRect).fill()
+            return true
+        }
+    }
+
+    /// Gives a censor without a finished cover one, before an output is rendered:
+    /// mid-drag, or restored without its cover, a censor is only a faint tint
+    /// over the original. With no image to work from, the cover is a plain fill.
+    func sealCensor(from image: NSImage?, bounds: NSRect) {
+        guard isCensor, bakedBlurNSImage == nil else { return }
+        if let image {
+            sourceImage = image
+            sourceImageBounds = bounds
+        }
+        bakePixelate()
+        if bakedBlurNSImage == nil { bakedBlurNSImage = solidCover() }
+    }
+
     /// Unified censor drawing — dispatches based on censorMode.
     private func drawCensor(in context: NSGraphicsContext) {
         let rect = boundingRect
@@ -2088,13 +2124,11 @@ class Annotation {
             return
         }
 
-        // The minimum sampling size only applies to image-based effects.
-        // Thin solid strips must still cover the selected pixels.
-        guard rect.width > 4, rect.height > 4 else { return }
-
-        // Baked (finalized) — draw the result
+        // Baked (finalized): the result replaces what is under it. Drawn over it
+        // instead, any pixel that isn't fully opaque (a window capture's shadow,
+        // a cover baked by an older version) would let the original through.
         if let baked = bakedBlurNSImage {
-            baked.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
+            baked.draw(in: rect, from: .zero, operation: .copy, fraction: 1.0)
             return
         }
 
@@ -2201,7 +2235,7 @@ class Annotation {
     private func bakeErase() -> NSImage? {
         guard let src = sourceImage, let srcBounds = sourceImageBounds as NSRect? else { return nil }
         let rect = boundingRect
-        guard rect.width > 2, rect.height > 2 else { return nil }
+        guard rect.width > 0, rect.height > 0 else { return nil }
 
         // Render the source region with some padding into a bitmap for pixel sampling
         let samplePad: CGFloat = 4  // pixels outside the rect to sample

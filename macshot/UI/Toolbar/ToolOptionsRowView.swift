@@ -1719,9 +1719,8 @@ class ToolOptionsRowView: NSView {
         if let ann = editingAnnotation, ann.tool == .pixelate || ann.tool == .blur {
             ensureSnapshot()
             ann.censorMode = mode
-            // Clear the baked image so bakePixelate re-runs with the new mode.
-            ann.bakedBlurNSImage = nil
-            ann.bakePixelate()
+            // A new mode needs a new cover, made from the image on the canvas.
+            overlayView?.rebakeEffect(of: ann)
             overlayView?.cachedCompositedImage = nil
             overlayView?.needsDisplay = true
         }

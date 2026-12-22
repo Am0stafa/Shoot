@@ -4572,12 +4572,8 @@ class OverlayView: NSView {
         }
         for ann in targets {
             ann.move(dx: delta.x, dy: delta.y)
-            // A moved censor or loupe shows what is under its new position
-            // (`move` leaves legacy blur's bake in place, so clear it here).
-            if ann.tool == .pixelate || ann.tool == .blur {
-                if ann.sourceImage != nil { ann.bakedBlurNSImage = nil }
-                ann.bakePixelate()
-            }
+            // A moved censor or loupe shows what is under its new position.
+            if ann.isCensor { rebakeEffect(of: ann) }
             if ann.tool == .loupe { ann.bakeLoupe() }
         }
         nudgeSession = (ids, undoStack.count, now)
@@ -7192,7 +7188,7 @@ class OverlayView: NSView {
             annotationResizeHandle = .none
             if let ann = selectedAnnotation {
                 if ann.tool == .loupe { ann.bakeLoupe() }
-                if ann.tool == .pixelate { ann.bakedBlurNSImage = nil; ann.bakePixelate() }
+                if ann.isCensor { rebakeEffect(of: ann) }
                 if ann.tool == .stamp && !ann.isCaptureStamp {
                     // Remember the size so the next stamp is placed to match.
                     setActiveStampSize(max(ann.boundingRect.width, ann.boundingRect.height))
@@ -7243,7 +7239,7 @@ class OverlayView: NSView {
                 NSCursor.openHand.set()
                 for ann in selectedAnnotations {
                     if ann.tool == .loupe { ann.bakeLoupe() }
-                    if ann.tool == .pixelate { ann.bakedBlurNSImage = nil; ann.bakePixelate() }
+                    if ann.isCensor { rebakeEffect(of: ann) }
                 }
                 // Auto-expand canvas if annotation was dragged outside bounds (editor mode)
                 expandCanvasToFitAnnotations()
@@ -10287,6 +10283,7 @@ class OverlayView: NSView {
         for ann in pasted {
             let copy = ann.clone()
             copy.move(dx: 15, dy: -15)
+            rebakeEffect(of: copy)
             annotations.append(copy)
             undoStack.append(.added(copy))
             newAnnotations.append(copy)
@@ -10321,6 +10318,7 @@ class OverlayView: NSView {
             let copy = ann.clone()
             copy.groupID = groupID
             copy.move(dx: 15, dy: -15)
+            rebakeEffect(of: copy)
             annotations.append(copy)
             undoStack.append(.added(copy))
             newAnnotations.append(copy)
@@ -10800,6 +10798,7 @@ class OverlayView: NSView {
         }
 
         if includeAnnotations {
+            sealCensors()
             // Match the live draw order: censor effects first, then the spotlight
             // dim (union of highlight rects), then the regular shape annotations
             // on top — so the exported image matches what's on screen.

@@ -1,9 +1,9 @@
 import Cocoa
 
 /// Floating recording control bar: stop, pause/resume, mark, elapsed time,
-/// the microphone, restart, discard and a drag handle. One bar serves a take
-/// and its restarts. Sits at `.statusBar + 2` so it's above all recording
-/// overlays, and no recording ever shows it.
+/// the microphone, hidden apps, restart, discard and a drag handle. One bar
+/// serves a take and its restarts. Sits at `.statusBar + 2` so it's above all
+/// recording overlays, and no recording ever shows it.
 final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
 
     /// A button was used. The bar only asks; it shows what it is told.
@@ -16,18 +16,15 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
     private var question: TakeConfirmation.Question?
     fileprivate(set) var userHasDragged = false
 
-    /// Whether the take records a microphone. Settled before each take: the
-    /// bar keeps its width while one runs.
-    var showsMicrophone = false {
-        didSet {
-            guard showsMicrophone != oldValue else { return }
-            layout = RecordingHUDLayout(showsMicrophone: showsMicrophone)
-            layoutControls()
-            refresh()
-        }
-    }
+    /// Whether the take records a microphone, and whether the user has apps
+    /// that no take records. Settled before each take: the bar keeps its
+    /// width while one runs.
+    var showsMicrophone = false { didSet { settleLayout() } }
+    var showsHiddenApps = false { didSet { settleLayout() } }
     /// The bar has said by itself that no sound comes from the microphone.
     private var hasWarnedOfSilence = false
+    /// Waits for the line next to the bar to be free.
+    private var unsaidWarning: TakeExclusionState.Warning?
     private var hasJustMarked = false
     private var markedTimer: Timer?
     private(set) var layout = RecordingHUDLayout()
@@ -40,6 +37,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
     /// The elapsed time, or the words standing in for it.
     private let statusLabel = NSTextField(labelWithString: "")
     private let microphoneView = RecordingMicrophoneView()
+    private let hiddenAppsView = RecordingHiddenAppsView()
     private let dragHandle = NSImageView()
     private let containerView = HUDContainerView()
     private let hint = RecordingHUDHintPanel()
@@ -90,6 +88,8 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         containerView.addSubview(statusLabel)
         containerView.addSubview(microphoneView)
         explain(microphoneView) { [weak self] in self?.microphoneView.explanation ?? "" }
+        containerView.addSubview(hiddenAppsView)
+        explain(hiddenAppsView) { [weak self] in self?.hiddenAppsView.explanation ?? "" }
         dragHandle.image = NSImage(systemSymbolName: "line.3.horizontal", accessibilityDescription: nil)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10, weight: .medium))
         dragHandle.imageScaling = .scaleProportionallyDown
@@ -119,6 +119,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         question = nil
         hasWarnedOfSilence = false
         microphoneView.reset()
+        update(exclusions: TakeExclusionState())
         markedTimer?.invalidate()
         hasJustMarked = false
         hideHint()
@@ -140,6 +141,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
     func update(elapsedSeconds: Int) {
         self.elapsedSeconds = elapsedSeconds
         refresh()
+        sayWarning()
     }
 
     /// The button that was asked for turns red and stays under the pointer:
@@ -165,6 +167,24 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
             hasWarnedOfSilence = true
             showHint(RecordingMicrophoneView.silenceWarning, for: 8)
         }
+    }
+
+    /// The bar says a new warning by itself, once the line next to it is
+    /// free. One the user has to do something about stays there until then.
+    func update(exclusions: TakeExclusionState) {
+        let previous = hiddenAppsView.state.warning, warning = exclusions.warning
+        hiddenAppsView.show(exclusions)
+        guard warning != previous else { return }
+        if let previous, hintText == previous.text { hideHint() }
+        unsaidWarning = warning?.isPending == false ? warning : nil
+        hint.restingText = warning?.isPending == true ? warning?.text : nil
+        sayWarning()
+    }
+
+    private func sayWarning() {
+        guard let warning = unsaidWarning, hintText == nil else { return }
+        unsaidWarning = nil
+        showHint(warning.text, for: 8)
     }
 
     /// Shows for a moment that the mark was taken. Only the bar does: it is
@@ -292,6 +312,14 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
     }
 
+    private func settleLayout() {
+        let settled = RecordingHUDLayout(showsMicrophone: showsMicrophone, showsHiddenApps: showsHiddenApps)
+        guard settled != layout else { return }
+        layout = settled
+        layoutControls()
+        refresh()
+    }
+
     private func layoutControls() {
         setContentSize(NSSize(width: layout.width, height: RecordingHUDLayout.height))
         containerView.frame = NSRect(x: 0, y: 0, width: layout.width, height: RecordingHUDLayout.height)
@@ -300,6 +328,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         flagButton.frame = layout.flag
         recordDot.frame = layout.dot
         if let microphone = layout.microphone { microphoneView.frame = microphone }
+        if let hiddenApps = layout.hiddenApps { hiddenAppsView.frame = hiddenApps }
         restartButton.frame = layout.restart
         discardButton.frame = layout.discard
         dragHandle.frame = layout.handle
@@ -319,6 +348,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         dragHandle.contentTintColor = ToolbarLayout.iconColor.withAlphaComponent(0.35)
         statusLabel.textColor = ToolbarLayout.iconColor
         microphoneView.applyColors()
+        hiddenAppsView.applyColors()
         containerView.needsDisplay = true
         hint.applyColors()
     }
@@ -341,6 +371,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         flagButton.contentTintColor = hasJustMarked ? ToolbarLayout.accentColor : ToolbarLayout.iconColor
         microphoneView.isHidden = layout.microphone == nil || message != nil
         microphoneView.isPaused = phase == .paused
+        hiddenAppsView.isHidden = layout.hiddenApps == nil || message != nil
         restartButton.isHidden = message != nil && !asksToRestart
         restartButton.contentTintColor = asksToRestart ? .systemRed : ToolbarLayout.iconColor
         discardButton.contentTintColor = question?.action == .discard ? .systemRed : ToolbarLayout.iconColor

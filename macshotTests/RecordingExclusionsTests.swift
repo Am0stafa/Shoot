@@ -214,8 +214,7 @@ final class RecordingExclusionsTests: XCTestCase {
         hidden.insert(42)
         let refused = await exclusions.leaveOut([42])
         XCTAssertFalse(refused)
-        XCTAssertEqual(exclusions.state, TakeExclusionState(withholdsWindow: true), "the user asked for it and is told")
-        XCTAssertNotNil(exclusions.state.warning)
+        XCTAssertEqual(exclusions.state.warning, .withheldWindow, "the user asked for it and is told")
 
         desktop.refusesFilters = false
         let isLeftOut = await exclusions.leaveOut([42])
@@ -291,7 +290,7 @@ final class RecordingExclusionsTests: XCTestCase {
         XCTAssertFalse(exclusions.gate.admits(frameAt: 1))
         await waitUntil("the user is asked for help") { !blockedBy.isEmpty }
         XCTAssertEqual(blockedBy, [["chat"]])
-        XCTAssertEqual(exclusions.state.warning, TakeExclusionState(blockingApps: ["chat"]).warning)
+        XCTAssertEqual(exclusions.state.warning, .blocked(["chat"]))
 
         exclusions.takeResumed()
         XCTAssertNil(exclusions.state.warning)
@@ -334,12 +333,13 @@ final class RecordingExclusionsTests: XCTestCase {
 
         let exclusions = exclusions(never: [Desktop.chat.bundleID])
         _ = try await exclusions.start(recordsSystemAudio: true)
-        let warning = try XCTUnwrap(exclusions.state.warning)
-        XCTAssertTrue(warning.contains("“chat”"), warning)
+        XCTAssertEqual(exclusions.state.warning, .audible(["chat"]))
 
         desktop.running.remove(Desktop.chat)
         exclusions.runningAppsChanged()
         XCTAssertEqual(exclusions.state, TakeExclusionState(), "it quit")
+        XCTAssertEqual(exclusions.appsEverAudible, ["chat"], "the movie still has what was heard until then")
+        XCTAssertEqual(silent.appsEverAudible, [])
     }
 
     /// Only a macOS that shows banners in another way gets this far.
@@ -348,21 +348,54 @@ final class RecordingExclusionsTests: XCTestCase {
         desktop.windows.removeAll { $0.id == Desktop.banner.id }
         let exclusions = exclusions()
         _ = try await exclusions.start(recordsSystemAudio: false)
-        XCTAssertEqual(exclusions.state.warning, TakeExclusionState(showsNotifications: true).warning)
+        XCTAssertEqual(exclusions.state.warning, .notifications)
 
         let allowed = self.exclusions(notifications: false)
         _ = try await allowed.start(recordsSystemAudio: false)
         XCTAssertNil(allowed.state.warning, "they may be recorded")
     }
 
-    func testTheMostUrgentWarningIsShown() {
-        let all = TakeExclusionState(blockingApps: ["Mail"], withholdsWindow: true, audibleApps: ["Chat"], showsNotifications: true)
-        XCTAssertEqual(all.warning, TakeExclusionState(blockingApps: ["Mail"]).warning)
-        let running = TakeExclusionState(withholdsWindow: true, audibleApps: ["Chat"], showsNotifications: true)
-        XCTAssertEqual(running.warning, TakeExclusionState(withholdsWindow: true).warning)
-        XCTAssertNotEqual(all.warning, TakeExclusionState(audibleApps: ["Chat"]).warning)
-        XCTAssertNil(TakeExclusionState(hiddenApps: ["Mail"]).warning)
-        XCTAssertEqual(TakeExclusionState.quoted(["Mail", "Chat"]), "“Mail”, “Chat”")
+    /// Only one fits next to the recording bar: a paused take before what
+    /// the user has just asked for, and that before what was so all along.
+    func testTheMostUrgentWarningIsShown() async throws {
+        desktop.running.remove(Desktop.banners)
+        desktop.launch(Desktop.chat)
+        desktop.unlisted = [Desktop.chat]
+        let exclusions = exclusions(never: [Desktop.chat.bundleID])
+        _ = try await exclusions.start(recordsSystemAudio: true)
+        exclusions.takeIsRunning()
+        XCTAssertEqual(exclusions.state.warning, .audible(["chat"]))
+
+        desktop.refusesFilters = true
+        hidden.insert(42)
+        _ = await exclusions.leaveOut([42])
+        XCTAssertEqual(exclusions.state.warning, .withheldWindow)
+        desktop.open(Desktop.conversation)
+        XCTAssertFalse(exclusions.gate.admits(frameAt: 1))
+        await waitUntil("the take is paused") { exclusions.state.warning == .blocked(["chat"]) }
+
+        desktop.visible = []
+        exclusions.takeResumed()
+        XCTAssertEqual(exclusions.state.warning, .withheldWindow)
+        desktop.refusesFilters = false
+        _ = await exclusions.leaveOut([42])
+        XCTAssertEqual(exclusions.state.warning, .audible(["chat"]))
+        desktop.running.remove(Desktop.chat)
+        exclusions.runningAppsChanged()
+        XCTAssertEqual(exclusions.state.warning, .notifications)
+        exclusions.end()
+    }
+
+    /// A recording can show the menu bar: an app that should stay out isn't
+    /// named there while something is recorded.
+    func testTheMenuBarNamesNoHiddenApp() {
+        let audible = TakeExclusionState.Warning.audible(["Mail", "Chat"])
+        XCTAssertTrue(audible.text.contains("“Mail”, “Chat”"), audible.text)
+        XCTAssertFalse(audible.menuBarText.contains("Mail"), audible.menuBarText)
+        XCTAssertFalse(audible.isPending)
+        let blocked = TakeExclusionState.Warning.blocked(["Mail"])
+        XCTAssertTrue(blocked.menuBarText.contains("“Mail”"), "the take is paused, and the user has to know which")
+        XCTAssertTrue(blocked.isPending)
     }
 
     // MARK: - What the engine does about a blocked take

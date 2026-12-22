@@ -2,33 +2,53 @@ import Foundation
 
 /// What a take keeps out, as its controls tell it.
 nonisolated struct TakeExclusionState: Equatable, Sendable {
-    /// The never-recorded apps that run, by name.
-    var hiddenApps: [String] = []
-    /// Something that should stay out can't be left out.
-    var warning: String?
+    /// Something that should stay out of the take can't be left out of it.
+    nonisolated enum Warning: Equatable, Sendable {
+        /// These apps are in the recorded area, so the take is paused
+        /// (`BlockedTake`).
+        case blocked([String])
+        /// A window of macshot's that opened during the take. It isn't shown.
+        case withheldWindow
+        /// Never-recorded apps that run without being listed among what can be
+        /// recorded. `RecordingFrameGate` keeps their windows out of the
+        /// picture, but no sound can be told from another.
+        case audible([String])
+        /// Banners. macOS doesn't run the app that is known to show them.
+        case notifications
 
-    /// - Parameters:
-    ///   - blockingApps: See `BlockedTake`.
-    ///   - withholdsWindow: A window of macshot's that opened during the take
-    ///     can't be left out of it, so it isn't shown.
-    ///   - audibleApps: Never-recorded apps that run without being listed among
-    ///     what can be recorded. `RecordingFrameGate` keeps their windows out
-    ///     of the picture, but no sound can be told from another.
-    ///   - showsNotifications: Banners should be hidden, but macOS doesn't run
-    ///     the app that is known to show them.
-    init(hiddenApps: [String] = [], blockingApps: [String] = [], withholdsWindow: Bool = false,
-         audibleApps: [String] = [], showsNotifications: Bool = false) {
-        self.hiddenApps = hiddenApps
-        if !blockingApps.isEmpty {
-            warning = String(format: L("Paused: %@ can't be left out of the recording. Hide it, then resume."), Self.quoted(blockingApps))
-        } else if withholdsWindow {
-            warning = L("The new window can't be left out of the recording. It opens when the recording ends.")
-        } else if !audibleApps.isEmpty {
-            warning = String(format: L("The sound of %@ can be in this recording."), Self.quoted(audibleApps))
-        } else if showsNotifications {
-            warning = L("Notification banners can be in this recording.")
+        /// For the recording bar, which no recording shows.
+        var text: String {
+            switch self {
+            case .blocked(let apps):
+                return String(format: L("Paused: %@ can't be left out of the recording. Hide it, then resume."),
+                              TakeExclusionState.quoted(apps))
+            case .withheldWindow:
+                return L("The new window can't be left out of the recording. It opens when the recording ends.")
+            case .audible(let apps):
+                return String(format: L("The sound of %@ can be in this recording."), TakeExclusionState.quoted(apps))
+            case .notifications:
+                return L("Notification banners can be in this recording.")
+            }
+        }
+
+        /// For the menu bar, which a recording can show: an app that should
+        /// stay out isn't named there, unless the take is paused.
+        var menuBarText: String {
+            if case .audible = self { return L("The sound of a hidden app can be in this recording.") }
+            return text
+        }
+
+        /// It waits for the user to do something about it.
+        var isPending: Bool {
+            if case .blocked = self { return true }
+            return false
         }
     }
+
+    /// The never-recorded apps that run, by name.
+    var hiddenApps: [String] = []
+    /// The most urgent one, if there is any.
+    var warning: Warning?
 
     /// “Mail”, “Messages”
     static func quoted(_ apps: [String]) -> String {

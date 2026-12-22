@@ -1147,3 +1147,9 @@
 "%@ (not installed)" = "%@ (not installed)";
 /* %@ is the names of the apps the user just chose. */
 "%@ can't be left out of recordings." = "%@ can't be left out of recordings.";
+/* Next to the recording bar. %@ is the names of the open apps that this recording leaves out. */
+"Not recorded: %@" = "Not recorded: %@";
+"None of the apps you never record is open." = "None of the apps you never record is open.";
+/* In the menu bar while recording, where apps aren't named. A hidden app is one that is never recorded. */
+"The sound of a hidden app can be in this recording." = "The sound of a hidden app can be in this recording.";
+"Hidden apps: %d" = "Hidden apps: %d";

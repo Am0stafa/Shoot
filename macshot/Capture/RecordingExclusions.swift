@@ -50,6 +50,8 @@ final class RecordingExclusions {
     private var concernedProcesses: Set<pid_t> = []
     private var blockingApps: [String] = []
     private var audibleApps: [String] = []
+    /// All of them since the take began. The movie keeps what was heard.
+    private(set) var appsEverAudible: Set<String> = []
     private var showsNotifications = false
     private var withholdsWindow = false
 
@@ -304,13 +306,21 @@ final class RecordingExclusions {
     /// Whoever isn't listed by now probably won't be.
     private func noteAudibleApps() {
         audibleApps = recordsSystemAudio ? unnamedApps : []
+        appsEverAudible.formUnion(audibleApps)
         publish()
     }
 
+    /// A paused take comes first, then what the user has just asked for.
+    private var warning: TakeExclusionState.Warning? {
+        if !blockingApps.isEmpty { return .blocked(blockingApps) }
+        if withholdsWindow { return .withheldWindow }
+        if !audibleApps.isEmpty { return .audible(audibleApps) }
+        return showsNotifications ? .notifications : nil
+    }
+
     private func publish() {
-        let next = TakeExclusionState(hiddenApps: NeverRecordedApps.names(of: matches), blockingApps: blockingApps,
-                                      withholdsWindow: withholdsWindow, audibleApps: audibleApps,
-                                      showsNotifications: showsNotifications)
+        guard !hasEnded else { return }
+        let next = TakeExclusionState(hiddenApps: NeverRecordedApps.names(of: matches), warning: warning)
         guard next != state else { return }
         state = next
         onChange?(next)

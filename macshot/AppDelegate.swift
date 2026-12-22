@@ -3524,6 +3524,9 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                 if engine?.microphoneHeardNothing == true {
                     self.showNoticeToast { L("No sound came from the microphone during the recording. Check that it isn't muted.") }
                 }
+                if let apps = engine?.audibleHiddenApps, !apps.isEmpty {
+                    self.showNoticeToast { TakeExclusionState.Warning.audible(apps).text }
+                }
                 let deliverRecording: (URL) -> Void = { [weak self] finalURL in
                     guard let self = self else { return }
                     let onStop = onStopOverride ?? UserDefaults.standard.string(forKey: "recordingOnStop") ?? "editor"
@@ -3584,6 +3587,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             // wherever the user dragged it.
             let hud = recordingHUDPanel ?? RecordingHUDPanel()
             hud.showsMicrophone = microphone.isOn
+            hud.showsHiddenApps = !CleanRecordingOptions.storedApps().isEmpty
             hud.prepareForTake()
             if !hud.userHasDragged { hud.positionOnScreen(relativeTo: rect, screen: screen) }
             hud.onAction = { [weak self] in self?.performTakeAction($0, from: .click) }
@@ -3597,6 +3601,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             self?.takeDisplays.forEach { $0.setPaused(paused) }
         }
         engine.onMicrophone = { [weak self] in self?.messageDisplay?.update(microphone: $0) }
+        engine.onExclusions = { [weak self] in self?.messageDisplay?.update(exclusions: $0) }
 
         // Start mouse highlight overlay if enabled (requires Input Monitoring
         // permission). A restart keeps the overlays that are up, unless they

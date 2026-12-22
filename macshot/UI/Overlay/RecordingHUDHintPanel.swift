@@ -16,6 +16,10 @@ final class RecordingHUDHintPanel: NSPanel {
     /// The middle of the bar, in this panel's coordinates.
     private var barMidX = size.width / 2
     private(set) var text: String?
+    /// What the line says while nothing else does.
+    var restingText: String? {
+        didSet { if restingText != oldValue, text == nil || text == oldValue { hide() } }
+    }
 
     init() {
         super.init(contentRect: NSRect(origin: .zero, size: Self.size),
@@ -80,6 +84,7 @@ final class RecordingHUDHintPanel: NSPanel {
     func hide() {
         hideTimer?.invalidate()
         hideTimer = nil
+        if let restingText { return show(restingText) }
         text = nil
         pill.isHidden = true
     }

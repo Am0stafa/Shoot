@@ -69,6 +69,8 @@ final class RecordingEngine: NSObject {
     /// The take has a microphone and not one sound came from it. Still
     /// answers once the take has ended.
     var microphoneHeardNothing: Bool { microphoneWatch?.heardNothing ?? false }
+    /// Never-recorded apps whose sound the finished take can have in it.
+    private(set) var audibleHiddenApps: [String] = []
 
     // MARK: - Pointer data
 
@@ -348,7 +350,11 @@ final class RecordingEngine: NSObject {
     /// have been in it.
     private func takeIsBlocked(by apps: [String]) {
         switch BlockedTake.next(hasStarted: hasStarted, isPaused: state == .paused) {
-        case .pause: pauseRecording()
+        case .pause:
+            pauseRecording()
+            // The presenter looks at the app, not at the controls. Nothing
+            // is being recorded, the sound included.
+            NSSound.beep()
         case .end: stopRecording(error: BlockedTake.NeverStarted(apps: apps))
         case .wait: break
         }
@@ -625,6 +631,7 @@ final class RecordingEngine: NSObject {
         setupTask = nil
         recordingClock = RecordingClock()
         exclusions?.end()
+        audibleHiddenApps = exclusions?.appsEverAudible.sorted() ?? []
         exclusions = nil
         outputURL = nil
         captureError = nil

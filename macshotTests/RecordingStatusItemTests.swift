@@ -159,6 +159,31 @@ final class RecordingStatusItemTests: XCTestCase {
         XCTAssertEqual(button.toolTip, usual)
     }
 
+    /// And where a take that can't leave something out says so.
+    func testAWarningAboutHiddenAppsShowsBesideTheTime() throws {
+        let button = NSButton()
+        let item = RecordingStatusItem(button: button) { _, _ in }
+        let usual = button.toolTip
+        XCTAssertFalse(item.makeMenu().items.contains { !$0.isEnabled && $0.action == nil && !$0.isSeparatorItem })
+        let audible = TakeExclusionState(hiddenApps: ["Mail", "Chat"], warning: .audible(["Chat"]))
+        item.update(exclusions: audible)
+        item.takeStarted()
+        XCTAssertTrue(button.attributedTitle.containsAttachments)
+        XCTAssertEqual(button.toolTip, audible.warning?.menuBarText)
+        let count = try self.item(String(format: L("Hidden apps: %d"), 2), in: item.makeMenu())
+        XCTAssertFalse(count.isEnabled, "it only tells")
+
+        item.update(exclusions: TakeExclusionState(hiddenApps: ["Mail"]))
+        XCTAssertEqual(button.title, " 00:00")
+        XCTAssertFalse(button.attributedTitle.containsAttachments)
+        XCTAssertEqual(button.toolTip, usual)
+
+        item.update(exclusions: audible)
+        item.prepareForTake()
+        item.takeStarted()
+        XCTAssertFalse(button.attributedTitle.containsAttachments, "that take is gone")
+    }
+
     /// The same button is the ordinary menu bar item again after the take.
     func testTheButtonGoesBackToWhatItWas() {
         let button = NSButton()

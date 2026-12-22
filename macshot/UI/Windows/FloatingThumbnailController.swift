@@ -504,7 +504,8 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     private func scheduleAutoDismiss() {
         dismissTask?.cancel()
         dismissTask = nil
-        guard !isEditing else { return }
+        // Its time on screen counts, and a take keeps it off.
+        guard !isEditing, !isHeldOffScreen else { return }
         let seconds = UserDefaults.standard.object(forKey: "thumbnailAutoDismiss") as? Int ?? 5
         guard seconds > 0 else { return }
         let task = DispatchWorkItem { [weak self] in self?.animateOut() }
@@ -636,6 +637,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     /// otherwise it would be recorded.
     func holdOffScreen() {
         isHeldOffScreen = true
+        pauseAutoDismiss()
         hideWindow()
     }
 
@@ -643,6 +645,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     func releaseOffScreenHold() {
         guard isHeldOffScreen else { return }
         isHeldOffScreen = false
+        if !targetFrame.contains(NSEvent.mouseLocation) { scheduleAutoDismiss() }
         showWindow()
     }
 

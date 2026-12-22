@@ -131,11 +131,19 @@ extension CaptionClock {
     func active(at time: Double, source: Double, in captions: [VideoCaptionSegment])
         -> (caption: VideoCaptionSegment, opacity: CGFloat, moment: CaptionMoment)? {
         let moment = CaptionMoment(source: source, held: held(at: time, source: source))
-        guard let caption = captions.last(where: { $0.start <= moment && moment < $0.end }) else { return nil }
-        return (caption, opacity(of: caption, at: time, source: source), moment)
+        guard let index = captions.lastIndex(where: { $0.start <= moment && moment < $0.end }) else { return nil }
+        let caption = captions[index]
+        // Captions that follow each other change at once: fading, they would blink.
+        let follows = index > 0 && isFollowed(captions[index - 1], by: caption)
+        let goesOn = index + 1 < captions.count && isFollowed(caption, by: captions[index + 1])
+        return (caption, opacity(of: caption, at: time, source: source, appears: !follows, goes: !goesOn), moment)
     }
 
-    private func opacity(of caption: VideoCaptionSegment, at time: Double, source: Double) -> CGFloat {
+    private func isFollowed(_ caption: VideoCaptionSegment, by next: VideoCaptionSegment) -> Bool {
+        time(of: next.start, .start) - time(of: caption.end, .end) < 0.05
+    }
+
+    private func opacity(of caption: VideoCaptionSegment, at time: Double, source: Double, appears: Bool, goes: Bool) -> CGFloat {
         guard caption.startHeld != nil else {
             // Older projects fade by the recording's clock, freezes or not.
             return CaptionTimeline.active(at: source, in: [caption])?.1 ?? 0
@@ -144,10 +152,10 @@ extension CaptionClock {
         // in the preview, which has the footage around it, and in the file.
         let own = entries.filter { $0.insertID == nil }
         var opacity = 1.0
-        if let first = own.first, caption.startTime >= first.sourceStart {
+        if appears, let first = own.first, caption.startTime >= first.sourceStart {
             opacity = min(opacity, (time - self.time(of: caption.start, .start)) / Self.fade)
         }
-        if let last = own.last, caption.endTime <= last.sourceStart + (last.compEnd - last.compStart) * last.factor + Self.slack {
+        if goes, let last = own.last, caption.endTime <= last.sourceStart + (last.compEnd - last.compStart) * last.factor + Self.slack {
             opacity = min(opacity, (self.time(of: caption.end, .end) - time) / Self.fade)
         }
         return CGFloat(max(0, opacity))

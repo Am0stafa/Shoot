@@ -378,17 +378,41 @@ nonisolated struct VideoCameraStyle: Codable, Equatable, Sendable {
     }
 }
 
-nonisolated struct VideoCaptionStyle: Codable, Equatable, Sendable {
+nonisolated struct VideoCaptionStyle: Codable, Equatable, Hashable, Sendable {
     var show = true
     /// Font size in points at a 1080-pixel reference height.
     var fontSize: Double = 44
     var position: VideoOverlayPosition = .bottomCenter
     var background = true
+    /// Not used anymore: captions end where a reader would pause. Kept for
+    /// older versions, which split by it.
     var maxWords = 7
+    /// A font family, or `systemFont`. One that isn't installed on this Mac
+    /// stays named here and is drawn with the system's font.
+    var fontFamily = VideoCaptionStyle.systemFont
+    var weight: VideoCaptionWeight = .semibold
+    var color = VideoRGBA.white
+    /// Of the box behind the text, when `background` is on.
+    var boxColor = VideoRGBA(0, 0, 0, 0.62)
+    /// How thick the line around the letters is, as a share of the font size.
+    var outline = 0.0
+    var outlineColor = VideoRGBA.black
+    /// Moves the captions down from `position`, or up when negative, as a share
+    /// of the canvas's height.
+    var offset = 0.0
+    /// Lines on screen at once: a longer caption goes on when its next words are
+    /// said. 0 shows all of it.
+    var maxLines = 0
+    var letterCase: VideoCaptionCase = .asTyped
+    var highlight: VideoCaptionHighlight = .none
+    var highlightColor = VideoRGBA(1, 0.84, 0.04)
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case show, fontSize, position, background, maxWords }
+    private enum CodingKeys: String, CodingKey {
+        case show, fontSize, position, background, maxWords
+        case fontFamily, weight, color, boxColor, outline, outlineColor, offset, maxLines, letterCase, highlight, highlightColor
+    }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         show = c.decode(.show, or: true)
@@ -396,6 +420,18 @@ nonisolated struct VideoCaptionStyle: Codable, Equatable, Sendable {
         position = c.decode(.position, or: .bottomCenter)
         background = c.decode(.background, or: true)
         maxWords = min(20, max(2, c.decode(.maxWords, or: 7)))
+        let plain = VideoCaptionStyle()
+        fontFamily = String(c.decode(.fontFamily, or: plain.fontFamily).prefix(200))
+        weight = c.decode(.weight, or: plain.weight)
+        color = c.decode(.color, or: plain.color)
+        boxColor = c.decode(.boxColor, or: plain.boxColor)
+        outline = VideoProjectLimits.clamp(c.decode(.outline, or: 0), 0...0.2, 0)
+        outlineColor = c.decode(.outlineColor, or: plain.outlineColor)
+        offset = VideoProjectLimits.clamp(c.decode(.offset, or: 0), -0.5...0.5, 0)
+        maxLines = min(10, max(0, c.decode(.maxLines, or: 0)))
+        letterCase = c.decode(.letterCase, or: plain.letterCase)
+        highlight = c.decode(.highlight, or: plain.highlight)
+        highlightColor = c.decode(.highlightColor, or: plain.highlightColor)
     }
 }
 

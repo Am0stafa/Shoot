@@ -191,8 +191,8 @@ macshot/
 │   │   ├── RectangleToolHandler.swift  # Rectangle with corner radius, fill style, line style
 │   │   ├── FilledRectangleToolHandler.swift  # Opaque filled rectangle (redact)
 │   │   ├── EllipseToolHandler.swift    # Ellipse with fill style
-│   │   ├── PixelateToolHandler.swift   # Pixelate region
-│   │   ├── BlurToolHandler.swift       # Gaussian blur region
+│   │   ├── PixelateToolHandler.swift   # Censor: solid, erase, scramble, pixelate, blur (`CensorMode`)
+│   │   ├── HighlightToolHandler.swift  # Spotlight: dims what is outside
 │   │   ├── LoupeToolHandler.swift      # Click-to-place 2x magnifier
 │   │   ├── MeasureToolHandler.swift    # Pixel ruler with 45° snap
 │   │   ├── NumberToolHandler.swift     # Auto-incrementing numbered circle

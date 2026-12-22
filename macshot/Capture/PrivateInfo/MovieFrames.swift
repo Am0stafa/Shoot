@@ -8,7 +8,7 @@ nonisolated struct MovieFrames: @unchecked Sendable {
     nonisolated(unsafe) private let asset: AVAsset
     nonisolated(unsafe) private let track: AVAssetTrack
     /// Turns a video that is stored on its side. Recordings never are.
-    nonisolated(unsafe) private let turn: AVVideoComposition?
+    private let turn: AVVideoComposition?
     let duration: Double
     private let lease: TemporaryMediaLease?
 
@@ -26,7 +26,7 @@ nonisolated struct MovieFrames: @unchecked Sendable {
         var turn: AVVideoComposition?
         if !transform.isIdentity {
             guard let layout = VideoRenderGeometry.layout(sourceSize: size, preferredTransform: transform) else { throw ReadError.unreadable }
-            let composition = try VideoCompositionRendering.scaleComposition(track: track, renderSize: layout.uprightSize, duration: duration)
+            let composition = try await VideoCompositionRendering.scaleComposition(track: track, renderSize: layout.uprightSize, duration: duration)
             // Its frames, not one every 60th of a second.
             composition.sourceTrackIDForFrameTiming = track.trackID
             turn = composition

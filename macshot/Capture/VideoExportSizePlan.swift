@@ -53,7 +53,7 @@ nonisolated struct VideoExportSizePlan: Equatable, Sendable {
     }
 
     /// The second and last try, after the first came out at `bytes`, over the
-    /// limit. Nil when no plan would get it under.
+    /// limit. Nil when there is nothing left to give up.
     func retry(after bytes: Int64, goal: Goal) -> VideoExportSizePlan? {
         let budget = Double(Self.videoBudget(goal, frameDuration: frameDuration, audioBitrate: audioBitrate))
         let soundAndIndex = Double(goal.limit) * Self.safety - budget
@@ -63,12 +63,20 @@ nonisolated struct VideoExportSizePlan: Equatable, Sendable {
         let lower = with(bitrate: Double(videoBitrate) * budget / spent * 0.98)
         if followed, Double(lower.videoBitrate) >= best(for: goal) * Self.lowestShare { return lower }
         // The encoder is at its coarsest: only fewer pixels or frames make
-        // the file smaller, about as much as they make High's bitrate.
-        return Self.steps.compactMap { Self.step(longEdge: $0.longEdge, rate: $0.rate, for: goal) }.first { candidate in
-            let share = candidate.best(for: goal) / best(for: goal)
+        // the file smaller, about as much as they make High's bitrate. In a
+        // clip of a few seconds they save less than that (half the frames of
+        // noise took from half to all of the bytes) and there is no third
+        // try, so this one keeps its distance. When even the fewest pixels
+        // seem too many, they get their chance.
+        let smaller = Self.steps.compactMap { Self.step(longEdge: $0.longEdge, rate: $0.rate, for: goal) }
+            .filter { $0.best(for: goal) < best(for: goal) * 0.99 }
+        let fitting = smaller.first { candidate in
             let room = Self.videoBudget(goal, frameDuration: candidate.frameDuration, audioBitrate: candidate.audioBitrate)
-            return share < 0.99 && spent * share <= Double(room) * 0.9
-        }.map { $0.with(bitrate: min(Double($0.videoBitrate), $0.best(for: goal))) }
+            return spent * candidate.best(for: goal) / best(for: goal) <= Double(room) * 0.6
+        }
+        return (fitting ?? smaller.last).map {
+            $0.with(bitrate: min(Double($0.videoBitrate) * (fitting == nil ? 0.65 : 0.8), highest(for: goal)))
+        }
     }
 
     // MARK: Budget
@@ -107,7 +115,12 @@ nonisolated struct VideoExportSizePlan: Equatable, Sendable {
         return .limited(width: width, height: height, frameDuration: frameDuration, bitrate: videoBitrate, codec: goal.codec)
     }
 
-    private func best(for goal: Goal) -> Double {
+    /// High's bitrate for the picture this plan leaves.
+    private func best(for goal: Goal) -> Double { Self.best(for: goal, scale: scale, frameDuration: frameDuration) }
+    /// High's bitrate for the whole picture: what no limit makes a file exceed.
+    private func highest(for goal: Goal) -> Double { Self.best(for: goal, scale: 1, frameDuration: goal.frameDuration) }
+
+    private static func best(for goal: Goal, scale: Double, frameDuration: CMTime) -> Double {
         let (width, height) = VideoEncodingSettings.evenDimensions(width: goal.size.width * scale, height: goal.size.height * scale)
         return VideoExportEncodingPlan.bestBitrate(width: width, height: height, fps: 1 / frameDuration.seconds, codec: goal.codec)
     }

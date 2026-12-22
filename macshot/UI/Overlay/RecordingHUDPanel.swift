@@ -411,22 +411,6 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
 
 // MARK: - Pieces
 
-/// Says when the pointer is over a view, whatever kind of view it is and
-/// whichever app is active.
-private final class HoverObserver: NSObject {
-    private let onChange: (Bool) -> Void
-
-    init(view: NSView, onChange: @escaping (Bool) -> Void) {
-        self.onChange = onChange
-        super.init()
-        view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                                            owner: self, userInfo: nil))
-    }
-
-    @objc(mouseEntered:) func mouseEntered(with event: NSEvent) { onChange(true) }
-    @objc(mouseExited:) func mouseExited(with event: NSEvent) { onChange(false) }
-}
-
 /// The recording light: red while recording, orange while paused, a grey ring
 /// until the first frame is recorded.
 private final class RecordDotView: NSView {

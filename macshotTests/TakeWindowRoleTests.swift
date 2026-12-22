@@ -51,6 +51,15 @@ final class TakeWindowRoleTests: XCTestCase {
         XCTAssertEqual(leftOut([hud, hint, border], hidesPreviewsAndPins: false), ids(hud, hint, border))
     }
 
+    func testTheSpeakerNotesAreNeverRecorded() throws {
+        _ = try shownPanel()
+        let notes = SpeakerNotesPanel(frame: NSRect(origin: Self.nowhere, size: SpeakerNotesPlacement.usualSize))
+        notes.orderFrontRegardless()
+        defer { notes.close() }
+        XCTAssertEqual(leftOut([notes], hidesPreviewsAndPins: false), ids(notes))
+        XCTAssertEqual(notes.sharingType, .none, "other apps are asked to leave them out too")
+    }
+
     func testPreviewsAndPinsAreTheUsersChoice() throws {
         _ = try shownPanel()
         let image = ImageProbe.solidImage()

@@ -1161,3 +1161,17 @@
 /* A checkbox. Retina displays have two pixels per point of width and height; 1x records one. */
 "Record Retina displays at 1x" = "Record Retina displays at 1x";
 "Half the width and height: smaller files, but text is less sharp when you zoom in." = "Half the width and height: smaller files, but text is less sharp when you zoom in.";
+/* A window with text that the presenter reads while recording. Also a menu row and a button. */
+"Speaker Notes" = "Speaker Notes";
+"Show your speaker notes" = "Show your speaker notes";
+"Hide your speaker notes" = "Hide your speaker notes";
+/* In the empty window for the speaker notes. */
+"Click here to type or paste your notes. macshot never records them." = "Click here to type or paste your notes. macshot never records them.";
+/* The next seven stand in the narrow title of the speaker notes. */
+"Start scrolling" = "Start scrolling";
+"Stop scrolling" = "Stop scrolling";
+"Scrolling speed" = "Scrolling speed";
+"Smaller text" = "Smaller text";
+"Larger text" = "Larger text";
+"Press Esc when done." = "Press Esc when done.";
+"The notes can't get any longer." = "The notes can't get any longer.";

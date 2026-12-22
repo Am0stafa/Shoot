@@ -178,6 +178,8 @@ enum VideoTranscoder {
             // A picture gives a movie its length; without one the sound does.
             audioOutput = soundAlone ? AudioTail(mixdown, timeRange: request.timeRange) : mixdown
         } else {
+            // The writer converts the sample rate. A reader that does it loses
+            // count of silence, by 1 to 4 ms for every second of a freeze.
             let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
                 AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16,
                 AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,

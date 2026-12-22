@@ -10,9 +10,10 @@ enum ExportFixture {
     ///   - rate: Frames per 1.001 s instead, for a take from a TV camera (30
     ///     is 29.97 fps).
     ///   - soundLength: Seconds of sound; nil for as long as the picture.
+    ///   - soundRate: Samples per second of every sound track.
     ///   - colors: What the file says its color values mean.
     static func movie(in directory: URL, size: CGSize = CGSize(width: 320, height: 180), fps: Int = 30, rate: Int? = nil,
-                      frames: Int = 30, tones: [Double] = [], soundLength: Double? = nil,
+                      frames: Int = 30, tones: [Double] = [], soundLength: Double? = nil, soundRate: Int = 48_000,
                       colors: [String: String] = VideoEncodingSettings.colorProperties,
                       draw: ((Int, CGContext) -> Void)? = nil) async throws -> URL {
         let url = directory.appendingPathComponent(UUID().uuidString + ".mp4")
@@ -30,7 +31,8 @@ enum ExportFixture {
         writer.add(input)
         let sounds = tones.map { _ in
             AVAssetWriterInput(mediaType: .audio, outputSettings: [
-                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 128_000,
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: soundRate, AVNumberOfChannelsKey: 1,
+                AVEncoderBitRateKey: soundRate < 44_100 ? 32_000 : 128_000,
             ])
         }
         sounds.forEach { writer.add($0) }

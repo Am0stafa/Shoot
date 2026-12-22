@@ -15,7 +15,7 @@ import Foundation
 /// top and bottom that don't.
 ///
 /// Pure arithmetic on pixels; `ScrollCaptureController` owns the decisions.
-enum ScrollFrameMatcher {
+nonisolated enum ScrollFrameMatcher {
 
     // MARK: - Samples
 
@@ -118,16 +118,13 @@ enum ScrollFrameMatcher {
         let maximumBackShift = height / 2
         let candidates = coarseCandidates(prev: prev, cur: cur, maximumShift: maximumShift,
                                           maximumBackShift: maximumBackShift, level: level)
-        var best: (shift: Int, cost: Float)?
-        var scored: [(shift: Int, cost: Float)] = []
-        for candidate in candidates {
-            for shift in max(-maximumBackShift, candidate - 6)...min(maximumShift, candidate + 6) {
-                guard let cost = bodyCost(prev: prev, cur: cur, shift: shift, rowStep: 1, level: level) else { continue }
-                scored.append((shift, cost))
-                if best == nil || cost < best!.cost { best = (shift, cost) }
-            }
+        let fineShifts = candidates.flatMap { candidate in
+            max(-maximumBackShift, candidate - 6)...min(maximumShift, candidate + 6)
         }
-        guard var chosen = best else { return nil }
+        var scored = scoreShifts(fineShifts, workPerShift: cur.values.count) { shift in
+            bodyCost(prev: prev, cur: cur, shift: shift, rowStep: 1, level: level)
+        }
+        guard var chosen = scored.min(by: { $0.cost < $1.cost }) else { return nil }
 
         // Final choice on the parts of the frame that some candidate explains.
         // A playing video, an animation or an overlay changes no matter how the
@@ -141,13 +138,14 @@ enum ScrollFrameMatcher {
         if !centers.contains(0) { centers.append(0) }
         if (-maximumBackShift...maximumShift).contains(hint), centers.allSatisfy({ abs($0 - hint) > 3 }) { centers.append(hint) }
         let (unexplained, mismatch) = unexplainedBlocks(prev: prev, cur: cur, centers: centers, groups: groups, level: level)
-        var masked: [(shift: Int, cost: Float)] = []
+        var maskedShifts: [Int] = []
         for center in centers {
-            for shift in max(-maximumBackShift, center - 2)...min(maximumShift, center + 2) where !masked.contains(where: { $0.shift == shift }) {
-                if let cost = maskedCost(prev: prev, cur: cur, shift: shift, groups: groups, excluding: unexplained, level: level) {
-                    masked.append((shift, cost))
-                }
+            for shift in max(-maximumBackShift, center - 2)...min(maximumShift, center + 2) where !maskedShifts.contains(shift) {
+                maskedShifts.append(shift)
             }
+        }
+        let masked = scoreShifts(maskedShifts, workPerShift: cur.values.count) { shift in
+            maskedCost(prev: prev, cur: cur, shift: shift, groups: groups, excluding: unexplained, level: level)
         }
         if let robust = masked.min(by: { $0.cost < $1.cost }) {
             chosen = robust
@@ -708,6 +706,29 @@ enum ScrollFrameMatcher {
         return (select(prev), select(cur), keep)
     }
 
+    /// Costs of `shifts`, in the order given and without the ones that can't be
+    /// judged. Shifts are independent, so they're scored on several cores; the
+    /// order is kept because the first of two equal costs wins.
+    static func scoreShifts(_ shifts: [Int], workPerShift: Int, maximumBatches: Int = 8,
+                            cost: @Sendable (Int) -> Float?) -> [(shift: Int, cost: Float)] {
+        // Waking other cores costs more than a small frame takes.
+        let batches = min(maximumBatches, shifts.count, shifts.count * workPerShift / 100_000)
+        guard batches > 1 else {
+            return shifts.compactMap { shift in cost(shift).map { (shift, $0) } }
+        }
+        var costs = [Float?](repeating: nil, count: shifts.count)
+        costs.withUnsafeMutableBufferPointer { buffer in
+            // Every batch writes its own part of the buffer only, and
+            // `concurrentPerform` returns after the last one: no lock needed.
+            nonisolated(unsafe) let slots = buffer
+            DispatchQueue.concurrentPerform(iterations: batches) { batch in
+                let part = (batch * shifts.count / batches)..<((batch + 1) * shifts.count / batches)
+                for index in part { slots[index] = cost(shifts[index]) }
+            }
+        }
+        return zip(shifts, costs).compactMap { shift, cost in cost.map { (shift, $0) } }
+    }
+
     /// Coarse search on 4×-reduced rows; returns a few promising shifts.
     static func coarseCandidates(prev: Features, cur: Features, maximumShift: Int, maximumBackShift: Int,
                                  level: Float) -> [Int] {
@@ -731,11 +752,9 @@ enum ScrollFrameMatcher {
         let a = Features(width: width, height: rows, values: reduce(prev))
         let b = Features(width: width, height: rows, values: reduce(cur))
         let limit = maximumShift / factor, backLimit = maximumBackShift / factor
-        var costs: [(shift: Int, cost: Float)] = []
-        for shift in -backLimit...limit {
-            guard let cost = bodyCost(prev: a, cur: b, shift: shift, rowStep: 1, level: level, rowScale: factor) else { continue }
-            costs.append((shift * factor, cost))
-        }
+        let costs = scoreShifts(Array(-backLimit...limit), workPerShift: b.values.count) { shift in
+            bodyCost(prev: a, cur: b, shift: shift, rowStep: 1, level: level, rowScale: factor)
+        }.map { (shift: $0.shift * factor, cost: $0.cost) }
         // Local minima, lowest first, at least 3 coarse steps apart.
         let sorted = costs.sorted { $0.cost < $1.cost }
         var picks: [Int] = []
@@ -840,11 +859,21 @@ enum ScrollFrameMatcher {
         var pinnedColumns: ClosedRange<Int>?   // where that row's pinned stretch is
         for offset in 0..<cap {
             let row = current.height - 1 - offset
-            var start = band.lowerBound, low: Float = 255, high: Float = 0, evidence = 0
+            var start = band.lowerBound, low: Float = 255, high: Float = 0, evidence = 0, edges = 0
+            var block = 0, widestBlock = 0
             for column in band {
                 let value = current.value(row, column)
                 if movesAbove[column], unchanged(row, column) {
                     low = min(low, value); high = max(high, value)
+                    // A banner's row shows text or controls: the brightness
+                    // changes again and again along it, or a block (a button,
+                    // a line of text) stands out over several samples. A line
+                    // one or two samples wide does neither: the border or
+                    // scrollbar of a sidebar that just stuck (Wikipedia's
+                    // contents), above its blank rows.
+                    if column > start, abs(value - current.value(row, column - 1)) > 24 { edges += 1 }
+                    block = abs(value - current.value(row, start)) > 24 ? block + 1 : 0
+                    widestBlock = max(widestBlock, block)
                     // Evidence of pinning: the same here, but not what scrolling
                     // would have brought. Flat colour (a big purple graphic after
                     // a small scroll) is the same both ways and proves nothing.
@@ -853,7 +882,8 @@ enum ScrollFrameMatcher {
                     // evidence by itself.
                     if shift > 0, row + shift >= current.height
                         || abs(value - previous.value(row + shift, column)) > 4 { evidence += 1 }
-                    if column - start + 1 >= minimumRun, high - low > 24, shift == 0 || evidence >= max(2, minimumRun / 4) {
+                    if column - start + 1 >= minimumRun, high - low > 24, edges >= 3 || widestBlock >= 4,
+                       shift == 0 || evidence >= max(2, minimumRun / 4) {
                         highest = offset
                         hits += 1
                         // Extend the stretch to its full unchanged width.
@@ -863,7 +893,7 @@ enum ScrollFrameMatcher {
                         break
                     }
                 } else {
-                    start = column + 1; low = 255; high = 0; evidence = 0
+                    start = column + 1; low = 255; high = 0; evidence = 0; edges = 0; block = 0; widestBlock = 0
                 }
             }
             // A banner's own padding rows have no detail; allow a gap, but

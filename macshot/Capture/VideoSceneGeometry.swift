@@ -192,6 +192,19 @@ nonisolated struct CameraPath: Sendable {
         let y = span.fys[i] + (span.fys[j] - span.fys[i]) * w
         return CameraState(zoom: CGFloat(max(1, z)), focus: CGPoint(x: CGFloat(x), y: CGFloat(y)))
     }
+
+    /// Closest the camera gets between two moments: how sharp something
+    /// drawn over the scene has to be there.
+    func maximumZoom(from start: Double, to end: Double) -> CGFloat {
+        var result: Float = 1
+        for span in spans where !span.zooms.isEmpty && span.start <= end && start <= span.end {
+            let last = span.zooms.count - 1
+            let first = min(last, max(0, Int(((start - span.start) / span.interval).rounded(.down))))
+            let final = min(last, max(first, Int(((min(end, span.end) - span.start) / span.interval).rounded(.up))))
+            for index in first...final { result = max(result, span.zooms[index]) }
+        }
+        return CGFloat(result)
+    }
 }
 
 nonisolated enum CameraPathBuilder {

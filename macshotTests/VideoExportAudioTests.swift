@@ -241,8 +241,10 @@ enum AudioTones {
     }
 
     /// Amplitude of each frequency in each channel of the asset's first audio
-    /// track, over 0.25-0.75 s (clear of encoder priming at the start).
-    static func levels(in asset: AVAsset, frequencies: [Double]) throws -> [[Double]] {
+    /// track, over 0.25-0.75 s (clear of encoder priming at the start). Keep
+    /// `window` inside one piece of an edited timeline: a millisecond's shift
+    /// between two pieces is half a wave of these tones and cancels them.
+    static func levels(in asset: AVAsset, frequencies: [Double], window: Range<Int> = 12_000..<36_000) throws -> [[Double]] {
         let track = try XCTUnwrap(asset.tracks(withMediaType: .audio).first)
         let channelCount = Int(try channels(of: track))
         let reader = try AVAssetReader(asset: asset)
@@ -262,7 +264,6 @@ enum AudioTones {
             interleaved.append(contentsOf: block)
         }
         XCTAssertEqual(reader.status, .completed)
-        let window = 12_000..<36_000
         XCTAssertGreaterThanOrEqual(interleaved.count / channelCount, window.upperBound, "too little audio")
         guard interleaved.count / channelCount >= window.upperBound else {
             return Array(repeating: Array(repeating: 0, count: frequencies.count), count: channelCount)

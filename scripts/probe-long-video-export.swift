@@ -7,7 +7,7 @@ import Darwin
 // Build from the repository root:
 // swiftc -O -swift-version 5 -default-isolation MainActor -parse-as-library \
 //   macshot/Services/{AtomicMediaSave,MediaExportCoordinator,VideoSourceSnapshot,FilenameSanitizer}.swift \
-//   macshot/Capture/{RecordingSessionStore,CursorTelemetry,PreparedVideoSource,VideoRenderGeometry,VideoEncodingSettings,VideoExportEncodingPlan,SafeNumerics,VideoFrameCadence,VideoTranscoder,MediaExportPump}.swift \
+//   macshot/Capture/{RecordingSessionStore,CursorTelemetry,PreparedVideoSource,VideoRenderGeometry,VideoEncodingSettings,VideoExportEncodingPlan,SafeNumerics,VideoFrameCadence,VideoTranscoder,MediaExportPump,AudioMixdown}.swift \
 //   macshot/Model/LenientDecoding.swift \
 //   scripts/probe-long-video-export.swift -o /tmp/macshot-long-export
 // /tmp/macshot-long-export /synthetic/recording.mp4 /new/output-directory > /tmp/export.jsonl

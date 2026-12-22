@@ -13,11 +13,14 @@ protocol VideoTimelineDelegate: AnyObject {
 }
 
 /// Multi-lane editing timeline. Lanes: clip (thumbnails, waveform, trim,
-/// cuts, speed), zoom, edits (cuts, speed, freezes), overlays (text, blur)
-/// and captions. Times are source seconds; the playhead is a separate layer
+/// cuts, speed), zoom, edits (cuts, speed, freezes, inserts), overlays (text,
+/// blur, drawings, media), camera layouts, sounds and captions; markers sit
+/// on the ruler. Times are source seconds; the playhead is a separate layer
 /// so playback never redraws the lanes.
 final class VideoTimelineView: NSView {
-    enum Lane: Int, CaseIterable { case clip, zoom, edits, overlays, captions }
+    /// Top to bottom. Camera, audio and captions show only when there is
+    /// something to put in them (`visibleLanes`).
+    enum Lane: Int, CaseIterable { case clip, zoom, edits, overlays, camera, audio, captions }
 
     struct Item {
         var selection: VideoSelection
@@ -30,6 +33,9 @@ final class VideoTimelineView: NSView {
         var color: NSColor
         var symbol: String?
         var isPoint = false
+        /// A point item whose right edge changes how long it plays (inserts):
+        /// it uses no source time, its width is output seconds.
+        var resizesEnd = false
         /// Segment-local keyframes (annotation/overlay only), drawn as
         /// diamonds at `start + key.time` — the same mixing of source
         /// `start` and (for overlays) output-clock keyframe times the pill's
@@ -52,7 +58,9 @@ final class VideoTimelineView: NSView {
     var fitWidth: CGFloat = 800 { didSet { if pointsPerSecond == 0 { invalidateIntrinsicContentSize(); needsDisplay = true } } }
 
     private(set) var items: [Item] = []
-    private var overlayRows = 1
+    /// Lanes shown below the clip, top to bottom, with their row counts.
+    /// Layout, hints and the gutter all read this one list.
+    private(set) var visibleLanes: [(lane: Lane, rows: Int)] = [(.zoom, 1), (.edits, 1), (.overlays, 1)]
     private var thumbnails: [(time: Double, image: CGImage)] = []
     private var thumbnailGenerator: AVAssetImageGenerator?
     private var thumbnailDensity = 0
@@ -150,39 +158,32 @@ final class VideoTimelineView: NSView {
     }
 
     var contentHeight: CGFloat {
-        var h = Self.rulerHeight + 6 + Self.clipHeight + Self.laneGap
-        h += (Self.laneHeight + Self.laneGap) * 2
-        h += (Self.laneHeight + Self.laneGap) * CGFloat(overlayRows)
-        if !document.project.captions.isEmpty { h += Self.laneHeight + Self.laneGap }
-        return h + 8
+        let rows = visibleLanes.reduce(0) { $0 + $1.rows }
+        return Self.rulerHeight + 6 + Self.clipHeight + Self.laneGap + CGFloat(rows) * (Self.laneHeight + Self.laneGap) + 8
     }
 
     func x(for time: Double) -> CGFloat { Self.leadingInset + CGFloat(time) * effectivePointsPerSecond }
     func time(for x: CGFloat) -> Double { Double((x - Self.leadingInset) / effectivePointsPerSecond) }
 
-    /// Vertical span of a lane row.
+    /// Vertical span of a lane row. A lane that isn't shown sits below the
+    /// last one.
     func laneRect(_ lane: Lane, row: Int = 0) -> NSRect {
         var y = Self.rulerHeight + 6
         let width = bounds.width
         if lane == .clip { return NSRect(x: 0, y: y, width: width, height: Self.clipHeight) }
         y += Self.clipHeight + Self.laneGap
-        if lane == .zoom { return NSRect(x: 0, y: y, width: width, height: Self.laneHeight) }
-        y += Self.laneHeight + Self.laneGap
-        if lane == .edits { return NSRect(x: 0, y: y, width: width, height: Self.laneHeight) }
-        y += Self.laneHeight + Self.laneGap
-        if lane == .overlays { return NSRect(x: 0, y: y + CGFloat(row) * (Self.laneHeight + Self.laneGap),
-                                             width: width, height: Self.laneHeight) }
-        y += CGFloat(overlayRows) * (Self.laneHeight + Self.laneGap)
-        return NSRect(x: 0, y: y, width: width, height: Self.laneHeight)
+        for shown in visibleLanes {
+            if shown.lane == lane { break }
+            y += CGFloat(shown.rows) * (Self.laneHeight + Self.laneGap)
+        }
+        return NSRect(x: 0, y: y + CGFloat(row) * (Self.laneHeight + Self.laneGap), width: width, height: Self.laneHeight)
     }
 
     /// Lanes visible to the gutter, with their vertical rects.
     var laneLayout: [(Lane, NSRect)] {
-        var result: [(Lane, NSRect)] = [(.clip, laneRect(.clip)), (.zoom, laneRect(.zoom)), (.edits, laneRect(.edits))]
-        let first = laneRect(.overlays, row: 0), last = laneRect(.overlays, row: overlayRows - 1)
-        result.append((.overlays, NSRect(x: 0, y: first.minY, width: first.width, height: last.maxY - first.minY)))
-        if !document.project.captions.isEmpty { result.append((.captions, laneRect(.captions))) }
-        return result
+        [(.clip, laneRect(.clip))] + visibleLanes.map { shown in
+            (shown.lane, laneRect(shown.lane).union(laneRect(shown.lane, row: shown.rows - 1)))
+        }
     }
 
     override func layout() {
@@ -216,6 +217,16 @@ final class VideoTimelineView: NSView {
                                end: f.atTime + f.holdDuration, title: String(format: "%.1fs", f.holdDuration),
                                color: VideoEditorStyle.freeze, symbol: "snowflake", isPoint: true))
         }
+        for i in p.inserts {
+            result.append(Item(selection: .insert(i.id), lane: .edits, row: 0, start: i.atTime, end: i.atTime + i.duration,
+                               title: Self.title(of: i), color: VideoEditorStyle.insert, symbol: Self.symbol(of: i),
+                               isPoint: true, resizesEnd: true))
+        }
+        for m in p.markers {
+            // On the ruler (`itemRect`), not in a lane.
+            result.append(Item(selection: .marker(m.id), lane: .clip, row: 0, start: m.time, end: m.time, title: m.title,
+                               color: VideoEditorStyle.marker, symbol: nil, isPoint: true))
+        }
         // Overlays stack into rows when they overlap in time.
         var overlays: [Item] = p.texts.map { t in
             Item(selection: .text(t.id), lane: .overlays, row: 0, start: t.startTime, end: t.endTime,
@@ -242,25 +253,31 @@ final class VideoTimelineView: NSView {
                  title: o.displayName, color: VideoEditorStyle.overlay,
                  symbol: o.kind == .video ? "film.stack" : "photo.stack", keyframes: o.keyframes)
         }
-        overlays.sort { $0.start < $1.start }
-        var rowEnds: [Double] = []
-        for i in overlays.indices {
-            if let row = rowEnds.firstIndex(where: { $0 <= overlays[i].start + 0.0001 }) {
-                overlays[i].row = row
-                rowEnds[row] = overlays[i].end
-            } else {
-                overlays[i].row = rowEnds.count
-                rowEnds.append(overlays[i].end)
-            }
-        }
+        let overlayRows = Self.stack(&overlays)
         result += overlays
+        var layouts = p.cameraLayouts.map { l in
+            Item(selection: .cameraLayout(l.id), lane: .camera, row: 0, start: l.startTime, end: l.endTime,
+                 title: Self.title(of: l.layout), color: VideoEditorStyle.cameraLayout, symbol: Self.symbol(of: l.layout))
+        }
+        layouts.sort { $0.start < $1.start }
+        result += layouts
+        var sounds = p.audioClips.map { a in
+            Item(selection: .audio(a.id), lane: .audio, row: 0, start: a.startTime, end: a.startTime + a.duration,
+                 title: a.displayName, color: VideoEditorStyle.audio, symbol: a.kind == .voiceover ? "mic" : "music.note")
+        }
+        let audioRows = Self.stack(&sounds)
+        result += sounds
         for c in p.captions {
             result.append(Item(selection: .caption(c.id), lane: .captions, row: 0, start: c.startTime, end: c.endTime,
                                title: c.text, color: VideoEditorStyle.caption, symbol: nil))
         }
-        let rows = max(1, rowEnds.count)
-        let heightChanged = rows != overlayRows
-        overlayRows = rows
+        var lanes: [(lane: Lane, rows: Int)] = [(.zoom, 1), (.edits, 1), (.overlays, max(1, overlayRows))]
+        // A take with a camera always shows its lane, so the layouts can be found.
+        if document.cameraURL != nil || !layouts.isEmpty { lanes.append((.camera, 1)) }
+        if audioRows > 0 { lanes.append((.audio, audioRows)) }
+        if !p.captions.isEmpty { lanes.append((.captions, 1)) }
+        let heightChanged = !lanes.elementsEqual(visibleLanes, by: { $0.lane == $1.lane && $0.rows == $1.rows })
+        visibleLanes = lanes
         items = result
         let liveAnnotationIDs = Set(p.annotations.map(\.id))
         annotationSummaryCache = annotationSummaryCache.filter { liveAnnotationIDs.contains($0.key) }
@@ -272,6 +289,53 @@ final class VideoTimelineView: NSView {
 
     /// Fired when lane geometry may have changed (for the gutter).
     var onLayoutChange: (() -> Void)?
+
+    /// Sorts items by start and gives each the first row where it doesn't
+    /// overlap an earlier one. Returns how many rows that took.
+    static func stack(_ items: inout [Item]) -> Int {
+        items.sort { $0.start < $1.start }
+        var rowEnds: [Double] = []
+        for i in items.indices {
+            if let row = rowEnds.firstIndex(where: { $0 <= items[i].start + 0.0001 }) {
+                items[i].row = row
+                rowEnds[row] = items[i].end
+            } else {
+                items[i].row = rowEnds.count
+                rowEnds.append(items[i].end)
+            }
+        }
+        return rowEnds.count
+    }
+
+    static func title(of insert: VideoInsertSegment) -> String {
+        guard insert.kind == .card else { return insert.displayName }
+        let title = insert.card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty ? L("Title Card") : title.replacingOccurrences(of: "\n", with: " ")
+    }
+
+    static func symbol(of insert: VideoInsertSegment) -> String {
+        switch insert.kind {
+        case .clip: return "film"
+        case .picture: return "photo"
+        case .card: return "textformat.size"
+        }
+    }
+
+    static func title(of layout: VideoCameraLayoutSegment.Layout) -> String {
+        switch layout {
+        case .fullScreen: return L("Full Screen")
+        case .sideBySide: return L("Side by Side")
+        case .hidden: return L("Hidden")
+        }
+    }
+
+    static func symbol(of layout: VideoCameraLayoutSegment.Layout) -> String {
+        switch layout {
+        case .fullScreen: return "person.fill"
+        case .sideBySide: return "rectangle.split.2x1"
+        case .hidden: return "video.slash"
+        }
+    }
 
     /// `VideoAnnotationSegment.summary` decodes its stored `Annotation` list;
     /// cache the result so scrubbing/dragging doesn't redecode every frame.
@@ -289,7 +353,18 @@ final class VideoTimelineView: NSView {
             : String(format: "%.2g×", factor)
     }
 
+    /// Longest a marker's flag gets on the ruler.
+    static let maxMarkerWidth: CGFloat = 120
+
     func itemRect(_ item: Item) -> NSRect {
+        if case .marker = item.selection {
+            let title = item.title.isEmpty ? 0
+                : ceil((item.title as NSString).size(withAttributes: [.font: VideoEditorStyle.font(9.5, .semibold)]).width) + 10
+            // Never covers the next marker's flag.
+            let next = items.filter { if case .marker = $0.selection { return $0.start > item.start }; return false }.map(\.start).min()
+            let room = next.map { max(11, x(for: $0) - x(for: item.start) - 2) } ?? Self.maxMarkerWidth
+            return NSRect(x: x(for: item.start) - 1, y: 2, width: min(max(11, title), Self.maxMarkerWidth, room), height: 14)
+        }
         let lane = laneRect(item.lane, row: item.row)
         if item.isPoint {
             let x = x(for: item.start)
@@ -388,12 +463,14 @@ final class VideoTimelineView: NSView {
             NSBezierPath(roundedRect: r, xRadius: 7, yRadius: 7).fill()
         }
         // Hint for empty lanes.
-        let hints: [(Lane, String)] = [(.zoom, document.hasPointerData ? L("Double-click to add a zoom, or use Auto Zoom")
-                                                                         : L("Double-click to add a zoom")),
-                                       (.edits, L("Cuts, speed and freeze frames")),
-                                       (.overlays, L("Text and blur"))]
+        let hints: [Lane: String] = [.zoom: document.hasPointerData ? L("Double-click to add a zoom, or use Auto Zoom")
+                                                                    : L("Double-click to add a zoom"),
+                                     .edits: L("Cuts, speed, freeze frames and inserts"),
+                                     .overlays: L("Text, blur, drawings and media"),
+                                     .camera: L("Double-click to change the camera layout")]
         let attrs: [NSAttributedString.Key: Any] = [.font: VideoEditorStyle.font(10.5), .foregroundColor: VideoEditorStyle.textTertiary]
-        for (lane, hint) in hints where !items.contains(where: { $0.lane == lane }) {
+        for (lane, _) in visibleLanes where !items.contains(where: { $0.lane == lane }) {
+            guard let hint = hints[lane] else { continue }
             let rect = laneRect(lane)
             guard rect.intersects(dirty) else { continue }
             (hint as NSString).draw(at: NSPoint(x: content.minX + 10, y: rect.midY - 7), withAttributes: attrs)
@@ -542,7 +619,26 @@ final class VideoTimelineView: NSView {
         path.stroke()
     }
 
+    /// A flag on the ruler, its pole at the marked moment.
+    private func drawMarker(_ item: Item, rect: NSRect, selected: Bool) {
+        let color = selected ? NSColor.white : item.color
+        color.withAlphaComponent(selected ? 0.9 : 0.75).setFill()
+        NSRect(x: rect.minX, y: rect.minY, width: 1.5, height: Self.rulerHeight - rect.minY).fill(using: .sourceOver)
+        color.withAlphaComponent(selected ? 1 : 0.9).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).fill()
+        guard rect.width > 16 else { return }
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        (item.title as NSString).draw(in: rect.insetBy(dx: 5, dy: 1), withAttributes: [
+            .font: VideoEditorStyle.font(9.5, .semibold), .foregroundColor: NSColor.black, .paragraphStyle: paragraph,
+        ])
+    }
+
     private func drawItem(_ item: Item, rect: NSRect, selected: Bool) {
+        if case .marker = item.selection {
+            drawMarker(item, rect: rect, selected: selected)
+            return
+        }
         let radius: CGFloat = 6
         let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
         let base = item.color
@@ -589,8 +685,8 @@ final class VideoTimelineView: NSView {
         title.draw(with: NSRect(x: x, y: rect.midY - size.height / 2, width: available, height: size.height),
                    options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
 
-        if selected && !item.isPoint {
-            for edgeX in [rect.minX + 3, rect.maxX - 5] {
+        if selected && (!item.isPoint || item.resizesEnd) {
+            for edgeX in item.isPoint ? [rect.maxX - 5] : [rect.minX + 3, rect.maxX - 5] {
                 NSColor.white.setFill()
                 NSBezierPath(roundedRect: NSRect(x: edgeX, y: rect.midY - 6, width: 2, height: 12), xRadius: 1, yRadius: 1).fill()
             }
@@ -659,7 +755,7 @@ final class VideoTimelineView: NSView {
         for i in order {
             let rect = itemRect(items[i])
             guard rect.insetBy(dx: -4, dy: 0).contains(p) else { continue }
-            if items[i].isPoint { return (i, .body) }
+            if items[i].isPoint { return (i, items[i].resizesEnd && abs(p.x - rect.maxX) <= 6 ? .end : .body) }
             if abs(p.x - rect.minX) <= 6 { return (i, .start) }
             if abs(p.x - rect.maxX) <= 6 { return (i, .end) }
             if rect.contains(p) { return (i, .body) }
@@ -764,6 +860,10 @@ final class VideoTimelineView: NSView {
         if let (index, edge) = hitItem(at: p) {
             let item = items[index]
             document.select(item.selection)
+            if case .marker = item.selection {
+                // A marker is a place to go to.
+                delegate?.timeline(self, seekTo: clampTime(item.start))
+            }
             beginDrag(.item(selection: item.selection, edge: edge, grab: time(for: p.x) - item.start,
                             originalStart: item.start, originalEnd: item.end))
             if edge == .body { NSCursor.closedHand.set() }
@@ -813,19 +913,27 @@ final class VideoTimelineView: NSView {
             switch edge {
             case .body:
                 let length = originalEnd - originalStart
+                // Freezes, inserts and markers are moments: only where they
+                // start is a place on the recording.
+                let isMoment = Self.isMoment(selection)
                 start = snap(t - grab, excluding: selection)
-                let snappedEnd = snap(start + length, excluding: selection)
-                if abs(snappedEnd - (start + length)) > 0.0001, abs(snappedEnd - (start + length)) < abs(start - (t - grab)) + 0.0001 {
+                let snappedEnd = isMoment ? start + length : snap(start + length, excluding: selection)
+                if !isMoment, abs(snappedEnd - (start + length)) > 0.0001,
+                   abs(snappedEnd - (start + length)) < abs(start - (t - grab)) + 0.0001 {
                     start = snappedEnd - length
                 }
-                start = min(max(0, start), document.duration - length)
+                start = min(max(0, start), isMoment ? document.duration : max(0, document.duration - length))
                 end = start + length
             case .start:
                 start = min(snap(t, excluding: selection), end - Self.minDragLength(for: selection))
             case .end:
-                end = max(snap(t, excluding: selection), start + Self.minDragLength(for: selection))
+                // An insert's width is output seconds and may run past the
+                // end of the recording, so it isn't clamped or snapped there.
+                end = max(Self.isMoment(selection) ? time(for: p.x) : snap(t, excluding: selection),
+                          start + Self.minDragLength(for: selection))
             }
-            apply(selection: selection, start: max(0, start), end: min(document.duration, end), edge: edge)
+            apply(selection: selection, start: max(0, start),
+                  end: Self.isMoment(selection) ? end : min(document.duration, end), edge: edge)
         case let .keyframe(selection, keyframeID, itemStart):
             let local = VideoKeyframeEditing.keyframeTime(forTimelinePosition: t, itemStart: itemStart)
             applyKeyframeRetime(selection: selection, keyframeID: keyframeID, to: local)
@@ -872,9 +980,22 @@ final class VideoTimelineView: NSView {
     /// Shortest edge-drag length for a selection type. Most lanes share the
     /// same feel; annotations use their own model minimum.
     private static func minDragLength(for selection: VideoSelection) -> Double {
-        if case .annotation = selection { return VideoAnnotationSegment.minDuration }
-        if case .overlay = selection { return VideoOverlaySegment.minDuration }
-        return 0.2
+        switch selection {
+        case .annotation: return VideoAnnotationSegment.minDuration
+        case .overlay: return VideoOverlaySegment.minDuration
+        case .insert: return VideoInsertSegment.minDuration
+        case .audio: return VideoAudioClip.minDuration
+        case .cameraLayout: return VideoCameraLayoutSegment.minDuration
+        default: return 0.2
+        }
+    }
+
+    /// Items that sit at one moment of the recording and use none of its time.
+    private static func isMoment(_ selection: VideoSelection) -> Bool {
+        switch selection {
+        case .freeze, .insert, .marker: return true
+        default: return false
+        }
     }
 
     /// Snaps to the playhead, trim edges and other item edges within 7 pt.
@@ -884,7 +1005,8 @@ final class VideoTimelineView: NSView {
                           0, document.duration]
         for item in items where item.selection != excluding {
             candidates.append(item.start)
-            candidates.append(item.end)
+            // A moment's end is output time, not a place on the recording.
+            if !Self.isMoment(item.selection) { candidates.append(item.end) }
         }
         var best = t
         var bestDistance = threshold
@@ -895,13 +1017,15 @@ final class VideoTimelineView: NSView {
         return best
     }
 
-    /// What dragging an item changes: only cuts, speed and freezes reshape
-    /// the edited timeline; zooms, text, blurs and captions just move.
+    /// What dragging an item changes: only cuts, speed, freezes and inserts
+    /// reshape the edited timeline; everything else just moves on it.
     static func dragChange(for selection: VideoSelection) -> VideoEditChange {
         switch selection {
         // A drawing can carry the freeze that holds the video while it shows.
-        case .cut, .speed, .freeze, .annotation: return [.segments, .render, .timing]
-        case .zoom, .censor, .text, .caption, .overlay: return [.segments, .render]
+        case .cut, .speed, .freeze, .annotation, .insert: return [.segments, .render, .timing]
+        case .zoom, .censor, .text, .caption, .overlay, .audio, .cameraLayout: return [.segments, .render]
+        // Markers are never in the picture.
+        case .marker: return [.segments]
         }
     }
 
@@ -981,6 +1105,43 @@ final class VideoTimelineView: NSView {
                     // same seconds `duration`/keyframe times already use.
                     seg.keyframes = VideoKeyframeEditing.shiftedForStartTrim(seg.keyframes, delta: delta)
                 }
+            case .insert(let id):
+                guard let seg = project.inserts.first(where: { $0.id == id }) else { return }
+                switch edge {
+                case .body: seg.atTime = min(max(0, start), document.duration)
+                case .end: seg.duration = min(seg.maxDuration, max(VideoInsertSegment.minDuration, end - start))
+                case .start: break
+                }
+            case .audio(let id):
+                guard let seg = project.audioClips.first(where: { $0.id == id }) else { return }
+                switch edge {
+                case .body:
+                    seg.startTime = start
+                case .end:
+                    seg.duration = VideoOverlayEditing.resizedDuration(proposedEnd: end, startTime: seg.startTime,
+                                                                       minDuration: VideoAudioClip.minDuration,
+                                                                       maxDuration: seg.maxDuration)
+                case .start:
+                    // A looping clip can always start earlier; its sound
+                    // begins at the same place in the file.
+                    let trim = VideoOverlayEditing.trimHead(kind: seg.loops ? .image : .video, proposedStart: start,
+                                                            originalStart: seg.startTime, originalMediaStart: seg.mediaStart,
+                                                            originalDuration: seg.duration,
+                                                            minDuration: VideoAudioClip.minDuration)
+                    seg.startTime = trim.startTime
+                    if !seg.loops { seg.mediaStart = trim.mediaStart }
+                    seg.duration = trim.duration
+                }
+            case .cameraLayout(let id):
+                guard let seg = project.cameraLayouts.first(where: { $0.id == id }) else { return }
+                let others = project.cameraLayouts.filter { $0.id != id }.map { ($0.startTime, $0.endTime) }
+                let (s, e) = Self.resolve(start: start, end: end, edge: edge, others: others,
+                                          fallback: (seg.startTime, seg.endTime))
+                seg.startTime = s; seg.endTime = e
+            case .marker(let id):
+                guard let i = project.markers.firstIndex(where: { $0.id == id }) else { return }
+                project.markers[i].time = min(max(0, start), document.duration)
+                project.markers.sort { $0.time < $1.time }
             }
         }
     }
@@ -1341,16 +1502,13 @@ final class VideoTimelineGutter: NSView {
         bounds.fill()
         guard let timeline else { return }
         let offset = (timeline.enclosingScrollView?.contentView.bounds.minY ?? 0)
-        let symbols: [VideoTimelineView.Lane: String] = [.clip: "film", .zoom: "plus.magnifyingglass",
-            .edits: "scissors", .overlays: "textformat", .captions: "captions.bubble"]
-        let names: [VideoTimelineView.Lane: String] = [.clip: L("Clip"), .zoom: L("Zoom"), .edits: L("Edits"),
-            .overlays: L("Overlays"), .captions: L("Captions")]
+        let symbols: [VideoTimelineView.Lane: String] = [.clip: "film", .zoom: "plus.magnifyingglass", .edits: "scissors",
+            .overlays: "textformat", .camera: "person.crop.square", .audio: "music.note", .captions: "captions.bubble"]
         for (lane, rect) in timeline.laneLayout {
             guard let name = symbols[lane], let image = VideoEditorStyle.symbol(name, size: 12)?.tinted(VideoEditorStyle.textTertiary) else { continue }
             let y = rect.minY - offset + min(rect.height, VideoTimelineView.laneHeight) / 2
             image.draw(in: NSRect(x: (bounds.width - image.size.width) / 2, y: y - image.size.height / 2,
                                   width: image.size.width, height: image.size.height))
-            _ = names[lane]
         }
     }
 }

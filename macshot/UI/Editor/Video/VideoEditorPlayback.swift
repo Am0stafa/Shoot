@@ -143,7 +143,23 @@ final class VideoEditorPlayback {
         // must not be in this key or every drag would tear down the player item.
         let overlays = p.overlays.filter { $0.kind == .video }
             .map { "o\($0.id)|\($0.fileName)|\($0.startTime.bitPattern)|\($0.duration.bitPattern)|\($0.mediaStart.bitPattern)" }
-        return (cuts + speeds + freezes + overlays).joined(separator: "|") + (planner.hasCamera ? "|cam" : "")
+        let inserts = p.inserts
+            .map { "i\($0.id)|\($0.kind)|\($0.fileName)|\($0.atTime.bitPattern)|\($0.duration.bitPattern)|\($0.mediaStart.bitPattern)" }
+        // Volumes and fades only change the audio mix, set on the same item.
+        let sounds = p.audioClips
+            .map { "a\($0.id)|\($0.fileName)|\($0.startTime.bitPattern)|\($0.duration.bitPattern)|\($0.mediaStart.bitPattern)|\($0.loops)" }
+        // Inserts and sounds land elsewhere when the kept range moves.
+        let range = inserts.isEmpty && sounds.isEmpty ? [] : ["t\(p.trimStart.bitPattern)-\(p.trimEnd.bitPattern)"]
+        return (cuts + speeds + freezes + overlays + inserts + sounds + range).joined(separator: "|")
+            + (planner.hasCamera ? "|cam" : "")
+    }
+
+    /// Whether `project` has edits the untouched source can't play, so the
+    /// preview needs the processed composition.
+    private func needsComposition(_ project: VideoProject) -> Bool {
+        !project.cuts.isEmpty || !project.speeds.isEmpty || !project.freezes.isEmpty || !project.inserts.isEmpty
+            || planner.hasCamera || VideoRenderPlanner.hasVideoOverlays(project: project)
+            || !project.audioClips.isEmpty || project.audio.changesSound || project.fadeIn > 0 || project.fadeOut > 0
     }
 
     /// Rebuilds the preview. Keeps the current item unless the timeline's
@@ -154,8 +170,7 @@ final class VideoEditorPlayback {
         guard !isTornDown else { return }
         let project = document.project
         let key = topologyKey()
-        let needsComposition = !project.cuts.isEmpty || !project.speeds.isEmpty || !project.freezes.isEmpty
-            || planner.hasCamera || VideoRenderPlanner.hasVideoOverlays(project: project)
+        let needsComposition = needsComposition(project)
         let needsItem = forceItem || player.currentItem == nil || needsComposition != usesComposition || key != topology
         if needsItem, !forceItem, player.currentItem != nil, document.isInGesture {
             let wait = lastItemSwap + gestureSwapInterval - ProcessInfo.processInfo.systemUptime
@@ -175,11 +190,13 @@ final class VideoEditorPlayback {
                     options: previewOptions, onTrackReady: { [weak self] in self?.scheduleRebuild() })
                 if needsItem {
                     replaceItem(asset: processed.composition, composition: composition,
-                                mapping: VideoTimelineMapping(entries: processed.timeMap), resumeAt: resumeTime)
+                                mapping: VideoTimelineMapping(entries: processed.timeMap), resumeAt: resumeTime,
+                                audioMix: processed.audioMix)
                     usesComposition = true
                     topology = key
                 } else {
                     player.currentItem?.videoComposition = composition
+                    player.currentItem?.audioMix = processed.audioMix
                     refreshPausedFrame()
                 }
             } else {
@@ -210,12 +227,13 @@ final class VideoEditorPlayback {
     }
 
     private func replaceItem(asset: AVAsset, composition: AVVideoComposition, mapping: VideoTimelineMapping,
-                             resumeAt sourceTime: Double) {
+                             resumeAt sourceTime: Double, audioMix: AVAudioMix? = nil) {
         itemGeneration += 1
         lastItemSwap = ProcessInfo.processInfo.systemUptime
         let wasPlaying = isPlaying
         let item = AVPlayerItem(asset: asset)
         item.videoComposition = composition
+        item.audioMix = audioMix
         // Decode ahead generously: the compositor, not decoding, is the cost.
         item.preferredForwardBufferDuration = 2
         player.pause()

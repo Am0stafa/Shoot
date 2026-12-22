@@ -5,9 +5,12 @@ import UniformTypeIdentifiers
 
 /// Left side of the editor: an icon rail choosing a panel, and the panel
 /// itself. Selecting a timeline item shows that item's settings instead.
+///
+/// Newer panels live in extensions (`VideoInspector+Audio.swift`, …) and
+/// build their rows with the internal helpers below.
 final class VideoInspectorView: NSView {
     enum Section: Int, CaseIterable {
-        case background, cursor, zoom, keystrokes, camera, captions
+        case background, cursor, zoom, keystrokes, camera, audio, captions
 
         var symbol: String {
             switch self {
@@ -16,6 +19,7 @@ final class VideoInspectorView: NSView {
             case .zoom: return "plus.magnifyingglass"
             case .keystrokes: return "keyboard"
             case .camera: return "person.crop.square"
+            case .audio: return "speaker.wave.2"
             case .captions: return "captions.bubble"
             }
         }
@@ -27,21 +31,22 @@ final class VideoInspectorView: NSView {
             case .zoom: return L("Zoom")
             case .keystrokes: return L("Keystrokes")
             case .camera: return L("Camera")
+            case .audio: return L("Audio")
             case .captions: return L("Captions")
             }
         }
     }
 
-    private let document: VideoEditorDocument
+    let document: VideoEditorDocument
     weak var controller: VideoEditorWindowController?
     private let rail = NSStackView()
     private var railButtons: [Section: VideoIconButton] = [:]
     private let scroll = NSScrollView()
     private let content = FlippedStackView()
-    private let titleLabel = VideoEditorStyle.label("", size: 15, weight: .semibold)
+    let titleLabel = VideoEditorStyle.label("", size: 15, weight: .semibold)
     private var section: Section = .background
     private var observerID: UUID?
-    private var refreshers: [() -> Void] = []
+    var refreshers: [() -> Void] = []
     private var shownSelection: VideoSelection?
     private var wallpaperThumbnails: [String: NSImage] = [:]
 
@@ -173,6 +178,7 @@ final class VideoInspectorView: NSView {
             case .zoom: buildZoomPanel()
             case .keystrokes: buildKeystrokePanel()
             case .camera: buildCameraPanel()
+            case .audio: buildAudioPanel()
             case .captions: buildCaptionsPanel()
             }
         }
@@ -190,12 +196,12 @@ final class VideoInspectorView: NSView {
     }
     #endif
 
-    private func add(_ views: NSView...) { views.forEach { content.addArrangedSubview($0) } }
+    func add(_ views: NSView...) { views.forEach { content.addArrangedSubview($0) } }
 
     // MARK: Editing helpers
 
     /// Edits the look; a whole slider drag is one undo step.
-    private func slider(_ title: String, _ range: ClosedRange<Double>, get: @escaping () -> Double,
+    func slider(_ title: String, _ range: ClosedRange<Double>, get: @escaping () -> Double,
                         format: @escaping (Double) -> String, change: VideoEditChange = [.render],
                         set: @escaping (VideoProject, Double) -> Void) -> InspectorSliderRow {
         let row = InspectorSliderRow(title: title, min: range.lowerBound, max: range.upperBound, value: get(), format: format,
@@ -211,7 +217,7 @@ final class VideoInspectorView: NSView {
         return row
     }
 
-    private func toggle(_ title: String, subtitle: String? = nil, get: @escaping () -> Bool,
+    func toggle(_ title: String, subtitle: String? = nil, get: @escaping () -> Bool,
                         change: VideoEditChange = [.render], set: @escaping (VideoProject, Bool) -> Void) -> InspectorSwitchRow {
         let row = InspectorSwitchRow(title: title, subtitle: subtitle, isOn: get()) { [weak self] on in
             self?.document.edit(change) { set($0, on) }
@@ -221,7 +227,7 @@ final class VideoInspectorView: NSView {
         return row
     }
 
-    private func segments(_ title: String?, _ labels: [String], symbols: [String?]? = nil, get: @escaping () -> Int,
+    func segments(_ title: String?, _ labels: [String], symbols: [String?]? = nil, get: @escaping () -> Int,
                           change: VideoEditChange = [.render], set: @escaping (VideoProject, Int) -> Void) -> InspectorSegmentRow {
         let row = InspectorSegmentRow(title: title, labels: labels, symbols: symbols, selected: get()) { [weak self] i in
             self?.document.edit(change) { set($0, i) }
@@ -231,7 +237,7 @@ final class VideoInspectorView: NSView {
         return row
     }
 
-    private func popup(_ title: String, _ labels: [String], get: @escaping () -> Int,
+    func popup(_ title: String, _ labels: [String], get: @escaping () -> Int,
                        change: VideoEditChange = [.render], set: @escaping (VideoProject, Int) -> Void) -> InspectorPopupRow {
         let row = InspectorPopupRow(title: title, options: labels, selected: get()) { [weak self] i in
             self?.document.edit(change) { set($0, i) }
@@ -241,7 +247,7 @@ final class VideoInspectorView: NSView {
         return row
     }
 
-    private func note(_ text: String, symbol: String = "info.circle") -> NSView {
+    func note(_ text: String, symbol: String = "info.circle") -> NSView {
         let view = NSView()
         view.translatesAutoresizingMaskIntoConstraints = false
         view.wantsLayer = true
@@ -268,7 +274,7 @@ final class VideoInspectorView: NSView {
         return view
     }
 
-    private func button(_ title: String, symbol: String?, primary: Bool = false, action: Selector) -> VideoPillButton {
+    func button(_ title: String, symbol: String?, primary: Bool = false, action: Selector) -> VideoPillButton {
         let button = VideoPillButton(title: title, symbol: symbol, target: self, action: action)
         if primary {
             button.fill = VideoEditorStyle.accent
@@ -278,12 +284,12 @@ final class VideoInspectorView: NSView {
         return button
     }
 
-    private var look: VideoLook { document.project.look }
+    var look: VideoLook { document.project.look }
 
     // MARK: Keyframe animation (annotation + overlay Transform cards)
 
     /// The current playhead, source-asset seconds.
-    private var currentSourceTime: Double { controller?.playback.currentSourceTime ?? 0 }
+    var currentSourceTime: Double { controller?.playback.currentSourceTime ?? 0 }
 
     private func annotationLocalTime(_ segment: VideoAnnotationSegment) -> Double {
         VideoKeyframeEditing.drawingLocalTime(sourceTime: currentSourceTime, startTime: segment.startTime,
@@ -647,7 +653,7 @@ final class VideoInspectorView: NSView {
         add(positionGrid(get: { [unowned self] in self.look.keystrokes.position }) { p, pos in p.look.keystrokes.position = pos })
     }
 
-    private func positionGrid(get: @escaping () -> VideoOverlayPosition,
+    func positionGrid(get: @escaping () -> VideoOverlayPosition,
                               set: @escaping (VideoProject, VideoOverlayPosition) -> Void) -> NSView {
         let grid = VideoPositionGrid(selected: get()) { [weak self] position in
             self?.document.edit([.render]) { set($0, position) }
@@ -713,7 +719,7 @@ final class VideoInspectorView: NSView {
         remove.isEnabled = controller?.isRemovingPauses != true
         add(remove)
         add(note(L("Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back.")
-                 + "\n" + L("Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames."),
+                 + "\n" + L("Moments where something moves or changes on screen are kept, and so is everything you placed there, except music."),
                  symbol: "waveform.badge.minus"))
         if hasAutoCuts {
             // Also stops a run in progress, which would bring cuts back.
@@ -824,6 +830,18 @@ final class VideoInspectorView: NSView {
             field.action = #selector(captionEdited(_:))
             field.identifier = NSUserInterfaceItemIdentifier(id.uuidString)
             add(field)
+        case .insert(let id):
+            titleLabel.stringValue = L("Insert")
+            buildInsertPanel(id: id)
+        case .audio(let id):
+            titleLabel.stringValue = L("Sound")
+            buildAudioClipPanel(id: id)
+        case .cameraLayout(let id):
+            titleLabel.stringValue = L("Camera Layout")
+            buildCameraLayoutPanel(id: id)
+        case .marker(let id):
+            titleLabel.stringValue = L("Timeline Marker")
+            buildMarkerPanel(id: id)
         }
         let delete = button(L("Delete"), symbol: "trash", action: #selector(deleteSelection))
         delete.textColor = NSColor(srgbRed: 1, green: 0.45, blue: 0.45, alpha: 1)
@@ -1327,7 +1345,7 @@ final class VideoInspectorView: NSView {
     }
 }
 
-private final class PopupHandler: NSObject {
+final class PopupHandler: NSObject {
     static var key: UInt8 = 0
     let handler: (Int) -> Void
     init(_ handler: @escaping (Int) -> Void) { self.handler = handler }
@@ -1336,7 +1354,7 @@ private final class PopupHandler: NSObject {
 
 /// "Label [popup ▾]" row — title above a full-width popup button, matching
 /// `InspectorSegmentRow`'s layout.
-private final class InspectorPopupRow: NSView {
+final class InspectorPopupRow: NSView {
     let popupButton = NSPopUpButton(frame: .zero, pullsDown: false)
     private let handler: PopupHandler
 

@@ -752,7 +752,6 @@
 "Choose Image…" = "Choose Image…";
 "Click color" = "Click color";
 "Clicks" = "Clicks";
-"Clip" = "Clip";
 "Colors" = "Colors";
 "Connect nearby zooms" = "Connect nearby zooms";
 "Copy the edited video to the clipboard" = "Copy the edited video to the clipboard";
@@ -760,7 +759,6 @@
 "Creates zooms that follow the pointer wherever you click or type. Adjust or delete them on the timeline." = "Creates zooms that follow the pointer wherever you click or type. Adjust or delete them on the timeline.";
 "Custom color" = "Custom color";
 "Cut" = "Cut";
-"Cuts, speed and freeze frames" = "Cuts, speed and freeze frames";
 "Default zoom" = "Default zoom";
 "Dot" = "Dot";
 "Double-click the text on the preview to edit it." = "Double-click the text on the preview to edit it.";
@@ -771,7 +769,6 @@
 "Edge highlight" = "Edge highlight";
 "Edit Text" = "Edit Text";
 "Editable pointer, clicks and keystrokes" = "Editable pointer, clicks and keystrokes";
-"Edits" = "Edits";
 "Export" = "Export";
 "Export Subtitles (.srt)…" = "Export Subtitles (.srt)…";
 "Fade in" = "Fade in";
@@ -814,7 +811,6 @@
 "Original" = "Original";
 "Outline color" = "Outline color";
 "Outline width" = "Outline width";
-"Overlays" = "Overlays";
 "Pan between zooms instead of zooming out" = "Pan between zooms instead of zooming out";
 "Pill" = "Pill";
 "Pointer" = "Pointer";
@@ -846,7 +842,6 @@
 "Square" = "Square";
 "Style" = "Style";
 "Tall" = "Tall";
-"Text and blur" = "Text and blur";
 "The recording's audio could not be read." = "The recording's audio could not be read.";
 "This recording already shows the pointer in its pixels, so it can't be restyled. Zooms can still follow it." = "This recording already shows the pointer in its pixels, so it can't be restyled. Zooms can still follow it.";
 "This recording has no audio to transcribe." = "This recording has no audio to transcribe.";
@@ -967,7 +962,7 @@
 "Remove Pauses & Filler Words" = "Remove Pauses & Filler Words";
 "Restore Removed Pauses" = "Restore Removed Pauses";
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back.";
-"Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames.";
+"Moments where something moves or changes on screen are kept, and so is everything you placed there, except music." = "Moments where something moves or changes on screen are kept, and so is everything you placed there, except music.";
 "%d kept for on-screen activity or your edits" = "%d kept for on-screen activity or your edits";
 /* Pause-and-annotate (video editor) */
 "Annotate" = "Annotate";
@@ -998,7 +993,6 @@
 "Overlay" = "Overlay";
 "This project doesn't have a folder to import files into." = "This project doesn't have a folder to import files into.";
 "Importing overlay..." = "Importing overlay...";
-"That file couldn't be read as a video or image." = "That file couldn't be read as a video or image.";
 "Couldn't copy that file into the project." = "Couldn't copy that file into the project.";
 "This video has no transparency — it will cover the picture" = "This video has no transparency — it will cover the picture";
 "Replace Media…" = "Replace Media…";
@@ -1030,3 +1024,29 @@
 "Ease In/Out" = "Ease In/Out";
 "Hold" = "Hold";
 "Delete Keyframe" = "Delete Keyframe";
+
+/* Sounds, inserts, camera layouts and markers (video editor) */
+"Audio" = "Audio";
+"Camera Layout" = "Camera Layout";
+"Clip or Picture…" = "Clip or Picture…";
+"Cuts, speed, freeze frames and inserts" = "Cuts, speed, freeze frames and inserts";
+"Double-click to change the camera layout" = "Double-click to change the camera layout";
+"Full Screen" = "Full Screen";
+"Hidden" = "Hidden";
+"Importing clip..." = "Importing clip...";
+"Importing sound..." = "Importing sound...";
+"Insert" = "Insert";
+"Layout" = "Layout";
+"Mute the recording" = "Mute the recording";
+"Name" = "Name";
+"Side by Side" = "Side by Side";
+"Sound" = "Sound";
+"Sound…" = "Sound…";
+"Text, blur, drawings and media" = "Text, blur, drawings and media";
+"That file couldn't be read as a video, picture or sound." = "That file couldn't be read as a video, picture or sound.";
+"That file has no picture. Add it as a sound instead." = "That file has no picture. Add it as a sound instead.";
+"That file has no sound." = "That file has no sound.";
+"Timeline Marker" = "Marker";
+"Title Card" = "Title Card";
+"Voiceover…" = "Voiceover…";
+"Volume" = "Volume";

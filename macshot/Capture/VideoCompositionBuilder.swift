@@ -19,10 +19,33 @@ enum VideoCompositionBuilder {
         let compStart: Double
     }
 
+    /// One composition track that sounds, and what it carries: the mix
+    /// gives each its volume by that (`VideoAudioMix`).
+    struct SoundTrack {
+        enum Source: Hashable, Sendable {
+            /// The recording's own sound: its position among the `count`
+            /// tracks a player plays. A take with both writes the microphone
+            /// first, then system audio.
+            case recording(index: Int, count: Int)
+            /// A `VideoAudioClip` or `VideoInsertSegment` of the edit.
+            case clip(UUID), insert(UUID)
+            /// Sounds made by the editor itself, such as click sounds.
+            case effects
+        }
+        let track: AVMutableCompositionTrack
+        let source: Source
+    }
+
     struct Result {
         let composition: AVMutableComposition
         let videoTrack: AVMutableCompositionTrack
-        let audioTracks: [AVMutableCompositionTrack]
+        /// Every track that sounds: the recording's own, then added sounds.
+        /// Preview and every export play exactly these, through `audioMix`.
+        var sounds: [SoundTrack]
+        var audioTracks: [AVMutableCompositionTrack] { sounds.map(\.track) }
+        /// Volumes, fades and ducking of `audioTracks` on the composition's
+        /// clock; nil plays each at unity.
+        var audioMix: AVAudioMix? = nil
         let timeMap: [EffectsCompositionInstruction.TimeMapEntry]
         let frameDuration: CMTime
         /// Separately recorded camera, aligned to the source clock.
@@ -166,10 +189,12 @@ enum VideoCompositionBuilder {
         // A track holding only empty edits (e.g. a trim that starts after the
         // recorded audio ends) makes AVFoundation fail the whole export with
         // -11800, so drop tracks that carry no audio.
-        let audible = audio.filter { track in
-            if track.segments.contains(where: { !$0.isEmpty }) { return true }
+        let sounds = audio.enumerated().compactMap { index, track -> SoundTrack? in
+            if track.segments.contains(where: { !$0.isEmpty }) {
+                return SoundTrack(track: track, source: .recording(index: index, count: audio.count))
+            }
             composition.removeTrack(track)
-            return false
+            return nil
         }
         // Video overlays get their own track each, inserted once at the
         // composition instant their source `startTime` maps to — not through
@@ -197,7 +222,7 @@ enum VideoCompositionBuilder {
                 composition.removeTrack(oTrack)
             }
         }
-        return Result(composition: composition, videoTrack: video, audioTracks: audible,
+        return Result(composition: composition, videoTrack: video, sounds: sounds,
                       timeMap: map, frameDuration: frameDuration, cameraTrack: cameraTrack,
                       overlayPlacements: overlayPlacements)
     }

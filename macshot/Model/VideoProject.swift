@@ -418,6 +418,21 @@ final class VideoProject: Codable {
     var captions: [VideoCaptionSegment] = []
     var annotations: [VideoAnnotationSegment] = []
     var overlays: [VideoOverlaySegment] = []
+    /// Clips, pictures and title cards shown between moments of the recording.
+    var inserts: [VideoInsertSegment] = []
+    /// Voice-over, music and other sounds besides the recording's own.
+    var audioClips: [VideoAudioClip] = []
+    /// Stretches where the webcam isn't its bubble.
+    var cameraLayouts: [VideoCameraLayoutSegment] = []
+    /// Named moments: chapters and places to come back to.
+    var markers: [VideoMarker] = []
+    /// How the recording's own sound plays in this edit.
+    var audio = VideoAudioSettings()
+    /// Fades of the whole edit from and to black, in output seconds.
+    var fadeIn: Double = 0
+    var fadeOut: Double = 0
+
+    static let maxFade: Double = 5
 
     init(sourceDuration: Double, look: VideoLook) {
         self.sourceDuration = sourceDuration
@@ -429,6 +444,7 @@ final class VideoProject: Codable {
     private enum CodingKeys: String, CodingKey {
         case version, sourceDuration, trimStart, trimEnd, muted, crop, look
         case zooms, censors, texts, cuts, speeds, freezes, captions, annotations, overlays
+        case inserts, audioClips, cameraLayouts, markers, audio, fadeIn, fadeOut
     }
 
     required init(from decoder: Decoder) throws {
@@ -452,6 +468,13 @@ final class VideoProject: Codable {
         captions = Self.lenientArray(c, .captions)
         annotations = Self.lenientArray(c, .annotations)
         overlays = Self.lenientArray(c, .overlays)
+        inserts = Self.lenientArray(c, .inserts)
+        audioClips = Self.lenientArray(c, .audioClips)
+        cameraLayouts = Self.lenientArray(c, .cameraLayouts)
+        markers = Self.lenientArray(c, .markers)
+        audio = c.decode(.audio, or: VideoAudioSettings())
+        fadeIn = VideoProjectLimits.clamp(c.decode(.fadeIn, or: 0), 0...Self.maxFade, 0)
+        fadeOut = VideoProjectLimits.clamp(c.decode(.fadeOut, or: 0), 0...Self.maxFade, 0)
         sanitizeSegments()
     }
 
@@ -473,6 +496,13 @@ final class VideoProject: Codable {
         try c.encode(captions, forKey: .captions)
         try c.encode(annotations, forKey: .annotations)
         try c.encode(overlays, forKey: .overlays)
+        try c.encode(inserts, forKey: .inserts)
+        try c.encode(audioClips, forKey: .audioClips)
+        try c.encode(cameraLayouts, forKey: .cameraLayouts)
+        try c.encode(markers, forKey: .markers)
+        try c.encode(audio, forKey: .audio)
+        try c.encode(fadeIn, forKey: .fadeIn)
+        try c.encode(fadeOut, forKey: .fadeOut)
     }
 
     /// One corrupt segment costs that segment, not the project.
@@ -507,6 +537,12 @@ final class VideoProject: Codable {
         annotations = annotations.filter { valid($0.startTime, $0.endTime) && !$0.annotationData.isEmpty }
         for s in annotations { s.endTime = min(s.endTime, d) }
         overlays = overlays.filter { $0.startTime.isFinite && $0.startTime >= 0 && $0.startTime < d && !$0.fileName.isEmpty }
+        // An outro sits at the very end of the recording.
+        inserts = inserts.filter { $0.atTime.isFinite && $0.atTime >= 0 && $0.atTime <= d && $0.isComplete }
+        audioClips = audioClips.filter { $0.startTime.isFinite && $0.startTime >= 0 && $0.startTime < d && !$0.fileName.isEmpty }
+        cameraLayouts = cameraLayouts.filter { valid($0.startTime, $0.endTime) }
+        for s in cameraLayouts { s.endTime = min(s.endTime, d) }
+        markers = markers.filter { $0.time.isFinite && $0.time >= 0 && $0.time <= d }.sorted { $0.time < $1.time }
     }
 
     // MARK: Snapshots
@@ -533,5 +569,7 @@ final class VideoProject: Codable {
             || look.frame.drawsBackground
             || !zooms.isEmpty || !censors.isEmpty || !texts.isEmpty || !cuts.isEmpty
             || !speeds.isEmpty || !freezes.isEmpty || !captions.isEmpty || !annotations.isEmpty || !overlays.isEmpty
+            || !inserts.isEmpty || !audioClips.isEmpty || !cameraLayouts.isEmpty
+            || audio != VideoAudioSettings() || fadeIn > 0 || fadeOut > 0
     }
 }

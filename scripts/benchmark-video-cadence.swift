@@ -2,7 +2,7 @@ import AVFoundation
 import Darwin
 
 // Read only the supplied synthetic movie; outputs require a new directory.
-// swiftc -O -swift-version 5 -default-isolation MainActor -parse-as-library macshot/Capture/{VideoEncodingSettings,VideoFrameCadence,VideoCompositionRendering,VideoRenderGeometry,VideoTranscoder,MediaExportPump}.swift scripts/benchmark-video-cadence.swift -o /tmp/macshot-cadence-benchmark
+// swiftc -O -swift-version 5 -default-isolation MainActor -parse-as-library macshot/Capture/{VideoEncodingSettings,VideoFrameCadence,VideoCompositionRendering,VideoRenderGeometry,VideoTranscoder,MediaExportPump,AudioMixdown}.swift scripts/benchmark-video-cadence.swift -o /tmp/macshot-cadence-benchmark
 // /tmp/macshot-cadence-benchmark /absolute/input.mp4 /new/output-directory
 func L(_ key: String) -> String { key }
 

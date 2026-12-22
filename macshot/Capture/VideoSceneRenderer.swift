@@ -286,7 +286,7 @@ nonisolated enum VideoSceneRenderer {
             guard out.width > 1, out.height > 1, extent.width > 0, extent.height > 0 else { continue }
             let transform = CGAffineTransform(scaleX: out.width / extent.width, y: out.height / extent.height)
                 .concatenating(CGAffineTransform(translationX: out.minX, y: out.minY))
-            composed = withOpacity(text.image.transformed(by: transform), opacity).composited(over: composed)
+            composed = withOpacity(placed(text.image, by: transform), opacity).composited(over: composed)
         }
 
         // 4a. Media overlays — placed exactly like text boxes, but timed on
@@ -482,7 +482,16 @@ nonisolated enum VideoSceneRenderer {
         }
         let bounds = extent.applying(transform)
         guard bounds.width > 1, bounds.height > 1 else { return nil }
-        return withOpacity(image.transformed(by: transform), motion.opacity * CGFloat(keyframeOpacity))
+        return withOpacity(placed(image, by: transform), motion.opacity * CGFloat(keyframeOpacity))
+    }
+
+    /// Texts and drawings are rasterized for the closest zoom they appear in
+    /// (`VideoRenderPlanner.rasterScale`). Shown at less than half that size,
+    /// plain bilinear sampling would skip pixels and make thin strokes
+    /// shimmer.
+    private static func placed(_ image: CIImage, by transform: CGAffineTransform) -> CIImage {
+        let scale = hypot(transform.a, transform.b)
+        return scale < 0.5 ? image.transformed(by: transform, highQualityDownsample: true) : image.transformed(by: transform)
     }
 
     /// `image` with `mask`'s alpha channel applied, keeping `image`'s own

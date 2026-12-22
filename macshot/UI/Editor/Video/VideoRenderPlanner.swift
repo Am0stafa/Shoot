@@ -86,9 +86,11 @@ final class VideoRenderPlanner {
 
     func processed(project: VideoProject, from start: Double, to end: Double,
                    includeAudio: Bool) throws -> VideoCompositionBuilder.Result {
-        try VideoCompositionBuilder.build(asset: document.asset, pieces: Self.pieces(project: project, from: start, to: end),
-                                          includeAudio: includeAudio, sourceFrameDuration: document.frameDuration,
-                                          camera: cameraAsset, overlays: videoOverlayInputs(project: project))
+        var result = try VideoCompositionBuilder.build(asset: document.asset, pieces: Self.pieces(project: project, from: start, to: end),
+                                                       includeAudio: includeAudio, sourceFrameDuration: document.frameDuration,
+                                                       camera: cameraAsset, overlays: videoOverlayInputs(project: project))
+        result.audioMix = VideoAudioMix.make(for: result.sounds, project: project)
+        return result
     }
 
     /// Loads (and caches) each video-kind overlay's own media as an asset,
@@ -126,8 +128,8 @@ final class VideoRenderPlanner {
                              overlayPlacements: processed.overlayPlacements, onTrackReady: onTrackReady)
         let censors = project.censors.filter { $0.endTime > $0.startTime }.sorted { $0.startTime < $1.startTime }
             .map(VideoCensorSnapshot.init)
-        let texts = textSnapshots(project: project, layout: layout, hidden: options.hiddenTextID)
-        let annotations = annotationLayers(project: project, layout: layout, hidden: options.hiddenAnnotationID)
+        let texts = textSnapshots(project: project, layout: layout, hidden: options.hiddenTextID, camera: scene.camera)
+        let annotations = annotationLayers(project: project, layout: layout, hidden: options.hiddenAnnotationID, camera: scene.camera)
         return try VideoCompositionRendering.sceneComposition(asset: processed.composition, track: processed.videoTrack,
             frameDuration: frameDuration ?? document.frameDuration, timeMap: processed.timeMap, scene: scene,
             censorSegments: censors, textSnapshots: texts, annotationLayers: annotations)
@@ -148,8 +150,8 @@ final class VideoRenderPlanner {
                              timeMap: timeMap, onTrackReady: onTrackReady)
         let censors = project.censors.filter { $0.endTime > $0.startTime }.sorted { $0.startTime < $1.startTime }
             .map(VideoCensorSnapshot.init)
-        let texts = textSnapshots(project: project, layout: layout, hidden: options.hiddenTextID)
-        let annotations = annotationLayers(project: project, layout: layout, hidden: options.hiddenAnnotationID)
+        let texts = textSnapshots(project: project, layout: layout, hidden: options.hiddenTextID, camera: scene.camera)
+        let annotations = annotationLayers(project: project, layout: layout, hidden: options.hiddenAnnotationID, camera: scene.camera)
         return try VideoCompositionRendering.sceneComposition(asset: document.asset, track: track,
             frameDuration: document.frameDuration, timeMap: timeMap, scene: scene,
             censorSegments: censors, textSnapshots: texts, annotationLayers: annotations)
@@ -209,7 +211,8 @@ final class VideoRenderPlanner {
                 if let cached = overlayImageCache[segment.fileName] {
                     image = cached
                 } else {
-                    guard let loaded = Self.loadStillImage(url: url) else { continue }
+                    // Once, on the main actor like the background picture.
+                    guard let loaded = VideoStillImage.load(url).map(CIImage.init(cgImage:)) else { continue }
                     overlayImageCache[segment.fileName] = loaded
                     image = loaded
                 }
@@ -223,14 +226,6 @@ final class VideoRenderPlanner {
         return result
     }
 
-    /// Decodes a still-image overlay once; loaded on the main actor like the
-    /// project's background image (`VideoSceneArtCache`).
-    private static func loadStillImage(url: URL) -> CIImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let cg = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
-        return CIImage(cgImage: cg)
-    }
-
     /// Whether the project has at least one video-kind overlay — these need
     /// their own composition track, so their presence forces the
     /// processed-composition path even with no cuts/speed/freezes/camera.
@@ -238,17 +233,30 @@ final class VideoRenderPlanner {
         project.overlays.contains { $0.kind == .video }
     }
 
-    /// Text boxes rasterized at their output pixel size (cached per spec).
+    /// How many times sharper than its place on the canvas a text or drawing
+    /// is rasterized, when the camera magnifies it by up to `zoom`. In steps,
+    /// so dragging a zoom's level doesn't redraw it at every tick, and never
+    /// past the render ceiling.
+    static func rasterScale(zoom: CGFloat, size: CGSize) -> CGFloat {
+        let wanted = [1, 1.5, 2, 3, 4].first { $0 >= zoom - 0.01 } ?? 4
+        let limit = VideoSceneGeometry.maxDimension / max(size.width, size.height, 1)
+        return max(1, min(wanted, limit))
+    }
+
+    /// Text boxes rasterized at the largest pixel size they are shown at
+    /// (cached per spec).
     func textSnapshots(project: VideoProject, layout: VideoSceneLayout,
-                       hidden: UUID?) -> [EffectsCompositionInstruction.TextSnapshot] {
+                       hidden: UUID?, camera: CameraPath = .empty) -> [EffectsCompositionInstruction.TextSnapshot] {
         var result: [EffectsCompositionInstruction.TextSnapshot] = []
         var live = Set<UUID>()
-        let referenceHeight = Int((layout.videoRect.height / max(layout.crop.height, 0.01)).rounded())
+        let referenceHeight = layout.videoRect.height / max(layout.crop.height, 0.01)
         for segment in project.texts where segment.endTime > segment.startTime && segment.id != hidden {
             let rect = layout.canvasRect(forContent: segment.rect)
-            let spec = VideoTextRasterizer.spec(for: segment, pixelWidth: max(2, Int(rect.width.rounded())),
-                                                pixelHeight: max(2, Int(rect.height.rounded())),
-                                                renderHeight: max(2, referenceHeight))
+            let sharpness = Self.rasterScale(zoom: camera.maximumZoom(from: segment.startTime, to: segment.endTime),
+                                             size: rect.size)
+            let spec = VideoTextRasterizer.spec(for: segment, pixelWidth: max(2, Int((rect.width * sharpness).rounded())),
+                                                pixelHeight: max(2, Int((rect.height * sharpness).rounded())),
+                                                renderHeight: max(2, Int((referenceHeight * sharpness).rounded())))
             live.insert(segment.id)
             let image: CIImage
             if let cached = textCache[segment.id], cached.spec == spec {
@@ -273,7 +281,7 @@ final class VideoRenderPlanner {
     /// then each cropped per-annotation layer in drawing order so entrance
     /// stagger and z-order match what was drawn.
     func annotationLayers(project: VideoProject, layout: VideoSceneLayout,
-                         hidden: UUID?) -> [EffectsCompositionInstruction.AnnotationLayerSnapshot] {
+                         hidden: UUID?, camera: CameraPath = .empty) -> [EffectsCompositionInstruction.AnnotationLayerSnapshot] {
         var result: [EffectsCompositionInstruction.AnnotationLayerSnapshot] = []
         var live = Set<UUID>()
         let full = CGRect(x: 0, y: 0, width: 1, height: 1)
@@ -286,11 +294,15 @@ final class VideoRenderPlanner {
         // multi-gigabyte CGContext; only that extreme-crop edge case loses
         // sharpness.
         let cap = VideoSceneGeometry.maxDimension
-        let pixelSize = CGSize(width: min(cap, max(2, pixelRect.width.rounded())),
-                               height: min(cap, max(2, pixelRect.height.rounded())))
         for segment in project.annotations
             where segment.endTime > segment.startTime && segment.id != hidden && !segment.annotationData.isEmpty {
             live.insert(segment.id)
+            // Enlarged by the camera, by hand on the stage, or by a keyframe.
+            let own = max(segment.scale, segment.keyframes.map(\.value.scale).max() ?? segment.scale, 1)
+            let sharpness = Self.rasterScale(
+                zoom: camera.maximumZoom(from: segment.startTime, to: segment.endTime) * CGFloat(own), size: pixelRect.size)
+            let pixelSize = CGSize(width: min(cap, max(2, (pixelRect.width * sharpness).rounded())),
+                                   height: min(cap, max(2, (pixelRect.height * sharpness).rounded())))
             let spec = VideoAnnotationRasterizer.spec(for: segment, pixelSize: pixelSize)
             let entry: AnnotationCacheEntry
             if let cached = annotationCache[segment.id], cached.spec == spec {

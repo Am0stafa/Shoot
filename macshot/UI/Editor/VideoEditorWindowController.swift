@@ -13,12 +13,12 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     private(set) var editorDocument: VideoEditorDocument!
     private(set) var playback: VideoEditorPlayback!
     var exporter: VideoEditorExporter!
-    private var inspector: VideoInspectorView!
-    private var stage: VideoStageView!
+    var inspector: VideoInspectorView!
+    var stage: VideoStageView!
     private var stageToolbar: VideoStageToolbar!
     var topBar: VideoEditorTopBar!
     private var transport: VideoTransportBar!
-    private var timeline: VideoTimelineView!
+    var timeline: VideoTimelineView!
     private var timelineScroll: NSScrollView!
     private var gutter: VideoTimelineGutter!
     private var observerID: UUID?
@@ -42,9 +42,9 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// True while a frame grab or the annotator window is up, so a second
     /// "Annotate" press (menu, shortcut, or edit) can't open a second window.
     private var isAnnotatorOpen = false
-    /// True while an overlay import (copy + probe) is running, so a second
-    /// "Overlay…" press can't start a second one.
-    private var isImportingOverlay = false
+    /// True while a file is copied into the project and probed, so a second
+    /// import can't start meanwhile.
+    var isImportingMedia = false
 
     /// Opens a video in the editor.
     /// - Parameter deleteOnClose: Temporary input is removed after the editor
@@ -269,7 +269,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func refreshChrome() {
+    func refreshChrome() {
         topBar.undoButton.isEnabled = editorDocument.canUndo
         topBar.redoButton.isEnabled = editorDocument.canRedo
         transport.setMuted(editorDocument.project.muted)
@@ -301,18 +301,18 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     /// Play from a user action: the timeline follows the playhead again.
     /// (Playback resuming after an item swap is not a user action.)
-    private func startPlayback() {
+    func startPlayback() {
         playback.play()
         timeline.followPlayhead(time: playback.currentSourceTime)
     }
 
-    private func togglePlayback() {
+    func togglePlayback() {
         if playback.isPlaying { playback.pause() } else { startPlayback() }
     }
 
     /// Seek for a user action (keys, buttons, menus): the timeline follows
     /// the playhead again and shows it, in either direction.
-    private func seekAndReveal(_ time: Double) {
+    func seekAndReveal(_ time: Double) {
         playback.seek(toSource: time)
         timeline.followPlayhead(time: playback.currentSourceTime)
     }
@@ -376,6 +376,10 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         for c in p.censors { times += [c.startTime, c.endTime] }
         for a in p.annotations { times += [a.startTime, a.endTime] }
         for o in p.overlays { times += [o.startTime, min(o.startTime + o.duration, editorDocument.duration)] }
+        for i in p.inserts { times.append(min(max(p.trimStart, i.atTime), p.trimEnd)) }
+        for s in p.audioClips { times += [s.startTime, min(s.startTime + s.duration, editorDocument.duration)] }
+        for l in p.cameraLayouts { times += [l.startTime, l.endTime] }
+        for m in p.markers { times.append(m.time) }
         return Array(Set(times)).sorted()
     }
 
@@ -419,7 +423,6 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     @objc func showAddMenu(_ sender: NSView) {
         let menu = NSMenu()
-        let t = playback.currentSourceTime
         func item(_ title: String, _ symbol: String, _ lane: VideoTimelineView.Lane?, _ action: Selector? = nil, key: String = "") -> NSMenuItem {
             let entry = NSMenuItem(title: title, action: action ?? #selector(addMenuItem(_:)), keyEquivalent: key)
             entry.target = self
@@ -438,13 +441,27 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         menu.addItem(item(L("Text"), "textformat", .overlays))
         menu.addItem(item(L("Annotate"), "scribble.variable", nil, #selector(annotateAction)))
         let overlayItem = item(L("Overlay…"), "square.stack.3d.up", nil, #selector(addOverlayAction))
-        if editorDocument.projectDirectory == nil {
-            overlayItem.isEnabled = false
-            overlayItem.toolTip = L("This project doesn't have a folder to import files into.")
-        }
         menu.addItem(overlayItem)
         menu.addItem(item(L("Blur"), "eye.slash", nil, #selector(addBlurAction)))
-        _ = t
+        menu.addItem(.separator())
+        let clipItem = item(L("Clip or Picture…"), "film.stack", nil, #selector(addInsertMediaAction))
+        menu.addItem(clipItem)
+        menu.addItem(item(L("Title Card"), "textformat.size", nil, #selector(addTitleCardAction)))
+        let soundItem = item(L("Sound…"), "music.note", nil, #selector(addSoundAction))
+        menu.addItem(soundItem)
+        let voiceoverItem = item(L("Voiceover…"), "mic", nil, #selector(recordVoiceoverAction))
+        menu.addItem(voiceoverItem)
+        menu.addItem(.separator())
+        if editorDocument.cameraURL != nil { menu.addItem(item(L("Camera Layout"), "person.crop.rectangle", .camera)) }
+        menu.addItem(item(L("Timeline Marker"), "flag", nil, #selector(addMarkerAction)))
+        if editorDocument.projectDirectory == nil {
+            // Validation would enable them again.
+            menu.autoenablesItems = false
+            for importing in [overlayItem, clipItem, soundItem, voiceoverItem] {
+                importing.isEnabled = false
+                importing.toolTip = L("This project doesn't have a folder to import files into.")
+            }
+        }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 4), in: sender)
     }
 
@@ -466,19 +483,21 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         case .zoom: addZoom(at: time)
         case .edits: addCut(at: time)
         case .overlays: addText(at: time)
+        case .camera: addCameraLayout(at: time)
+        case .audio: addSound(at: time)
         case .clip, .captions: break
         }
     }
 
     /// The free interval around `t` among ranges (e.g. existing zooms).
-    private func gap(around t: Double, in ranges: [(Double, Double)]) -> (Double, Double)? {
+    func gap(around t: Double, in ranges: [(Double, Double)]) -> (Double, Double)? {
         if ranges.contains(where: { $0.0 <= t && t < $0.1 }) { return nil }
         let before = ranges.map(\.1).filter { $0 <= t }.max() ?? 0
         let after = ranges.map(\.0).filter { $0 > t }.min() ?? editorDocument.duration
         return (before, after)
     }
 
-    private func place(length: Double, around t: Double, in gap: (Double, Double)) -> (Double, Double)? {
+    func place(length: Double, around t: Double, in gap: (Double, Double)) -> (Double, Double)? {
         let room = gap.1 - gap.0
         guard room >= 0.3 else { return nil }
         let d = min(length, room)
@@ -688,32 +707,10 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Overlay import
 
-    private static let overlayContentTypes: [UTType] =
-        ["mov", "m4v", "mp4", "png", "heic", "jpg", "jpeg", "tiff"].compactMap { UTType(filenameExtension: $0) }
-
-    private struct ImportedOverlayMedia {
-        let fileName: String
-        let displayName: String
-        let kind: VideoOverlaySegment.Kind
-        let mediaDuration: Double
-        let mediaSize: CGSize
-        let hasAlpha: Bool
-    }
-
-    @objc private func addOverlayAction() { presentOverlayImportPanel() }
-
-    private func presentOverlayImportPanel() {
-        guard editorDocument.projectDirectory != nil, let window else {
-            showStatus(L("This project doesn't have a folder to import files into."), isError: true)
-            return
-        }
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = Self.overlayContentTypes
-        panel.allowsMultipleSelection = false
-        let t = playback.currentSourceTime
-        panel.beginSheetModal(for: window) { [weak self] response in
-            guard response == .OK, let url = panel.url, let self else { return }
-            self.importOverlay(from: url, at: t, replacing: nil)
+    @objc private func addOverlayAction() {
+        let time = playback.currentSourceTime
+        pickMedia(Self.movieContentTypes + Self.pictureContentTypes) { [weak self] url in
+            self?.importOverlay(from: url, at: time, replacing: nil)
         }
     }
 
@@ -722,120 +719,49 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// probed metadata change. Reachable from the inspector's "Replace
     /// Media…" button and the timeline's context menu.
     func replaceOverlayMedia(id: UUID) {
-        guard editorDocument.project.overlays.contains(where: { $0.id == id }), let window else { return }
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = Self.overlayContentTypes
-        panel.allowsMultipleSelection = false
-        panel.beginSheetModal(for: window) { [weak self] response in
-            guard response == .OK, let url = panel.url, let self else { return }
-            self.importOverlay(from: url, at: self.playback.currentSourceTime, replacing: id)
+        guard editorDocument.project.overlays.contains(where: { $0.id == id }) else { return }
+        pickMedia(Self.movieContentTypes + Self.pictureContentTypes) { [weak self] url in
+            self?.importOverlay(from: url, at: self?.playback.currentSourceTime ?? 0, replacing: id)
         }
     }
 
-    /// Copies the chosen file into the project folder and probes it, both off
-    /// the main thread — a ProRes 4444 overlay can be very large. `showStatus`
-    /// keeps that visible for as long as it takes. A copy or probe failure is
-    /// reported the same way; nothing is silently dropped.
-    private func importOverlay(from url: URL, at time: Double, replacing existingID: UUID?) {
-        guard !isImportingOverlay else { return }
-        guard let destination = editorDocument.overlayImportDestination(extension: url.pathExtension) else {
-            showStatus(L("This project doesn't have a folder to import files into."), isError: true)
-            return
+    func importOverlay(from url: URL, at time: Double, replacing existingID: UUID?) {
+        importMedia(from: url, prefix: "overlay", fallbackExtension: "mov", status: L("Importing overlay..."),
+                    refusal: Self.pictureRefusal) { [weak self] media in
+            self?.finishOverlayImport(media, at: time, replacing: existingID)
         }
-        isImportingOverlay = true
-        let displayName = url.lastPathComponent
-        let isImage = ["png", "heic", "heif", "jpg", "jpeg", "tiff", "tif"].contains(destination.pathExtension.lowercased())
-        showStatus(L("Importing overlay..."), persist: true)
-        var imported: ImportedOverlayMedia?
-        MediaExportCoordinator.shared.start(title: displayName, status: L("Importing overlay..."), operation: { cancellation, _ in
-            try Task.checkCancellation()
-            try await MediaExportIO.perform {
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try FileManager.default.copyItem(at: url, to: destination)
-            }
-            try cancellation.check()
-            if isImage {
-                let probe = try await MediaExportIO.perform { () -> (CGSize, Bool) in
-                    guard let source = CGImageSourceCreateWithURL(destination as CFURL, nil),
-                          let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                          let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
-                          let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue, w > 0, h > 0 else {
-                        throw CocoaError(.fileReadCorruptFile)
-                    }
-                    return (CGSize(width: w, height: h), VideoOverlayEditing.hasAlpha(imageProperties: props))
-                }
-                imported = ImportedOverlayMedia(fileName: destination.lastPathComponent, displayName: displayName, kind: .image,
-                                                mediaDuration: 0, mediaSize: probe.0, hasAlpha: probe.1)
-            } else {
-                let asset = AVURLAsset(url: destination)
-                let tracks = try await asset.loadTracks(withMediaType: .video)
-                guard let track = tracks.first else { throw CocoaError(.fileReadCorruptFile) }
-                let naturalSize = try await track.load(.naturalSize)
-                let transform = try await track.load(.preferredTransform)
-                let duration = try await asset.load(.duration).seconds
-                let formats = (try? await track.load(.formatDescriptions)) ?? []
-                guard let geometry = VideoRenderGeometry.layout(sourceSize: naturalSize, preferredTransform: transform),
-                      duration.isFinite, duration > 0 else {
-                    throw CocoaError(.fileReadCorruptFile)
-                }
-                imported = ImportedOverlayMedia(fileName: destination.lastPathComponent, displayName: displayName, kind: .video,
-                                                mediaDuration: duration, mediaSize: geometry.uprightSize,
-                                                hasAlpha: VideoOverlayEditing.hasAlpha(formatDescriptions: formats))
-            }
-        }, completion: { [weak self] result in
-            guard let self else { return }
-            self.isImportingOverlay = false
-            switch result {
-            case .success:
-                guard let imported else {
-                    self.showStatus(L("That file couldn't be read as a video or image."), isError: true)
-                    try? FileManager.default.removeItem(at: destination)
-                    return
-                }
-                self.finishOverlayImport(imported, at: time, replacing: existingID)
-            case .failure(let error):
-                try? FileManager.default.removeItem(at: destination)
-                guard !(error is CancellationError) else { return }
-                self.showStatus(L("Couldn't copy that file into the project."), isError: true)
-            }
-        })
     }
 
-    private func finishOverlayImport(_ imported: ImportedOverlayMedia, at time: Double, replacing existingID: UUID?) {
+    private func finishOverlayImport(_ media: ImportedMedia, at time: Double, replacing existingID: UUID?) {
+        let info = media.info
+        let kind: VideoOverlaySegment.Kind = info.kind == .image ? .image : .video
         if let existingID {
             editorDocument.edit([.segments, .render, .timing]) { project in
                 guard let seg = project.overlays.first(where: { $0.id == existingID }) else { return }
-                seg.fileName = imported.fileName
-                seg.displayName = imported.displayName
-                seg.kind = imported.kind
-                seg.mediaDuration = imported.mediaDuration
-                seg.mediaSize = imported.mediaSize
+                seg.fileName = media.fileName
+                seg.displayName = media.displayName
+                seg.kind = kind
+                seg.mediaDuration = info.duration
+                seg.mediaSize = info.size
                 seg.mediaStart = 0
-                let cap = imported.kind == .image ? .greatestFiniteMagnitude : max(VideoOverlaySegment.minDuration, imported.mediaDuration)
+                let cap = kind == .image ? .greatestFiniteMagnitude : max(VideoOverlaySegment.minDuration, info.duration)
                 seg.duration = min(max(VideoOverlaySegment.minDuration, seg.duration), cap)
             }
             editorDocument.select(.overlay(existingID))
         } else {
             let trimEnd = editorDocument.project.trimEnd
             let start = min(max(0, time), max(0, trimEnd - VideoOverlaySegment.minDuration))
-            let duration: Double
-            switch imported.kind {
-            case .image: duration = VideoOverlaySegment.defaultImageDuration
-            case .video: duration = max(VideoOverlaySegment.minDuration, min(imported.mediaDuration, trimEnd - start))
-            }
-            let rect = VideoOverlaySegment.defaultRect(mediaSize: imported.mediaSize, contentSize: editorDocument.contentSize)
-            let segment = VideoOverlaySegment(kind: imported.kind, fileName: imported.fileName, displayName: imported.displayName,
-                                              startTime: start, duration: duration, mediaDuration: imported.mediaDuration,
-                                              mediaSize: imported.mediaSize, rect: rect)
+            let duration = kind == .image ? VideoOverlaySegment.defaultImageDuration
+                : max(VideoOverlaySegment.minDuration, min(info.duration, trimEnd - start))
+            let rect = VideoOverlaySegment.defaultRect(mediaSize: info.size, contentSize: editorDocument.contentSize)
+            let segment = VideoOverlaySegment(kind: kind, fileName: media.fileName, displayName: media.displayName,
+                                              startTime: start, duration: duration, mediaDuration: info.duration,
+                                              mediaSize: info.size, rect: rect)
             editorDocument.edit([.segments, .render]) { $0.overlays.append(segment) }
             editorDocument.select(.overlay(segment.id))
         }
-        if imported.kind == .video, !imported.hasAlpha {
+        if kind == .video, !info.hasAlpha {
             showStatus(L("This video has no transparency — it will cover the picture"))
-        } else {
-            showStatus("")
         }
     }
 
@@ -915,6 +841,14 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
             add(L("Edit Drawing…"), "scribble.variable") { [weak self] in self?.editAnnotation(id: id) }
         case .overlay(let id):
             add(L("Replace Media…"), "arrow.triangle.2.circlepath") { [weak self] in self?.replaceOverlayMedia(id: id) }
+        case .insert(let id):
+            addInsertMenuItems(id: id, add: add)
+        case .audio(let id):
+            addSoundMenuItems(id: id, add: add)
+        case .cameraLayout(let id):
+            addCameraLayoutMenuItems(id: id, add: add)
+        case .marker(let id):
+            addMarkerMenuItems(id: id, add: add)
         case .cut, .caption:
             break
         }
@@ -1012,12 +946,12 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         return false
     }
 
-    private func seekBy(_ seconds: Double) {
+    func seekBy(_ seconds: Double) {
         playback.pause()
         seekAndReveal(min(editorDocument.project.trimEnd, max(editorDocument.project.trimStart, playback.currentSourceTime + seconds)))
     }
 
-    private func step(frames: Int) {
+    func step(frames: Int) {
         playback.step(frames: frames)
         timeline.followPlayhead(time: playback.currentSourceTime)
     }
@@ -1146,13 +1080,17 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// Texts, zooms, drawings and overlays stay whole, and so does the moment
-    /// of each freeze. (An overlay whose start is cut out never appears.)
+    /// of each freeze and insert. (An overlay whose start is cut out never
+    /// appears.) So does the picture under a voice-over, which was spoken to
+    /// it; music just plays on over a cut.
     private static func editRanges(in project: VideoProject) -> [(Double, Double)] {
         PauseTrimmer.editRanges(texts: project.texts.map { ($0.startTime, $0.endTime) }
                                     + project.annotations.map { ($0.startTime, $0.endTime) }
-                                    + project.overlays.map { ($0.startTime, $0.startTime + $0.duration) },
+                                    + project.overlays.map { ($0.startTime, $0.startTime + $0.duration) }
+                                    + project.audioClips.filter { $0.kind == .voiceover }
+                                        .map { ($0.startTime, $0.startTime + $0.duration) },
                                 zooms: project.zooms.map { ($0.startTime, $0.endTime) },
-                                freezes: project.freezes.map(\.atTime))
+                                freezes: project.freezes.map(\.atTime) + project.inserts.map(\.atTime))
     }
 
     /// Times in `spans` where the recording visibly changes, within the
@@ -1296,7 +1234,8 @@ extension VideoEditorWindowController {
         case "pause": playback.pause()
         case "section":
             let map: [String: VideoInspectorView.Section] = ["background": .background, "cursor": .cursor, "zoom": .zoom,
-                                                              "keystrokes": .keystrokes, "camera": .camera, "captions": .captions]
+                                                              "keystrokes": .keystrokes, "camera": .camera, "audio": .audio,
+                                                              "captions": .captions]
             if let s = map[args.first ?? ""] { inspector.show(section: s) }
         case "autozoom": autoZoom()
         case "deselect": doc.select(nil)
@@ -1309,6 +1248,13 @@ extension VideoEditorWindowController {
             case "censor" where index < p.censors.count: doc.select(.censor(p.censors[index].id))
             case "cut" where index < p.cuts.count: doc.select(.cut(p.cuts[index].id))
             case "speed" where index < p.speeds.count: doc.select(.speed(p.speeds[index].id))
+            case "freeze" where index < p.freezes.count: doc.select(.freeze(p.freezes[index].id))
+            case "caption" where index < p.captions.count: doc.select(.caption(p.captions[index].id))
+            case "overlay" where index < p.overlays.count: doc.select(.overlay(p.overlays[index].id))
+            case "insert" where index < p.inserts.count: doc.select(.insert(p.inserts[index].id))
+            case "sound" where index < p.audioClips.count: doc.select(.audio(p.audioClips[index].id))
+            case "layout" where index < p.cameraLayouts.count: doc.select(.cameraLayout(p.cameraLayouts[index].id))
+            case "marker" where index < p.markers.count: doc.select(.marker(p.markers[index].id))
             default: return "nothing to select"
             }
         case "add":
@@ -1320,6 +1266,16 @@ extension VideoEditorWindowController {
             case "blur": addCensor(at: t)
             case "speed": addSpeed(at: t)
             case "freeze": addFreeze(at: t)
+            case "marker": addMarker(at: t)
+            case "layout": addCameraLayout(at: t)
+            // The rest take the playhead, or a file: add sound <seconds> <path>.
+            case "card": playback.pause(); seekAndReveal(t); addTitleCardAction()
+            case "sound", "insert", "overlay":
+                guard args.count > 2 else { return "no file" }
+                let file = URL(fileURLWithPath: args[2...].joined(separator: " "))
+                if args[0] == "sound" { importSound(from: file, at: t, replacing: nil) }
+                else if args[0] == "insert" { importInsert(from: file, at: t, replacing: nil) }
+                else { importOverlay(from: file, at: t, replacing: nil) }
             default: return "unknown item"
             }
         case "frame":
@@ -1399,6 +1355,8 @@ extension VideoEditorWindowController {
             func r(_ a: Double, _ b: Double) -> String { String(format: "%.2f-%.2f", a, b) }
             return "zooms=\(p.zooms.map { r($0.startTime, $0.endTime) }) cuts=\(p.cuts.map { r($0.startTime, $0.endTime) }) "
                 + "texts=\(p.texts.count) censors=\(p.censors.count) speeds=\(p.speeds.count) freezes=\(p.freezes.count) "
+                + "drawings=\(p.annotations.count) overlays=\(p.overlays.count) inserts=\(p.inserts.count) "
+                + "sounds=\(p.audioClips.map { r($0.startTime, $0.startTime + $0.duration) }) layouts=\(p.cameraLayouts.count) markers=\(p.markers.count) "
                 + "trim=\(r(p.trimStart, p.trimEnd)) t=\(String(format: "%.2f", playback.currentSourceTime)) "
                 + "sel=\(String(describing: doc.selection)) muted=\(p.muted) canvas=\(exporter.nativeCanvasSize ?? .zero) "
                 + "undo=\(doc.canUndo) redo=\(doc.canRedo) \(timeline.probeFollowDescription)"

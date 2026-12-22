@@ -197,8 +197,28 @@ final class VideoAnnotationSegment: Codable {
     var summary: String {
         let list = annotations
         guard let first = list.first else { return L("Annotation") }
-        let raw = String(describing: first.tool)
-        let name = raw.prefix(1).uppercased() + raw.dropFirst()
+        let name = Self.title(of: first.tool)
         return list.count > 1 ? "\(name) +\(list.count - 1)" : name
+    }
+
+    /// A tool's name as its shortcut setting shows it.
+    private static func title(of tool: AnnotationTool) -> String {
+        switch tool {
+        case .pencil: return L("Pencil")
+        case .line: return L("Line")
+        case .arrow: return L("Arrow")
+        case .rectangle, .filledRectangle: return L("Rectangle")
+        case .ellipse: return L("Ellipse")
+        case .marker: return L("Marker")
+        case .text: return L("Text")
+        case .number: return L("Number")
+        case .stamp: return L("Stamp")
+        case .pixelate: return L("Censor")
+        case .blur: return L("Blur")
+        case .measure: return L("Measure")
+        case .loupe: return L("Loupe")
+        case .highlight: return L("Highlight")
+        case .select, .translateOverlay, .crop, .colorSampler: return L("Annotation")
+        }
     }
 }

@@ -26,6 +26,10 @@ enum VideoEditorStyle {
     static let caption = NSColor(srgbRed: 0.55, green: 0.62, blue: 0.72, alpha: 1)
     static let annotation = NSColor(srgbRed: 0.42, green: 0.82, blue: 0.42, alpha: 1)
     static let overlay = NSColor(srgbRed: 0.90, green: 0.36, blue: 0.66, alpha: 1)
+    static let insert = NSColor(srgbRed: 0.20, green: 0.66, blue: 0.90, alpha: 1)
+    static let audio = NSColor(srgbRed: 0.24, green: 0.76, blue: 0.48, alpha: 1)
+    static let cameraLayout = NSColor(srgbRed: 0.98, green: 0.56, blue: 0.24, alpha: 1)
+    static let marker = NSColor(srgbRed: 1.0, green: 0.80, blue: 0.28, alpha: 1)
 
     static func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
         .systemFont(ofSize: size, weight: weight)

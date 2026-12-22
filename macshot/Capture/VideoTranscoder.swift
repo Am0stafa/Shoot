@@ -12,17 +12,6 @@ enum VideoTranscoder {
         trackCount <= 0 ? 0 : trackCount == 1 ? audioBitrate : mixedAudioBitrate
     }
 
-    /// Every track at unity volume: the balance the editor's preview plays.
-    nonisolated static func unityMix(_ tracks: [AVAssetTrack]) -> AVMutableAudioMix {
-        let mix = AVMutableAudioMix()
-        mix.inputParameters = tracks.map { track in
-            let parameters = AVMutableAudioMixInputParameters(track: track)
-            parameters.setVolume(1, at: .zero)
-            return parameters
-        }
-        return mix
-    }
-
     /// The caller owns these media objects exclusively after constructing the
     /// request. Editor preferences and effects must already be snapshotted.
     struct Request: @unchecked Sendable {
@@ -38,6 +27,8 @@ enum VideoTranscoder {
         var sourceFrameDuration: CMTime? = nil
         /// Extra video tracks the composition reads (a separately recorded camera).
         nonisolated(unsafe) var additionalVideoTracks: [AVAssetTrack] = []
+        /// Volumes of `audioTracks`; nil mixes them at unity.
+        nonisolated(unsafe) var audioMix: AVAudioMix? = nil
 
         nonisolated func writing(to url: URL) -> Request {
             var copy = Request(asset: asset, videoTrack: videoTrack, audioTracks: audioTracks,
@@ -45,6 +36,7 @@ enum VideoTranscoder {
                                videoSettings: videoSettings, decodedSize: decodedSize, outputTransform: outputTransform,
                                sourceFrameDuration: sourceFrameDuration)
             copy.additionalVideoTracks = additionalVideoTracks
+            copy.audioMix = audioMix
             return copy
         }
     }
@@ -107,48 +99,53 @@ enum VideoTranscoder {
         // audio track, so an export always writes one: several sources (the
         // microphone and system audio) are mixed into one stereo track at the
         // unity balance the preview plays.
-        let audioOutput: AVAssetReaderOutput
+        let audioOutput: any MediaSampleSource
         let audioSettings: [String: Any]
-        if request.audioTracks.count > 1 {
-            let output = AVAssetReaderAudioMixOutput(audioTracks: request.audioTracks, audioSettings: [
-                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,
-                AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false,
-            ])
-            output.audioMix = unityMix(request.audioTracks)
-            audioOutput = output
-            audioSettings = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000,
-                             AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: mixedAudioBitrate]
+        if request.audioTracks.count > 1 || (request.audioMix != nil && !request.audioTracks.isEmpty) {
+            // A single source keeps its layout, its volume applied.
+            let channels = request.audioTracks.count == 1 ? channelCount(of: request.audioTracks[0]) : 2
+            audioOutput = try AudioMixdown(tracks: request.audioTracks, mix: request.audioMix, channels: channels,
+                                           timeRange: request.timeRange, reader: reader)
+            audioSettings = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: AudioMixdown.sampleRate,
+                             AVNumberOfChannelsKey: channels,
+                             AVEncoderBitRateKey: outputAudioBitrate(trackCount: request.audioTracks.count)]
         } else if let track = request.audioTracks.first {
-            let formats = track.formatDescriptions as? [CMAudioFormatDescription] ?? []
-            let channelCounts = formats.compactMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee.mChannelsPerFrame }
-            // Keep a mono microphone mono. Stereo/mixed-format sources retain
-            // the existing stereo export policy instead of guessing a layout.
-            let channels = !channelCounts.isEmpty && channelCounts.allSatisfy { $0 == 1 } ? 1 : 2
-            audioOutput = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
                 AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16,
                 AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
                 AVLinearPCMIsNonInterleaved: false,
             ])
+            output.alwaysCopiesSampleData = false
+            guard reader.canAdd(output) else { throw MediaExportPump.ExportError.invalidSetup }
+            reader.add(output)
+            audioOutput = output
             audioSettings = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000,
-                             AVNumberOfChannelsKey: channels, AVEncoderBitRateKey: audioBitrate]
+                             AVNumberOfChannelsKey: channelCount(of: track), AVEncoderBitRateKey: audioBitrate]
         } else {
             return MediaExportPump(reader: reader, writer: writer, tracks: tracks,
                                    timeRange: request.timeRange, progress: progress)
         }
-        audioOutput.alwaysCopiesSampleData = false
         let audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
         audioInput.expectsMediaDataInRealTime = false
         // Add a matched pair or fail; independently skipping input/output
         // used to pair different tracks and could leave one unconsumed.
-        guard reader.canAdd(audioOutput), writer.canAdd(audioInput) else {
+        guard writer.canAdd(audioInput) else {
             throw MediaExportPump.ExportError.invalidSetup
         }
-        reader.add(audioOutput)
         writer.add(audioInput)
         tracks.append(.init(output: audioOutput, input: audioInput, requiresSamples: false))
         // startSession(atSourceTime:) makes the selected range start at zero in
         // the resulting file, preserving sample durations and decode timing.
         return MediaExportPump(reader: reader, writer: writer, tracks: tracks,
                                timeRange: request.timeRange, progress: progress)
+    }
+
+    /// Channels an export of `track` alone writes. A mono microphone stays
+    /// mono; stereo and mixed-format sources are written as stereo instead of
+    /// guessing a layout.
+    nonisolated private static func channelCount(of track: AVAssetTrack) -> Int {
+        let formats = track.formatDescriptions as? [CMAudioFormatDescription] ?? []
+        let counts = formats.compactMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee.mChannelsPerFrame }
+        return !counts.isEmpty && counts.allSatisfy { $0 == 1 } ? 1 : 2
     }
 }

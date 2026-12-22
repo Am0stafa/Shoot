@@ -21,12 +21,13 @@ struct VideoEditChange: OptionSet {
 
 enum VideoSelection: Equatable {
     case zoom(UUID), censor(UUID), text(UUID), cut(UUID), speed(UUID), freeze(UUID), caption(UUID)
-    case annotation(UUID), overlay(UUID)
+    case annotation(UUID), overlay(UUID), insert(UUID), audio(UUID), cameraLayout(UUID), marker(UUID)
 
     var id: UUID {
         switch self {
         case .zoom(let id), .censor(let id), .text(let id), .cut(let id), .speed(let id), .freeze(let id),
-             .caption(let id), .annotation(let id), .overlay(let id): return id
+             .caption(let id), .annotation(let id), .overlay(let id), .insert(let id), .audio(let id),
+             .cameraLayout(let id), .marker(let id): return id
         }
     }
 }
@@ -281,6 +282,10 @@ final class VideoEditorDocument {
         case .caption(let id): return project.captions.contains { $0.id == id }
         case .annotation(let id): return project.annotations.contains { $0.id == id }
         case .overlay(let id): return project.overlays.contains { $0.id == id }
+        case .insert(let id): return project.inserts.contains { $0.id == id }
+        case .audio(let id): return project.audioClips.contains { $0.id == id }
+        case .cameraLayout(let id): return project.cameraLayouts.contains { $0.id == id }
+        case .marker(let id): return project.markers.contains { $0.id == id }
         }
     }
 
@@ -299,6 +304,10 @@ final class VideoEditorDocument {
             case .caption(let id): project.captions.removeAll { $0.id == id }
             case .annotation(let id): project.annotations.removeAll { $0.id == id }
             case .overlay(let id): project.overlays.removeAll { $0.id == id }
+            case .insert(let id): project.inserts.removeAll { $0.id == id }
+            case .audio(let id): project.audioClips.removeAll { $0.id == id }
+            case .cameraLayout(let id): project.cameraLayouts.removeAll { $0.id == id }
+            case .marker(let id): project.markers.removeAll { $0.id == id }
             }
         }
         self.selection = nil
@@ -433,23 +442,25 @@ final class VideoEditorDocument {
         }
     }
 
-    /// Where an overlay's media lives (copied into the project folder on import).
-    func overlayURL(for segment: VideoOverlaySegment) -> URL? {
-        guard !segment.fileName.isEmpty, !segment.fileName.contains("/") else { return nil }
-        return projectDirectory?.appendingPathComponent(segment.fileName)
+    // MARK: Imported media
+
+    /// A file imported into the project folder. Names come from the project
+    /// file, so anything that could leave the folder is refused.
+    func projectMediaURL(_ fileName: String) -> URL? {
+        guard !fileName.isEmpty, !fileName.contains("/"), fileName != "..", fileName != "." else { return nil }
+        return projectDirectory?.appendingPathComponent(fileName)
     }
 
-    /// Reserves a unique destination for an overlay import, mirroring
-    /// `importBackgroundImage`'s naming. Unlike that helper, this does not
-    /// copy the file itself — an overlay's source can be a large ProRes
-    /// `.mov`, so the caller does the actual copy off the main thread and
-    /// only needs a project-owned name and URL to write to.
-    func overlayImportDestination(extension ext: String) -> URL? {
-        guard let directory = projectDirectory else { return nil }
-        let safeExt = ext.isEmpty ? "mov" : ext.lowercased()
-        let name = "overlay-\(UUID().uuidString.prefix(8)).\(safeExt)"
-        return directory.appendingPathComponent(name)
+    /// Reserves a unique name in the project folder for media about to be
+    /// imported. It doesn't copy anything: sources can be large, so the
+    /// caller copies off the main thread.
+    func mediaImportDestination(prefix: String, extension ext: String, fallback: String) -> URL? {
+        let safeExtension = ext.isEmpty ? fallback : ext.lowercased()
+        return projectDirectory?.appendingPathComponent("\(prefix)-\(UUID().uuidString.prefix(8)).\(safeExtension)")
     }
+
+    /// Where an overlay's media lives (copied into the project folder on import).
+    func overlayURL(for segment: VideoOverlaySegment) -> URL? { projectMediaURL(segment.fileName) }
 
     /// Copies a user-chosen background image into the project folder.
     func importBackgroundImage(from url: URL) -> String? {

@@ -2,7 +2,7 @@ import AVFoundation
 import Darwin
 
 // Compile from the repository root:
-// swiftc -O -swift-version 5 -parse-as-library macshot/Capture/{VideoEncodingSettings,VideoExportEncodingPlan,SafeNumerics,VideoFrameCadence,VideoTranscoder,MediaExportPump}.swift scripts/benchmark-video-export.swift -o /tmp/macshot-export-benchmark
+// swiftc -O -swift-version 5 -parse-as-library macshot/Capture/{VideoEncodingSettings,VideoExportEncodingPlan,SafeNumerics,VideoFrameCadence,VideoTranscoder,MediaExportPump,AudioMixdown}.swift scripts/benchmark-video-export.swift -o /tmp/macshot-export-benchmark
 // /tmp/macshot-export-benchmark /absolute/synthetic-input.mp4 /new/output-directory
 //
 // Read-only input, exclusive output directory. Compare the old live-capture
@@ -77,7 +77,12 @@ struct VideoExportBenchmark {
                     session.timeRange = CMTimeRange(start: .zero, duration: range.duration)
                     // As the editor does: several sources mix into one track.
                     let mixed = composition.tracks(withMediaType: .audio)
-                    if mixed.count > 1 { session.audioMix = VideoTranscoder.unityMix(mixed) }
+                    if mixed.count > 1 {
+                        // Nothing changes speed here, so AVFoundation's mixer is safe.
+                        let mix = AVMutableAudioMix()
+                        mix.inputParameters = mixed.map { AVMutableAudioMixInputParameters(track: $0) }
+                        session.audioMix = mix
+                    }
                     await session.export()
                     guard session.status == .completed else { throw session.error ?? CocoaError(.fileWriteUnknown) }
                 } else {

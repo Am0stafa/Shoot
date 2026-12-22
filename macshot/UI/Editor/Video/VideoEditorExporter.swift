@@ -342,19 +342,9 @@ final class VideoEditorExporter {
                        sourceLease: TemporaryMediaLease?, outputURL: URL) throws -> VideoExportJob {
         let audioTracks = processed.audioTracks
         guard let videoSettings else {
-            guard let session = AVAssetExportSession(asset: processed.composition,
-                                                     presetName: AVAssetExportPresetHighestQuality) else {
-                throw ExportError.invalidSetup
-            }
-            session.metadata = VideoFrameCadence.metadata(for: frameDuration)
-            session.outputURL = outputURL
-            session.outputFileType = .mp4
-            session.shouldOptimizeForNetworkUse = true   // fast start (#452)
-            session.videoComposition = composition
-            // Without an explicit mix the preset keeps every audio track
-            // (measured on macOS 27), and web players play only the first.
-            session.audioMix = audioTracks.count > 1 ? VideoTranscoder.unityMix(audioTracks) : nil
-            return VideoExportJob(session: session, sourceLease: sourceLease)
+            return VideoExportJob(timeline: .init(composition: processed.composition, sounds: audioTracks,
+                                                  audioMix: processed.audioMix, videoComposition: composition,
+                                                  metadata: VideoFrameCadence.metadata(for: frameDuration)), sourceLease: sourceLease)
         }
         var request = VideoTranscoder.Request(
             asset: processed.composition, videoTrack: processed.videoTrack,
@@ -363,6 +353,7 @@ final class VideoEditorExporter {
             outputURL: outputURL, videoSettings: videoSettings, decodedSize: nil,
             outputTransform: .identity, sourceFrameDuration: frameDuration)
         request.additionalVideoTracks = Self.additionalVideoTracks(processed)
+        request.audioMix = processed.audioMix
         return VideoExportJob(request: request, sourceLease: sourceLease)
     }
 

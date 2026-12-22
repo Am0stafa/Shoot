@@ -971,3 +971,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Momentele în care ceva se mișcă sau se schimbă pe ecran sunt păstrate, la fel ca textele, zoomurile și cadrele înghețate.";
 "%d kept for on-screen activity or your edits" = "%d păstrate din cauza activității pe ecran sau a modificărilor tale";
 "Include shadow in window captures" = "Capturi de fereastră cu umbră";
+
+/* Color picker magnifier */
+"Always" = "Mereu";
+"Press ⌥ Option" = "Apăsați ⌥ Option";
+"Color picker magnifier:" = "Lupa selectorului de culoare:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Cât timp lupa este vizibilă: apasă C pentru a copia culoarea și Shift pentru a schimba formatul.";
+"C copy" = "C copiază";
+"⇧ format" = "⇧ format";
+"  ·  ⌥ color picker" = "  ·  ⌥ Alegător de culori";
+"⌥ close" = "⌥ închide";

@@ -969,3 +969,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Momenty, w których coś porusza się lub zmienia na ekranie, zostają zachowane, podobnie jak teksty, powiększenia i stop-klatki.";
 "%d kept for on-screen activity or your edits" = "Zachowane z powodu aktywności na ekranie lub Twoich zmian: %d";
 "Include shadow in window captures" = "Uwzględnij cień na zrzutach okien";
+
+/* Color picker magnifier */
+"Always" = "Zawsze";
+"Press ⌥ Option" = "Naciśnij ⌥ Option";
+"Color picker magnifier:" = "Lupa próbnika kolorów:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Gdy lupa jest widoczna: naciśnij C, aby skopiować kolor, i Shift, aby zmienić format.";
+"C copy" = "C kopiuj";
+"⇧ format" = "⇧ format";
+"  ·  ⌥ color picker" = "  ·  ⌥ Wybór koloru";
+"⌥ close" = "⌥ zamknij";

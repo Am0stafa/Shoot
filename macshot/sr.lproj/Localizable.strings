@@ -973,3 +973,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Тренуци у којима се нешто на екрану помера или мења се задржавају, као и текстови, увеличања и замрзнути кадрови.";
 "%d kept for on-screen activity or your edits" = "Задржано због активности на екрану или ваших измена: %d";
 "Include shadow in window captures" = "Укључи сенку у снимке прозора";
+
+/* Color picker magnifier */
+"Always" = "Увек";
+"Press ⌥ Option" = "Pritisnite ⌥ Option";
+"Color picker magnifier:" = "Лупа за избор боје:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Док је лупа видљива: притисните C да копирате боју, а Shift да промените формат.";
+"C copy" = "C копирај";
+"⇧ format" = "⇧ формат";
+"  ·  ⌥ color picker" = "  ·  ⌥ Бирач боја";
+"⌥ close" = "⌥ zatvori";

@@ -969,3 +969,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "画面上で何かが動いたり変わったりする部分は残ります。テキスト、ズーム、フリーズフレームも残ります。";
 "%d kept for on-screen activity or your edits" = "画面上の動きや編集内容があるため %d 件を残しました";
 "Include shadow in window captures" = "ウインドウのスクリーンショットに影を含める";
+
+/* Color picker magnifier */
+"Always" = "常に表示";
+"Press ⌥ Option" = "⌥ Option を押す";
+"Color picker magnifier:" = "カラーピッカー拡大鏡:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "拡大鏡の表示中は: C で色をコピー、Shift でフォーマットを切り替えます。";
+"C copy" = "C コピー";
+"⇧ format" = "⇧ フォーマット";
+"  ·  ⌥ color picker" = "  ·  ⌥ カラーピッカー";
+"⌥ close" = "⌥ 閉じる";

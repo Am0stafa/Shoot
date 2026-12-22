@@ -973,3 +973,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "لحظه‌هایی که چیزی روی صفحه حرکت می‌کند یا تغییر می‌کند حفظ می‌شوند، و همین‌طور متن‌ها، بزرگ‌نمایی‌ها و فریم‌های ثابت.";
 "%d kept for on-screen activity or your edits" = "%d مورد به‌خاطر فعالیت روی صفحه یا ویرایش‌های شما نگه داشته شد";
 "Include shadow in window captures" = "گنجاندن سایه در تصویر پنجره‌ها";
+
+/* Color picker magnifier */
+"Always" = "همیشه";
+"Press ⌥ Option" = "⌥ Option را فشار دهید";
+"Color picker magnifier:" = "ذره‌بین انتخاب رنگ:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "وقتی ذره‌بین نمایش داده می‌شود: برای کپی رنگ C و برای تغییر قالب Shift را بزنید.";
+"C copy" = "C کپی";
+"⇧ format" = "⇧ قالب";
+"  ·  ⌥ color picker" = "  ·  ⌥ انتخابگر رنگ";
+"⌥ close" = "⌥ بستن";

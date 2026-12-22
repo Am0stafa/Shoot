@@ -973,3 +973,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Οι στιγμές όπου κάτι κινείται ή αλλάζει στην οθόνη διατηρούνται, όπως και τα κείμενα, τα ζουμ και τα παγωμένα καρέ.";
 "%d kept for on-screen activity or your edits" = "Διατηρήθηκαν %d λόγω δραστηριότητας στην οθόνη ή των επεξεργασιών σας";
 "Include shadow in window captures" = "Συμπερίληψη σκιάς στις λήψεις παραθύρων";
+
+/* Color picker magnifier */
+"Always" = "Πάντα";
+"Press ⌥ Option" = "Πατήστε ⌥ Option";
+"Color picker magnifier:" = "Μεγεθυντικός φακός επιλογής χρώματος:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Όσο ο φακός είναι ορατός: πατήστε C για αντιγραφή του χρώματος και Shift για αλλαγή μορφής.";
+"C copy" = "C αντιγραφή";
+"⇧ format" = "⇧ μορφή";
+"  ·  ⌥ color picker" = "  ·  ⌥ Επιλογέας χρώματος";
+"⌥ close" = "⌥ κλείσιμο";

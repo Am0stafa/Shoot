@@ -973,3 +973,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Ekranda bir şeyin hareket ettiği ya da değiştiği anlar korunur; metinler, yakınlaştırmalar ve dondurulmuş kareler de korunur.";
 "%d kept for on-screen activity or your edits" = "Ekrandaki etkinlik veya düzenlemeleriniz nedeniyle %d tanesi korundu";
 "Include shadow in window captures" = "Pencere görüntülerine gölgeyi dahil et";
+
+/* Color picker magnifier */
+"Always" = "Her zaman";
+"Press ⌥ Option" = "⌥ Option'a basın";
+"Color picker magnifier:" = "Renk seçici büyüteci:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Büyüteç görünürken: rengi kopyalamak için C'ye, biçimi değiştirmek için Shift'e basın.";
+"C copy" = "C kopyala";
+"⇧ format" = "⇧ biçim";
+"  ·  ⌥ color picker" = "  ·  ⌥ Renk Seçici";
+"⌥ close" = "⌥ kapat";

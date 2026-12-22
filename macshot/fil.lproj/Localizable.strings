@@ -971,3 +971,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Pinapanatili ang mga sandaling may gumagalaw o nagbabago sa screen, pati na ang mga teksto, zoom at freeze frame.";
 "%d kept for on-screen activity or your edits" = "%d ang pinanatili dahil sa galaw sa screen o sa iyong mga edit";
 "Include shadow in window captures" = "Isama ang anino sa mga capture ng window";
+
+/* Color picker magnifier */
+"Always" = "Lagi";
+"Press ⌥ Option" = "Pindutin ang ⌥ Option";
+"Color picker magnifier:" = "Magnifier ng color picker:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Habang nakikita ang magnifier: pindutin ang C para kopyahin ang kulay, at Shift para lumipat ng format.";
+"C copy" = "C kopyahin";
+"⇧ format" = "⇧ format";
+"  ·  ⌥ color picker" = "  ·  ⌥ Tagapili ng Kulay";
+"⌥ close" = "⌥ isara";

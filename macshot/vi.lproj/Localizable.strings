@@ -969,3 +969,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Những khoảnh khắc có thứ gì đó chuyển động hoặc thay đổi trên màn hình sẽ được giữ lại, cùng với văn bản, thu phóng và khung hình dừng.";
 "%d kept for on-screen activity or your edits" = "Giữ lại %d khoảng do có hoạt động trên màn hình hoặc chỉnh sửa của bạn";
 "Include shadow in window captures" = "Bao gồm bóng đổ khi chụp cửa sổ";
+
+/* Color picker magnifier */
+"Always" = "Luôn luôn";
+"Press ⌥ Option" = "Nhấn ⌥ Option";
+"Color picker magnifier:" = "Kính lúp chọn màu:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Khi kính lúp hiển thị: nhấn C để sao chép màu, Shift để đổi định dạng.";
+"C copy" = "C sao chép";
+"⇧ format" = "⇧ định dạng";
+"  ·  ⌥ color picker" = "  ·  ⌥ Bộ chọn màu";
+"⌥ close" = "⌥ đóng";

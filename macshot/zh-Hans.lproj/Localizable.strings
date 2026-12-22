@@ -971,3 +971,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "屏幕上有内容移动或变化的片段会保留，文字、缩放和定格也会保留。";
 "%d kept for on-screen activity or your edits" = "因屏幕活动或你的编辑保留了 %d 处";
 "Include shadow in window captures" = "窗口截图包含阴影";
+
+/* Color picker magnifier */
+"Always" = "始终显示";
+"Press ⌥ Option" = "按一下 ⌥ Option";
+"Color picker magnifier:" = "取色放大镜：";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "放大镜显示时：按 C 复制颜色，按 Shift 切换格式。";
+"C copy" = "C 复制";
+"⇧ format" = "⇧ 切换格式";
+"  ·  ⌥ color picker" = "  ·  ⌥ 颜色选取器";
+"⌥ close" = "⌥ 关闭";

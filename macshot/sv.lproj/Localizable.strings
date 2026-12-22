@@ -967,3 +967,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Stunder när något rör sig eller ändras på skärmen behålls, liksom texter, zoomningar och stillbilder.";
 "%d kept for on-screen activity or your edits" = "%d behölls på grund av aktivitet på skärmen eller dina redigeringar";
 "Include shadow in window captures" = "Ta med skugga i skärmbilder av fönster";
+
+/* Color picker magnifier */
+"Always" = "Alltid";
+"Press ⌥ Option" = "Tryck på ⌥ Option";
+"Color picker magnifier:" = "Färgväljarens förstoringsglas:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "När förstoringsglaset syns: tryck C för att kopiera färgen och Skift för att byta format.";
+"C copy" = "C kopiera";
+"⇧ format" = "⇧ format";
+"  ·  ⌥ color picker" = "  ·  ⌥ F\U00E4rgv\U00E4ljare";
+"⌥ close" = "⌥ stäng";

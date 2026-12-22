@@ -973,3 +973,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "רגעים שבהם משהו זז או משתנה על המסך נשמרים, וכך גם טקסטים, הגדלות ופריימים מוקפאים.";
 "%d kept for on-screen activity or your edits" = "%d נשמרו בגלל פעילות על המסך או העריכות שלך";
 "Include shadow in window captures" = "כלול צל בצילומי חלונות";
+
+/* Color picker magnifier */
+"Always" = "תמיד";
+"Press ⌥ Option" = "לחץ על ⌥ Option";
+"Color picker magnifier:" = "זכוכית מגדלת של בורר הצבעים:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "כשזכוכית המגדלת גלויה: הקישו C כדי להעתיק את הצבע, ו-Shift כדי להחליף פורמט.";
+"C copy" = "C העתקה";
+"⇧ format" = "⇧ פורמט";
+"  ·  ⌥ color picker" = "  ·  ⌥ בורר צבעים";
+"⌥ close" = "⌥ סגירה";

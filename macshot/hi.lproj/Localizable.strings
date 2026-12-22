@@ -973,3 +973,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "जिन पलों में स्क्रीन पर कुछ हिलता या बदलता है, वे रखे जाते हैं, और पाठ, ज़ूम और फ़्रीज़ फ़्रेम भी।";
 "%d kept for on-screen activity or your edits" = "स्क्रीन पर गतिविधि या आपके संपादनों के कारण %d रखे गए";
 "Include shadow in window captures" = "विंडो कैप्चर में छाया शामिल करें";
+
+/* Color picker magnifier */
+"Always" = "हमेशा";
+"Press ⌥ Option" = "⌥ Option दबाएँ";
+"Color picker magnifier:" = "कलर पिकर मैग्नीफ़ायर:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "मैग्नीफ़ायर दिखने पर: रंग कॉपी करने के लिए C दबाएँ, फ़ॉर्मैट बदलने के लिए Shift दबाएँ।";
+"C copy" = "C कॉपी";
+"⇧ format" = "⇧ फ़ॉर्मैट";
+"  ·  ⌥ color picker" = "  ·  ⌥ रंग चयनकर्ता";
+"⌥ close" = "⌥ बंद करें";

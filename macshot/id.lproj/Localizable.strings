@@ -969,3 +969,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Momen saat sesuatu bergerak atau berubah di layar tetap dipertahankan, begitu juga teks, zoom, dan bingkai beku.";
 "%d kept for on-screen activity or your edits" = "%d dipertahankan karena aktivitas di layar atau hasil edit Anda";
 "Include shadow in window captures" = "Sertakan bayangan di tangkapan jendela";
+
+/* Color picker magnifier */
+"Always" = "Selalu";
+"Press ⌥ Option" = "Tekan ⌥ Option";
+"Color picker magnifier:" = "Kaca pembesar pemilih warna:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Saat kaca pembesar terlihat: tekan C untuk menyalin warna, Shift untuk mengganti format.";
+"C copy" = "C salin";
+"⇧ format" = "⇧ format";
+"  ·  ⌥ color picker" = "  ·  ⌥ Pemilih Warna";
+"⌥ close" = "⌥ tutup";

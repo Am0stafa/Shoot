@@ -971,3 +971,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Azok a pillanatok, amikor valami mozog vagy változik a képernyőn, megmaradnak, ahogy a szövegek, a nagyítások és a kimerevített képek is.";
 "%d kept for on-screen activity or your edits" = "%d megtartva a képernyőn történtek vagy a szerkesztéseid miatt";
 "Include shadow in window captures" = "Árnyék megtartása az ablakok képernyőképén";
+
+/* Color picker magnifier */
+"Always" = "Mindig";
+"Press ⌥ Option" = "⌥ Option megnyomása";
+"Color picker magnifier:" = "Színválasztó nagyító:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Amikor a nagyító látható: nyomja meg a C-t a szín másolásához, a Shiftet a formátum váltásához.";
+"C copy" = "C másolás";
+"⇧ format" = "⇧ formátum";
+"  ·  ⌥ color picker" = "  ·  ⌥ Színválasztó";
+"⌥ close" = "⌥ bezárás";

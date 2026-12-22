@@ -971,3 +971,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Моменти, коли на екрані щось рухається або змінюється, зберігаються, як і тексти, масштабування та стоп-кадри.";
 "%d kept for on-screen activity or your edits" = "Збережено через дії на екрані чи ваші правки: %d";
 "Include shadow in window captures" = "Включати тінь у знімки вікон";
+
+/* Color picker magnifier */
+"Always" = "Завжди";
+"Press ⌥ Option" = "Натисніть ⌥ Option";
+"Color picker magnifier:" = "Лупа піпетки:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Поки лупа видима: натисніть C, щоб скопіювати колір, і Shift, щоб змінити формат.";
+"C copy" = "C копіювати";
+"⇧ format" = "⇧ формат";
+"  ·  ⌥ color picker" = "  ·  ⌥ Вибір кольору";
+"⌥ close" = "⌥ закрити";

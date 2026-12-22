@@ -982,3 +982,13 @@
 "Could not capture the screen." = "Could not capture the screen.";
 /* Settings › General, in the list of macshot:// links: takes the window in front on its own */
 "Capture the active window" = "Capture the active window";
+
+/* Color picker magnifier */
+"Always" = "Always";
+"Press ⌥ Option" = "Press ⌥ Option";
+"Color picker magnifier:" = "Color picker magnifier:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "While the magnifier is visible: press C to copy the color, Shift to switch format.";
+"C copy" = "C copy";
+"⇧ format" = "⇧ format";
+"  ·  ⌥ color picker" = "  ·  ⌥ color picker";
+"⌥ close" = "⌥ close";

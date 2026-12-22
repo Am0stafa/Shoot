@@ -973,3 +973,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "تُحفظ اللحظات التي يتحرك فيها شيء أو يتغيّر على الشاشة، وكذلك النصوص والتكبير وتجميد الإطار.";
 "%d kept for on-screen activity or your edits" = "أُبقي على %d بسبب نشاط على الشاشة أو تعديلاتك";
 "Include shadow in window captures" = "تضمين الظل في لقطات النوافذ";
+
+/* Color picker magnifier */
+"Always" = "دائمًا";
+"Press ⌥ Option" = "اضغط ⌥ Option";
+"Color picker magnifier:" = "عدسة التقاط اللون:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "عند ظهور العدسة: اضغط C لنسخ اللون، وShift لتبديل التنسيق.";
+"C copy" = "C نسخ";
+"⇧ format" = "⇧ التنسيق";
+"  ·  ⌥ color picker" = "  ·  ⌥ منتقي الألوان";
+"⌥ close" = "⌥ إغلاق";

@@ -973,3 +973,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Es conserven els moments en què alguna cosa es mou o canvia a la pantalla, i també els textos, els zooms i els fotogrames congelats.";
 "%d kept for on-screen activity or your edits" = "%d conservades per activitat a la pantalla o per les teves edicions";
 "Include shadow in window captures" = "Incloure l'ombra a les captures de finestres";
+
+/* Color picker magnifier */
+"Always" = "Sempre";
+"Press ⌥ Option" = "Prem ⌥ Option";
+"Color picker magnifier:" = "Lupa del selector de color:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Mentre la lupa sigui visible: prem C per copiar el color i Maj per canviar el format.";
+"C copy" = "C copia";
+"⇧ format" = "⇧ format";
+"  ·  ⌥ color picker" = "  ·  ⌥ Selector de color";
+"⌥ close" = "⌥ tanca";

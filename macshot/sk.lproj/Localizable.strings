@@ -971,3 +971,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Okamihy, keď sa na obrazovke niečo pohne alebo zmení, zostanú zachované, rovnako ako texty, priblíženia a zastavené snímky.";
 "%d kept for on-screen activity or your edits" = "Ponechané pre dianie na obrazovke alebo vaše úpravy: %d";
 "Include shadow in window captures" = "Zahrnúť tieň do snímok okien";
+
+/* Color picker magnifier */
+"Always" = "Vždy";
+"Press ⌥ Option" = "Stlačte ⌥ Option";
+"Color picker magnifier:" = "Lupa výberu farby:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Keď je lupa viditeľná: stlačte C na skopírovanie farby a Shift na zmenu formátu.";
+"C copy" = "C kopírovať";
+"⇧ format" = "⇧ formát";
+"  ·  ⌥ color picker" = "  ·  ⌥ Výber farby";
+"⌥ close" = "⌥ zavrieť";

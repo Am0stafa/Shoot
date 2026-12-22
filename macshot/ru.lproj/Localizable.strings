@@ -971,3 +971,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Моменты, когда на экране что-то движется или меняется, сохраняются, как и тексты, масштабирование и стоп-кадры.";
 "%d kept for on-screen activity or your edits" = "Сохранено из-за действий на экране или ваших правок: %d";
 "Include shadow in window captures" = "Включать тень в снимки окон";
+
+/* Color picker magnifier */
+"Always" = "Всегда";
+"Press ⌥ Option" = "Нажмите ⌥ Option";
+"Color picker magnifier:" = "Лупа пипетки:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Пока лупа видна: нажмите C, чтобы скопировать цвет, и Shift, чтобы сменить формат.";
+"C copy" = "C копировать";
+"⇧ format" = "⇧ формат";
+"  ·  ⌥ color picker" = "  ·  ⌥ Палитра";
+"⌥ close" = "⌥ закрыть";

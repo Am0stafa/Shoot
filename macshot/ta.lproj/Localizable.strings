@@ -973,3 +973,13 @@
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "திரையில் ஏதாவது நகரும் அல்லது மாறும் தருணங்கள் வைக்கப்படும்; உரைகள், பெரிதாக்கங்கள், உறைந்த பிரேம்களும் வைக்கப்படும்.";
 "%d kept for on-screen activity or your edits" = "திரைச் செயல்பாடு அல்லது உங்கள் திருத்தங்களால் %d வைக்கப்பட்டன";
 "Include shadow in window captures" = "சாளரப் பிடிப்புகளில் நிழலைச் சேர்";
+
+/* Color picker magnifier */
+"Always" = "எப்போதும்";
+"Press ⌥ Option" = "⌥ Option ஐ அழுத்தவும்";
+"Color picker magnifier:" = "நிறத் தேர்வி லென்ஸ்:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "லென்ஸ் தெரியும்போது: நிறத்தை நகலெடுக்க C ஐயும், வடிவத்தை மாற்ற Shift ஐயும் அழுத்தவும்.";
+"C copy" = "C நகல்";
+"⇧ format" = "⇧ வடிவம்";
+"  ·  ⌥ color picker" = "  ·  ⌥ நிறத் தேர்வி";
+"⌥ close" = "⌥ மூடு";

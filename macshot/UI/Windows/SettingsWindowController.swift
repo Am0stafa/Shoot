@@ -150,6 +150,9 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     // Recording tab controls
     private var recordingFPSPopup: NSPopUpButton!
     private var recordingOnStopPopup: NSPopUpButton!
+    private var recordingAudioMergePopup: NSPopUpButton!
+    /// The microphone's volume in the merged track, then the system audio's.
+    private var mergeVolumeControls: [(slider: NSSlider, percent: NSTextField)] = []
     private var recSavePathField: NSTextField!
     // Webcam controls
     private var webcamPositionPopup: NSPopUpButton!
@@ -2012,6 +2015,8 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(labeledRow(L("When done:"), controls: [recordingOnStopPopup]))
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
 
+        addAudioMergeRows(to: stack)
+
         let editableCheckbox = NSButton(checkboxWithTitle: L("Editable pointer, clicks and keystrokes"),
                                         target: self, action: #selector(editablePointerChanged(_:)))
         editableCheckbox.state = AppDelegate.recordsEditablePointer ? .on : .off
@@ -2133,6 +2138,45 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         ])
 
         return scroll
+    }
+
+    /// What happens to a take with microphone and system audio, and how loud
+    /// each one is in the merged track.
+    private func addAudioMergeRows(to stack: NSStackView) {
+        recordingAudioMergePopup = NSPopUpButton()
+        // In the order of RecordingAudioMergeMode.allCases.
+        recordingAudioMergePopup.addItems(withTitles: [
+            L("Merge into one track"), L("Ask each time"), L("Keep separate tracks"),
+        ])
+        recordingAudioMergePopup.target = self
+        recordingAudioMergePopup.action = #selector(recordingAudioMergeChanged(_:))
+        stack.addArrangedSubview(labeledRow(L("Audio tracks:"), controls: [recordingAudioMergePopup]))
+        stack.setCustomSpacing(2, after: stack.arrangedSubviews.last!)
+        let note = NSTextField(wrappingLabelWithString: L("When the microphone and system audio are both recorded. Most players and websites play only the first track."))
+        note.font = NSFont.systemFont(ofSize: 10)
+        note.textColor = .secondaryLabelColor
+        note.preferredMaxLayoutWidth = 420
+        stack.addArrangedSubview(indented(note))
+        stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
+
+        mergeVolumeControls = [L("Microphone:"), L("System audio:")].map { title in
+            let slider = NSSlider(value: 1, minValue: 0, maxValue: 1,
+                                  target: self, action: #selector(mergeVolumeChanged(_:)))
+            slider.controlSize = .small
+            slider.setAccessibilityLabel(title)
+            slider.translatesAutoresizingMaskIntoConstraints = false
+            slider.widthAnchor.constraint(equalToConstant: 160).isActive = true
+            let percent = NSTextField(labelWithString: "")
+            percent.font = UIFonts.monospacedDigit(ofSize: 11, weight: .regular)
+            percent.alignment = .right
+            percent.translatesAutoresizingMaskIntoConstraints = false
+            percent.widthAnchor.constraint(equalToConstant: 40).isActive = true
+            stack.addArrangedSubview(labeledRow(title, controls: [slider, percent]))
+            stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
+            return (slider, percent)
+        }
+        stack.setCustomSpacing(12, after: stack.arrangedSubviews.last!)
+        refreshAudioMergeControls()
     }
 
     #if !OFFLINE
@@ -2986,6 +3030,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         case "save": recordingOnStopPopup.selectItem(at: 3)
         default: recordingOnStopPopup.selectItem(at: 0)
         }
+        refreshAudioMergeControls()
 
         recSavePathField.stringValue = SaveDirectoryAccess.recordingDisplayPath
 
@@ -3221,6 +3266,31 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         let values = ["editor", "finder", "clipboard", "save"]
         UserDefaults.standard.set(values[sender.indexOfSelectedItem], forKey: "recordingOnStop")
     }
+
+    @objc private func recordingAudioMergeChanged(_ sender: NSPopUpButton) {
+        UserDefaults.standard.set(RecordingAudioMergeMode.allCases[sender.indexOfSelectedItem].rawValue,
+                                  forKey: RecordingAudioMergeMode.defaultsKey)
+        refreshAudioMergeControls()
+    }
+
+    @objc private func mergeVolumeChanged(_ sender: NSSlider) {
+        RecordingAudioVolumes(microphone: mergeVolumeControls[0].slider.doubleValue,
+                              systemAudio: mergeVolumeControls[1].slider.doubleValue).store()
+        refreshAudioMergeControls()
+    }
+
+    private func refreshAudioMergeControls() {
+        let mode = RecordingAudioMergeMode.stored()
+        recordingAudioMergePopup.selectItem(at: RecordingAudioMergeMode.allCases.firstIndex(of: mode) ?? 0)
+        let volumes = RecordingAudioVolumes.stored()
+        for (controls, volume) in zip(mergeVolumeControls, [volumes.microphone, volumes.systemAudio]) {
+            controls.slider.doubleValue = volume
+            controls.slider.isEnabled = mode != .separate
+            controls.percent.stringValue = "\(Int((volume * 100).rounded()))%"
+            controls.percent.textColor = mode == .separate ? .tertiaryLabelColor : .secondaryLabelColor
+        }
+    }
+
     @objc private func hideRecordingHUDChanged(_ sender: NSButton) {
         UserDefaults.standard.set(sender.state == .on, forKey: "hideRecordingHUD")
     }

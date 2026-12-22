@@ -39,6 +39,7 @@ if [[ $probe_audio_merge == true ]]; then
 fi
 sources=(
   macshot/Capture/AudioTrackMixer.swift
+  macshot/Capture/RecordingAudioMerge.swift
   macshot/Capture/CancellableRenderQueue.swift
   macshot/Capture/CameraPlacementTrack.swift
   macshot/Capture/CursorMotion.swift

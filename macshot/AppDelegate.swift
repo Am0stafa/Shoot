@@ -223,6 +223,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private let terminationCoordinator = ApplicationTerminationCoordinator()
     private var recordingTerminationWaiter: CheckedContinuation<Void, Never>?
     private var audioMergeControllers: [UUID: AudioMergeController] = [:]
+    /// Finished takes whose audio was still being merged when the next capture
+    /// or take began. Delivering one then would open a window in the middle of it.
+    private var deliveriesAfterCapture: [() -> Void] = []
     private var recordingOverlayController: OverlayWindowController?
     private var recordingHUDPanel: RecordingHUDPanel?
     /// The menu bar item as it is during a take. Nil while there is none.
@@ -1300,6 +1303,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var backgroundWindowRestoreObserver: NSObjectProtocol?
     private var stashedWindowCloseObserver: NSObjectProtocol?
 
+    /// macshot is showing its overlay, counting down to a recording, or
+    /// recording: whatever it puts on screen now would be in the way or in the take.
+    private var isCapturingOrRecording: Bool {
+        isCapturing || recordingScreen != nil || recordingEngine != nil
+    }
+
     /// Toasts stay out of every screenshot and recording: hidden from the
     /// start of a capture until macshot is neither showing its overlay,
     /// counting down to a recording, nor recording. They also take turns at
@@ -1307,7 +1316,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// (`ToastVisibility`, `FailureToastQueue`). Call it whenever capturing
     /// starts or ends, and whenever a toast comes or goes.
     private func updateToastVisibility() {
-        let capturing = isCapturing || recordingScreen != nil || recordingEngine != nil
+        let capturing = isCapturingOrRecording
         #if OFFLINE
         let uploadToastUp = false
         #else
@@ -1321,6 +1330,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         #endif
         VideoExportToasts.setHidden(visibility.otherToastsHidden)
         RecoveredRecordingsNotice.setHidden(visibility.recoveredNoticeHidden)
+        if !capturing, !deliveriesAfterCapture.isEmpty {
+            // Once the capture that just ended has finished cleaning up.
+            DispatchQueue.main.async { [weak self] in self?.deliverWaitingTakes() }
+        }
+    }
+
+    private func deliverWhenNotCapturing(_ delivery: @escaping () -> Void) {
+        deliveriesAfterCapture.append(delivery)
+        deliverWaitingTakes()
+    }
+
+    private func deliverWaitingTakes() {
+        // When macshot is quitting, the next launch offers them instead.
+        guard !isCapturingOrRecording, !terminationCoordinator.isWaiting else { return }
+        let waiting = deliveriesAfterCapture
+        deliveriesAfterCapture = []
+        waiting.forEach { $0() }
     }
 
     /// True when floating thumbnails or pin windows are visible.
@@ -3428,9 +3454,11 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         // Shortcuts Only (the default) keeps typed text out of the take's data.
         let keystrokeMode: CursorTelemetry.KeystrokeMode =
             UserDefaults.standard.bool(forKey: "keystrokeShowAll") ? .allKeystrokes : .shortcutsOnly
-        // Such a take is delivered only once the audio-track prompt below is
-        // answered: until then it stays on offer for the next launch.
-        engine.deliveryAwaitsConfirmation = hadSystemAudio && hadMicAudio
+        let audioStep = RecordingAudioMergeMode.stored().step(
+            microphone: hadMicAudio, systemAudio: hadSystemAudio, isGIF: output.isGIF)
+        // Such a take is delivered only once its audio is merged, or the
+        // prompt is answered: until then it stays on offer for the next launch.
+        engine.deliveryAwaitsConfirmation = audioStep != .deliver
 
         engine.onCompletion = { [weak self, weak engine] url, error in
             guard let self = self else { return }
@@ -3468,20 +3496,33 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                     self.deliverFinishedRecording(finalURL, onStop: onStop, output: output)
                 }
 
-                // Offer audio merge when both mic + system audio were recorded
-                if hadSystemAudio && hadMicAudio {
+                // Held until the audio is dealt with, to confirm delivery.
+                let engine = engine
+                switch audioStep {
+                case .deliver:
+                    deliverRecording(url)
+                case .merge:
+                    let job = RecordingAudioMerge.start(source: url, volumes: .stored()) { [weak self] result in
+                        self?.deliverWhenNotCapturing {
+                            // A problem the take itself had is on screen already.
+                            if case .failure(let mergeError) = result, error == nil {
+                                self?.reportUnmergedAudio(mergeError)
+                            }
+                            engine?.confirmDelivery()
+                            // The original has both sources, on separate tracks.
+                            deliverRecording((try? result.get()) ?? url)
+                        }
+                    }
+                    MediaExportProgressController.show(for: job)
+                case .ask:
                     let merger = AudioMergeController()
                     let mergeID = UUID()
                     self.audioMergeControllers[mergeID] = merger
-                    // Held until the prompt is answered, to confirm delivery.
-                    let engine = engine
                     merger.show(url: url) { [weak self] finalURL in
                         self?.audioMergeControllers.removeValue(forKey: mergeID)
                         engine?.confirmDelivery()
                         deliverRecording(finalURL)
                     }
-                } else {
-                    deliverRecording(url)
                 }
             }
         }
@@ -3728,6 +3769,18 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         if menuBarIconWasHidden {
             setMenuBarIconVisible(false)
             menuBarIconWasHidden = false
+        }
+    }
+
+    /// Merging the take's audio was cancelled or failed. Nothing is lost: the
+    /// take is delivered as it was recorded.
+    private func reportUnmergedAudio(_ error: Error) {
+        if error is CancellationError {
+            showNoticeToast { L("The audio was not merged. The microphone and system audio are on separate tracks.") }
+        } else {
+            showFailureToast(String(
+                format: L("The audio could not be merged. The microphone and system audio are on separate tracks: %@"),
+                error.localizedDescription))
         }
     }
 

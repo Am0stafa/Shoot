@@ -994,3 +994,14 @@
 "Pause the recording, or resume it" = "Pause the recording, or resume it";
 "Move the current recording to the Trash and start over" = "Move the current recording to the Trash and start over";
 "Stop the current recording and move it to the Trash" = "Stop the current recording and move it to the Trash";
+/* Shown while the microphone and system audio of a finished recording are mixed into one track. */
+"Merging audio…" = "Merging audio…";
+"The audio was not merged. The microphone and system audio are on separate tracks." = "The audio was not merged. The microphone and system audio are on separate tracks.";
+/* %@ is the reason macOS gives. */
+"The audio could not be merged. The microphone and system audio are on separate tracks: %@" = "The audio could not be merged. The microphone and system audio are on separate tracks: %@";
+/* Label in Settings › Recording. The next three are its choices. */
+"Audio tracks:" = "Audio tracks:";
+"Merge into one track" = "Merge into one track";
+"Ask each time" = "Ask each time";
+"Keep separate tracks" = "Keep separate tracks";
+"When the microphone and system audio are both recorded. Most players and websites play only the first track." = "When the microphone and system audio are both recorded. Most players and websites play only the first track.";

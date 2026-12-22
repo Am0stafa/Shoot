@@ -1792,7 +1792,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             let controller = measureCaptureTiming("acquire pooled overlay") {
                 pooledController(for: screen)
             }
-            controller.usePresetSession(presetSession)
+            controller.beginSession(presets: presetSession)
             controller.overlayDelegate = self
             if let trace = captureTimingTrace {
                 controller.timingMark = { label in trace.mark(label) }

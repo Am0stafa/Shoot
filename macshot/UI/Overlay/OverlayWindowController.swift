@@ -282,8 +282,10 @@ class OverlayWindowController {
         }
     }
 
-    func usePresetSession(_ session: OverlayView.PresetSession) {
+    /// Call before a capture's first use of this pooled controller.
+    func beginSession(presets session: OverlayView.PresetSession) {
         overlayView?.presetSession = session
+        overlayView?.prepareForSession()
     }
 
     /// Whether the user has started or finished a selection on this display.

@@ -1203,13 +1203,9 @@ class OverlayView: NSView {
     private var micLevelEngine: AVAudioEngine?
     private var micLevelTimer: Timer?
 
-    private var customColors: [NSColor?] = Array(repeating: nil, count: 7)
+    var customColors: [NSColor?] = OverlayView.savedCustomColors()
     private var selectedColorSlot: Int = 0  // which custom slot is selected for saving colors
-    private static var lastUsedOpacity: CGFloat = {
-        let saved = UserDefaults.standard.object(forKey: "lastUsedColorOpacity") as? Double
-        return saved != nil ? CGFloat(saved!) : 1.0
-    }()
-    private var currentColorOpacity: CGFloat = OverlayView.lastUsedOpacity
+    var currentColorOpacity: CGFloat = OverlayView.savedColorOpacity
 
     // Radial color wheel (right-click in drawing mode)
     private let colorWheel = ColorWheelRenderer()
@@ -3347,23 +3343,10 @@ class OverlayView: NSView {
             NSBezierPath(ovalIn: rect).fill()
         }
     }
-    /// Compare two colors by RGB components (ignoring minor floating point differences)    /// Convert NSColor to hex string like "FF3B30"
-    private func colorToHexString(_ color: NSColor) -> String {
-        guard let rgb = color.usingColorSpace(.deviceRGB) else { return "000000" }
-        let r = Int(round(rgb.redComponent * 255))
-        let g = Int(round(rgb.greenComponent * 255))
-        let b = Int(round(rgb.blueComponent * 255))
-        return String(format: "%02X%02X%02X", r, g, b)
-    }
-
 
     // MARK: - Custom Color Persistence
     private func saveCustomColors() {
-        let hexArray = customColors.map { color -> String in
-            guard let c = color else { return "" }
-            return colorToHexString(c)
-        }
-        UserDefaults.standard.set(hexArray, forKey: "customColors")
+        UserDefaults.standard.set(customColors.map { $0.flatMap(PresetColorPalette.hex) ?? "" }, forKey: "customColors")
     }
     /// The expanded rect including beautify padding (for live preview).
 
@@ -9351,7 +9334,6 @@ class OverlayView: NSView {
             if let result = sampleCanvasColor(at: point) {
                 currentColor = result.color
                 currentColorOpacity = 1.0
-                OverlayView.lastUsedOpacity = 1.0
                 UserDefaults.standard.set(1.0, forKey: "lastUsedColorOpacity")
                 // Also save to selected custom slot
                 if selectedColorSlot >= 0 && selectedColorSlot < customColors.count {
@@ -10984,7 +10966,6 @@ class OverlayView: NSView {
         picker.onOpacityChanged = { [weak self] opacity in
             guard let self = self else { return }
             self.currentColorOpacity = opacity
-            OverlayView.lastUsedOpacity = opacity
             UserDefaults.standard.set(Double(opacity), forKey: "lastUsedColorOpacity")
             self.applyColorToSelectedAnnotation()
             self.needsDisplay = true
@@ -11064,6 +11045,14 @@ class OverlayView: NSView {
         needsDisplay = true
     }
 
+    /// A capture on a pooled overlay starts with the tool, colours and sizes
+    /// chosen last, even in an editor since this overlay's own last capture.
+    func prepareForSession() {
+        currentTool = OverlayView.initialTool
+        hasChosenCaptureTool = false
+        reloadSavedSettings()
+    }
+
     func reset() {
         presetSession = PresetSession()
         state = .idle
@@ -11112,36 +11101,13 @@ class OverlayView: NSView {
         hoveredAnnotationClearTimer = nil
         hoveredAnnotation = nil
         colorWheel.dismiss()
-        beautifyEnabled = UserDefaults.standard.bool(forKey: "beautifyEnabled")
-        beautifyStyleIndex = UserDefaults.standard.integer(forKey: "beautifyStyleIndex")
-        beautifyMode =
-            BeautifyMode(rawValue: UserDefaults.standard.integer(forKey: "beautifyMode")) ?? .window
-        beautifyPadding = CGFloat(
-            UserDefaults.standard.object(forKey: "beautifyPadding") as? Double ?? 48)
-        beautifyCornerRadius = CGFloat(
-            UserDefaults.standard.object(forKey: "beautifyCornerRadius") as? Double ?? 10)
-        beautifyShadowRadius = CGFloat(
-            UserDefaults.standard.object(forKey: "beautifyShadowRadius") as? Double ?? 20)
-        beautifyBackgroundEnabled = {
-            guard UserDefaults.standard.object(forKey: "beautifyBackgroundEnabled") != nil else { return true }
-            return UserDefaults.standard.bool(forKey: "beautifyBackgroundEnabled")
-        }()
+        reloadSavedSettings()
         beautifyBgRadius = CGFloat(
             UserDefaults.standard.object(forKey: "beautifyBgRadius") as? Double ?? 8)
         // The custom-style background is loaded here (not lazily in the
         // beautifyConfig getter) so reads during draw never mutate state.
         customBeautifyBackground = nil
         ensureCustomBeautifyBackgroundLoaded()
-        currentLineStyle =
-            LineStyle(rawValue: UserDefaults.standard.integer(forKey: "currentLineStyle")) ?? .solid
-        currentArrowStyle =
-            ArrowStyle(rawValue: UserDefaults.standard.integer(forKey: "currentArrowStyle"))
-            ?? .single
-        currentRectFillStyle =
-            RectFillStyle(rawValue: UserDefaults.standard.integer(forKey: "currentRectFillStyle"))
-            ?? .stroke
-        currentRectCornerRadius = CGFloat(
-            UserDefaults.standard.object(forKey: "currentRectCornerRadius") as? Double ?? 0)
         textEditor.dismiss()
         dismissResolutionBox()
         hidePreSelectionPresetButton()

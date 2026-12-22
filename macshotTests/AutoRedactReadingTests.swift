@@ -69,10 +69,7 @@ final class AutoRedactReadingTests: XCTestCase {
     private nonisolated static let accurately: AutoRedactor.TextReader = { image, _, completion in
         _ = VisionOCR.startTextRecognition(cgImage: image, recognitionLevel: .accurate) { result in
             AccurateTextModel.note(result)
-            switch result {
-            case .success(let lines): completion(lines, nil)
-            case .failure(let error): completion([], error)
-            }
+            completion(result.map { OCRReading(lines: $0, isAccurate: true) })
         }
     }
 
@@ -91,7 +88,7 @@ final class AutoRedactReadingTests: XCTestCase {
         switch result {
         case .found(let censors): return try XCTUnwrap(AnnotationCompositor.render(censors, over: page.image))
         case .failed: try AccurateTextModel.reportFailure("Reading the page"); return page.image
-        case .nothing, nil: XCTFail("Nothing was redacted"); return page.image
+        case .nothing, .incomplete, nil: XCTFail("Nothing was redacted"); return page.image
         }
     }
 

@@ -1921,3 +1921,11 @@
 /* r2-studio-fixes */
 /* Beside the entrance and exit of a drawing in the video editor. Censors are its blurs and pixelated areas. */
 "Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit." = "Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit.";
+
+/* r2-redaction-fixes */
+/* Over the screenshot when automatic redaction is done, but macOS could not read some of the text well: private text can be left. */
+"Some text could only be read roughly. Check the result before you share it." = "Some text could only be read roughly. Check the result before you share it.";
+/* The same, when the user had already asked to copy, save or pin the screenshot. That was not done. */
+"Some text could only be read roughly. Check the result, then repeat the last action." = "Some text could only be read roughly. Check the result, then repeat the last action.";
+/* Over the screenshot while automatic redaction takes long. After an update macOS prepares its text recognition first. */
+"Still searching. The first time this can take a minute. Press Esc to cancel." = "Still searching. The first time this can take a minute. Press Esc to cancel.";

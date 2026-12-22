@@ -385,7 +385,8 @@ final class SnappedWindowTests: XCTestCase {
                 request.cover = mode
                 return AutoRedactor.run(request, readText: { image, _, done in
                     let box = CGRect(x: secret.minX / 38, y: secret.minY / 26, width: secret.width / 38, height: secret.height / 26)
-                    done(image.width == 38 ? [OCRTextObservation(text: "secret", boundingBox: box)] : [], nil)
+                    let lines = image.width == 38 ? [OCRTextObservation(text: "secret", boundingBox: box)] : []
+                    done(.success(OCRReading(lines: lines, isAccurate: true)))
                 }, completion: completion)
             }
             view.performRedactAllText()

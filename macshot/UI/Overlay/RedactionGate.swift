@@ -7,8 +7,9 @@ import Cocoa
 /// ⌘C, another selection, another image, the end of the capture. A result
 /// counts only while its search is still pending here, and nothing leaves
 /// macshot in between. The output the user asked for waits and goes ahead once
-/// every search has covered something. When one has not, the output is dropped:
-/// what the user gets then is a notice, not an uncovered image on the clipboard.
+/// every search has covered something. When one has not, or could read the text
+/// only roughly, the output is dropped: what the user gets then is a notice, not
+/// an uncovered image on the clipboard.
 @MainActor
 final class RedactionGate {
 
@@ -18,6 +19,12 @@ final class RedactionGate {
     var redactor: Redactor = { AutoRedactor.run($0, completion: $1) }
     /// Called when the first search starts and when the last one ends.
     var onChange: (() -> Void)?
+    /// Called again and again while a search takes longer than reading a
+    /// capture does. After an update macOS prepares its text model first, which
+    /// takes up to a minute.
+    var onLongSearch: (() -> Void)?
+    /// When a search counts as long. Changed in tests.
+    var usualTime: TimeInterval = 6
 
     private struct Search {
         let id: Int
@@ -29,6 +36,7 @@ final class RedactionGate {
     private var searches: [Search] = []
     private var lastID = 0
     private var heldOutput: (() -> Void)?
+    private var longSearchTimer: Timer?
 
     var isBusy: Bool { !searches.isEmpty }
     var holdsOutput: Bool { heldOutput != nil }
@@ -41,18 +49,34 @@ final class RedactionGate {
         lastID += 1
         let id = lastID
         searches.append(Search(id: id, subject: request.subject, area: request.area))
-        if searches.count == 1 { onChange?() }
+        if searches.count == 1 { busyChanged() }
         let task = redactor(request) { [weak self] outcome in
             guard let self, let index = self.searches.firstIndex(where: { $0.id == id }) else { return }
             self.searches.remove(at: index)
             if !apply(outcome) { self.heldOutput = nil }
             guard !self.isBusy else { return }
-            self.onChange?()
+            self.busyChanged()
             let output = self.heldOutput
             self.heldOutput = nil
             output?()
         }
         if let index = searches.firstIndex(where: { $0.id == id }) { searches[index].task = task }
+    }
+
+    private func busyChanged() {
+        longSearchTimer?.invalidate()
+        longSearchTimer = nil
+        if isBusy {
+            // The notice that this shows is gone after four seconds.
+            let timer = Timer(fire: Date(timeIntervalSinceNow: usualTime), interval: usualTime / 2, repeats: true) { [weak self] timer in
+                guard let self else { return timer.invalidate() }
+                MainActor.assumeIsolated { self.onLongSearch?() }
+            }
+            // Also while the user drags something.
+            RunLoop.main.add(timer, forMode: .common)
+            longSearchTimer = timer
+        }
+        onChange?()
     }
 
     /// True when `output` has to wait. It then runs by itself, or never. Of two
@@ -72,7 +96,7 @@ final class RedactionGate {
         searches = []
         heldOutput = nil
         ended.forEach { $0.task?.cancel() }
-        onChange?()
+        busyChanged()
         return true
     }
 }

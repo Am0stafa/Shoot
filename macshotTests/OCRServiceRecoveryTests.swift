@@ -229,14 +229,16 @@ final class OCRServiceRecoveryTests: XCTestCase {
         XCTAssertTrue(silent.text.contains("Invoice"), "what the fast model reads is still of use: \(silent.text)")
     }
 
-    /// The fast model sees a letter or two in many a photo.
+    /// The fast model sees a letter or two in many a photo. For a search that
+    /// must not mean a new service and an answer in doubt.
     func testALetterOrTwoAreNoReasonToDoubtTheService() {
-        for text in ["", "J1"] {
-            let service = Service(.nothing)
-            let answer = answer(service.client(timing()), picture(of: text), waits: true)
-            XCTAssertEqual(answer.route, .service, "\"\(text)\"")
-            XCTAssertEqual(answer.text, "")
-            XCTAssertEqual(service.launches, 1)
-        }
+        let picture = picture(of: "Menu")
+        XCTAssertEqual(answer(Service(.nothing).client(timing()), picture, waits: false).route, .fastAfterEmptyResult,
+                       "the fast model does see it")
+        let service = Service(.nothing)
+        let search = answer(service.client(timing()), picture, waits: true)
+        XCTAssertEqual(search.route, .service)
+        XCTAssertEqual(search.text, "")
+        XCTAssertEqual(service.launches, 1)
     }
 }

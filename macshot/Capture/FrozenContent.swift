@@ -8,16 +8,17 @@ nonisolated struct FrozenContent {
     private let hasShadow: Bool
     private let scale: CGFloat
     private let outline: WindowOutline
-    /// The frozen screen under the window's frame.
+    /// The frozen screen under the window, as far as it is on the display.
     private let screen: CGImage
     /// The window's frame in the overlay's view, and in the capture's bitmap
-    /// (whole pixels from the bottom left).
+    /// (whole pixels from the bottom left). `visible` is what of it is on the display.
     private let viewFrame: CGRect
     private let frame: CGRect
+    private let visible: CGRect
 
-    /// Nil when the two don't fit pixel on pixel: the window reaches off the
-    /// display, isn't on its pixel grid, or was captured at another scale or
-    /// size. Nil as well when its corners can't be told.
+    /// Nil when the two don't fit pixel on pixel: the window isn't on the display's
+    /// pixel grid, or was captured at another scale or size. Nil as well when its
+    /// corners can't be told.
     init?(of capture: ScreenCaptureManager.WindowCapture, frame viewFrame: CGRect,
           in overlay: SnappedWindowCompositor.Overlay) {
         let scale = capture.scale, bounds = overlay.bounds
@@ -25,15 +26,16 @@ nonisolated struct FrozenContent {
             let pixels = length * scale
             return abs(pixels - pixels.rounded()) < 0.01 ? Int(pixels.rounded()) : nil
         }
-        guard let frozen = overlay.frozenScreen, bounds.contains(viewFrame),
+        guard let frozen = overlay.frozenScreen,
               pixels(bounds.width) == frozen.width, pixels(bounds.height) == frozen.height,
               let left = pixels(viewFrame.minX - bounds.minX), let top = pixels(bounds.maxY - viewFrame.maxY),
-              let width = pixels(viewFrame.width), let height = pixels(viewFrame.height),
-              let screen = frozen.cropping(to: CGRect(x: left, y: top, width: width, height: height))
+              let width = pixels(viewFrame.width), let height = pixels(viewFrame.height)
         else { return nil }
+        let place = CGRect(x: left, y: top, width: width, height: height)
+        let part = place.intersection(CGRect(x: 0, y: 0, width: frozen.width, height: frozen.height))
         let insets = capture.shadowInsets.scaled(by: scale)
         let frame = WindowOutline.frame(in: capture.image, shadowInsets: insets)
-        guard frame.size == CGSize(width: width, height: height),
+        guard frame.size == place.size, let screen = frozen.cropping(to: part),
               let outline = WindowOutline(of: capture.image, shadowInsets: insets)
         else { return nil }
         self.capture = capture.image
@@ -43,7 +45,12 @@ nonisolated struct FrozenContent {
         self.screen = screen
         self.viewFrame = viewFrame
         self.frame = frame
+        visible = CGRect(x: frame.minX + part.minX - place.minX, y: frame.minY + place.maxY - part.maxY,
+                         width: part.width, height: part.height)
     }
+
+    /// Whether all of the window is on the display.
+    var isWhole: Bool { visible == frame }
 
     /// Whether the desktop shows in the window. Some have a gap or a hole, like
     /// the one between a simulated phone and its title bar. Every second pixel
@@ -67,14 +74,14 @@ nonisolated struct FrozenContent {
 
     /// Whether the frozen screen shows this window in `rect` (view coordinates)
     /// and nothing on it: the same pixels, plus at most what can shine through
-    /// where the window is see-through.
-    func showsOnlyTheWindow(in rect: CGRect) -> Bool {
+    /// where the window is see-through. `inShadow` allows for the shadow of a sheet.
+    func showsOnlyTheWindow(in rect: CGRect, inShadow: Bool = false) -> Bool {
         let area = CGRect(x: frame.minX + (rect.minX - viewFrame.minX) * scale,
                           y: frame.minY + (rect.minY - viewFrame.minY) * scale,
-                          width: rect.width * scale, height: rect.height * scale).integral.intersection(frame)
+                          width: rect.width * scale, height: rect.height * scale).integral.intersection(visible)
         // In bands: a window on it usually shows in the first one.
         return stride(from: area.minY, to: area.maxY, by: 256).allSatisfy {
-            looksTheSame(in: area.intersection(CGRect(x: area.minX, y: $0, width: area.width, height: 256)))
+            looksTheSame(in: area.intersection(CGRect(x: area.minX, y: $0, width: area.width, height: 256)), inShadow: inShadow)
         }
     }
 
@@ -82,10 +89,10 @@ nonisolated struct FrozenContent {
     /// faint can't be seen.
     private static let tolerance = 8
 
-    private func looksTheSame(in area: CGRect) -> Bool {
+    private func looksTheSame(in area: CGRect, inShadow: Bool) -> Bool {
         let space = screen.rgbaContextColorSpace
         guard let own = Self.bitmap(of: capture, area: area, in: space),
-              let shown = Self.bitmap(of: screen, area: area.offsetBy(dx: -frame.minX, dy: -frame.minY), in: space),
+              let shown = Self.bitmap(of: screen, area: area.offsetBy(dx: -visible.minX, dy: -visible.minY), in: space),
               let ownBytes = own.data?.assumingMemoryBound(to: UInt8.self),
               let shownBytes = shown.data?.assumingMemoryBound(to: UInt8.self)
         else { return false }
@@ -98,19 +105,20 @@ nonisolated struct FrozenContent {
                 return stride(from: Int(area.maxY - part.maxY), to: Int(area.maxY - part.minY), by: step).allSatisfy { row in
                     let ownRow = ownBytes + row * own.bytesPerRow, shownRow = shownBytes + row * shown.bytesPerRow
                     return stride(from: Int(part.minX - area.minX) * 4, to: Int(part.maxX - area.minX) * 4, by: 4 * step)
-                        .allSatisfy { Self.isSame(ownRow + $0, shownRow + $0) }
+                        .allSatisfy { Self.isSame(ownRow + $0, shownRow + $0, inShadow: inShadow) }
                 }
             }
         }
     }
 
-    private static func isSame(_ own: UnsafePointer<UInt8>, _ shown: UnsafePointer<UInt8>) -> Bool {
+    private static func isSame(_ own: UnsafePointer<UInt8>, _ shown: UnsafePointer<UInt8>, inShadow: Bool) -> Bool {
         let light = 255 - Int(own[3])
         // More than half clear, anything could be on it.
         guard light < 128 else { return false }
         return (0..<3).allSatisfy {
-            let added = Int(shown[$0]) - Int(own[$0])
-            return added >= -tolerance && added <= light + tolerance
+            let color = Int(own[$0]), added = Int(shown[$0]) - color
+            // A shadow is never as dense as `windowMask` asks for.
+            return added >= -tolerance - (inShadow ? color * 3 / 4 : 0) && added <= light + tolerance
         }
     }
 

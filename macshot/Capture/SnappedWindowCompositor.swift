@@ -30,6 +30,11 @@ nonisolated enum SnappedWindowCompositor {
         let selection: CGRect
         let frozenScreen: CGImage?
 
+        /// The display in CG global coordinates (top-left origin).
+        var display: CGRect {
+            CGRect(x: origin.x, y: primaryHeight - origin.y - bounds.height, width: bounds.width, height: bounds.height)
+        }
+
         /// A CG global rect (top-left origin) in the overlay's view.
         func viewRect(_ rect: CGRect) -> CGRect {
             CGRect(x: rect.minX - origin.x, y: primaryHeight - rect.maxY - origin.y,
@@ -37,7 +42,7 @@ nonisolated enum SnappedWindowCompositor {
         }
     }
 
-    /// The picture of a window that lay on the frozen screen like `frozen`. What
+    /// The picture of a window that was `listed` when the screen was frozen. What
     /// it shows comes from that screen, so it is what the user saw, popovers and
     /// menus included. Its own capture was taken later and only adds the clear
     /// corners and the shadow.
@@ -47,24 +52,28 @@ nonisolated enum SnappedWindowCompositor {
     /// display. Its sheets, popovers and menus still come from the frozen screen,
     /// unless it isn't where it was.
     static func window(
-        from capture: ScreenCaptureManager.WindowCapture, as frozen: FrozenWindow?, in overlay: Overlay
+        from capture: ScreenCaptureManager.WindowCapture, as listed: FrozenWindow?, in overlay: Overlay
     ) -> Window {
-        guard let frozen, frozen.isStill(at: capture.frame) else {
+        guard let listed, listed.isStill(at: capture.frame) else {
             return window(from: capture, attached: [], in: overlay)
         }
-        let frame = overlay.viewRect(capture.frame)
-        guard let content = FrozenContent(of: capture, frame: frame, in: overlay),
-              frozen.covers({ content.showsOnlyTheWindow(in: overlay.viewRect($0)) }).isEmpty,
-              !content.hasClearParts,
+        let frozen = listed.part(on: overlay.display)
+        let frame = overlay.viewRect(capture.frame), content = FrozenContent(of: capture, frame: frame, in: overlay)
+        func showsOnlyTheWindow(_ rect: CGRect, inShadow: Bool) -> Bool {
+            content?.showsOnlyTheWindow(in: overlay.viewRect(rect), inShadow: inShadow) ?? false
+        }
+        let covers = frozen.covers(showsOnlyTheWindow)
+        let attached = frozen.attachedAreas(without: covers, showsOnlyTheWindow)
+        guard let content, covers.isEmpty, content.isWhole, !content.hasClearParts,
               // A menu that lies on a corner continues in its smooth edge.
-              let picture = content.picture(around: image(of: capture, with: frozen.attached, in: overlay))
-        else { return window(from: capture, attached: frozen.attached, in: overlay) }
+              let picture = content.picture(around: image(of: capture, with: attached, in: overlay))
+        else { return window(from: capture, attached: attached, in: overlay) }
         return Window(image: picture, frame: frame, shadowInsets: capture.shadowInsets,
                       scale: capture.scale, screen: nil)
     }
 
-    /// The window's own capture as its picture. `attached` are the frames of its
-    /// sheets, popovers and menus, in CG global coordinates like its own frame.
+    /// The window's own capture as its picture. `attached` is where its sheets,
+    /// popovers and menus show, in CG global coordinates like its own frame.
     static func window(
         from capture: ScreenCaptureManager.WindowCapture, attached: [CGRect], in overlay: Overlay
     ) -> Window {
@@ -85,9 +94,9 @@ nonisolated enum SnappedWindowCompositor {
     private static func image(
         of capture: ScreenCaptureManager.WindowCapture, with attached: [CGRect], in overlay: Overlay
     ) -> CGImage {
-        let frame = overlay.viewRect(capture.frame), reach = FrozenWindow.attachedShadowReach
+        let frame = overlay.viewRect(capture.frame)
         let areas = attached
-            .map { overlay.viewRect($0).insetBy(dx: -reach, dy: -reach).intersection(frame).intersection(overlay.bounds) }
+            .map { overlay.viewRect($0).intersection(frame).intersection(overlay.bounds) }
             .filter { !$0.isEmpty }
         let imageRect = capture.shadowInsets.outset(frame)
         guard !areas.isEmpty, imageRect.width > 0, let frozenScreen = overlay.frozenScreen,
@@ -100,6 +109,7 @@ nonisolated enum SnappedWindowCompositor {
             .intersection(CGRect(x: 0, y: 0, width: capture.image.width, height: capture.image.height))
         guard let mask = capture.image.cropping(to: pixels).flatMap(WindowShadowGeometry.windowMask)
         else { return capture.image }
+        context.setShouldAntialias(false)  // half a pixel of another window would show
         context.clip(to: areas)
         context.clip(to: CGRect(x: imageRect.minX + pixels.minX / scale, y: imageRect.maxY - pixels.maxY / scale,
                                 width: pixels.width / scale, height: pixels.height / scale), mask: mask)

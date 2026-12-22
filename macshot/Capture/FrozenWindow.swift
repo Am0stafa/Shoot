@@ -15,14 +15,18 @@ nonisolated struct FrozenWindow {
         /// Not the Dock and the menu bar, nor a helper window too small to see.
         let castsShadow: Bool
 
+        /// With its shadow. The key window's, the largest there is, reaches
+        /// 56 pt to the sides, 38 up and 74 down.
+        fileprivate var reach: CGRect {
+            guard castsShadow else { return frame }
+            return CGRect(x: frame.minX - 58, y: frame.minY - 40, width: frame.width + 116, height: frame.height + 116)
+        }
+
         /// The part of `window` this one can change: where it lies on it, or
-        /// else where its shadow could fall. The key window's shadow, the
-        /// largest there is, reaches 56 pt to the sides, 38 up and 74 down.
+        /// else where its shadow could fall.
         fileprivate func area(on window: CGRect) -> CGRect {
             let overlap = frame.intersection(window)
-            guard castsShadow, min(overlap.width, overlap.height) < FrozenWindow.smallestSide else { return overlap }
-            return CGRect(x: frame.minX - 58, y: frame.minY - 40, width: frame.width + 116, height: frame.height + 116)
-                .intersection(window)
+            return min(overlap.width, overlap.height) < FrozenWindow.smallestSide ? reach.intersection(window) : overlap
         }
     }
 
@@ -32,8 +36,12 @@ nonisolated struct FrozenWindow {
 
     var attached: [CGRect] { inFront.filter(\.isAttached).map(\.frame) }
 
-    /// How far around a sheet, popover or menu its shadow darkens the window below.
-    static let attachedShadowReach: CGFloat = 80
+    /// Where the sheets, popovers and menus lie on the window, each with the room
+    /// its shadow takes.
+    private var surroundings: [CGRect] {
+        attached.map { $0.insetBy(dx: -80, dy: -80).intersection(frame) }.filter { !$0.isEmpty }
+    }
+
     /// Apps keep helper windows of a few points on screen.
     private static let smallestSide: CGFloat = 10
     private static let dockLayer = Int(CGWindowLevelForKey(.dockWindow))
@@ -66,23 +74,50 @@ nonisolated struct FrozenWindow {
         })
     }
 
+    /// What of it lies on one display.
+    func part(on display: CGRect) -> FrozenWindow {
+        FrozenWindow(frame: frame.intersection(display), inFront: inFront)
+    }
+
     /// Whether the window has the same frame later on.
     func isStill(at later: CGRect) -> Bool {
         later.insetBy(dx: -0.5, dy: -0.5).contains(frame) && frame.insetBy(dx: -0.5, dy: -0.5).contains(later)
     }
 
-    /// The positions in `inFront` of other windows that show on this one, with
-    /// themselves or with their shadow. Many a window in front is clear and
-    /// shows nothing, so `showsOnlyTheWindow` looks at the pixels.
-    func covers(_ showsOnlyTheWindow: (CGRect) -> Bool) -> [Int] {
-        let attached = attached.map { $0.insetBy(dx: -Self.attachedShadowReach, dy: -Self.attachedShadowReach) }
-        return inFront.indices.filter { index in
-            let area = inFront[index].area(on: frame)
-            guard !inFront[index].isAttached, !area.isEmpty else { return false }
-            // Under a sheet or a menu there is nothing to compare.
-            let places = attached.reduce([area]) { places, sheet in places.flatMap { $0.subtracting(sheet) } }
-            return places.isEmpty || !places.allSatisfy(showsOnlyTheWindow)
+    /// Whether the frozen screen shows this window in a rect and nothing on it,
+    /// or nothing but the shadow of a sheet, popover or menu (`inShadow`).
+    typealias Comparison = (_ rect: CGRect, _ inShadow: Bool) -> Bool
+
+    /// The other windows that show on this one, with themselves or with their
+    /// shadow. Many a window in front is clear and shows nothing, so it is the
+    /// pixels that tell.
+    func covers(_ showsOnlyTheWindow: Comparison) -> [Neighbor] {
+        inFront.filter { other in
+            let area = other.area(on: frame)
+            guard !other.isAttached, !area.isEmpty else { return false }
+            // A sheet hides what lies under it, and its shadow lies around it.
+            let places = [area].subtracting(surroundings)
+            guard places.allSatisfy({ showsOnlyTheWindow($0, false) }) else { return true }
+            return !(isAwayFromAttached(other, showsOnlyTheWindow) ?? !places.isEmpty)
         }
+    }
+
+    /// Where the window's sheets, popovers and menus show, with their shadow and
+    /// without `covers`, the other windows on this one.
+    func attachedAreas(without covers: [Neighbor], _ showsOnlyTheWindow: Comparison) -> [CGRect] {
+        let others = covers.filter { isAwayFromAttached($0, showsOnlyTheWindow) != true }
+        return attached.subtracting(others.map(\.frame)) + surroundings.subtracting(others.map(\.reach))
+    }
+
+    /// Some apps keep a window as large as the display, clear except for the little
+    /// they show in it. What shows of such a window is away from the sheets,
+    /// popovers and menus when nothing crosses the line around them. Nil for a
+    /// window that doesn't hold them all.
+    private func isAwayFromAttached(_ other: Neighbor, _ showsOnlyTheWindow: Comparison) -> Bool? {
+        let surroundings = surroundings
+        guard surroundings.allSatisfy(other.frame.contains) else { return nil }
+        return surroundings.subtracting(surroundings.map { $0.insetBy(dx: 4, dy: 4) } + attached)
+            .allSatisfy { showsOnlyTheWindow($0, true) }
     }
 
     // MARK: - The window list
@@ -133,5 +168,11 @@ extension CGRect {
                 CGRect(x: minX, y: hole.minY, width: hole.minX - minX, height: hole.height),
                 CGRect(x: hole.maxX, y: hole.minY, width: maxX - hole.maxX, height: hole.height)]
             .filter { !$0.isEmpty }
+    }
+}
+
+private extension [CGRect] {
+    nonisolated func subtracting(_ others: [CGRect]) -> [CGRect] {
+        others.reduce(self) { pieces, other in pieces.flatMap { $0.subtracting(other) } }
     }
 }

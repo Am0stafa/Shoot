@@ -102,9 +102,13 @@ private struct Scene {
         return ScreenCaptureManager.WindowCapture(image: image, frame: global(frame), shadowInsets: insets, scale: scale)
     }
 
-    func overlay() -> SnappedWindowCompositor.Overlay {
-        SnappedWindowCompositor.Overlay(origin: .zero, primaryHeight: display.height, bounds: display,
-                                        selection: frame, frozenScreen: screen())
+    /// `left` is where the display begins: a window can hang off it.
+    func overlay(from left: CGFloat = 0) -> SnappedWindowCompositor.Overlay {
+        let bounds = CGRect(x: 0, y: 0, width: display.width - left, height: display.height)
+        return SnappedWindowCompositor.Overlay(
+            origin: CGPoint(x: left, y: 0), primaryHeight: display.height, bounds: bounds,
+            selection: frame.offsetBy(dx: -left, dy: 0).intersection(bounds),
+            frozenScreen: screen().cropping(to: pixels(bounds.offsetBy(dx: left, dy: 0))))
     }
 
     var list: FrozenWindow {
@@ -332,6 +336,42 @@ final class FrozenWindowTests: XCTestCase {
         }
     }
 
+    // MARK: - Other apps' windows
+
+    /// A sheet is cut out of the frozen screen with the shadow around it, and
+    /// another app's window can lie in both.
+    func testAnotherAppsWindowNeverGetsInWithASheet() throws {
+        let sheet = CGRect(x: 78, y: 62, width: 36, height: 36), other = CGRect(x: 100, y: 52, width: 70, height: 26)
+        // All of the window on the display, and only its part right of x = 70.
+        for left in [0, 70] as [CGFloat] {
+            let scene = Scene(attached: [sheet], others: [other])
+            let window = SnappedWindowCompositor.window(from: scene.capture(), as: scene.list, in: scene.overlay(from: left))
+            let pixels = try scene.pixels(of: window.image).filter { $0.coverage == 255 && $0.place.x > left }
+            XCTAssertEqual(pixels.filter { other.contains($0.place) && !$0.isOwnCapture }.count, 0,
+                           "pieces of it, the display from \(left)")
+            XCTAssertEqual(pixels.filter { !other.contains($0.place) && sheet.contains($0.place) && !$0.isFrozenScreen }.count, 0,
+                           "holes in the sheet, the display from \(left)")
+            XCTAssertEqual(pixels.filter { !$0.isFrozenScreen && !$0.isOwnCapture }.count, 0, "a mix, the display from \(left)")
+        }
+    }
+
+    /// Some apps show such things in a window as large as the display.
+    func testANotificationIsNotTakenForACoverOfASheet() throws {
+        let sheet = CGRect(x: 78, y: 62, width: 36, height: 30), notification = CGRect(x: 118, y: 88, width: 70, height: 40)
+        // The button of a popover looks different once that has closed.
+        var scene = Scene(changed: CGRect(x: 118, y: 66, width: 12, height: 12), attached: [sheet])
+        let list = FrozenWindow(frame: global(frame), inFront: [neighbor(display), neighbor(sheet, isAttached: true)])
+        func window(from left: CGFloat = 0) -> SnappedWindowCompositor.Window {
+            SnappedWindowCompositor.window(from: scene.capture(), as: list, in: scene.overlay(from: left))
+        }
+        try assertIsWhatTheScreenShowed(window(), scene, "none on the window")
+        // What hangs off the display comes from its own capture, the sheet doesn't.
+        let pixels = try scene.pixels(of: window(from: 70).image).filter { $0.coverage == 255 && $0.place.x > 70 }
+        XCTAssertEqual(pixels.filter { sheet.contains($0.place) && !$0.isFrozenScreen }.count, 0)
+        scene.others = [notification]
+        try assertIsItsOwnCapture(window(), scene, "one on it, next to the sheet")
+    }
+
     // MARK: - The window list
 
     private func listed(_ id: CGWindowID, pid: pid_t = 1, name: String? = nil, layer: Int = 0,
@@ -398,19 +438,42 @@ final class FrozenWindowTests: XCTestCase {
         ]
         let frozen = try XCTUnwrap(FrozenWindow(7, in: list))
         var places: [CGRect] = []
-        XCTAssertEqual(frozen.covers { places.append($0); return true }, [])
+        XCTAssertEqual(frozen.covers { place, _ in places.append(place); return true }, [])
         XCTAssertEqual(places, [
             CGRect(x: 56, y: 966, width: 1436, height: 1),
             // Up to 80 points around the menu there is its shadow.
             CGRect(x: 1464, y: 480, width: 28, height: 443),
         ])
-        XCTAssertEqual(frozen.covers { $0.height == 1 }, [4])
+        XCTAssertEqual(frozen.covers { place, _ in place.height == 1 }, [frozen.inFront[4]])
         // Nothing can be said about a window that lies entirely under the menu.
         let under = FrozenWindow(frame: window, inFront: [
             neighborOnTop(CGRect(x: 1300, y: 100, width: 150, height: 300), isAttached: true),
             neighborOnTop(CGRect(x: 1310, y: 120, width: 60, height: 60)),
         ])
-        XCTAssertEqual(under.covers { _ in true }, [1])
+        XCTAssertEqual(under.covers { _, _ in true }, [under.inFront[1]])
+    }
+
+    func testASheetComesWithItsShadowAndWithoutOtherWindows() {
+        let window = CGRect(x: 0, y: 0, width: 900, height: 700), sheet = CGRect(x: 300, y: 200, width: 300, height: 200)
+        func areas(_ other: CGRect, _ shown: CGRect? = nil) -> [CGRect] {
+            let frozen = FrozenWindow(frame: window, inFront: [neighborOnTop(other), neighborOnTop(sheet, isAttached: true)])
+            return frozen.attachedAreas(without: [frozen.inFront[0]]) { place, _ in !place.intersects(shown ?? other) }
+        }
+        func whole(_ areas: [CGRect]) -> CGRect { areas.reduce(CGRect.null) { $0.union($1) } }
+        let withShadow = CGRect(x: 220, y: 120, width: 460, height: 360)
+        XCTAssertEqual(whole(areas(CGRect(x: 800, y: 600, width: 300, height: 300))), withShadow)
+        // The shadow of a window at x = 660 begins 2 points beside the sheet.
+        XCTAssertEqual(whole(areas(CGRect(x: 660, y: 0, width: 300, height: 700))), CGRect(x: 220, y: 120, width: 382, height: 360))
+        // One on a corner of the sheet takes that corner, and nothing else of it.
+        let corner = CGRect(x: 550, y: 350, width: 300, height: 300), left = areas(corner)
+        XCTAssertFalse(left.contains { $0.intersects(corner) })
+        for point in [CGPoint(x: 301, y: 201), CGPoint(x: 549, y: 399), CGPoint(x: 599, y: 349)] {
+            XCTAssertTrue(left.contains { $0.contains(point) }, "\(point)")
+        }
+        // A window as large as the display is where something of it shows.
+        let all = CGRect(x: -100, y: -100, width: 2000, height: 1500)
+        XCTAssertEqual(whole(areas(all, CGRect(x: 600, y: 10, width: 280, height: 70))), withShadow)
+        XCTAssertEqual(areas(all, CGRect(x: 500, y: 60, width: 280, height: 70)), [])
     }
 
     private func neighborOnTop(_ frame: CGRect, isAttached: Bool = false) -> FrozenWindow.Neighbor {

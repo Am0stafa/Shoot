@@ -218,6 +218,7 @@ final class VideoAnnotationSegment: Codable {
         case .measure: return L("Measure")
         case .loupe: return L("Loupe")
         case .highlight: return L("Highlight")
+        case .moveArea: return L("Move Area")
         case .select, .translateOverlay, .crop, .colorSampler: return L("Annotation")
         }
     }

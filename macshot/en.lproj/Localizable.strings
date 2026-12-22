@@ -1886,3 +1886,7 @@
 "Replaced %d" = "Replaced %d";
 /* Tooltip of a caption whose moment is cut out of the video. */
 "This edit never shows this caption." = "This edit never shows this caption.";
+
+/* r2-editor-extras */
+/* Drawing tool: drag a frame around a part of the screenshot, then drag what is in it somewhere else. */
+"Move Area" = "Move Area";

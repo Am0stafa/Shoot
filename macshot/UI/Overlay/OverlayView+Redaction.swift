@@ -120,11 +120,9 @@ extension OverlayView {
             request.image = stitched
             request.imageBounds = NSRect(origin: pixelSnappedSelectionRect.origin, size: stitched.size)
         }
-        redactions.search(for: request) { [weak self] outcome in
-            guard let self else { return false }
+        search(for: request) {
             // It can be moved and resized during the search.
-            let isSearched = area.insetBy(dx: -1, dy: -1).contains(self.selectionRect)
-            return self.apply(outcome, of: subject, selectionIsSearched: isSearched)
+            area.insetBy(dx: -1, dy: -1).contains($0.selectionRect)
         }
     }
 
@@ -134,8 +132,26 @@ extension OverlayView {
         guard let screenshot = screenshotImage else { return }
         let request = AutoRedactor.Request(subject: .allText, image: screenshot, imageBounds: captureDrawRect,
                                            area: rect, cover: mode, color: color)
-        redactions.search(for: request) { [weak self] outcome in
-            self?.apply(outcome, of: .allText, selectionIsSearched: true) ?? false
+        search(for: request) { _ in true }
+    }
+
+    /// Looks for text where it is now: areas that were moved are part of the picture.
+    /// `isSearched` says whether what is selected at the end was all searched.
+    private func search(for request: AutoRedactor.Request, isSearched: @escaping (OverlayView) -> Bool) {
+        guard let picture = annotations.movedAreas(on: request.image, in: request.imageBounds) else {
+            showOverlayError(request.subject.failureNotice)
+            return
+        }
+        var request = request
+        request.image = picture
+        let moved = movedPixels
+        redactions.search(for: request) { [weak self, subject = request.subject] outcome in
+            guard let self else { return false }
+            guard self.movedPixels == moved else {
+                self.showOverlayError(L("The image changed, so the redaction was stopped. Run it again."), isError: false)
+                return false
+            }
+            return self.apply(outcome, of: subject, selectionIsSearched: isSearched(self))
         }
     }
 

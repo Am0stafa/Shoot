@@ -35,6 +35,9 @@ final class RobustnessFuzzTests: XCTestCase {
                            alpha: .random(in: 0...1, using: &random)),
             strokeWidth: .random(in: 0...400, using: &random))
 
+        // Without pixels it is a frame that is never saved.
+        if tool == .moveArea { ann.stampImage = ImageProbe.solidImage() }
+
         if Bool.random(using: &random) { ann.text = randomText() }
         if Bool.random(using: &random) { ann.number = Int.random(in: -50...5000, using: &random) }
         if Bool.random(using: &random) {

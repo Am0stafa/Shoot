@@ -183,7 +183,8 @@ final class AnnotationGeometryTests: XCTestCase {
     func testOnlyRealAnnotationsAreMovable() {
         XCTAssertFalse(make(.select).isMovable)
         XCTAssertFalse(make(.translateOverlay).isMovable)
-        for tool in AnnotationTool.allCases where tool != .select && tool != .translateOverlay {
+        XCTAssertFalse(make(.moveArea).isMovable, "only a frame until it moves for the first time")
+        for tool in AnnotationTool.allCases where ![.select, .translateOverlay, .moveArea].contains(tool) {
             XCTAssertTrue(make(tool).isMovable, "\(tool) should be draggable")
         }
     }

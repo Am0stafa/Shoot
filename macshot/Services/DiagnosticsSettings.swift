@@ -69,7 +69,7 @@ enum DiagnosticsSettings {
         choice("gifExportResolution") { VideoExportResolution(storedValue: $0)?.storedValue },
         choice("videoExportFrameRate") { VideoExportFrameRate(storedValue: $0)?.storedValue },
         number("videoExportSizeLimit"), flag("videoExportTransparentBackground"),
-        number("gifExportFPS"), choice("gifExportLoop", GIFLoop.self),
+        number("gifExportFPS"), choice("gifExportLoop", GIFLoop.self), number("videoSpeedUpFactor"),
         flag("videoAutoZoomNewRecordings"), presence("videoDefaultLookPreset"),
     ]
 

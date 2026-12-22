@@ -13,6 +13,8 @@ nonisolated enum CensorFill {
         /// The part of the canvas that is in the picture. Nil when the censor isn't
         /// near its edge.
         var visible: CGRect?
+        /// Pixels that were moved here or away: the picture isn't the image's own there.
+        var moved: [Moved] = []
     }
 
     /// The colors at the censor's edges, fading into each other across it.

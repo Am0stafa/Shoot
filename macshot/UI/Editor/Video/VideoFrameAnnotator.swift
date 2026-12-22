@@ -84,6 +84,7 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
         // mapping. If the user's last tool (anywhere in the app) was crop,
         // fall back to the ordinary initial tool instead.
         if view.currentTool == .crop { view.currentTool = .arrow }
+        view.offersMoveArea = false
 
         let topBarHeight: CGFloat = 36
         let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: winW, height: winH - topBarHeight))
@@ -138,14 +139,7 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
 
         // Fit-to-window for frames larger than the screen, same as the
         // detached editor.
-        scrollView.layoutSubtreeIfNeeded()
-        let visible = scrollView.contentView.bounds.size
-        if canvasSize.width > 0, canvasSize.height > 0, visible.width > 0, visible.height > 0 {
-            let fitMag = min(visible.width / canvasSize.width, visible.height / canvasSize.height)
-            let initialMag = min(1.0, fitMag)
-            let clamped = max(scrollView.minMagnification, min(scrollView.maxMagnification, initialMag))
-            if clamped < 0.999 { scrollView.magnification = clamped }
-        }
+        view.fitEditorCanvasToWindow(maxMagnification: 1)
 
         self.window = win
         self.overlayView = view

@@ -9,6 +9,8 @@ hard to see.
 - [What is drawn, and in which order](#what-is-drawn-and-in-which-order)
 - [Clocks](#clocks)
 - [Inserts: clips, pictures and title cards](#inserts-clips-pictures-and-title-cards)
+- [Overlays and drawings](#overlays-and-drawings)
+- [Captions](#captions)
 - [Sound](#sound)
 - [Voiceover](#voiceover)
 - [Webcam layouts, placement and background](#webcam-layouts-placement-and-background)
@@ -30,7 +32,8 @@ hard to see.
 | `VideoAudioClip.swift`, `VideoAudioClip+Editing.swift`, `VideoSoundEffectsStyle.swift` | Added sounds, volumes (`VideoAudioSettings`), click and key sounds |
 | `VideoCameraLayoutSegment.swift` | Webcam layouts |
 | `VideoMarker.swift` | Timeline markers |
-| `VideoOutputClock.swift` | Source time to finished-video time, and captions on that clock |
+| `VideoOutputClock.swift` (`+Import`) | Source time to finished-video time, and back for imported subtitles |
+| `VideoCaptionWord.swift`, `VideoCaptionEditing.swift`, `VideoCaptionLooks.swift` | When each word of a caption is said; correcting, splitting and joining captions without losing that; styles |
 | `VideoLookPresets.swift`, `VideoLookFile.swift` | Saved looks and the `.shootlook` format |
 | `VideoCustomGradient.swift`, `VideoFramePadding.swift`, `VideoColorAdjustment.swift` | Parts of a look or project, with their limits |
 
@@ -43,6 +46,9 @@ hard to see.
 | `VideoSceneGeometry.swift`, `VideoSceneLayout+Placement.swift` | Canvas and frame layout; where something new starts |
 | `VideoSceneRenderer.swift` (`+Camera`), `VideoSceneBuilder.swift` | Draws a frame; builds the snapshot it is drawn from |
 | `VideoAnnotationMotion.swift`, `VideoAnnotationRasterizer.swift` | Entrances and pixels of drawings |
+| `CaptionClock.swift`, `CaptionSegmenter.swift` | Pure: when a caption shows and which word is lit; words into captions a reader can follow |
+| `CaptionArtwork.swift`, `VideoSceneRenderer+Captions.swift` | Lines, pages, fonts and pixels of captions |
+| `CaptionImport.swift`, `SubtitleFormat.swift` | SubRip and WebVTT files, in and out |
 | `VideoInsertRenderer.swift`, `VideoInsertCardText.swift` | The insert that is playing; a card's text |
 | `VideoEditFade.swift` | Fade of the whole edit |
 | `CameraLayoutPath.swift`, `CameraStage.swift` | Pure: which look the webcam has at a moment, and where recording and webcam are in it |
@@ -64,8 +70,9 @@ hard to see.
 
 `macshot/UI/Editor/`: `VideoEditorWindowController` and its extensions
 (`+Export`, `+Frame`, `+Import`, `+Audio`, `+Voiceover`, `+Inserts`, `+Drops`,
+`+Drawing`, `+Captions`, `+Covers`, `+Transport`, `+Zooms`, `+DullParts`,
 `+CameraLayouts`, `+Markers`, and the probe commands `+LooksProbe`,
-`+CameraProbe`, `+InsertsProbe`).
+`+CameraProbe`, `+InsertsProbe`, `+OverlaysProbe`, `+FillProbe`).
 
 `macshot/UI/Editor/Video/`
 
@@ -81,6 +88,10 @@ hard to see.
 | `VoiceoverSession.swift`, `VoiceoverOverlayView.swift`, `VoiceoverNote.swift` | Recording a voiceover; what a crash leaves behind |
 | `VideoEditorExporter.swift` (`+Inserts`), `VideoExportPanel.swift`, `VideoExportPresets.swift`, `VideoExportForecast.swift`, `VideoExportCanvas.swift` | Exports and their panel |
 | `VideoDroppedFiles.swift` | Sorts dropped files by what they can become |
+| `VideoFrameAnnotator.swift`, `VideoFrameCanvas.swift`, `VideoEditorExporter+Drawing.swift` | The window for drawing on a frame, what it offers, and the picture that is drawn on |
+| `VideoEditorPlayback+Overlays.swift` | An overlay's own time during freezes and inserts, and the way back |
+| `CaptionListView.swift` | The captions as a list to correct |
+| `VideoProjectFolder.swift` | Which files beside a movie are edits, and which copies none of them uses |
 | `CameraLayoutArt.swift` | Background, shadow and border of pictures a layout moves |
 
 ## What is drawn, and in which order
@@ -100,7 +111,16 @@ captions → inserts → fade of the whole edit.
   The start decides for its whole length, so nothing changes sides halfway. Anything
   else would be hidden there without a word.
 - Timed effects are half-open: the frame at an item's end belongs to what comes
-  next (1 µs tolerance). Censors alone still cover that frame.
+  next (1 µs tolerance). Censors, and what hides something in a drawing, still cover
+  that frame.
+- What hides something never fades. `Annotation.isRedaction` decides, not the tool:
+  covers in a drawing, an opaque filled shape among them, are a layer of their own
+  (`AnnotationLayerSnapshot.isCover`), there from the drawing's first frame to its last
+  whatever entrance and exit it has.
+- Blur samples never share a transformed picture. Core Image can weight such a picture
+  once for each sample that uses it, and the frame comes out too bright. Every sample
+  goes from the recording to the canvas in one transform (`applyCamera(_:placed:…)`);
+  `MotionBlurBrightnessTests` compares.
 - Texts and drawings are rasterized for the closest zoom they appear in
   (`VideoRenderPlanner.rasterScale`), or they get soft in it.
 - What is glued to the recording is drawn through
@@ -121,8 +141,11 @@ captions → inserts → fade of the whole edit.
   before. In general a missing field means what older builds drew, pixel for
   pixel; tests compare.
 - What an editor shows for placing something is the picture that thing will lie on:
-  a drawing is drawn over the untouched recording frame, or over the webcam where
-  that fills the picture (`VideoEditorExporter.webcamPicture(at:)`).
+  a drawing is drawn over the recording's frame with everything that hides something in
+  it and with its corrected colors (`VideoEditorExporter.recordingPicture(at:reopening:)`),
+  or over the webcam where that fills the picture (`webcamPicture(at:reopening:)`).
+  Loupes and blurs keep pieces of what they are drawn on: over a plain frame they would
+  bring back what the video hides.
 - `VideoEditFade` is measured on the finished video: the first and the last
   frame are fully black. Everything added to `renderScene` goes before it.
 - The old click effects tint in linear light and look darker than their color;
@@ -194,6 +217,46 @@ With zero tolerance it returns the frame that shows at that time.
   line up. Its shadow is blended on gamma-encoded values like the recording's.
 - The player item ends at an outro's last picture (`forwardPlaybackEndTime`),
   because the preview's composition also holds the footage behind the trim.
+
+## Overlays and drawings
+
+- An overlay runs on output time. Get and set its own time through
+  `playback.localTime(of:)` and `playback.seek(to:of:)`; the source time stands still
+  during a freeze or an insert, and keyframes set there would land on each other.
+- An export begins at the trim start. An overlay that began earlier and is still on
+  screen has a start below 0 (`OverlayInput.earlierStart`, `Result.overlaysUnderWay`),
+  never none, or the file lacks what the preview shows. Everything laid over the picture
+  ends with it: a composition is as long as its longest track, and exports write all of it.
+- `VideoOverlaySegment.clampedRect` is the only clamp for an overlay's place, with one
+  factor for both sides. `VideoProject.normalizedRect` cuts the sides one by one and is
+  only for regions without a shape of their own.
+- Shorten an item with keyframes only through `VideoKeyframes.trimmed`, from the
+  keyframes it had at mouse-down. It keeps the value and the rest of the easing at the
+  cut (`easedFrom`, `easedTo`). The decoder does the same, so the preview and an export,
+  which works on a decoded copy, agree.
+- The Annotate window's canvas has the drawing's own size (`canvasSize`) and never grows
+  or shifts, or a cover would no longer lie on what it hides. `VideoFrameCanvas`
+  overrides what `OverlayView` offers (`offers(_:)`, `canvasGrows`,
+  `placeForAddedImage(of:)`). Whatever ends an edit there goes through `complete()`,
+  which waits for a running redaction.
+
+## Captions
+
+- They live on the recording's clock as a `CaptionMoment`: a source time, plus how long a
+  freeze or an insert has held it. Never turn a caption's `startTime` into a time of the
+  video: ask `CaptionClock` (picture, list) or `VideoOutputClock` (files). A caption
+  without `startHeld` is from before moments were known and keeps its old timing.
+- Words point at characters (UTF-16) of the caption's text. Change both together with
+  `VideoCaptionSegment.set(_:words:)`; corrections go through `VideoCaptionEditing`, which
+  keeps the words that stayed and with them their times.
+- Two captions never overlap: the timeline and the list keep them apart.
+- `VideoCaptionStyle.isPlain` captions take the drawing path they always had, pixel for
+  pixel. A new field of the style must count there. The one exception is a caption with
+  known moments that would not fit the canvas: it is wrapped like the other styles, where
+  an old project's keeps running off the edge.
+- Lines are laid out once, on a canvas whose short side is 1080, never at the preview's
+  size: fonts are spaced differently at other sizes, and an export would break its lines
+  elsewhere.
 
 ## Sound
 
@@ -331,7 +394,8 @@ With zero tolerance it returns the frame that shows at that time.
   by opacity. Laid over the edit's background, such a file gives the opaque export
   again; `VideoTransparentFileTests` does that.
 - A movie's pixel values are not sRGB. Pictures of a frame and GIF frames are converted
-  from the color space the frame's tags describe (`VideoColor.space(of:)`, then
+  from the color space a player would read from the frame's tags
+  (`VideoColor.playerSpace(of:)`, where a movie without tags counts as Rec. 709, then
   `inSRGB(_:)`); labelled sRGB as they are, they come out about ten steps darker.
 - Extension, file type and content type come from `VideoExportFormat`; never hard-code
   `"mp4"` or `"gif"`. HEVC is written as `hvc1` so QuickTime and Safari open it.
@@ -372,6 +436,13 @@ With zero tolerance it returns the frame that shows at that time.
   open would write the old text back.
 - A control that changes which rows a panel has calls `rebuildSoon()`; the panel keeps
   its scroll position.
+- What finishes on its own must not take away the field somebody types in: completions
+  call `inspector.rebuildWhenFree()` instead of `rebuild()`, and `selectImported(_:)`
+  instead of `select(_:)`.
+- Everything that changes a value bit by bit is one step to undo. Sliders, colors
+  (`ColorPickerView.onDrag`) and typing are gestures; keys pressed in a row go through
+  `document.extendRun(of:pause:)`, the only place that knows about runs. Any other edit
+  ends the run. Undo keeps 200 steps.
 - An insert's block has a size of its own (`VideoInsertBlocks`), so its rows depend on
   the timeline's zoom: `layoutInserts()` runs whenever the scale changes. Never use an
   insert item's `start` and `end` for its place on screen; use `itemRect`.
@@ -386,6 +457,16 @@ In a take's folder, beside the movie: `<take>.project.json`, `cursor.mstl`,
 (imported), `voiceover-*.caf`, `voiceover-*.json` (only while one is recorded, or after a
 crash) and `clean-<hash>.m4a`. Saved looks' pictures are in
 `Application Support/…/VideoLooks/`.
+
+Files that Studio copies in are called `overlay-`, `insert-`, `sound-`, `background-` or
+`look-` and eight hex digits. `VideoProjectFolder.removeUnusedCopies` deletes exactly
+those, and only when the editor has saved and closed, no edit in the folder names them,
+every edit there can be read, and no export, import or other editor of the take is
+running. A new kind of file that must stay needs another name, and whatever names such
+files has to be a `*.project*.json` in the same folder.
+
+An edit that can't be used, damaged or for a video of another length, is renamed to
+`<movie>.project.old.json`, `.old 2.json` and so on before the first save.
 
 UserDefaults, all exported with the settings:
 

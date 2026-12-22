@@ -961,6 +961,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func setTrim(start: Bool) {
+        if trimSelectedClipAtPlayhead(start: start) { return }
         let t = playback.currentSourceTime
         editorDocument.edit([.timing, .render]) { p in
             let carried = VideoInsertPlan.inserts(at: start ? p.trimStart : p.trimEnd, in: p)

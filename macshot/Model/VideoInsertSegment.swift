@@ -149,12 +149,16 @@ final class VideoInsertSegment: Codable {
     }
 
     /// Lets a clip begin `seconds` into its file. Its end stays.
-    func trimHead(to seconds: Double) {
+    /// - Parameter exactly: Not rounded to what a slider can set.
+    func trimHead(to seconds: Double, exactly: Bool = false) {
         let end = mediaStart + duration
-        mediaStart = min(max(0, (seconds * 20).rounded() / 20), max(0, end - Self.minDuration))
+        mediaStart = min(max(0, exactly ? seconds : (seconds * 20).rounded() / 20), max(0, end - Self.minDuration))
         duration = end - mediaStart
     }
 
     /// Lets a clip end `seconds` into its file.
-    func trimTail(to seconds: Double) { setLength(seconds - mediaStart) }
+    func trimTail(to seconds: Double, exactly: Bool = false) {
+        guard exactly else { return setLength(seconds - mediaStart) }
+        duration = min(maxDuration, max(Self.minDuration, seconds - mediaStart))
+    }
 }

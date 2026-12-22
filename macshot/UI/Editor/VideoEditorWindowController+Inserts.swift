@@ -1,4 +1,5 @@
 import AppKit
+import CoreMedia
 
 /// Clips, pictures and title cards shown between two moments of the recording.
 extension VideoEditorWindowController {
@@ -94,6 +95,24 @@ extension VideoEditorWindowController {
         }
         change(L("Move to Start"), "arrow.left.to.line") { VideoInsertPlan.move(id, toStart: true, in: $0) }
         change(L("Move to End"), "arrow.right.to.line") { VideoInsertPlan.move(id, toStart: false, in: $0) }
+    }
+
+    /// I and O trim the recording at the playhead. With a clip selected and
+    /// the playhead inside it they trim that clip instead: it begins or ends
+    /// with the picture on screen. A slider is too coarse for that once a
+    /// whole recording is joined.
+    func trimSelectedClipAtPlayhead(start: Bool) -> Bool {
+        guard case .insert(let id)? = editorDocument.selection, let now = playback.currentInsert, now.id == id,
+              let clip = editorDocument.project.inserts.first(where: { $0.id == id }), clip.kind == .clip else { return false }
+        let moment = clip.mediaStart + now.offset, frame = editorDocument.frameDuration.seconds
+        playback.pause()
+        editorDocument.edit([.segments, .render, .timing]) { p in
+            let clip = p.inserts.first { $0.id == id }
+            if start { clip?.trimHead(to: moment, exactly: true) } else { clip?.trimTail(to: moment + frame, exactly: true) }
+        }
+        // The same picture stays on screen, now the first one or the last.
+        playback.reveal(insert: id, offset: start ? 0 : now.offset)
+        return true
     }
 
     // MARK: The playhead inside an insert

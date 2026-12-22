@@ -60,6 +60,8 @@ final class VideoEditorDocument {
     private let projectURL: URL?
     /// The added sounds' files, and everything known about what sounds.
     private(set) lazy var sounds = VideoSoundLibrary(document: self)
+    /// Where the window goes while the recording fills the canvas.
+    let followPaths = VideoFollowPaths()
 
     private(set) var project: VideoProject
     private(set) var selection: VideoSelection? {
@@ -93,6 +95,17 @@ final class VideoEditorDocument {
         guard let header = recording?.header, header.sourcePointSize.width > 0, header.pixelSize.width > 0 else { return 1 }
         let ratio = header.pixelSize.width / header.sourcePointSize.width
         return ratio.isFinite ? min(4, max(1, ratio)) : 1
+    }
+
+    /// The part of the recording that shows while it fills the canvas; nil when
+    /// it is fitted on a background.
+    var fillWindow: VideoFillWindow? {
+        VideoFillWindow(contentSize: contentSize, crop: project.crop, frame: project.look.frame)
+    }
+
+    /// How close a zoom starts, and one that was never set by hand gets.
+    var defaultZoomLevel: CGFloat {
+        max(VideoZoomSegment.minZoom, VideoZoomSegment.level(CGFloat(project.look.zoom.defaultLevel), in: fillWindow))
     }
 
     /// Cursor, click and keystroke rendering is available because the take

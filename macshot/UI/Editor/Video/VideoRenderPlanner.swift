@@ -14,6 +14,9 @@ final class VideoRenderPlanner {
         /// `suspendCamera` for something that lies on the webcam: it is edited
         /// there.
         var keepsCameraLayouts = false
+        /// Where the window of a filled canvas stays, in source pixels, while the
+        /// stage works on something that decides where it goes.
+        var heldWindow: CGPoint?
         /// Crop editing: show the full uncropped recording without a frame.
         var showUncropped = false
         /// Text segment currently being typed inline, hidden from the render.
@@ -247,13 +250,29 @@ final class VideoRenderPlanner {
         let cameraLayouts = webcam == nil || options.suspendCamera && !options.keepsCameraLayouts || options.showUncropped ? nil
             : cameraArt.layouts(path: CameraLayoutPath(project: project, camera: cameraTime?.range), layout: layout,
                                 look: project.look, directory: document.projectDirectory, transparent: options.transparentBackground)
+        let follow = followPath(for: project, layout: layout, held: options.heldWindow, track: track)
         return VideoSceneBuilder.snapshot(project: project, layout: layout, recording: document.recording, track: track,
                                           assets: assets, art: art, directory: document.projectDirectory,
                                           drawsCursor: document.cursorIsEditable && !options.showUncropped,
                                           rendersOverlays: document.overlaysAreEditable,
                                           suspendCamera: options.suspendCamera || options.showUncropped,
-                                          webcam: webcam, overlays: overlays, cameraLayouts: cameraLayouts,
+                                          webcam: webcam, overlays: overlays, cameraLayouts: cameraLayouts, follow: follow,
                                           transparentBackground: options.transparentBackground)
+    }
+
+    /// Where the window of a filled canvas goes, or stays while the stage holds it.
+    private func followPath(for project: VideoProject, layout: VideoSceneLayout, held: CGPoint?, track: CursorTrack?) -> VideoFollowPath? {
+        if let held, let window = layout.fill { return VideoFollowPath(window: window, from: held) }
+        return document.followPaths.path(for: project, layout: layout,
+                                         zooms: VideoSceneBuilder.zooms(of: project, layout: layout, track: track),
+                                         track: track, duration: document.duration)
+    }
+
+    /// The way of the preview's window at the moment; nil when the recording
+    /// doesn't fill the canvas.
+    func shownPath(options: Options) -> VideoFollowPath? {
+        guard !options.showUncropped, let layout = layout(for: document.project) else { return nil }
+        return followPath(for: document.project, layout: layout, held: options.heldWindow, track: document.cursorTrack(onReady: {}))
     }
 
     /// Whether what is selected lies on the webcam instead of the recording.
@@ -359,14 +378,15 @@ final class VideoRenderPlanner {
                        hidden: UUID?, camera: CameraPath = .empty) -> [EffectsCompositionInstruction.TextSnapshot] {
         var result: [EffectsCompositionInstruction.TextSnapshot] = []
         var live = Set<UUID>()
-        let referenceHeight = layout.videoRect.height / max(layout.crop.height, 0.01)
         for segment in project.texts where segment.endTime > segment.startTime && segment.id != hidden {
             let rect = layout.canvasRect(forContent: segment.rect)
-            let sharpness = Self.rasterScale(zoom: camera.maximumZoom(from: segment.startTime, to: segment.endTime),
-                                             size: rect.size)
+            // On a filled canvas a zoom doesn't enlarge it.
+            let zoom = layout.fill == nil ? camera.maximumZoom(from: segment.startTime, to: segment.endTime) : 1
+            let sharpness = Self.rasterScale(zoom: zoom, size: rect.size)
             let spec = VideoTextRasterizer.spec(for: segment, pixelWidth: max(2, Int((rect.width * sharpness).rounded())),
                                                 pixelHeight: max(2, Int((rect.height * sharpness).rounded())),
-                                                renderHeight: max(2, Int((referenceHeight * sharpness).rounded())))
+                                                renderHeight: max(2, Int((layout.textReference * sharpness).rounded())),
+                                                wraps: layout.fill != nil)
             live.insert(segment.id)
             let image: CIImage
             if let cached = textCache[segment.id], cached.spec == spec {

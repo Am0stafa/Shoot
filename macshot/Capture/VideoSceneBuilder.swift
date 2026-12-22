@@ -201,22 +201,11 @@ enum VideoSceneBuilder {
                          track: CursorTrack?, assets: Assets, art: VideoSceneArtCache, directory: URL?,
                          drawsCursor: Bool, rendersOverlays: Bool, suspendCamera: Bool,
                          webcam: VideoWebcamLayer?, overlays: [VideoOverlayLayer] = [],
-                         cameraLayouts: CameraLayouts? = nil, transparentBackground: Bool = false) -> VideoSceneSnapshot {
+                         cameraLayouts: CameraLayouts? = nil, follow: VideoFollowPath? = nil, transparentBackground: Bool = false) -> VideoSceneSnapshot {
         let look = project.look
-        let (background, foreground) = art.art(layout: layout, frame: look.frame, directory: directory,
-                                               transparent: transparentBackground)
-        let camera: CameraPath
-        if suspendCamera {
-            camera = .empty
-        } else {
-            let zooms = project.zooms.map { zoom in
-                CameraPathBuilder.Zoom(start: zoom.startTime, end: zoom.endTime, level: zoom.zoomLevel,
-                                       center: zoom.center, follows: zoom.followsCursor && track != nil,
-                                       rampIn: zoom.fadeIn, rampOut: zoom.fadeOut)
-            }
-            camera = CameraPathBuilder.build(zooms: zooms, layout: layout, cursor: track,
-                                             connect: look.zoom.connectZooms, deadZone: look.zoom.followDeadZone)
-        }
+        let (background, foreground) = art.art(layout: layout, frame: layout.fill == nil ? look.frame : look.frame.unframed,
+                                               directory: directory, transparent: transparentBackground)
+        let camera = camera(of: project, layout: layout, track: track, follow: follow, isSuspended: suspendCamera)
 
         var cursorLayer: VideoCursorLayer?
         if drawsCursor, let recording, let track, !track.isEmpty,
@@ -240,6 +229,34 @@ enum VideoSceneBuilder {
                                   captions: project.captions.sorted { $0.startTime < $1.startTime },
                                   captionStyle: look.captions, webcam: webcam, overlays: overlays,
                                   cameraLayouts: cameraLayouts, color: project.color)
+    }
+
+    /// The project's zooms as they are drawn on `layout`.
+    static func zooms(of project: VideoProject, layout: VideoSceneLayout, track: CursorTrack?) -> [CameraPathBuilder.Zoom] {
+        project.zooms.map { zoom in
+            CameraPathBuilder.Zoom(start: zoom.startTime, end: zoom.endTime, level: zoom.shownLevel(in: layout.fill),
+                                   center: zoom.center, follows: zoom.followsCursor && track != nil,
+                                   rampIn: zoom.fadeIn, rampOut: zoom.fadeOut)
+        }
+    }
+
+    private static func camera(of project: VideoProject, layout: VideoSceneLayout, track: CursorTrack?,
+                               follow: VideoFollowPath?, isSuspended: Bool) -> CameraPath {
+        let look = project.look.zoom
+        let zooms = isSuspended ? [] : zooms(of: project, layout: layout, track: track)
+        guard let window = layout.fill else {
+            return CameraPathBuilder.build(zooms: zooms, layout: layout, cursor: track, connect: look.connectZooms,
+                                           deadZone: look.followDeadZone)
+        }
+        let follow = follow ?? VideoFollowPath(window: window, at: project.look.frame.windowPosition)
+        // Only a window that stays where it is leaves looking around in it to the
+        // zooms.
+        var camera = follow.isFixed
+            ? CameraPathBuilder.build(zooms: zooms, layout: layout.withoutSurround.showing(from: follow.fixedOrigin), cursor: track,
+                                      connect: look.connectZooms, deadZone: look.followDeadZone)
+            : CameraPathBuilder.levels(of: zooms, connect: look.connectZooms)
+        camera.fill = VideoFillCamera(path: follow, scene: layout)
+        return camera
     }
 
     // MARK: Sprites

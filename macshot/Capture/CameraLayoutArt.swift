@@ -75,13 +75,16 @@ final class CameraLayoutArt {
 
     private static func layout(_ layout: VideoSceneLayout, videoRect: CGRect, radius: CGFloat) -> VideoSceneLayout {
         VideoSceneLayout(contentSize: layout.contentSize, crop: layout.crop, canvasSize: layout.canvasSize,
-                         videoRect: videoRect, cornerRadius: radius, drawsBackground: layout.drawsBackground)
+                         videoRect: videoRect, cornerRadius: radius,
+                         // Two pictures side by side can leave some of it free, on a canvas
+                         // that the recording fills otherwise.
+                         drawsBackground: layout.drawsBackground || layout.fill != nil)
     }
 
     /// The frame around one picture, on white or on nothing.
     private static func tile(at rect: CGRect, radius: CGFloat, layout: VideoSceneLayout, frame: VideoFrameStyle,
                              cache: VideoSceneArtCache, transparent: Bool) -> CameraLayouts.Tile {
-        guard frame.enabled else { return .init(rect: rect, radius: radius, shade: nil, border: nil) }
+        guard frame.enabled, layout.fill == nil else { return .init(rect: rect, radius: radius, shade: nil, border: nil) }
         var white = frame
         white.background = VideoBackgroundStyle()
         white.background.kind = .color

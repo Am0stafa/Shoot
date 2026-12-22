@@ -433,6 +433,71 @@ final class VideoStudioTogetherTests: XCTestCase {
         try await checkMovies(document, Self.withEverything)
     }
 
+    /// The word that is heard is the word that is lit, in the finished file's own
+    /// sound and picture, and its subtitle file says the same.
+    func testTheWordThatIsHeardIsTheOneThatIsLit() async throws {
+        let document = try await document()
+        defer { document.saveNow(synchronously: true) }
+        try await addEverything(document)
+        // A word to each blip, from 0.1 s before its middle to 0.1 s after it, by
+        // turns on the left and on the right of a caption.
+        let words = Self.blips.map { CaptionTimeline.Word(text: "MMMM", start: $0 - 0.1, end: $0 + 0.1) }
+        document.edit([.render, .segments]) { project in
+            project.captions = stride(from: 0, to: words.count, by: 2).map { index in
+                let timed = [0, 1].map { VideoCaptionWord(range: NSRange(location: $0 * 5, length: 4), start: words[index + $0].start, end: words[index + $0].end) }
+                return VideoCaptionSegment(startTime: words[index].start, endTime: words[index].start + 1, text: "MMMM MMMM", words: timed)
+            }
+            project.look.captions.fontSize = 120
+            project.look.captions.background = false
+            project.look.captions.highlight = .pill
+            project.look.captions.highlightColor = VideoRGBA(0, 1, 0)
+        }
+
+        let url = directory.appendingPathComponent("lit.mp4")
+        try await VideoEditorExporter(document: document).mp4Job(VideoExportSettings(), outputURL: url).export(to: url)
+        let movie = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        // Which half of the picture is lit; nil when none is.
+        let lit = try pictures(movie).map { frame -> (time: Double, isRight: Bool?) in
+            var green = [0, 0]
+            for y in stride(from: CGFloat(96), to: 192, by: 1) {
+                for x in stride(from: CGFloat(0), to: 320, by: 1) {
+                    let color = frame.picture.color(x, y)
+                    if color[1] > 170, color[0] < 110, color[2] < 110 { green[x < 160 ? 0 : 1] += 1 }
+                }
+            }
+            return (frame.time, green[0] == green[1] ? nil : green[1] > green[0])
+        }
+        func isRight(at time: Double) -> Bool? { lit.last { $0.time <= time + 0.001 }?.isRight }
+
+        // The blips the finished file still has are heard there.
+        let expected = Self.withEverything, sounds = try heard(movie)
+        var checked = 0
+        for (index, blip) in Self.blips.enumerated() {
+            guard let stretch = expected.stretches.first(where: { $0.insert == nil && $0.speed > 0
+                && blip >= $0.source && blip < $0.source + ($0.output.upperBound - $0.output.lowerBound) * $0.speed }) else { continue }
+            let time = stretch.output.lowerBound + (blip - stretch.source) / stretch.speed
+            XCTAssertTrue(sounds.contains { abs($0 - time) < 0.01 }, "word \(index) is heard at \(time)")
+            XCTAssertEqual(isRight(at: time), index % 2 == 1, "word \(index), at \(time)")
+            // Not before its time either: the light moves with the word's first frame.
+            let start = time - 0.1 / stretch.speed
+            if start - 2.0 / 30 > stretch.output.lowerBound {
+                XCTAssertNotEqual(isRight(at: start - 1.5 / 30), index % 2 == 1, "before word \(index), at \(time)")
+                XCTAssertEqual(isRight(at: start + 1.5 / 30), index % 2 == 1, "word \(index) begins, at \(time)")
+            }
+            checked += 1
+        }
+        XCTAssertEqual(checked, 9)
+
+        // Written out by hand: when each caption appears in the finished video.
+        // The card at 2.2 and the clip at 4 cover the third one.
+        let cues = CaptionImport.parse(VideoEditorExporter(document: document).subtitles(as: .srt))
+        let times = [(1, 1.65), (1.65, 2.15), (2.15, 5.075), (5.075, 5.65), (5.65, 6.65), (6.65, 7.0)]
+        XCTAssertEqual(cues.first?.start ?? -1, times[0].0, accuracy: 0.002)
+        for (start, end) in times where end - start < 2 {
+            XCTAssertTrue(cues.contains { abs($0.start - start) < 0.002 && abs($0.end - end) < 0.002 }, "\(start)-\(end) in \(cues)")
+        }
+    }
+
     /// HEVC, ProRes, a file with transparency and the sound alone.
     func testEveryOtherFormatTellsTheSame() async throws {
         let document = try await document()

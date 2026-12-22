@@ -4,6 +4,7 @@ import AppKit
 // Commands of scripts/probe-video-editor.sh for inserts and dropped files.
 extension VideoEditorWindowController {
     /// insert <what> [value]: changes the selected insert.
+    /// insert blocks: where each one is on the timeline, for `click` and `drag`.
     /// drop timeline|preview <seconds>|<x>,<y> <path>[|<path>…], or
     /// drop over timeline|preview … to leave the files hovering there.
     func probeInserts(_ command: String, _ args: [String]) -> String {
@@ -11,6 +12,14 @@ extension VideoEditorWindowController {
     }
 
     private func probeInsert(_ args: [String]) -> String {
+        if args.first == "blocks", let content = window?.contentView {
+            let blocks = timeline.items.compactMap { item -> String? in
+                guard case .insert = item.selection else { return nil }
+                let rect = timeline.convert(timeline.itemRect(item), to: content)
+                return String(format: "%@ x=%.0f y=%.0f w=%.0f h=%.0f", item.title, rect.minX, content.bounds.height - rect.maxY, rect.width, rect.height)
+            }
+            return "blocks \(blocks)"
+        }
         guard case .insert(let id)? = editorDocument.selection,
               let index = editorDocument.project.inserts.firstIndex(where: { $0.id == id }) else { return "no insert selected" }
         let insert = editorDocument.project.inserts[index]
@@ -72,7 +81,7 @@ extension VideoEditorWindowController {
         let accepted = target.draggingEntered(drag)
         if stays { return "over accepted=\(accepted.rawValue)" }
         let done = target.performDragOperation(drag)
-        target.draggingEnded?(drag)
+        target.draggingEnded(drag)
         return "dropped \(files.count) files accepted=\(accepted.rawValue) done=\(done)"
     }
 }
@@ -87,6 +96,7 @@ private final class ProbeDrag: NSObject, NSDraggingInfo {
         draggingPasteboard.clearContents()
         draggingPasteboard.writeObjects(files as [NSURL])
     }
+    deinit { draggingPasteboard.releaseGlobally() }
 
     var draggingDestinationWindow: NSWindow? { nil }
     var draggingSourceOperationMask: NSDragOperation { .copy }

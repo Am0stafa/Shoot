@@ -225,6 +225,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var audioMergeControllers: [UUID: AudioMergeController] = [:]
     private var recordingOverlayController: OverlayWindowController?
     private var recordingHUDPanel: RecordingHUDPanel?
+    /// The menu bar item as it is during a take. Nil while there is none.
+    private var recordingStatusItem: RecordingStatusItem?
     /// The running take as it was requested: a restart asks for it again.
     private var currentTake: TakeRequest?
     /// What becomes of the running take once it has ended.
@@ -952,7 +954,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// from Settings so changes take effect without a relaunch. No-op while recording — the
     /// recording state owns the icon then and restores the preferred one when it ends.
     func refreshStatusBarIcon() {
-        guard recordingEngine == nil, let button = statusItem.button else { return }
+        guard recordingStatusItem == nil, let button = statusItem.button else { return }
         applyPreferredIconImage(to: button)
     }
 
@@ -1132,9 +1134,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         menu.delegate = self  // menuWillOpen dismisses any modal + prewarms capture
         statusBarMenu = menu
         // Re-attach to the status item unless we're in recording mode (which owns
-        // the icon and uses a custom stop action with no menu). macOS 27 pops the
-        // menu up from the button action instead (see `applyNormalStatusBarIcon`).
-        if #unavailable(macOS 27.0), recordingEngine == nil {
+        // the icon and answers its clicks). macOS 27 pops the menu up from the
+        // button action instead (see `applyNormalStatusBarIcon`).
+        if #unavailable(macOS 27.0), recordingStatusItem == nil {
             statusItem?.menu = menu
         }
     }
@@ -3505,10 +3507,10 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             recordingHUDPanel = hud
         }
         engine.onStarted = { [weak self] in
-            self?.recordingHUDPanel?.takeStarted()
+            self?.takeDisplays.forEach { $0.takeStarted() }
         }
         engine.onPauseChanged = { [weak self] paused in
-            self?.recordingHUDPanel?.setPaused(paused)
+            self?.takeDisplays.forEach { $0.setPaused(paused) }
         }
 
         // Start mouse highlight overlay if enabled (requires Input Monitoring
@@ -3616,7 +3618,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
     func overlayDidRequestStopRecording(_ controller: OverlayWindowController) {
         if recordingEngine != nil {
-            stopRecording()
+            performTakeAction(.stop)
         } else {
             // Recording mode was entered but capture never started — just dismiss
             dismissOverlays()
@@ -3624,10 +3626,6 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     }
 
     // MARK: - Recording UI
-
-    @objc private func stopRecording() {
-        performTakeAction(.stop)
-    }
 
     /// Everything the user can do to a take, from wherever it was asked: the
     /// recording controls, the menu bar, a shortcut or a macshot:// link.
@@ -3646,8 +3644,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         case .stop: endTake(engine, as: .deliver)
         case .discard: endTake(engine, as: .discard)
         case .restart:
-            // The controls are about the next take from here on.
-            recordingHUDPanel?.prepareForTake()
+            // What shows the take is about the next one from here on.
+            takeDisplays.forEach { $0.prepareForTake() }
             endTake(engine, as: .restart)
         }
     }
@@ -3691,35 +3689,38 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         if !countDown(to: take) { beginRecording(take) }
     }
 
+    private var takeDisplays: [RecordingTakeDisplay] {
+        let displays: [RecordingTakeDisplay?] = [recordingHUDPanel, recordingStatusItem]
+        return displays.compactMap { $0 }
+    }
+
     private func updateRecordingHUD(seconds: Int) {
-        recordingHUDPanel?.update(elapsedSeconds: seconds)
+        takeDisplays.forEach { $0.update(elapsedSeconds: seconds) }
         if let screen = recordingScreen, !(recordingHUDPanel?.userHasDragged ?? false) {
             recordingHUDPanel?.positionOnScreen(relativeTo: recordingScreenRect, screen: screen)
         }
     }
 
     private func enterRecordingMenuBarMode() {
+        if let item = recordingStatusItem {
+            item.prepareForTake()  // starting over
+            return
+        }
         menuBarIconWasHidden = UserDefaults.standard.bool(forKey: "hideMenuBarIcon")
         if menuBarIconWasHidden {
             setMenuBarIconVisible(true)
         }
-        // Replace menu with a single stop action, change icon to stop symbol
-        if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: "Stop Recording")
-            button.image?.isTemplate = true
-            button.image?.size = NSSize(width: 22, height: 22)
-        }
+        // Replace the menu with a stop button and the take's elapsed time.
         statusItem.menu = nil
-        statusItem.button?.target = self
-        statusItem.button?.action = #selector(stopRecording)
-        if #available(macOS 27.0, *) {
-            // The normal macOS 27 icon also acts on right-click; stopping a take
-            // stays left-click only, as on earlier versions.
-            statusItem.button?.sendAction(on: .leftMouseUp)
+        recordingStatusItem = statusItem.button.map { button in
+            RecordingStatusItem(button: button) { [weak self] in self?.performTakeAction($0) }
         }
     }
 
     private func exitRecordingMenuBarMode() {
+        guard let item = recordingStatusItem else { return }
+        item.end()
+        recordingStatusItem = nil
         applyNormalStatusBarIcon()
         rebuildStatusBarMenu()
 

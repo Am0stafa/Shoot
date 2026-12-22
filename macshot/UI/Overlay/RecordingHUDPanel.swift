@@ -4,7 +4,7 @@ import Cocoa
 /// discard and a drag handle. One bar serves a take and its restarts.
 /// Sits at `.statusBar + 2` so it's above all recording overlays; the take
 /// leaves `captureExcludedWindowIDs` out of the recording.
-final class RecordingHUDPanel: NSPanel {
+final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
 
     /// A button was used. The bar only asks; it shows what it is told.
     var onAction: ((TakeAction) -> Void)?

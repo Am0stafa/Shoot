@@ -110,6 +110,7 @@ enum DirectorySweeper {
 /// One discrete cleanup task that runs at app launch. Each implementation
 /// encodes a single rule ("sweep X older than Y") and nothing else —
 /// add a new cleaner by conforming, then registering in `LaunchCleanup.all`.
+/// What piles up while macshot stays open is also in `LaunchCleanup.periodic`.
 protocol LaunchCleaner {
     /// Short name used for debug logging.
     var name: String { get }
@@ -134,11 +135,61 @@ enum LaunchCleanup {
         LegacyClipboardTmpDirectoryCleaner(),
     ]
 
+    /// Those that run again while macshot stays open, for days or weeks. Under
+    /// disk pressure macOS purges the caches and temporary files of sandboxed
+    /// apps, and it kills an idle app to do so (0xBADDD15C): the less there is,
+    /// the less reason it has.
+    static let periodic: [LaunchCleaner] = [
+        TmpFileCleaner(),
+        ScratchDirectoryCleaner(),
+    ]
+
+    private static var periodicTimer: DispatchSourceTimer?
+
+    /// Keeps answers from the network in memory and empties what older versions
+    /// stored in Library/Caches. A translation request has the recognized text
+    /// in its address, which such a cache writes to disk.
+    static func configureZeroDiskURLCache(memoryCapacity: Int = 4 * 1024 * 1024) {
+        URLCache.shared.removeAllCachedResponses()
+        URLCache.shared = URLCache(memoryCapacity: memoryCapacity, diskCapacity: 0)
+    }
+
     /// Run every cleaner off the main thread. Safe to call from
     /// `applicationDidFinishLaunching`.
     static func runAll() {
+        run(all)
+    }
+
+    /// Repeats the periodic sweep until `stopPeriodicSweep`. The leeway lets
+    /// macOS fire the timer together with others.
+    static func schedulePeriodicSweep(interval: TimeInterval = 60 * 60, cleaners: [LaunchCleaner] = periodic) {
+        stopPeriodicSweep()
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(60))
+        timer.setEventHandler { MainActor.assumeIsolated { _ = sweepWhenIdle(cleaners) } }
+        timer.resume()
+        periodicTimer = timer
+    }
+
+    static func stopPeriodicSweep() {
+        periodicTimer?.cancel()
+        periodicTimer = nil
+    }
+
+    /// Leaves this round out while an export, a save or an upload runs: the
+    /// files it works on can be older than any limit, for example after a
+    /// weekend with the lid closed.
+    static func sweepWhenIdle(_ cleaners: [LaunchCleaner] = periodic,
+                              work: MediaExportCoordinator = .shared) -> Bool {
+        guard !work.hasActiveJobs else { return false }
+        ClipboardFile.releaseIfReplaced()
+        run(cleaners)
+        return true
+    }
+
+    private static func run(_ cleaners: [LaunchCleaner]) {
         DispatchQueue.global(qos: .utility).async {
-            for cleaner in all {
+            for cleaner in cleaners {
                 let result = cleaner.sweep()
                 #if DEBUG
                 if result.removed > 0 {
@@ -175,8 +226,9 @@ private struct EditorSourceCleaner: LaunchCleaner {
 /// preserved, which contradicted the code.)
 ///
 /// 24-hour TTL so in-flight operations can't get clobbered.
-private struct TmpFileCleaner: LaunchCleaner {
+struct TmpFileCleaner: LaunchCleaner {
     let name = "TmpFileCleaner"
+    var temporaryFolder = FileManager.default.temporaryDirectory
 
     /// One day — long enough to cover "copied yesterday, paste today"
     /// and short enough that abandoned temporaries don't accumulate.
@@ -209,7 +261,7 @@ private struct TmpFileCleaner: LaunchCleaner {
 
     func sweep() -> DirectorySweeper.Result {
         return DirectorySweeper.sweep(
-            directory: FileManager.default.temporaryDirectory,
+            directory: temporaryFolder,
             olderThan: ttl,
             shouldDelete: isStale(name:)
         )

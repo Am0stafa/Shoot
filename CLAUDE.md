@@ -82,7 +82,8 @@ macshot/
 │   ├── CursorTelemetryRecorder.swift  # Samples the pointer during a take (no permissions needed); press counts catch taps
 │   ├── KeystrokeCapturePolicy.swift   # Pure: what the key track stores (Shortcuts Only: no typed text, timing only)
 │   ├── CursorMotion.swift             # Spring smoothing, idle/typing hiding, click timing
-│   ├── CursorStretches.swift / TakeJoin/  # The parts of a joined take, each drawn from its own pointer data / where each part starts (TakeJoinClock)
+│   ├── CursorStretches.swift          # The parts of a joined take, each drawn from its own pointer data
+│   ├── TakeJoin/                      # One take out of several (TakeJoiner): movie, webcams, pointer data and marks on one clock (TakeJoinClock), built in scratch and moved into the library as a whole
 │   ├── VideoSceneGeometry.swift       # Canvas/frame layout, camera path (zooms), auto-zoom planner
 │   ├── VideoSceneRenderer.swift       # Per-frame Core Image scene: frame, camera, cursor, overlays, webcam
 │   ├── VideoSceneBuilder.swift        # Main-actor snapshot builder: background art, sprites
@@ -137,6 +138,7 @@ macshot/
 │   ├── Log.swift / PrivateTextScrubber.swift  # The one way to log, without names / takes names, paths and links out of a text
 │   ├── CaptureTimingTrace.swift        # Times a capture (Debug builds, or the hidden default debugTimingTrace) into a bounded timing.log
 │   ├── LastExit.swift                  # RunRecord: a file per process while it runs; one left behind means that run never quit
+│   ├── AppPermission.swift             # Every permission macshot can ask for: what macOS says about it, what a button beside it can do
 │   ├── MediaExportPace.swift           # Pure: frames per second and time left of a running export
 │   └── SaveDirectoryAccess.swift       # Security-scoped bookmark for save directory
 │
@@ -224,7 +226,8 @@ macshot/
 │   └── Windows/
 │       ├── PinWindowController.swift          # Floating always-on-top pinned screenshot
 │       ├── FloatingThumbnailController.swift  # Auto-dismiss thumbnail after capture
-│       ├── SettingsWindowController.swift     # Settings: General, Capture, Shortcuts, Tools, Recording, Uploads, About
+│       ├── SettingsWindowController.swift     # Settings: General, Capture, Shortcuts, Tools, Recording, Uploads, Permissions, About
+│       ├── PermissionSettingsView.swift / MissingPermission.swift  # Settings › Permissions: only reads, again while it is on screen / the one alert for something a missing permission stops
 │       ├── OCRResultController.swift          # Text recognition results window with translation
 │       ├── RedactionSettings.swift            # The redaction rows of Settings
 │       ├── CleanRecordingSettingsView.swift / NeverRecordedAppsView.swift / RecordingFormatSettings.swift  # Rows of Settings › Recording: what recordings leave out, the app list, codec and size

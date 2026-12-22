@@ -59,7 +59,12 @@ an editor window is open, minimized ones included.
 | Microphone | narration in recordings | first recording with the microphone on |
 | Camera | the webcam bubble | first recording with the camera on |
 | Input Monitoring | click highlights and keystroke overlays while recording | first recording that uses them |
+| Accessibility | scroll capture, and snapping to buttons and other parts of a window | the first time you use either |
 | Speech Recognition | captions and removing pauses in Studio, on this Mac only | the first time you use either |
+
+**Settings › Permissions** shows which of them macshot has. The button beside
+each asks macOS, or opens its page in System Settings when only you can turn it
+on there. Only Screen Recording is needed; the others can stay off.
 
 If a capture would only show a gray screen or your wallpaper, macshot
 stops and opens a window that explains how to turn Screen Recording back on:
@@ -666,6 +671,7 @@ feature being shown.
   recordings folder and what happens after recording.
 - **Shortcuts**: global hotkeys, tool keys, undo and redo chords.
 - **Uploads**: imgbb, Google Drive and S3 accounts (not in macshot Offline).
+- **Permissions**: what macshot may use, and a button to change it.
 - **About**: the build's version and commit, and **Copy Screen Info** for bug
   reports.
 

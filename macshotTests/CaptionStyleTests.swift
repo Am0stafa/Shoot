@@ -133,6 +133,19 @@ final class CaptionStyleTests: XCTestCase {
         }
     }
 
+    func testAReadyMadeStyleLeavesCaptionsWhereTheyWerePut() {
+        var current = VideoCaptionPreset.boldSocial.style
+        XCTAssertEqual(VideoCaptionPreset.clean.applied(to: current).offset, 0, "only the last style put them there")
+        (current.position, current.offset) = (.topCenter, 0)
+        for preset in VideoCaptionPreset.allCases {
+            let style = preset.applied(to: current)
+            XCTAssertEqual(style.position, .topCenter)
+            XCTAssertEqual(VideoCaptionPreset.of(style), preset)
+        }
+        (current.position, current.offset) = (.bottomCenter, -0.3)
+        XCTAssertEqual(VideoCaptionPreset.karaoke.applied(to: current).offset, -0.3)
+    }
+
     // MARK: The word being said
 
     func testTheSpokenWordTakesItsColor() throws {

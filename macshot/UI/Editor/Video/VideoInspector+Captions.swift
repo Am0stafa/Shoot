@@ -21,19 +21,6 @@ extension VideoInspectorView {
         if document.audioTrackCount > 0 { addPauses() }
     }
 
-    private func addCaptionStyle() {
-        add(InspectorSectionHeader(L("Captions")))
-        add(toggle(L("Show captions"), get: { [unowned self] in self.look.captions.show }) { p, on in p.look.captions.show = on })
-        add(InspectorCard([
-            slider(L("Size"), 16...120, get: { [unowned self] in self.look.captions.fontSize },
-                   format: { "\(Int($0.rounded())) pt" }) { p, v in p.look.captions.fontSize = v },
-            toggle(L("Background"), get: { [unowned self] in self.look.captions.background }) { p, on in
-                p.look.captions.background = on },
-        ]))
-        add(InspectorSectionHeader(L("Position")))
-        add(positionGrid(get: { [unowned self] in self.look.captions.position }) { p, pos in p.look.captions.position = pos })
-    }
-
     private func addCaptionFiles() {
         let export = VideoPillButton(title: L("Export Subtitles"), symbol: "doc.text", chevron: true, target: nil, action: nil)
         export.heightAnchor.constraint(equalToConstant: 30).isActive = true

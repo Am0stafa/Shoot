@@ -1562,3 +1562,26 @@
 "None of these subtitles is within this video." = "None of these subtitles is within this video.";
 /* After "Added 12 captions": subtitles of the file that a cut removes or an inserted clip covers. */
 "Left out %d that this edit never shows" = "Left out %d that this edit never shows";
+/* Font weights, in the caption style. */
+"Weight" = "Weight";
+"Semibold" = "Semibold";
+"Heavy" = "Heavy";
+/* Capitals or small letters in captions. The next three are its choices. */
+"Letter case" = "Letter case";
+"As typed" = "As typed";
+"Uppercase" = "Uppercase";
+"Lowercase" = "Lowercase";
+/* How the caption's word that is being said is marked: None, Color or Pill (a filled shape behind it). */
+"Spoken word" = "Spoken word";
+"Highlight color" = "Highlight color";
+/* Slider that moves captions from their place in the grid. */
+"Move up or down" = "Move up or down";
+/* How many lines of a caption are shown at once: All, 1, 2 or 3. */
+"Lines at a time" = "Lines at a time";
+/* Names of ready-made caption styles, up to Minimal. */
+"Clean" = "Clean";
+"Bold social" = "Bold social";
+"Karaoke" = "Karaoke";
+"Minimal" = "Minimal";
+/* Sample text in the picture of a caption style. Two short words. */
+"Your words" = "Your words";

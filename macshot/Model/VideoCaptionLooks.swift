@@ -102,11 +102,15 @@ nonisolated enum VideoCaptionPreset: String, CaseIterable, Sendable {
         return style
     }
 
-    /// The style, for a video whose captions show or not as they did.
+    /// The style, for a video whose captions show or not as they did. Captions
+    /// that were put somewhere by hand stay there.
     func applied(to current: VideoCaptionStyle) -> VideoCaptionStyle {
         var style = style
         style.show = current.show
         style.maxWords = current.maxWords
+        if !Self.allCases.contains(where: { $0.style.position == current.position && $0.style.offset == current.offset }) {
+            (style.position, style.offset) = (current.position, current.offset)
+        }
         return style
     }
 

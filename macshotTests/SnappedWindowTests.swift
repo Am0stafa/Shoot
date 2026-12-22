@@ -300,6 +300,41 @@ final class SnappedWindowTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(ImageProbe.pixelColor(image, x: 10, y: 13)).blueComponent, 0.6)
     }
 
+    /// The overlay can't show the part of a window past its display's edge,
+    /// but the outputs hold it: a secret there has to be found and covered.
+    func testRedactionSearchesTheWindowPastTheScreenEdge() throws {
+        let (view, _) = makeOverlay()
+        let hanging = NSRect(x: -20, y: 30, width: 38, height: 26)
+        view.applySelection(hanging.intersection(Self.bounds))
+        view.selectionIsWindowSnap = true
+        view.adoptSnappedWindow(SnappedWindowCompositor.Window(
+            image: try Fixture.isolatedCapture(), frame: hanging, shadowInsets: Fixture.insets, scale: 1, screen: nil))
+        let source = try XCTUnwrap(view.redactionSource)
+        XCTAssertEqual(source.area, hanging)
+        XCTAssertEqual(source.imageBounds, Fixture.insets.outset(hanging))
+        let shadow = try XCTUnwrap(ImageProbe.pixelColor(source.image, x: 1, y: 1))
+        XCTAssertEqual(shadow.alphaComponent, 1, "a censor made from see-through pixels would be see-through")
+
+        // A censor made from it, at the window's edge past the screen.
+        let censor = Annotation(tool: .pixelate, startPoint: NSPoint(x: -24, y: 40), endPoint: NSPoint(x: -8, y: 52),
+                                color: .black, strokeWidth: 0)
+        censor.censorMode = .solid
+        censor.bakePixelate()
+        view.annotations = [censor]
+        let image = try XCTUnwrap(view.captureSelectedRegion())
+        XCTAssertTrue(Fixture.isWindowColor(ImageProbe.pixelColor(image, x: 24, y: 12)), "not covered")
+        XCTAssertFalse(Fixture.isWindowColor(ImageProbe.pixelColor(image, x: 10, y: 12)), "covered")
+    }
+
+    func testRedactionSearchesTheOverlayWhenItShowsAllOfTheWindow() throws {
+        let (view, _) = makeOverlay()
+        view.adoptSnappedWindow(try capturedWindow(in: view))
+        let source = try XCTUnwrap(view.redactionSource)
+        XCTAssertTrue(source.image === view.screenshotImage)
+        XCTAssertEqual(source.area, view.selectionRect)
+        XCTAssertEqual(source.imageBounds, view.bounds)
+    }
+
     /// The editor's image starts at the shadow's corner, so everything drawn
     /// on the window has to move by that much.
     func testTheEditorGetsTheWindowWithItsAnnotationsInPlace() throws {

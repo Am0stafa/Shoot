@@ -23,6 +23,19 @@ extension OverlayView {
         exportsSnappedWindow ? snappedWindowImageRect : pixelSnappedSelectionRect
     }
 
+    /// What automatic redaction searches (`area`) and makes its censors from:
+    /// everything the outputs hold. A window that hangs off this display, or
+    /// lies on two, is exported whole, so a secret in the part the overlay
+    /// can't show has to be found as well.
+    var redactionSource: (image: NSImage, imageBounds: NSRect, area: NSRect)? {
+        guard exportsSnappedWindow, let window = snappedWindowImage, let frame = snappedWindowFrame,
+              !selectionRect.insetBy(dx: -1, dy: -1).contains(frame), let pixels = window.backingCGImage
+        else { return screenshotImage.map { ($0, captureDrawRect, selectionRect) } }
+        // A censor made from see-through pixels would let the window through.
+        let opaque = NSImage(cgImage: ImageEncoder.compositeOverWhite(pixels), size: window.size)
+        return (opaque, snappedWindowImageRect, frame)
+    }
+
     // MARK: - Beautify
 
     /// Editor: the document is already shaped like a window. Read back from

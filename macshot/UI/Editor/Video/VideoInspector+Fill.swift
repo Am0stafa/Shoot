@@ -11,6 +11,9 @@ extension VideoEditorDocument {
         /// The window goes after the pointer; else it stays where it is put.
         var follows: Bool
 
+        /// The window goes around by itself.
+        var moves: Bool { fills && follows }
+
         /// The names of the two ways.
         @MainActor var titles: [String] {
             [L("Fit on background"), follows ? L("Fill and follow pointer") : L("Fill the canvas")]

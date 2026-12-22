@@ -240,6 +240,9 @@ final class VideoStageOverlay: NSView {
         var rotation: CGFloat?
     }
 
+    /// The box around what is selected, before it is turned; nil without one.
+    var selectionRect: NSRect? { currentItem().map { viewRect(normalized: $0.rect) } }
+
     private var stagePlanner: VideoRenderPlanner? { stagePlayback?.planner }
 
     // MARK: Keyframe local time
@@ -885,7 +888,7 @@ final class VideoStageOverlay: NSView {
     }
 
     private var stageOptions: VideoRenderPlanner.Options? { stagePlayback?.options }
-    private var stagePlayback: VideoEditorPlayback? { (window?.windowController as? VideoEditorWindowController)?.playback }
+    private var stagePlayback: VideoEditorPlayback? { stage?.playback }
     private func setStageOptions(_ options: VideoRenderPlanner.Options) { stagePlayback?.options = options }
 
     func endTextEditing(commit: Bool) {

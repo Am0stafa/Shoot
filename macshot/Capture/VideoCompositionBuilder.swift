@@ -225,14 +225,21 @@ enum VideoCompositionBuilder {
             let head = max(0, overlay.mediaStart)
             let requested = CMTimeRange(start: CMTime(seconds: head, preferredTimescale: overlaySource.naturalTimeScale),
                                         end: CMTime(seconds: head + overlay.duration, preferredTimescale: overlaySource.naturalTimeScale))
-            let clamped = CMTimeRangeGetIntersection(requested, otherRange: overlaySource.timeRange)
-            guard clamped.duration.isNumeric, clamped.duration.seconds > 0,
+            let footage = CMTimeRangeGetIntersection(requested, otherRange: overlaySource.timeRange)
+            // Never past the recording's last picture: a composition is as long
+            // as its longest track, and exports write all of it. Files went on
+            // after the end of the edit, silent, over a picture that stood still.
+            let start = CMTime(seconds: compStart, preferredTimescale: timeScale)
+            let from = CMTimeConvertScale(footage.start, timescale: timeScale, method: .roundTowardPositiveInfinity)
+            let to = CMTimeConvertScale(footage.end, timescale: timeScale, method: .roundTowardNegativeInfinity)
+            let length = CMTimeMinimum(CMTimeSubtract(to, from), CMTimeSubtract(cursor, start))
+            guard length.isNumeric, length.value > 0,
                   let oTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
             else { continue }
             oTrack.naturalTimeScale = timeScale
             oTrack.preferredTransform = overlaySource.preferredTransform
             do {
-                try oTrack.insertTimeRange(clamped, of: overlaySource, at: CMTime(seconds: compStart, preferredTimescale: timeScale))
+                try oTrack.insertTimeRange(CMTimeRange(start: from, duration: length), of: overlaySource, at: start)
                 overlayPlacements[overlay.id] = OverlayPlacement(trackID: oTrack.trackID, compStart: compStart)
             } catch {
                 composition.removeTrack(oTrack)

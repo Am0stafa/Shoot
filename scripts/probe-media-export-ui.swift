@@ -1,7 +1,7 @@
 // Native progress/quit probe using the production coordinators and window.
 // It generates synthetic progress, not a recording or a media export.
 // Build from the repository root:
-// swiftc -swift-version 5 -parse-as-library \
+// swiftc -swift-version 5 -default-isolation MainActor -parse-as-library macshot/Services/{MediaExportPace,UIFonts}.swift \
 //   macshot/Services/ApplicationTerminationCoordinator.swift \
 //   macshot/Services/MediaExportCoordinator.swift macshot/Services/Log.swift macshot/Services/PrivateTextScrubber.swift \
 //   macshot/UI/Windows/MediaExportProgressController.swift \

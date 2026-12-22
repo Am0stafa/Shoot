@@ -51,6 +51,11 @@ nonisolated final class ScrollStitcher {
 
     private var reference: CGImage
     private var referenceSamples: ScrollFrameMatcher.Samples?
+    /// The latest frame appended: its row (height - bottomRows) is the image's
+    /// bottom, so the held-back bottom is drawn from it at the end. Not the
+    /// reference, which moves on without an append when the page is scrolled
+    /// back up.
+    private var placedFrame: CGImage
 
     // Fixed by the first downward match, so every strip lines up.
     private var geometryDecided = false
@@ -104,6 +109,7 @@ nonisolated final class ScrollStitcher {
         self.firstFrame = firstFrame
         firstFrameRows = firstFrame.height
         reference = firstFrame
+        placedFrame = firstFrame
         referenceSamples = ScrollFrameMatcher.samples(of: firstFrame)
         self.handlesPinnedContent = handlesPinnedContent
     }
@@ -285,6 +291,7 @@ nonisolated final class ScrollStitcher {
                followingRows: Self.clampedRange(max(frameBottom / 8, match.followingRows.lowerBound),
                                                 min(frameBottom, match.followingRows.upperBound)))
         appendedStrips += 1
+        placedFrame = frame
         for paste in pastes where CGFloat(frameTop) + paste.minY < CGFloat(firstFrameRows) {
             pastedFirstFrameColumns.append(Self.clampedRange(max(0, Int(paste.minX)), min(frame.width, Int(paste.maxX.rounded(.up)))))
         }
@@ -369,8 +376,8 @@ nonisolated final class ScrollStitcher {
     func finish() -> CGImage {
         if let finishedImage { return finishedImage }
         if geometryDecided, bottomRows > 0,
-           let strip = reference.cropping(to: CGRect(x: 0, y: reference.height - bottomRows,
-                                                     width: reference.width, height: bottomRows)) {
+           let strip = placedFrame.cropping(to: CGRect(x: 0, y: placedFrame.height - bottomRows,
+                                                       width: placedFrame.width, height: bottomRows)) {
             canvas.append(strip)
         }
         let image = canvas.handOver() ?? firstFrame

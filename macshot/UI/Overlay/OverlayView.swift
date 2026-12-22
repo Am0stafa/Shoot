@@ -326,6 +326,7 @@ class OverlayView: NSView {
     }() {
         didSet {
             hasChosenCaptureTool = true
+            if currentTool == .crop, oldValue != .crop { toolBeforeCrop = oldValue }
             if currentTool != .measure { isAwaitingMeasureReference = false }
             // Persist drawing tool choices; skip transient/mode tools
             if OverlayView.shouldRememberLastTool && currentTool != .select && currentTool != .loupe && currentTool != .crop {
@@ -334,6 +335,7 @@ class OverlayView: NSView {
             }
         }
     }
+    private var toolBeforeCrop = AnnotationTool.arrow
     var currentColor: NSColor = {
         if let data = UserDefaults.standard.data(forKey: "lastUsedColor"),
            let color = try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSColor.self, from: data) {
@@ -4968,9 +4970,18 @@ class OverlayView: NSView {
         } else {
             resetZoom()
         }
-        currentTool = .arrow
+        endCropMode()
         rebuildToolbarLayout()
         needsDisplay = true
+    }
+
+    /// Crop is a mode of the editor, not a drawing tool: applied or cancelled,
+    /// it gives way to the tool used before it.
+    private func endCropMode() {
+        guard currentTool == .crop else { return }
+        isCropDragging = false
+        cropDragRect = .zero
+        currentTool = toolBeforeCrop
     }
 
     // MARK: - Annotation Controls
@@ -8223,7 +8234,7 @@ class OverlayView: NSView {
         needsDisplay = true
     }
 
-    private func toolbarTooltipText(for action: ToolbarButtonAction, base: String?) -> String? {
+    func toolbarTooltipText(for action: ToolbarButtonAction, base: String?) -> String? {
         guard let base, !base.isEmpty else { return base }
         guard tooltipShortcutDisplayEnabled,
               let shortcut = ToolShortcutManager.tooltipShortcut(for: action)
@@ -8841,8 +8852,7 @@ class OverlayView: NSView {
         case .tool(.crop):
             guard isEditorMode else { return }
             commitTextFieldIfNeeded()
-            currentTool = currentTool == .crop ? .arrow : .crop
-            rebuildToolbarLayout()
+            if currentTool == .crop { endCropMode() } else { currentTool = .crop }
             needsDisplay = true
         case .tool(let tool):
             commitTextFieldIfNeeded()
@@ -10076,6 +10086,8 @@ class OverlayView: NSView {
                 cancelTextEditing()
             } else if PopoverHelper.isVisible {
                 PopoverHelper.dismiss()
+            } else if isEditorMode, currentTool == .crop {
+                handleToolbarAction(.tool(.crop))
             } else if !selectedAnnotations.isEmpty {
                 selectedAnnotations = []
                 needsDisplay = true

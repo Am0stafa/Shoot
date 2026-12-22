@@ -292,6 +292,9 @@ class EditorTopBarView: NSView {
 
     override func mouseEntered(with event: NSEvent) {
         overlayView?.clearDrawingCursorPreview()
+        // Read when the pointer comes in: the shortcut and whether tooltips
+        // show it can change in Settings while the editor is open.
+        toolButtons.first?.toolTip = overlayView?.toolbarTooltipText(for: .tool(.crop), base: L("Crop"))
         NSCursor.arrow.set()
     }
     override func mouseMoved(with event: NSEvent) {

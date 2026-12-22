@@ -215,6 +215,7 @@ enum ToolShortcutManager {
             case .stamp: action = .stamp
             case .measure: action = .measure
             case .loupe: action = .loupe
+            case .crop: action = .crop
             default: action = nil
             }
         case .detach: action = .openInEditor

@@ -174,6 +174,9 @@ struct VideoExportSettings: Equatable {
         return Int64(sizeLimit) * 1_000_000
     }
 
+    /// A stored GIF frame rate; 0 stands for none.
+    static func gifRate(_ stored: Int) -> Int { stored == 0 ? 15 : min(30, max(5, stored)) }
+
     /// The resolution of the current format.
     var resolution: VideoExportResolution {
         get { format == .gif ? gifResolution : mp4Resolution }
@@ -206,8 +209,7 @@ struct VideoExportSettings: Equatable {
         if let raw = defaults.string(forKey: qualityKey), let quality = VideoQuality(rawValue: raw) {
             settings.quality = quality
         }
-        let fps = defaults.integer(forKey: gifFPSKey)
-        settings.gifFPS = fps == 0 ? 15 : min(30, max(5, fps))
+        settings.gifFPS = gifRate(defaults.integer(forKey: gifFPSKey))
         // Settings can come from another Mac, with other encoders.
         if let raw = defaults.string(forKey: formatKey), let format = Format(rawValue: raw), Format.available.contains(format) {
             settings.format = format

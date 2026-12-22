@@ -1086,3 +1086,21 @@
 "About %d min left" = "About %d min left";
 /* Time an export still takes: hours and minutes */
 "About %d h %d min left" = "About %d h %d min left";
+/* A set of export settings with a name */
+"Preset" = "Preset";
+/* Export presets, each named for where the file goes */
+"YouTube 1080p" = "YouTube 1080p";
+"YouTube 4K" = "YouTube 4K";
+"Social vertical" = "Social vertical";
+"Slack or email (under 25 MB)" = "Slack or email (under 25 MB)";
+"GitHub (under 10 MB)" = "GitHub (under 10 MB)";
+"Docs GIF" = "Docs GIF";
+"Final Cut (ProRes)" = "Final Cut (ProRes)";
+"Save as Preset…" = "Save as Preset…";
+/* %@ is the name of a preset */
+"Rename “%@”…" = "Rename “%@”…";
+/* %@ is the name of a preset */
+"Delete “%@”" = "Delete “%@”";
+"There is already a preset with this name." = "There is already a preset with this name.";
+/* Button: the preset with this name gets the new settings */
+"Replace" = "Replace";

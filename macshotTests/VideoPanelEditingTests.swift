@@ -177,6 +177,23 @@ final class VideoPanelEditingTests: XCTestCase {
         XCTAssertNil(shown?.window, "at once when nobody types")
     }
 
+    /// A marker's name got into the project only when its field was left. Closed
+    /// or quit before that, it was lost.
+    func testAMarkersNameIsSavedWhileItIsTyped() throws {
+        let marker = VideoMarker(time: 0.5)
+        document.edit([.segments]) { $0.markers = [marker] }
+        document.select(.marker(marker.id))
+        window.makeFirstResponder(try XCTUnwrap(all(NSTextField.self).first { $0.isEditable }))
+        try type("Intro ")
+        XCTAssertEqual(document.project.markers.map(\.title), ["Intro"])
+        XCTAssertEqual(editor?.string, "Intro ", "what is typed stays as it is")
+        try type("two")
+        panel.endTyping()
+        XCTAssertEqual(document.project.markers.map(\.title), ["Intro two"])
+        document.undo()
+        XCTAssertEqual(document.project.markers.map(\.title), [""], "typed in one go, undone in one")
+    }
+
     // MARK: Switches
 
     private func animateSwitch() throws -> NSSwitch {

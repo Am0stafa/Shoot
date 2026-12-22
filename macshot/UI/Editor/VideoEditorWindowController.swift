@@ -265,6 +265,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         playback.onError = { [weak self] message in self?.showStatus(message, isError: true) }
         observerID = editorDocument.observe { [weak self] change in self?.documentChanged(change) }
         observeCleanup()
+        NotificationCenter.default.addObserver(self, selector: #selector(macshotWillQuit), name: NSApplication.willTerminateNotification, object: nil)
         restoreVoiceovers()
         topBar.titleLabel.stringValue = window.title
         refreshChrome()
@@ -358,8 +359,9 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         voiceover?.session.finishNow()
         captionTask?.cancel()
         cancelPauseRun()
-        // Commit an in-progress inline text edit before the final save.
+        // Commit what is still being typed before the final save.
         stage?.tearDown()
+        inspector?.endTyping()
         editorDocument?.saveNow(synchronously: true)
         inspector?.tearDown()
         timeline?.tearDown()
@@ -369,6 +371,14 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         NotificationCenter.default.removeObserver(self)
         Self.activeControllers.removeAll { $0 === self }
         if Self.activeControllers.isEmpty { (NSApp.delegate as? AppDelegate)?.returnFocusIfNeeded() }
+    }
+
+    /// Quit closes no window. The document saves itself, but only what has
+    /// reached it.
+    @objc private func macshotWillQuit() {
+        stage.overlay.endTextEditing(commit: true)
+        inspector.endTyping()
+        editorDocument.saveNow(synchronously: true)
     }
 
     // MARK: Actions

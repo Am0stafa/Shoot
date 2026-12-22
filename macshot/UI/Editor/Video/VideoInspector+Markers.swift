@@ -76,7 +76,14 @@ extension VideoInspectorView {
                      symbol: "flag"))
             return
         }
-        let rows = markers.map { marker in VideoMarkerRow { [weak self] in self?.controller?.goToMarker(marker.id) } }
+        let rows = markers.map { marker in
+            VideoMarkerRow { [weak self] in
+                guard let self else { return }
+                let go: () -> Void = { self.controller?.goToMarker(marker.id) }
+                // The next marker's panel shows this list as well: it stays where it was clicked.
+                if case .marker = self.document.selection { self.stayInPlace(during: go) } else { go() }
+            }
+        }
         let list = NSStackView(views: rows)
         list.orientation = .vertical
         list.spacing = 1
@@ -110,13 +117,6 @@ extension VideoInspectorView {
             ruleText?.stringValue = chapters.hint ?? ""
             rule?.isHidden = chapters.hint == nil
         }
-    }
-
-    /// Whether the panel stays where it is scrolled to when the selection
-    /// changes. From marker to marker the click was in the list both show.
-    func staysInPlace(from old: VideoSelection?, to new: VideoSelection?) -> Bool {
-        if case .marker = old, case .marker = new { return true }
-        return old == new
     }
 
     /// Runs `update` now and whenever the project has changed. The refreshers

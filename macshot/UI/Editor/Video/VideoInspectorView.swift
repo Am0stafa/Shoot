@@ -66,7 +66,7 @@ final class VideoInspectorView: NSView {
             guard let self else { return }
             if change.contains(.selection) {
                 // Undo changes everything but what is selected: stay where the user is.
-                if self.staysInPlace(from: self.shownSelection, to: self.document.selection) { self.rebuildInPlace() } else { self.rebuild() }
+                if self.document.selection == self.shownSelection { self.rebuildInPlace() } else { self.rebuild() }
             } else {
                 self.refreshers.forEach { $0() }
             }
@@ -205,9 +205,12 @@ final class VideoInspectorView: NSView {
 
     /// Rebuilds the panel where it is scrolled to, for a control that changes
     /// which others there are.
-    func rebuildInPlace() {
+    func rebuildInPlace() { stayInPlace { rebuild() } }
+
+    /// The panel stays where it is scrolled to, whatever `change` puts on it.
+    func stayInPlace(during change: () -> Void) {
         let offset = scroll.contentView.bounds.minY
-        rebuild()
+        change()
         let end = max(0, content.frame.height - scroll.contentView.bounds.height)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: min(offset, end)))
         scroll.reflectScrolledClipView(scroll.contentView)

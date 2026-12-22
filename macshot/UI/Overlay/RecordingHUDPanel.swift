@@ -1,13 +1,16 @@
 import Cocoa
 
-/// Floating recording control bar: stop, pause/resume, mark, elapsed time,
-/// the microphone, hidden apps, restart, discard and a drag handle. One bar
-/// serves a take and its restarts. Sits at `.statusBar + 2` so it's above all
-/// recording overlays, and no recording ever shows it.
+/// Floating recording control bar: stop, pause/resume, mark, speaker notes,
+/// elapsed time, the microphone, hidden apps, restart, discard and a drag
+/// handle. One bar serves a take and its restarts. Sits at `.statusBar + 2` so
+/// it's above all recording overlays, and no recording ever shows it.
 final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
 
     /// A button was used. The bar only asks; it shows what it is told.
     var onAction: ((TakeAction) -> Void)?
+    /// The speaker notes were asked for. They have nothing to do with the take.
+    var onSpeakerNotes: (() -> Void)?
+    var areNotesOpen = false { didSet { refresh() } }
 
     private enum Phase { case starting, recording, paused }
     private var phase = Phase.starting
@@ -31,6 +34,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
     private let stopButton = NSButton()
     private let pauseButton = NSButton()
     private let flagButton = NSButton()
+    private let notesButton = NSButton()
     private let restartButton = NSButton()
     private let discardButton = NSButton()
     private let recordDot = RecordDotView()
@@ -75,6 +79,9 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         }
         setUp(flagButton, symbol: "flag", label: L("Mark Moment"), action: #selector(flagClicked)) {
             L("Mark this moment for the editor")
+        }
+        setUp(notesButton, symbol: "note.text", label: L("Speaker Notes"), action: #selector(notesClicked)) { [weak self] in
+            self?.areNotesOpen == true ? L("Hide your speaker notes") : L("Show your speaker notes")
         }
         setUp(restartButton, symbol: "arrow.counterclockwise", label: L("Restart Recording"),
               action: #selector(restartClicked)) { [weak self] in
@@ -326,6 +333,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         stopButton.frame = layout.stop
         pauseButton.frame = layout.pause
         flagButton.frame = layout.flag
+        notesButton.frame = layout.notes
         recordDot.frame = layout.dot
         if let microphone = layout.microphone { microphoneView.frame = microphone }
         if let hiddenApps = layout.hiddenApps { hiddenAppsView.frame = hiddenApps }
@@ -369,6 +377,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         flagButton.isEnabled = phase != .starting
         flagButton.image = Self.symbol(hasJustMarked ? "flag.fill" : "flag")
         flagButton.contentTintColor = hasJustMarked ? ToolbarLayout.accentColor : ToolbarLayout.iconColor
+        notesButton.contentTintColor = areNotesOpen ? ToolbarLayout.accentColor : ToolbarLayout.iconColor
         microphoneView.isHidden = layout.microphone == nil || message != nil
         microphoneView.isPaused = phase == .paused
         hiddenAppsView.isHidden = layout.hiddenApps == nil || message != nil
@@ -400,6 +409,10 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
     @objc private func stopClicked() { ask(.stop) }
     @objc private func pauseClicked() { ask(.togglePause) }
     @objc private func flagClicked() { ask(.markMoment) }
+    @objc private func notesClicked() {
+        hideHint()
+        onSpeakerNotes?()
+    }
     @objc private func restartClicked() { ask(.restart) }
     @objc private func discardClicked() { ask(.discard) }
 

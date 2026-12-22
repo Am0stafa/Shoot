@@ -73,6 +73,19 @@ final class RecordingStatusItemTests: XCTestCase {
         XCTAssertNoThrow(try item(L("Resume"), in: statusItem.makeMenu()))
     }
 
+    func testTheMenuOpensTheSpeakerNotes() throws {
+        let log = Log()
+        var requests = 0
+        let statusItem = RecordingStatusItem(button: NSButton(), onSpeakerNotes: { requests += 1 }) { action, _ in log.actions.append(action) }
+        let row = try item(L("Speaker Notes"), in: statusItem.makeMenu())
+        XCTAssertEqual(row.state, .off)
+        choose(row)
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(log.actions, [])
+        statusItem.areNotesOpen = true
+        XCTAssertEqual(try item(L("Speaker Notes"), in: statusItem.makeMenu()).state, .on)
+    }
+
     /// One slip in the menu must not cost a long take: Restart and Discard
     /// only open another row then, and that one does it.
     func testALongTakeIsGivenUpFromTheMenuWithASecondClick() throws {

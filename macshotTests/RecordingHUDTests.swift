@@ -53,14 +53,14 @@ final class RecordingHUDTests: XCTestCase {
             [false, true].map { RecordingHUDLayout(showsMicrophone: microphone, showsHiddenApps: $0) }
         }
         for layout in layouts {
-            let controls = [layout.stop, layout.pause, layout.flag, layout.dot, layout.time, layout.microphone,
+            let controls = [layout.stop, layout.pause, layout.flag, layout.notes, layout.dot, layout.time, layout.microphone,
                             layout.hiddenApps, layout.restart, layout.discard, layout.dragZone].compactMap { $0 }
             for (left, right) in zip(controls, controls.dropFirst()) {
                 XCTAssertLessThanOrEqual(left.maxX, right.minX)
             }
             let bar = CGRect(x: 0, y: 0, width: layout.width, height: RecordingHUDLayout.height)
             XCTAssertTrue(controls.allSatisfy { bar.contains($0) })
-            for button in [layout.stop, layout.pause, layout.flag, layout.restart, layout.discard] {
+            for button in [layout.stop, layout.pause, layout.flag, layout.notes, layout.restart, layout.discard] {
                 XCTAssertEqual(button.size, CGSize(width: 24, height: 24))
             }
             // Where they have always been: a hand that knows the bar hits them.
@@ -118,6 +118,23 @@ final class RecordingHUDTests: XCTestCase {
         hud.takeStarted()
         XCTAssertEqual(try status(of: hud), "00:00")
         XCTAssertNoThrow(try button(L("Pause"), in: hud), "the new take isn't paused")
+    }
+
+    /// They have nothing to do with the take, so they open before it records
+    /// anything.
+    func testTheBarOpensTheSpeakerNotes() throws {
+        let (hud, asked) = makeHUD()
+        defer { hud.close() }
+        var requests = 0
+        hud.onSpeakerNotes = { requests += 1 }
+        hud.prepareForTake()
+        let notes = try button(L("Speaker Notes"), in: hud)
+        notes.performClick(nil)
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(asked(), [])
+        let closed = notes.contentTintColor
+        hud.areNotesOpen = true
+        XCTAssertNotEqual(notes.contentTintColor, closed, "it shows that they are open")
     }
 
     // MARK: - Restart and Discard

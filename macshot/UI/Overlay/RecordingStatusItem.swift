@@ -29,6 +29,8 @@ protocol RecordingTakeDisplay: AnyObject {
 final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
     private let button: NSButton
     private let onAction: (TakeAction, TakeActionSource) -> Void
+    private let onSpeakerNotes: () -> Void
+    var areNotesOpen = false
     /// How the button looked and listened before the take.
     private let normal: (font: NSFont?, imagePosition: NSControl.ImagePosition, toolTip: String?, eventMask: Int)
     private let font = UIFonts.monospacedDigit(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
@@ -43,9 +45,11 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
     private weak var openMenu: NSMenu?
 
     /// Takes over `button` until `end()`.
-    init(button: NSButton, onAction: @escaping (TakeAction, TakeActionSource) -> Void) {
+    init(button: NSButton, onSpeakerNotes: @escaping () -> Void = {},
+         onAction: @escaping (TakeAction, TakeActionSource) -> Void) {
         self.button = button
         self.onAction = onAction
+        self.onSpeakerNotes = onSpeakerNotes
         normal = (button.font, button.imagePosition, button.toolTip,
                   button.sendAction(on: [.leftMouseUp, .rightMouseUp]))
         super.init()
@@ -211,6 +215,11 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
             confirmation: L("Move This Recording to the Trash and Start Over"))
         add(L("Discard Recording"), .discard, shortcut: .discardRecording,
             confirmation: L("Move This Recording to the Trash"))
+        menu.addItem(.separator())
+        let notes = NSMenuItem(title: L("Speaker Notes"), action: #selector(notesChosen), keyEquivalent: "")
+        notes.target = self
+        notes.state = areNotesOpen ? .on : .off
+        menu.addItem(notes)
         if !exclusions.hiddenApps.isEmpty {
             // The number only: a recording can show the menu.
             menu.addItem(.separator())
@@ -226,6 +235,8 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
         guard let row = item.representedObject as? TakeRequestRow else { return }
         onAction(row.action, row.source)
     }
+
+    @objc private func notesChosen() { onSpeakerNotes() }
 
     /// Pops the menu up on a later turn of the run loop, from a point on the
     /// screen: a menu opened inside the click, or attached to the status item,

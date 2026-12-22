@@ -203,6 +203,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private let hasUsedMacshotBefore = PermissionOnboardingController.isReturningUser()
     private var pinControllers: [PinWindowController] = []
     private let leftOutWindows = LeftOutWindowPresenter()
+    private lazy var speakerNotes = SpeakerNotesController(
+        show: { [weak self] in self?.showOutsideTake($0) },
+        hide: { [weak self] in
+            self?.leftOutWindows.forget($0)
+            $0.orderOut(nil)
+        },
+        onChange: { [weak self] in self?.showSpeakerNotesState() })
+    private weak var speakerNotesMenuItem: NSMenuItem?
     private var thumbnailControllers: [FloatingThumbnailController] = []
     private var ocrController: OCRResultController?
     private var historyMenu: NSMenu?
@@ -1064,6 +1072,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         HotkeyManager.applyMenuShortcut(for: .recordScreen, to: recordScreenItem)
         menu.addItem(recordScreenItem)
 
+        let notesItem = NSMenuItem(title: L("Speaker Notes"), action: #selector(toggleSpeakerNotes), keyEquivalent: "")
+        notesItem.target = self
+        notesItem.image = NSImage(systemSymbolName: "note.text", accessibilityDescription: nil)
+        notesItem.keepImageVisible()
+        menu.addItem(notesItem)
+        speakerNotesMenuItem = notesItem
+        showSpeakerNotesState()
+
         menu.addItem(NSMenuItem.separator())
 
         // Recent Captures submenu
@@ -1340,6 +1356,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         #endif
         VideoExportToasts.setHidden(visibility.otherToastsHidden)
         RecoveredRecordingsNotice.setHidden(visibility.recoveredNoticeHidden)
+        // No screenshot shows them, but a take leaves them out by itself, and
+        // that is when they are needed.
+        speakerNotes.setHidden(isCapturing)
         if !capturing, !deliveriesAfterCapture.isEmpty {
             // Once the capture that just ended has finished cleaning up.
             DispatchQueue.main.async { [weak self] in self?.deliverWaitingTakes() }
@@ -2790,6 +2809,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         pinControllers.append(pin)
     }
 
+    // MARK: - Speaker notes
+
+    @objc private func toggleSpeakerNotes() { speakerNotes.toggle() }
+
+    /// Whatever opens them also says whether they are open.
+    private func showSpeakerNotesState() {
+        speakerNotesMenuItem?.state = speakerNotes.isOpen ? .on : .off
+        recordingHUDPanel?.areNotesOpen = speakerNotes.isOpen
+        recordingStatusItem?.areNotesOpen = speakerNotes.isOpen
+    }
+
     /// Shows a window that a running take may have to leave out.
     private func showOutsideTake(_ window: NSWindow) {
         let engine = recordingEngine
@@ -3594,6 +3624,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             hud.prepareForTake()
             if !hud.userHasDragged { hud.positionOnScreen(relativeTo: rect, screen: screen) }
             hud.onAction = { [weak self] in self?.performTakeAction($0, from: .click) }
+            hud.onSpeakerNotes = { [weak self] in self?.toggleSpeakerNotes() }
+            hud.areNotesOpen = speakerNotes.isOpen
             hud.orderFrontRegardless()
             recordingHUDPanel = hud
         }
@@ -3622,6 +3654,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         if UserDefaults.standard.bool(forKey: "recordKeystroke") && KeystrokeOverlay.hasInputMonitoringPermission {
             let overlay = keystrokeOverlay ?? KeystrokeOverlay(screen: screen)
             overlay.setRecordingRect(rect)
+            overlay.isPrivate = { [weak self] in self?.speakerNotes.hadKeyboard(at: $0) ?? false }
             overlay.orderFrontRegardless()
             // Monitoring keeps the mode it started with, so every take starts
             // its own: its data never holds more than the mode it states.
@@ -3838,8 +3871,11 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         // Replace the menu with a stop button and the take's elapsed time.
         statusItem.menu = nil
         recordingStatusItem = statusItem.button.map { button in
-            RecordingStatusItem(button: button) { [weak self] in self?.performTakeAction($0, from: $1) }
+            RecordingStatusItem(button: button, onSpeakerNotes: { [weak self] in self?.toggleSpeakerNotes() }) { [weak self] in
+                self?.performTakeAction($0, from: $1)
+            }
         }
+        showSpeakerNotesState()
     }
 
     private func exitRecordingMenuBarMode() {

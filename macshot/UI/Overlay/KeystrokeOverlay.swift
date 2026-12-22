@@ -37,6 +37,10 @@ class KeystrokeOverlay: NSPanel {
             height: rect.height)
     }
 
+    /// Whether a key pressed at that time (since startup) went into a window
+    /// that no recording shows. Then the take must not tell what it was.
+    var isPrivate: ((TimeInterval) -> Bool)?
+
     /// Receives every key press (key code, device-independent modifier
     /// flags, display text) for the editor's keystroke track, as
     /// `KeystrokeCapturePolicy` allows it for the take's keystroke mode: in
@@ -121,22 +125,27 @@ class KeystrokeOverlay: NSPanel {
         keystrokeView.clear()
     }
 
-    nonisolated private func handleCGEvent(type: CGEventType, event: CGEvent, mode: CursorTelemetry.KeystrokeMode,
-                                           ownChords: Set<[UInt32]>) {
+    nonisolated func handleCGEvent(type: CGEventType, event: CGEvent, mode: CursorTelemetry.KeystrokeMode,
+                                   ownChords: Set<[UInt32]>) {
+        // The tap's source is on the main run loop.
+        // An event that another app made can come without a time.
+        let time = event.timestamp > 0 ? TimeInterval(event.timestamp) / TimeInterval(NSEC_PER_SEC) : ProcessInfo.processInfo.systemUptime
+        let isPrivate = Thread.isMainThread && MainActor.assumeIsolated { self.isPrivate?(time) ?? false }
         // The pill follows the current setting; the record follows the take's mode.
         let showAll = UserDefaults.standard.bool(forKey: "keystrokeShowAll")
         if type == .flagsChanged {
             guard showAll else { return }
-            let mods = Self.modifierSymbols(for: NSEvent.ModifierFlags(rawValue: UInt(event.flags.rawValue)))
+            // One held down when the notes were clicked must not stay on screen.
+            let mods = isPrivate ? "" : Self.modifierSymbols(for: NSEvent.ModifierFlags(rawValue: UInt(event.flags.rawValue)))
             DispatchQueue.main.async { [weak self] in
                 self?.keystrokeView.updateModifiers(mods)
             }
             return
         }
 
-        guard type == .keyDown else { return }
-        // The tap's source is on the main run loop, where the keyboard layout
-        // can be read: ⌃- names its key ("-") from it.
+        guard type == .keyDown, !isPrivate else { return }
+        // On the main thread the keyboard layout can be read: ⌃- names its key
+        // ("-") from it.
         let press = Self.press(from: event, mode: mode, pillShowsAll: showAll, ownChords: ownChords) { keyCode in
             guard Thread.isMainThread else { return nil }
             return MainActor.assumeIsolated { KeyboardShortcutMatcher.currentLayoutCharacter(for: UInt32(keyCode)) }

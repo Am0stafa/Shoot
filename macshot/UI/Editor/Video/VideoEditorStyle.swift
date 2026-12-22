@@ -229,7 +229,7 @@ final class VideoPillButton: NSButton {
     override func mouseExited(with event: NSEvent) { hovering = false }
 
     override func draw(_ dirtyRect: NSRect) {
-        let color = !isEnabled ? fill.withAlphaComponent(0.4) : (hovering ? fill.blended(withFraction: 0.12, of: .white) ?? fill : fill)
+        let color = !isEnabled ? fill.withAlphaComponent(fill.alphaComponent * 0.4) : (hovering ? fill.blended(withFraction: 0.12, of: .white) ?? fill : fill)
         color.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
         super.draw(dirtyRect)

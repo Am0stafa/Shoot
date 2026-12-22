@@ -56,7 +56,8 @@ extension VideoEditorWindowController {
     @objc func addZoomsAtMarkers() {
         let added = editorDocument.addZooms(at: editorDocument.project.markers.map(\.time)).count
         switch added {
-        case 0: showStatus(editorDocument.markersWithoutZoom.isEmpty ? L("Every marker has a zoom") : L("Not enough room here"), isError: true)
+        case 0 where editorDocument.markersWithoutZoom.isEmpty: showStatus(L("Every marker has a zoom"))
+        case 0: showStatus(L("Not enough room here"), isError: true)
         case 1: showStatus(L("Added a zoom"))
         default: showStatus(String(format: L("Added %d zooms"), added))
         }

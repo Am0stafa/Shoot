@@ -1171,7 +1171,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     /// Times in `spans` where the recording visibly changes, within the
     /// crop the edit shows.
-    static func screenChanges(in spans: [(Double, Double)], of editorDocument: VideoEditorDocument) async throws -> [Double] {
+    static func screenChanges(in spans: [(Double, Double)], of editorDocument: VideoEditorDocument,
+                              progress: (@Sendable (Double) -> Void)? = nil) async throws -> [Double] {
         guard !spans.isEmpty else { return [] }
         // A reader of its own, so the scan never shares a track with playback.
         let asset = AVURLAsset(url: editorDocument.source.mediaURL,
@@ -1184,7 +1185,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         let crop = upright ? VideoProjectLimits.normalizedRect(editorDocument.project.crop)
                            : CGRect(x: 0, y: 0, width: 1, height: 1)
         return try await ScreenChangeDetector.changeTimes(.init(asset: asset, track: track, spans: spans, crop: crop,
-                                                                lease: editorDocument.source.lease))
+                                                                lease: editorDocument.source.lease), progress: progress)
     }
 
     /// Replaces earlier automatic cuts with the planned pauses minus the

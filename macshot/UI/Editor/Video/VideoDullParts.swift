@@ -48,7 +48,9 @@ struct VideoDullParts {
     /// Parts of the edit, in order, that nothing and nobody needs at their
     /// recorded speed. Throws when the picture or the sound can't be read:
     /// what isn't known must not pass for stillness.
-    func find(_ kind: Kind) async throws -> [Span] {
+    /// - Parameter progress: How much of the picture was looked at, 0 to 1.
+    ///   An hour of it takes minutes.
+    func find(_ kind: Kind, progress: @escaping @MainActor (Double) -> Void = { _ in }) async throws -> [Span] {
         guard let heard = try await document.sounds.heardInRecording() else { throw Failure.unreadableSound }
         let sounds = DullPartFinder.ranges(aroundSpeech: heard)
         let recording = document.recording
@@ -66,7 +68,9 @@ struct VideoDullParts {
             try Task.checkCancellation()
             // Frames are read only where nothing else happens.
             let candidates = DullPartFinder.idle(in: trim, busy: activity + sounds + Self.placed(in: document.project, for: kind), joins: joins)
-            let changes = try await VideoEditorWindowController.screenChanges(in: candidates, of: document)
+            let changes = try await VideoEditorWindowController.screenChanges(in: candidates, of: document) { share in
+                DispatchQueue.main.async { progress(share) }
+            }
             return DullPartFinder.free(of: PauseTrimmer.ranges(around: changes), in: candidates, shortest: DullPartFinder.shortestIdle)
         }
     }

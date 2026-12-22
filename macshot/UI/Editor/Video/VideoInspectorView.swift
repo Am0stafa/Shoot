@@ -69,7 +69,7 @@ final class VideoInspectorView: NSView {
             guard let self else { return }
             if change.contains(.selection) {
                 // Undo changes everything but what is selected: stay where the user is.
-                if self.staysInPlace(from: self.shownSelection, to: self.document.selection) {
+                if self.document.selection == self.shownSelection {
                     self.rebuildInPlace()
                 } else if !self.followSelectedCaption() {
                     self.rebuild()
@@ -105,9 +105,18 @@ final class VideoInspectorView: NSView {
             button.tag = s.rawValue
             button.cornerRadius = 9
             button.widthAnchor.constraint(equalToConstant: 38).isActive = true
-            button.heightAnchor.constraint(equalToConstant: 38).isActive = true
+            // In a low window all of them get lower, so the last ones stay in
+            // reach. Weaker than the window's own size, which it must not hold.
+            let height = button.heightAnchor.constraint(equalToConstant: 38)
+            height.priority = .init(NSLayoutConstraint.Priority.dragThatCannotResizeWindow.rawValue - 1)
+            height.isActive = true
+            button.setContentHuggingPriority(.init(1), for: .vertical)
+            button.setContentCompressionResistancePriority(.init(1), for: .vertical)
             railButtons[s] = button
             rail.addArrangedSubview(button)
+            if let first = rail.arrangedSubviews.first, first !== button {
+                button.heightAnchor.constraint(equalTo: first.heightAnchor).isActive = true
+            }
         }
         addSubview(rail)
         let divider = NSBox()
@@ -119,6 +128,7 @@ final class VideoInspectorView: NSView {
         NSLayoutConstraint.activate([
             rail.leadingAnchor.constraint(equalTo: leadingAnchor),
             rail.topAnchor.constraint(equalTo: topAnchor),
+            rail.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
             rail.widthAnchor.constraint(equalToConstant: Self.railWidth),
             divider.leadingAnchor.constraint(equalTo: rail.trailingAnchor),
             divider.topAnchor.constraint(equalTo: topAnchor),
@@ -219,9 +229,12 @@ final class VideoInspectorView: NSView {
 
     /// Rebuilds the panel where it is scrolled to, for a control that changes
     /// which others there are.
-    func rebuildInPlace() {
+    func rebuildInPlace() { stayInPlace { rebuild() } }
+
+    /// The panel stays where it is scrolled to, whatever `change` puts on it.
+    func stayInPlace(during change: () -> Void) {
         let offset = scroll.contentView.bounds.minY
-        rebuild()
+        change()
         let end = max(0, content.frame.height - scroll.contentView.bounds.height)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: min(offset, end)))
         scroll.reflectScrolledClipView(scroll.contentView)

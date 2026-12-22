@@ -165,13 +165,16 @@ nonisolated enum ScreenChangeDetector {
     /// Source times of the frames in `request.spans` (and the `memory`
     /// before each) that show a change. Throws if the video can't be read,
     /// so a caller never mistakes an unreadable video for a still one.
+    /// - Parameter progress: How much of the spans was read, 0 to 1, for a
+    ///   long recording. Called on the reading thread, at most once a percent.
     static func changeTimes(_ request: Request,
-                            cancellation: MediaExportCancellation = MediaExportCancellation()) async throws -> [Double] {
+                            cancellation: MediaExportCancellation = MediaExportCancellation(),
+                            progress: (@Sendable (Double) -> Void)? = nil) async throws -> [Double] {
         try Task.checkCancellation()
         return try await withTaskCancellationHandler(operation: {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[Double], Error>) in
                 DispatchQueue.global(qos: .userInitiated).async {
-                    continuation.resume(with: Result { try scan(request, cancellation: cancellation) })
+                    continuation.resume(with: Result { try scan(request, cancellation: cancellation, progress: progress) })
                 }
             }
         }, onCancel: { cancellation.cancel() })
@@ -191,10 +194,14 @@ nonisolated enum ScreenChangeDetector {
         return result
     }
 
-    private static func scan(_ request: Request, cancellation: MediaExportCancellation) throws -> [Double] {
+    private static func scan(_ request: Request, cancellation: MediaExportCancellation,
+                             progress: (@Sendable (Double) -> Void)?) throws -> [Double] {
         defer { withExtendedLifetime(request.lease) {} }
         var changes: [Double] = []
-        for span in readSpans(for: request.spans) {
+        let spans = readSpans(for: request.spans)
+        let length = spans.reduce(0) { $0 + $1.1 - $1.0 }
+        var read = 0.0, reported = 0.0
+        for span in spans {
             try cancellation.check()
             let reader = try AVAssetReader(asset: request.asset)
             reader.timeRange = CMTimeRange(start: CMTime(seconds: span.0, preferredTimescale: 600),
@@ -216,12 +223,18 @@ nonisolated enum ScreenChangeDetector {
                     guard time.isFinite, let pixels = sample.imageBuffer else { return false }
                     guard let thumbnail = thumbnail(of: pixels, crop: request.crop) else { throw ScanError.unreadable }
                     if tracker.isChange(thumbnail, at: time) { changes.append(time) }
+                    let share = (read + min(max(time, span.0), span.1) - span.0) / length
+                    if share >= reported + 0.01 {
+                        reported = share
+                        progress?(share)
+                    }
                     return false
                 }
                 if finished { break }
             }
             try cancellation.check()
             guard reader.status == .completed else { throw reader.error ?? ScanError.unreadable }
+            read += span.1 - span.0
         }
         return changes.sorted()
     }

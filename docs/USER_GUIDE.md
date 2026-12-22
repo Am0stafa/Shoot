@@ -197,10 +197,51 @@ ordinary images or videos.
    recording controls** on, only the border stays.
 4. With a capture delay set, the take counts down first. **Esc** from any
    app, a click on the countdown or ⌃⇧⌘R again calls it off.
-5. Pause and resume from the controls; stop from the controls, the menu bar
-   icon or with ⌃⇧⌘R.
+5. "Starting…" in the bar means nothing is recorded yet; begin when the time
+   runs. Stop from the bar, with a click on the menu bar icon or with ⌃⇧⌘R.
 
-What this fork guarantees while recording:
+### The recording bar
+
+The bar sits next to the recorded area and is never in the video. Point at a
+button and a line next to the bar says what it does.
+
+- **Pause** and **Stop**. The menu bar shows the elapsed time: click it to
+  stop, right-click it for everything the bar can do.
+- **Restart** (circular arrow) moves the recording to the Trash and records
+  the same area again with the same choices. **Discard** (trash can) stops and
+  moves it to the Trash. During the first 30 seconds one click is enough.
+  After that the bar asks: click the red button again within 4 seconds, or do
+  nothing and the recording goes on. To get a recording back, open the Trash
+  and drag the movie out of its folder, the one with the long name.
+- **Mark Moment** (flag) remembers an important moment for the editor. In a
+  full-screen recording use a shortcut instead: the bar isn't in the video,
+  but the pointer on its way to it is.
+- **Microphone**: the small meter moves when you speak. An orange, crossed-out
+  microphone means nothing was heard for 6 seconds at the start, or for 20
+  seconds later on. The recording goes on, so check the mute switch and the
+  input, or restart. If the microphone you chose isn't connected, macshot asks
+  before it records: use the Mac's current one, record without, or cancel.
+
+With **Hide recording controls** on, the menu bar is where macshot asks and
+warns. It is part of a full-screen recording.
+
+**Settings › Shortcuts** has pause, restart, discard and mark moment at the end
+of the list. None is set. They work only while recording and don't appear in
+recorded keystrokes; the rest of the time the keys belong to the app in front.
+Raycast, Alfred, Shortcuts or a Stream Deck can open `macshot://` followed by
+`pause-recording`, `resume-recording`, `toggle-pause-recording`,
+`restart-recording`, `discard-recording`, `mark-moment` or `stop-recording`.
+
+### Microphone and system audio together
+
+Most players and websites play only the first audio track of a movie. A
+recording that doesn't open in the editor therefore gets one track with both,
+in a file named "… (mixed)". **Settings › Recording › Audio tracks** sets the
+two volumes, asks each time instead, or keeps the tracks separate. The original
+with both tracks stays in the recordings folder, and in the editor both are
+always there.
+
+### What this fork guarantees while recording
 
 - Area recordings are pixel-exact, so text stays sharp even for odd sizes.
 - The display doesn't dim, sleep or lock while a take records. It can while
@@ -280,10 +321,12 @@ Export notes:
    clicks and keystrokes**. Set Show Keystrokes to **Shortcuts Only** unless
    the typing is part of the demo, and choose 30 or 60 fps.
 3. **Audio.** Turn on the microphone for narration and system audio if the
-   app makes sounds. Make a 5-second test take and play it back first.
+   app makes sounds. The meter in the recording bar shows that the microphone
+   hears you.
 4. **Record.** ⌃⇧⌘R, click the window to snap to it, start. Move the pointer
    deliberately and pause before each click. Use pause rather than stopping
-   between sections.
+   between sections, **Restart** after a false start, and **Mark Moment** where
+   something important happens.
 5. **Edit in Studio.** Cut the dead time (**Remove Pauses & Filler Words**
    does most of it), let auto zoom follow the clicks and adjust the zooms that
    matter, add a background and padding, and generate captions if the video

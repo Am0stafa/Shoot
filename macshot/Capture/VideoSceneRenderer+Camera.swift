@@ -81,6 +81,11 @@ nonisolated extension VideoCameraStyle {
         return shape == .circle ? 0.5 : 0.16
     }
 
+    /// How much smaller the bubble gets out of the way of a zoom.
+    func shrink(zoom: CGFloat) -> CGFloat {
+        shrinkOnZoom && zoom > 1.001 ? 1 - 0.35 * min(1, (zoom - 1) / 0.8) : 1
+    }
+
     /// Near the canvas's lower edge a person without a room stands on it
     /// instead of ending in mid-air (Core Image coordinates). Farther up the
     /// distance grows back to what was asked for, so nothing jumps.

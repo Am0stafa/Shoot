@@ -44,7 +44,7 @@ final class VideoInspectorView: NSView {
     private let scroll = NSScrollView()
     private let content = FlippedStackView()
     let titleLabel = VideoEditorStyle.label("", size: 15, weight: .semibold)
-    private var section: Section = .background
+    private(set) var section: Section = .background
     private var observerID: UUID?
     var refreshers: [() -> Void] = []
     private var shownSelection: VideoSelection?
@@ -653,7 +653,8 @@ final class VideoInspectorView: NSView {
         add(positionGrid(get: { [unowned self] in self.look.keystrokes.position }) { p, pos in p.look.keystrokes.position = pos })
     }
 
-    func positionGrid(get: @escaping () -> VideoOverlayPosition,
+    /// `get` returns `nil` when none of the nine applies.
+    func positionGrid(get: @escaping () -> VideoOverlayPosition?,
                               set: @escaping (VideoProject, VideoOverlayPosition) -> Void) -> NSView {
         let grid = VideoPositionGrid(selected: get()) { [weak self] position in
             self?.document.edit([.render]) { set($0, position) }
@@ -661,41 +662,6 @@ final class VideoInspectorView: NSView {
         }
         refreshers.append { [weak grid] in grid?.selected = get() }
         return grid
-    }
-
-    // MARK: Camera
-
-    private func buildCameraPanel() {
-        guard document.cameraURL != nil else {
-            add(note(L("Turn on the camera before recording. macshot records it separately so you can move, resize, restyle or hide it here, and shrink it during zooms.")))
-            return
-        }
-        add(toggle(L("Show camera"), get: { [unowned self] in self.look.camera.show }) { p, on in p.look.camera.show = on })
-        let shapes = VideoCameraStyle.Shape.allCases
-        add(segments(L("Shape"), [L("Circle"), L("Square"), L("Wide"), L("Tall")],
-                     get: { [unowned self] in shapes.firstIndex(of: self.look.camera.shape) ?? 0 }) { p, i in
-            p.look.camera.shape = shapes[i]
-        })
-        add(InspectorCard([
-            // Picking a size or position switches from the recorded placement to a fixed one.
-            slider(L("Size"), 0.08...0.6, get: { [unowned self] in self.look.camera.size },
-                   format: { "\(Int(($0 * 100).rounded()))%" }) { p, v in
-                p.look.camera.size = v
-                p.look.camera.followsRecording = false },
-            toggle(L("Mirror"), get: { [unowned self] in self.look.camera.mirror }) { p, on in p.look.camera.mirror = on },
-            toggle(L("Shrink during zooms"), get: { [unowned self] in self.look.camera.shrinkOnZoom }) { p, on in
-                p.look.camera.shrinkOnZoom = on },
-            toggle(L("Shadow"), get: { [unowned self] in self.look.camera.shadow }) { p, on in p.look.camera.shadow = on },
-        ]))
-        add(InspectorSectionHeader(L("Position")))
-        if document.cameraPlacement != nil {
-            // "Original": where the bubble was, including moves made while recording.
-            add(toggle(L("Original"), get: { [unowned self] in self.look.camera.followsRecording }) {
-                p, on in p.look.camera.followsRecording = on })
-        }
-        add(positionGrid(get: { [unowned self] in self.look.camera.position }) { p, pos in
-            p.look.camera.position = pos
-            p.look.camera.followsRecording = false })
     }
 
     // MARK: Captions
@@ -1518,10 +1484,10 @@ final class VideoSwatchGrid: NSView {
 
 /// 3×3 anchor picker.
 final class VideoPositionGrid: NSView {
-    var selected: VideoOverlayPosition { didSet { needsDisplay = true } }
+    var selected: VideoOverlayPosition? { didSet { needsDisplay = true } }
     private let onSelect: (VideoOverlayPosition) -> Void
 
-    init(selected: VideoOverlayPosition, onSelect: @escaping (VideoOverlayPosition) -> Void) {
+    init(selected: VideoOverlayPosition?, onSelect: @escaping (VideoOverlayPosition) -> Void) {
         self.selected = selected
         self.onSelect = onSelect
         super.init(frame: .zero)

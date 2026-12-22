@@ -296,6 +296,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         // Playback itself hides stage chrome (`hidesForPlayback`), and the
         // inspector's refresh is cheap, so this is safe unconditionally.
         stage.overlay.needsDisplay = true
+        stage.cameraBubble.refresh()
         inspector.refreshLiveValues()
     }
 

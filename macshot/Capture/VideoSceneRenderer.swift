@@ -711,13 +711,17 @@ nonisolated enum VideoSceneRenderer {
     // MARK: Webcam
 
     /// Bubble rect in canvas pixels (bottom-left origin) at source `time`.
-    /// - Parameter pictureAspect: Width / height of the camera picture; a
-    ///   person without a background has no shape to follow instead.
+    /// - Parameters:
+    ///   - pictureAspect: Width / height of the camera picture; a person
+    ///     without a background has no shape to follow instead.
+    ///   - stands: `false` is where such a person was put, before the lower
+    ///     edge of the canvas pulls the picture down to it.
     static func webcamRect(style: VideoCameraStyle, placement: CameraPlacementTrack?,
                            layout: VideoSceneLayout, zoom: CGFloat, time: Double,
-                           pictureAspect: CGFloat = 16.0 / 9.0) -> CGRect {
+                           pictureAspect: CGFloat = 16.0 / 9.0, stands: Bool = true) -> CGRect {
         let W = layout.canvasSize.width, H = layout.canvasSize.height
         let short = min(W, H)
+        func placed(_ rect: CGRect) -> CGRect { stands ? style.standing(rect, short: short) : rect }
         let aspect: CGFloat
         switch style.shape {
         case _ where style.background == .remove: aspect = pictureAspect
@@ -725,7 +729,7 @@ nonisolated enum VideoSceneRenderer {
         case .roundedRect: aspect = 16.0 / 9.0
         case .vertical: aspect = 3.0 / 4.0
         }
-        let shrink: CGFloat = style.shrinkOnZoom && zoom > 1.001 ? 1 - 0.35 * min(1, (zoom - 1) / 0.8) : 1
+        let shrink = style.shrink(zoom: zoom)
 
         if style.followsRecording, let sample = placement?.sample(at: time) {
             // Recorded placement is relative to the recording, so it lands
@@ -737,19 +741,19 @@ nonisolated enum VideoSceneRenderer {
             let c = layout.canvasPoint(forContent: CGPoint(x: sample.centerX, y: sample.centerY))
             let x = min(max(c.x - bw / 2, 0), W - bw)
             let yTop = min(max(c.y - bh / 2, 0), H - bh)
-            return style.standing(CGRect(x: x, y: H - yTop - bh, width: bw, height: bh), short: short)
+            return placed(CGRect(x: x, y: H - yTop - bh, width: bw, height: bh))
         }
 
         let size = CGFloat(style.size) * short * shrink
         let bw = size * aspect, bh = size
         if let spot = style.spot {
-            return style.standing(CGRect(x: (W - bw) * spot.x, y: (H - bh) * (1 - spot.y), width: bw, height: bh), short: short)
+            return placed(CGRect(x: (W - bw) * spot.x, y: (H - bh) * (1 - spot.y), width: bw, height: bh))
         }
         let margin = short * 0.035
         let anchor = style.position.anchor
         let x = margin + (W - bw - 2 * margin) * anchor.x
         let yTop = margin + (H - bh - 2 * margin) * anchor.y
-        return style.standing(CGRect(x: x, y: H - yTop - bh, width: bw, height: bh), short: short)
+        return placed(CGRect(x: x, y: H - yTop - bh, width: bw, height: bh))
     }
 
     // MARK: Keystrokes and captions

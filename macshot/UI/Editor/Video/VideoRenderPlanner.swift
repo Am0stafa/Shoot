@@ -77,6 +77,8 @@ final class VideoRenderPlanner {
         return VideoCompositionBuilder.CameraEnds.covered(camera: camera, recording: recording)
     }()
 
+    func cameraHasPicture(at time: Double) -> Bool { cameraTime?.range.contains(time) == true }
+
     /// Part of the preview's structure: only layouts need those held pictures.
     func holdsCameraEnds(_ project: VideoProject) -> Bool {
         !project.cameraLayouts.isEmpty && cameraTime?.isHeld == true
@@ -207,8 +209,6 @@ final class VideoRenderPlanner {
                                           webcam: webcam, overlays: overlays, cameraLayouts: cameraLayouts)
     }
 
-    /// Media overlays placed and timed like text boxes, but on the
-    /// composition clock (see `VideoOverlayLayer`). A video overlay needs a
     private func matte(for project: VideoProject, options: Options) -> CameraMatte? {
         let camera = project.look.camera
         guard camera.background != .original, camera.show || !project.cameraLayouts.isEmpty else { return nil }
@@ -222,6 +222,8 @@ final class VideoRenderPlanner {
         return matte
     }
 
+    /// Media overlays placed and timed like text boxes, but on the
+    /// composition clock (see `VideoOverlayLayer`). A video overlay needs a
     /// placement from `VideoCompositionBuilder` (absent when it was cut out,
     /// past the trim, its media was unreadable, or this is the source-only
     /// preview path); a still image only needs `compStart`, found here from

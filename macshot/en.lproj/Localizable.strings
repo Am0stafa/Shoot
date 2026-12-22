@@ -1585,3 +1585,19 @@
 "Minimal" = "Minimal";
 /* Sample text in the picture of a caption style. Two short words. */
 "Your words" = "Your words";
+/* Buttons of the caption list. Joining makes a caption and the one after it one. */
+"Split caption" = "Split caption";
+"Join with next caption" = "Join with next caption";
+"Delete caption" = "Delete caption";
+/* Search field of the caption list. */
+"Find" = "Find";
+"Previous match" = "Previous match";
+"Next match" = "Next match";
+"No matches" = "No matches";
+/* Placeholder of the field with the new text. */
+"Replace with" = "Replace with";
+"Replace all" = "Replace all";
+/* How many places in the captions were changed. */
+"Replaced %d" = "Replaced %d";
+/* Tooltip of a caption whose moment is cut out of the video. */
+"This edit never shows this caption." = "This edit never shows this caption.";

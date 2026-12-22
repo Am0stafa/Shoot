@@ -5,20 +5,41 @@ extension VideoInspectorView {
 
     func buildCaptionsPanel() {
         let hasCaptions = !document.project.captions.isEmpty
+        if hasCaptions {
+            captionList.refresh()
+            add(captionList)
+            addCaptionStyle()
+            addCaptionFiles()
+        }
+        addCaptionSources(again: hasCaptions)
+        if document.audioTrackCount > 0 { addPauses() }
+        refreshers.append { [weak self] in
+            guard let self else { return }
+            // The first caption brings the list and the style, the last one takes them along.
+            if self.document.project.captions.isEmpty == hasCaptions { self.rebuildSoon() }
+            if hasCaptions { self.captionList.refresh() }
+        }
+    }
+
+    func captionListHost() -> CaptionListView.Host {
+        CaptionListView.Host(
+            goTo: { [weak self] in self?.controller?.show($0) },
+            playhead: { [weak self] in self?.controller?.captionMoment ?? CaptionMoment(source: 0) },
+            isPlaying: { [weak self] in self?.controller?.playback.isPlaying ?? false },
+            say: { [weak self] in self?.controller?.showStatus($0) })
+    }
+
+    /// Where captions come from.
+    private func addCaptionSources(again: Bool) {
         if document.audioTrackCount == 0 {
             add(note(L("This recording has no audio to transcribe.")))
         } else {
-            add(actionButton(hasCaptions ? L("Regenerate Captions") : L("Generate Captions"), symbol: "waveform", primary: !hasCaptions) { [weak self] in
+            add(actionButton(again ? L("Regenerate Captions") : L("Generate Captions"), symbol: "waveform", primary: !again) { [weak self] in
                 self?.controller?.generateCaptions()
             })
             add(note(L("Captions are transcribed on this Mac. Nothing is uploaded."), symbol: "lock.shield"))
         }
         add(actionButton(L("Import Subtitles…"), symbol: "square.and.arrow.down") { [weak self] in self?.controller?.importSubtitles() })
-        if hasCaptions {
-            addCaptionStyle()
-            addCaptionFiles()
-        }
-        if document.audioTrackCount > 0 { addPauses() }
     }
 
     private func addCaptionFiles() {
@@ -69,16 +90,6 @@ extension VideoInspectorView {
         add(actionButton(L("Restore Removed Pauses"), symbol: "arrow.uturn.backward") { [weak self] in
             self?.controller?.restorePauses()
             self?.rebuildSoon()
-        })
-    }
-
-    // MARK: Selected caption
-
-    func buildCaptionPanel(id: UUID) {
-        func caption(_ project: VideoProject) -> VideoCaptionSegment? { project.captions.first { $0.id == id } }
-        add(textField(L("Caption"), height: 64, get: { [unowned self] in caption(self.document.project)?.text ?? "" }) { p, text in
-            guard let i = p.captions.firstIndex(where: { $0.id == id }) else { return }
-            p.captions[i].edit(text)
         })
     }
 }

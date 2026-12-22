@@ -123,6 +123,20 @@ extension CaptionClock {
     /// Seconds a caption takes to appear and to go.
     private static let fade = 0.12
 
+    /// When the video shows a caption, from its first moment to its last. Nil
+    /// when the edit leaves all of it out.
+    /// - Parameter edit: The part of this clock that is in the finished video.
+    func shown(_ caption: VideoCaptionSegment, within edit: ClosedRange<Double>) -> ClosedRange<Double>? {
+        let from = max(time(of: caption.start, .start), edit.lowerBound), to = min(time(of: caption.end, .end), edit.upperBound)
+        return to - from > Self.slack ? from...to : nil
+    }
+
+    /// A moment close to its start at which a caption is all there: right at the
+    /// start it has yet to fade in.
+    func visibleTime(of caption: VideoCaptionSegment, within edit: ClosedRange<Double>) -> Double? {
+        shown(caption, within: edit).map { min($0.lowerBound + Self.fade + 0.01, ($0.lowerBound + $0.upperBound) / 2) }
+    }
+
     /// The caption to draw at `time` of the video, how visible it is, and the
     /// moment to light its words by.
     /// - Parameters:

@@ -356,7 +356,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         voiceover?.session.finishNow()
         captionTask?.cancel()
         cancelPauseRun()
-        // Commit an in-progress inline text edit before the final save.
+        // Commit text that is being typed before the final save.
+        inspector?.endTyping()
         stage?.tearDown()
         editorDocument?.saveNow(synchronously: true)
         inspector?.tearDown()

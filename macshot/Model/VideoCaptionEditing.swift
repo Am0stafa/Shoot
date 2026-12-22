@@ -135,6 +135,19 @@ nonisolated extension VideoCaptionSegment {
         return (first, second)
     }
 
+    /// Where to split the caption: at the cursor, else in front of the word being
+    /// said at `moment`, else between the two words closest to its middle. Nil
+    /// when it is a single word.
+    func splitPlace(cursor: Int?, at moment: CaptionMoment) -> Int? {
+        if let cursor, split(at: cursor) != nil { return cursor }
+        let timed = timedWords
+        if start <= moment, moment < end, let index = CaptionWords.lit(at: moment, in: timed), index > 0 {
+            return timed[index].range.location
+        }
+        let middle = Double(text.utf16.count) / 2
+        return timed.dropFirst().map(\.range.location).min { abs(Double($0) - middle) < abs(Double($1) - middle) }
+    }
+
     /// This caption and the one after it as one.
     func joined(with next: VideoCaptionSegment) -> VideoCaptionSegment {
         let before = text.trimmingCharacters(in: .whitespacesAndNewlines), after = next.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -231,5 +244,45 @@ nonisolated enum CaptionSearch {
             string.replaceCharacters(in: range, with: replacement)
         }
         return string.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// Goes through the matches of a search, from caption to caption.
+nonisolated struct CaptionFinder {
+    struct Match: Equatable {
+        /// Which of the captions it is in.
+        let row: Int
+        let range: NSRange
+    }
+
+    private(set) var query = ""
+    private(set) var matches: [Match] = []
+    /// Which match the user is at.
+    private(set) var current: Int?
+
+    var match: Match? { current.map { matches[$0] } }
+
+    /// Searches again and stays where it was, or goes on to what comes next.
+    mutating func update(query: String, captions: [VideoCaptionSegment]) {
+        let place = match
+        self.query = query.allSatisfy(\.isWhitespace) ? "" : query
+        matches = captions.enumerated().flatMap { row, caption in
+            CaptionSearch.matches(of: self.query, in: caption.text).map { Match(row: row, range: $0) }
+        }
+        move(toRow: place?.row ?? 0, location: place?.range.location ?? 0)
+    }
+
+    /// Goes to the first match from a place on; after the last one, to the first.
+    mutating func move(toRow row: Int, location: Int) {
+        current = matches.isEmpty ? nil : matches.firstIndex { ($0.row, $0.range.location) >= (row, location) } ?? 0
+    }
+
+    mutating func step(_ direction: Int) {
+        guard let current else { return }
+        self.current = (current + direction + matches.count) % matches.count
+    }
+
+    func ranges(inRow row: Int) -> [(range: NSRange, isCurrent: Bool)] {
+        matches.indices.filter { matches[$0].row == row }.map { (matches[$0].range, $0 == current) }
     }
 }

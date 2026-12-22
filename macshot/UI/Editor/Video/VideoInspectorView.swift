@@ -49,6 +49,9 @@ final class VideoInspectorView: NSView {
     var refreshers: [() -> Void] = []
     private var shownSelection: VideoSelection?
     private var wallpaperThumbnails: [String: NSImage] = [:]
+    /// The captions as text. It outlives the panel around it: what is typed,
+    /// searched for and scrolled to stays when that is rebuilt.
+    lazy var captionList = CaptionListView(document: document, host: captionListHost())
 
     static let railWidth: CGFloat = 56
     static let panelWidth: CGFloat = 304
@@ -64,7 +67,11 @@ final class VideoInspectorView: NSView {
             guard let self else { return }
             if change.contains(.selection) {
                 // Undo changes everything but what is selected: stay where the user is.
-                if self.document.selection == self.shownSelection { self.rebuildInPlace() } else { self.rebuild() }
+                if self.document.selection == self.shownSelection {
+                    self.rebuildInPlace()
+                } else if !self.followSelectedCaption() {
+                    self.rebuild()
+                }
             } else {
                 self.refreshers.forEach { $0() }
             }
@@ -163,11 +170,28 @@ final class VideoInspectorView: NSView {
         if document.selection != nil { document.select(nil) } else { rebuild() }
     }
 
+    /// Captions are picked in the panel that lists them all, so going from one
+    /// to another, or to none, leaves the panel as it is.
+    private func followSelectedCaption() -> Bool {
+        func isInList(_ selection: VideoSelection?) -> Bool {
+            if case .caption = selection { return true }
+            return selection == nil && section == .captions
+        }
+        guard isInList(shownSelection), isInList(document.selection), !document.project.captions.isEmpty,
+              content.arrangedSubviews.contains(where: { $0 is CaptionListView }) else { return false }
+        shownSelection = document.selection
+        refreshLiveValues()
+        return true
+    }
+
     func rebuild() {
+        for case let list as CaptionListView in content.arrangedSubviews { list.finishEditing() }
         refreshers.removeAll()
         for view in content.arrangedSubviews { content.removeArrangedSubview(view); view.removeFromSuperview() }
-        let selection = document.selection
+        var selection = document.selection
         shownSelection = selection
+        // One caption is worked on in the list of all of them.
+        if case .caption = selection { section = .captions; selection = nil }
         for (s, button) in railButtons { button.isActive = selection == nil && s == section }
         if let selection {
             buildSelectionPanel(selection)
@@ -755,9 +779,8 @@ final class VideoInspectorView: NSView {
                        format: { String(format: "%.1fs", $0) }, change: [.render, .segments, .timing]) { p, v in
                 p.freezes.first { $0.id == id }?.holdDuration = VideoFreezeSegment.clampDuration((v * 10).rounded() / 10)
             })
-        case .caption(let id):
-            titleLabel.stringValue = L("Caption")
-            buildCaptionPanel(id: id)
+        case .caption:
+            break // In the Captions panel.
         case .insert(let id):
             titleLabel.stringValue = L("Insert")
             buildInsertPanel(id: id)

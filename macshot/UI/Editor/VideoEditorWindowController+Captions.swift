@@ -1,7 +1,7 @@
 import AppKit
 import UniformTypeIdentifiers
 
-/// Captions from and to files.
+/// Captions: from and to files, and going to one.
 extension VideoEditorWindowController {
 
     // MARK: Import
@@ -95,6 +95,24 @@ extension VideoEditorWindowController {
                 self?.showStatus(L("Save failed") + ": " + error.localizedDescription, isError: true)
             }
         }
+    }
+
+    // MARK: Picking one
+
+    /// The moment of the recording in the picture, as captions count them.
+    var captionMoment: CaptionMoment {
+        CaptionClock(entries: editorDocument.sounds.clock.timeMap).moment(at: playback.currentCompositionTime, .start)
+    }
+
+    /// Goes to a caption: to where it is all there, or, when the edit leaves it
+    /// out, to where it was.
+    func show(_ caption: VideoCaptionSegment) {
+        let clock = editorDocument.sounds.clock
+        guard let time = CaptionClock(entries: clock.timeMap).visibleTime(of: caption, within: clock.edit) else {
+            return seekAndReveal(caption.startTime)
+        }
+        playback.seek(toComposition: time)
+        timeline.followPlayhead(time: playback.currentSourceTime)
     }
 }
 

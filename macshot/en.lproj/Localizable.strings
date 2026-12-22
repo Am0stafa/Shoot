@@ -1583,3 +1583,31 @@
 /* Status line after the first of two presses of X. Esc is the Escape key. */
 "The cut starts here. Press X again where it ends, or Esc to cancel." = "The cut starts here. Press X again where it ends, or Esc to cancel.";
 "There is nothing to cut between these two points" = "There is nothing to cut between these two points";
+/* A panel of the video editor: how fast parts of the video play, and the markers on its timeline */
+"Speed & Markers" = "Speed & Markers";
+/* Markers name moments on the video's timeline. A zoom can be made at each, and chapters for a YouTube description. */
+"All Markers" = "All Markers";
+"Press M where a moment matters, or use Mark Moment while you record. Each marker can become a zoom or a chapter." = "Press M where a moment matters, or use Mark Moment while you record. Each marker can become a zoom or a chapter.";
+/* A marker without a name of its own. %d counts them. */
+"Marker %d" = "Marker %d";
+"Zoom Here" = "Zoom Here";
+"Add Zooms at Markers" = "Add Zooms at Markers";
+"Every marker has a zoom" = "Every marker has a zoom";
+"Added a zoom" = "Added a zoom";
+/* A marker's place in the recording, as minutes and seconds */
+"Time" = "Time";
+/* Next to the time at which the video shows a marker once it is cut and sped up */
+"In the finished video" = "In the finished video";
+"Not in the finished video" = "Not in the finished video";
+/* In place of that time, for a marker whose part of the recording is trimmed away */
+"Not shown" = "Not shown";
+"Copy Chapters" = "Copy Chapters";
+"Chapters copied" = "Chapters copied";
+"One line for each marker, for the description of a YouTube video" = "One line for each marker, for the description of a YouTube video";
+/* Name of the chapter before the first marker */
+"Intro" = "Intro";
+"Chapter %d" = "Chapter %d";
+/* %1$d is a number of chapters, %2$d of seconds */
+"YouTube shows chapters when there are at least %1$d and each lasts %2$d seconds or longer." = "YouTube shows chapters when there are at least %1$d and each lasts %2$d seconds or longer.";
+/* %@: names of chapters */
+"Too short: %@" = "Too short: %@";

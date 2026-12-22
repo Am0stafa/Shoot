@@ -571,15 +571,23 @@ final class VideoEditorPlayback {
     func sourceTime(forComposition t: Double) -> Double { mapping.sourceTime(at: t) }
 
     /// Source time → edited (output) time for display.
-    func outputTime(forSource t: Double) -> Double {
-        let project = document.project
-        if outputPieces?.revision != document.revision {
-            outputPieces = (document.revision, VideoRenderPlanner.pieces(project: project, from: project.trimStart, to: project.trimEnd))
-        }
-        return VideoOutputClock.time(forSource: t, in: outputPieces?.pieces ?? [])
+    func outputTime(forSource t: Double) -> Double { VideoOutputClock.time(forSource: t, in: finishedPieces) }
+
+    /// When the finished video comes to a moment of the recording: at the cut,
+    /// for one that is cut out, and never (nil) when it is trimmed away.
+    func finishedTime(ofMoment t: Double) -> Double? {
+        t >= document.project.trimStart && t <= document.project.trimEnd ? outputTime(forSource: t) : nil
     }
-    /// Hundreds of cuts and speed changes take too long to lay out for every
-    /// frame that plays.
+
+    /// The finished video. Laid out once for each change: hundreds of cuts and
+    /// speed changes take too long to do it for every frame that plays.
+    var finishedPieces: [VideoSpeeds.Piece] {
+        if let outputPieces, outputPieces.revision == document.revision { return outputPieces.pieces }
+        let project = document.project
+        let pieces = VideoRenderPlanner.pieces(project: project, from: project.trimStart, to: project.trimEnd)
+        outputPieces = (document.revision, pieces)
+        return pieces
+    }
     private var outputPieces: (revision: UInt64, pieces: [VideoSpeeds.Piece])?
 
     // MARK: Inserts

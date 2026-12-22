@@ -15,6 +15,14 @@ nonisolated enum MarkerZoomPlanner {
     /// Over before one could tell what it was for.
     static let shortest = 1.2
 
+    /// `kept`, split where one take of a joined recording ends and the next begins.
+    static func unbroken(_ kept: [(Double, Double)], joins: [Double]) -> [(Double, Double)] {
+        kept.flatMap { stretch -> [(Double, Double)] in
+            let inside = joins.filter { stretch.0 < $0 && $0 < stretch.1 }.sorted()
+            return Array(zip([stretch.0] + inside, inside + [stretch.1]))
+        }
+    }
+
     /// - Parameters:
     ///   - kept: The stretches of the recording that play on without a cut or
     ///     a join. A zoom stays within one, so it never opens in mid-move.

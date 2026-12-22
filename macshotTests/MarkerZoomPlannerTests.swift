@@ -42,4 +42,14 @@ final class MarkerZoomPlannerTests: XCTestCase {
         XCTAssertEqual(plans([59.9], kept: [(0, 60)]), [[58.8, 60, 59.9]])
         XCTAssertEqual(plans([10], kept: [(9.9, 60)], zooms: [(10.2, 20)]), [], "no room at all")
     }
+
+    func testWhatIsKeptEndsWhereATakeDoes() {
+        func unbroken(_ kept: [(Double, Double)], _ joins: [Double]) -> [[Double]] {
+            MarkerZoomPlanner.unbroken(kept, joins: joins).map { [$0.0, $0.1] }
+        }
+        XCTAssertEqual(unbroken([(0, 10), (12, 30)], []), [[0, 10], [12, 30]])
+        XCTAssertEqual(unbroken([(0, 10), (12, 30)], [20, 5, 15, 11]), [[0, 5], [5, 10], [12, 15], [15, 20], [20, 30]])
+        XCTAssertEqual(unbroken([(0, 10)], [0, 10]), [[0, 10]], "nothing empty at its ends")
+        XCTAssertEqual(unbroken([], [5]), [])
+    }
 }

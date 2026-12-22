@@ -271,6 +271,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         refreshChrome()
         timeChanged(0)
         DispatchQueue.main.async { [weak self] in self?.layoutTimeline() }
+        // Someone who marked moments while recording wants something from them.
+        if editorDocument.isNewProject, !editorDocument.project.markers.isEmpty { inspector.show(section: .timeline) }
         // Like Screen Studio: a fresh recording opens with zooms already placed.
         if editorDocument.takesFirstAutoZoom() {
             DispatchQueue.main.async { [weak self] in self?.autoZoom(quiet: true) }
@@ -1298,7 +1300,7 @@ extension VideoEditorWindowController {
         case "section":
             let map: [String: VideoInspectorView.Section] = ["background": .background, "cursor": .cursor, "zoom": .zoom,
                                                               "keystrokes": .keystrokes, "camera": .camera, "audio": .audio,
-                                                              "captions": .captions]
+                                                              "captions": .captions, "timeline": .timeline]
             if let s = map[args.first ?? ""] { inspector.show(section: s) }
         case "audio": return probeAudio(args)
         case "voiceover": return probeVoiceover(args)

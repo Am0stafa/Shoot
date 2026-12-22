@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 /// build their rows with the internal helpers below.
 final class VideoInspectorView: NSView {
     enum Section: Int, CaseIterable {
-        case background, cursor, zoom, keystrokes, camera, audio, captions
+        case background, cursor, zoom, keystrokes, camera, audio, captions, timeline
 
         var symbol: String {
             switch self {
@@ -21,6 +21,7 @@ final class VideoInspectorView: NSView {
             case .camera: return "person.crop.square"
             case .audio: return "speaker.wave.2"
             case .captions: return "captions.bubble"
+            case .timeline: return "timeline.selection"
             }
         }
 
@@ -33,6 +34,7 @@ final class VideoInspectorView: NSView {
             case .camera: return L("Camera")
             case .audio: return L("Audio")
             case .captions: return L("Captions")
+            case .timeline: return L("Speed & Markers")
             }
         }
     }
@@ -64,7 +66,7 @@ final class VideoInspectorView: NSView {
             guard let self else { return }
             if change.contains(.selection) {
                 // Undo changes everything but what is selected: stay where the user is.
-                if self.document.selection == self.shownSelection { self.rebuildInPlace() } else { self.rebuild() }
+                if self.staysInPlace(from: self.shownSelection, to: self.document.selection) { self.rebuildInPlace() } else { self.rebuild() }
             } else {
                 self.refreshers.forEach { $0() }
             }
@@ -181,6 +183,7 @@ final class VideoInspectorView: NSView {
             case .camera: buildCameraPanel()
             case .audio: buildAudioPanel()
             case .captions: buildCaptionsPanel()
+            case .timeline: buildTimelinePanel()
             }
         }
         for view in content.arrangedSubviews {
@@ -838,6 +841,7 @@ final class VideoInspectorView: NSView {
         let delete = button(L("Delete"), symbol: "trash", action: #selector(deleteSelection))
         delete.textColor = NSColor(srgbRed: 1, green: 0.45, blue: 0.45, alpha: 1)
         add(delete)
+        if case .marker = selection { buildMarkerList() }
     }
 
     @objc private func captionEdited(_ sender: NSTextField) {

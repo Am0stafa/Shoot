@@ -132,6 +132,31 @@ final class VideoShuttlePlaybackTests: XCTestCase {
         playback.pause()
     }
 
+    /// Nothing seeks in between, so the player has to turn around by itself:
+    /// at once, and after a stop with a loop switched on.
+    func testTheVideoTurnsAroundWhereItIs() async throws {
+        _ = try await openEverything()
+        playback.seek(toComposition: 3.8)
+        try await settle(at: 3.8)
+        for stops in [false, true] {
+            playback.shuttle(at: -2)
+            let from = playback.currentCompositionTime
+            try await wait("backwards") { playback.currentCompositionTime < from - 0.4 }
+            if stops {
+                playback.pause()
+                XCTAssertEqual(playback.rate, 1)
+                playback.loops = true
+                playback.play()
+            } else {
+                playback.shuttle(at: 1)
+            }
+            let turned = playback.currentCompositionTime
+            try await wait("forwards again") { playback.currentCompositionTime > turned + 0.2 }
+            XCTAssertEqual(playback.player.rate, 1)
+        }
+        playback.pause()
+    }
+
     func testARunKeepsItsPaceWhileTheEditChanges() async throws {
         try await open()
         playback.shuttle(at: 2)

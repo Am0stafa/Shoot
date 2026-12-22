@@ -146,6 +146,12 @@ extension VideoEditorWindowController {
         case "effects": document.edit([.render]) { $0.look.soundEffects.volume = number(1) }
         case "clean": document.edit([.render]) { $0.audio.cleansMicrophone = isOn }
         case "clean-state": return "cleanup \(document.sounds.cleaner.state) \(document.sounds.cleaner.media?.asset.url.lastPathComponent ?? "none")"
+        case "panel":
+            // audio panel <points>: scrolls the inspector down.
+            guard let clip = inspector.subviews.lazy.compactMap({ $0 as? NSScrollView }).first?.contentView else { return "no panel" }
+            clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY + number(1)))
+            clip.enclosingScrollView?.reflectScrolledClipView(clip)
+            return "panel at \(clip.bounds.minY) of \(clip.documentRect.height)"
         case "state":
             let clock = document.sounds.clock
             return "edit=\(clock.edit) ready=\(document.sounds.isReady(for: document.project)) sounds="

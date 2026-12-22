@@ -866,6 +866,7 @@ class ScreenCaptureManager {
         let padding = includeShadow ? windowShadowCanvasPadding : 0
         let config = SCStreamConfiguration()
         config.ignoreShadowsSingleWindow = !includeShadow
+        config.ignoreGlobalClipSingleWindow = true  // all of a window that hangs off the screen
         config.width = Int(((frame.width + padding * 2) * scale).rounded())
         config.height = Int(((frame.height + padding * 2) * scale).rounded())
         config.scalesToFit = false

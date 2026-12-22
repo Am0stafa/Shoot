@@ -336,8 +336,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Actions
 
-    @objc func undoAction() { stage.overlay.endTextEditing(commit: true); editorDocument.undo() }
-    @objc func redoAction() { stage.overlay.endTextEditing(commit: true); editorDocument.redo() }
+    @objc func undoAction() { stage.overlay.endTextEditing(commit: true); inspector.endTyping(); editorDocument.undo() }
+    @objc func redoAction() { stage.overlay.endTextEditing(commit: true); inspector.endTyping(); editorDocument.redo() }
     @objc func togglePlayAction() { togglePlayback() }
 
     @objc func showPreviewSpeedMenu(_ sender: NSView) {

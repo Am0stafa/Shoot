@@ -144,6 +144,39 @@ final class VideoInsertEditingTests: XCTestCase {
         XCTAssertFalse(document.isInGesture)
     }
 
+    /// Undo while the title is still being typed in takes the typing back
+    /// for good: in the panel's field too, or leaving it would type it again.
+    func testUndoReachesTheFieldBeingTypedIn() async throws {
+        let document = try await InsertFixture.document(in: directory, frames: 30)
+        defer { document.saveNow(synchronously: true) }
+        let card = InsertFixture.card(.gray, title: "Title", at: 0.5, for: 1)
+        document.edit([.segments, .timing, .render]) { $0.inserts = [card] }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 500), styleMask: .titled, backing: .buffered, defer: true)
+        let panel = VideoInspectorView(document: document)
+        defer { panel.tearDown() }
+        panel.frame = window.contentLayoutRect
+        window.contentView?.addSubview(panel)
+        document.select(.insert(card.id))
+        panel.editCardTitle()
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        XCTAssertEqual(editor.string, "Title")
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 5), "the next thing typed replaces it")
+        editor.insertText("Welcome", replacementRange: editor.selectedRange())
+        XCTAssertEqual(document.project.inserts[0].card.title, "Welcome")
+
+        panel.endTyping()
+        XCTAssertFalse(document.isInGesture, "an open step can't be undone")
+        document.undo()
+        XCTAssertEqual(document.project.inserts[0].card.title, "Title")
+        panel.editCardTitle()
+        XCTAssertEqual((window.firstResponder as? NSTextView)?.string, "Title")
+        panel.endTyping()
+        XCTAssertFalse(window.firstResponder is NSTextView)
+        XCTAssertEqual(document.project.inserts[0].card.title, "Title")
+        document.redo()
+        XCTAssertEqual(document.project.inserts[0].card.title, "Welcome", "leaving the field isn't an edit")
+    }
+
     // MARK: Files
 
     func testDroppedFilesAreSortedByWhatTheyCanBecome() {

@@ -83,6 +83,15 @@ extension VideoInspectorView {
         return field
     }
 
+    /// Ends typing in one of the panel's fields. Undo changes the project but
+    /// never a field being typed in, which would write its text back into the
+    /// project when it is left.
+    func endTyping() {
+        guard let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor,
+              let field = editor.delegate as? NSView, field.isDescendant(of: self) else { return }
+        window?.makeFirstResponder(nil)
+    }
+
     /// An imported file: its icon and its name, which keeps both ends when it
     /// is too long. One that is gone or can't be read says so instead of
     /// `detail`.

@@ -264,7 +264,7 @@ final class VideoTransportBar: NSView {
         muteButton.setAccessibilityLabel(muteButton.toolTip)
     }
 
-    static func format(_ seconds: Double) -> String {
+    nonisolated static func format(_ seconds: Double) -> String {
         let hundredths = Int((max(0, seconds) * 100).rounded())
         let m = hundredths / 6000, s = (hundredths / 100) % 60, h = hundredths % 100
         if m >= 60 { return String(format: "%d:%02d:%02d.%02d", m / 60, m % 60, s, h) }

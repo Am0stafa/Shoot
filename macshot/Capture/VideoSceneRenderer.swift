@@ -268,10 +268,10 @@ nonisolated enum VideoSceneRenderer {
             .concatenating(CGAffineTransform(translationX: videoRect.minX, y: videoRect.minY))
         // Scaling blends an image's border with whatever lies outside it.
         let source = layout.fillsEdges ? frame.clampedToExtent() : frame.cropped(to: cropRect)
-        var video = source.transformed(by: place)
         // A recording that fills the canvas moves behind the canvas's edges. What
         // is around it in a file of another shape stays.
-        if layout.fill != nil { video = applyCamera(video, time: time, scene: scene, camera: camera, laidOut: moment != nil) }
+        var video = layout.fill == nil ? source.transformed(by: place)
+            : applyCamera(source, placed: place, time: time, scene: scene, camera: camera, laidOut: moment != nil)
         video = video.cropped(to: videoRect)
         if layout.cornerRadius > 0.5 {
             let mask = CIFilter.roundedRectangleGenerator()
@@ -582,14 +582,17 @@ nonisolated enum VideoSceneRenderer {
         return flip.concatenating(t).concatenating(flip)
     }
 
-    private static func applyCamera(_ scene: CIImage, time: Double, scene snapshot: VideoSceneSnapshot,
+    /// - Parameter place: Where the picture goes before the camera. It is part of every
+    ///   sample's own transform: Core Image can weight a transformed image that all
+    ///   samples share once for each of them, which makes the frame dark.
+    private static func applyCamera(_ scene: CIImage, placed place: CGAffineTransform = .identity, time: Double, scene snapshot: VideoSceneSnapshot,
                                     camera: CameraState, laidOut: Bool) -> CIImage {
         let layout = snapshot.layout
         let H = layout.canvasSize.height
         let canvas = CGRect(origin: .zero, size: layout.canvasSize)
         let current = coreImageTransform(camera.transform(canvasSize: layout.canvasSize), height: H)
         let shutter = maxShutter * Double(snapshot.cameraMotionBlur)
-        guard shutter > 0 else { return scene.transformed(by: current).cropped(to: canvas) }
+        guard shutter > 0 else { return scene.transformed(by: place.concatenating(current)).cropped(to: canvas) }
         let previous = snapshot.recordingCamera(at: time - shutter, of: time, laidOut: laidOut)
         let before = coreImageTransform(previous.transform(canvasSize: layout.canvasSize), height: H)
         let corners = [CGPoint(x: 0, y: 0), CGPoint(x: canvas.width, y: 0),
@@ -599,7 +602,7 @@ nonisolated enum VideoSceneRenderer {
             return hypot(a.x - b.x, a.y - b.y)
         }.max() ?? 0
         // Sub-pixel motion needs no blur; cap the sample count for cost.
-        guard displacement > 1.5 else { return scene.transformed(by: current).cropped(to: canvas) }
+        guard displacement > 1.5 else { return scene.transformed(by: place.concatenating(current)).cropped(to: canvas) }
         let samples = min(10, max(3, Int(displacement / 3)))
         var accumulated: CIImage?
         let weight = 1 / CGFloat(samples)
@@ -607,14 +610,14 @@ nonisolated enum VideoSceneRenderer {
             let fraction = Double(k) / Double(samples - 1)
             let state = snapshot.recordingCamera(at: time - shutter * (1 - fraction), of: time, laidOut: laidOut)
             let transform = coreImageTransform(state.transform(canvasSize: layout.canvasSize), height: H)
-            let sample = scaled(scene.transformed(by: transform).cropped(to: canvas), weight)
+            let sample = scaled(scene.transformed(by: place.concatenating(transform)).cropped(to: canvas), weight)
             if let current = accumulated {
                 accumulated = sample.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: current])
             } else {
                 accumulated = sample
             }
         }
-        return (accumulated ?? scene.transformed(by: current)).cropped(to: canvas)
+        return (accumulated ?? scene.transformed(by: place.concatenating(current))).cropped(to: canvas)
     }
 
     /// Weights an image for averaging. Core Image color matrices work on

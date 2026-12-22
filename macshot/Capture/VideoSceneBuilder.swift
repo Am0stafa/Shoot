@@ -70,7 +70,7 @@ final class VideoSceneArtCache {
         let radius = layout.cornerRadius
         let path = CGPath(roundedRect: video, cornerWidth: radius, cornerHeight: radius, transform: nil)
         if frame.enabled, frame.shadow > 0.001 {
-            let unit = short / 1080
+            let unit = short / 1080 * CGFloat(frame.shadowSize)
             let strength = CGFloat(frame.shadow)
             let ambient = 18 + 70 * strength
             ctx.saveGState()
@@ -90,11 +90,12 @@ final class VideoSceneArtCache {
         if frame.enabled, frame.border,
            let fg = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
-            let width = max(1, short / 1080 * 1.5)
+            let width = max(1, short / 1080 * CGFloat(frame.borderWidth))
             let inset = video.insetBy(dx: width / 2, dy: width / 2)
             fg.addPath(CGPath(roundedRect: inset, cornerWidth: max(0, radius - width / 2),
                               cornerHeight: max(0, radius - width / 2), transform: nil))
-            fg.setStrokeColor(CGColor(gray: 1, alpha: 0.22))
+            let line = frame.borderColor
+            fg.setStrokeColor(CGColor(srgbRed: line.r, green: line.g, blue: line.b, alpha: line.a))
             fg.setLineWidth(width)
             fg.strokePath()
             foreground = fg.makeImage().map { CIImage(cgImage: $0) }

@@ -238,7 +238,9 @@ nonisolated enum VideoSceneRenderer {
             .concatenating(CGAffineTransform(scaleX: videoRect.width / max(cropRect.width, 1),
                                              y: videoRect.height / max(cropRect.height, 1)))
             .concatenating(CGAffineTransform(translationX: videoRect.minX, y: videoRect.minY))
-        var video = frame.cropped(to: cropRect).transformed(by: place).cropped(to: videoRect)
+        // Scaling blends an image's border with whatever lies outside it.
+        let source = layout.fillsEdges ? frame.clampedToExtent() : frame.cropped(to: cropRect)
+        var video = source.transformed(by: place).cropped(to: videoRect)
         if layout.cornerRadius > 0.5 {
             let mask = CIFilter.roundedRectangleGenerator()
             mask.extent = videoRect

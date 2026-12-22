@@ -92,9 +92,19 @@ nonisolated struct VideoFrameStyle: Codable, Equatable, Sendable {
     var shadow: Double = 0.6
     /// Hairline light border that gives dark recordings an edge.
     var border = false
+    /// Space on each side when the four differ; nil gives every side `padding`.
+    var paddingSides: VideoFramePadding?
+    /// Reach of the shadow; 1 is the standard one.
+    var shadowSize: Double = 1
+    /// Width of `border` in points at a 1080-pixel reference height.
+    var borderWidth: Double = 1.5
+    var borderColor: VideoRGBA = VideoFrameStyle.standardBorderColor
 
     static let paddingRange: ClosedRange<Double> = 0...0.35
     static let radiusRange: ClosedRange<Double> = 0...64
+    static let shadowSizeRange: ClosedRange<Double> = 0.2...2.5
+    static let borderWidthRange: ClosedRange<Double> = 0.5...16
+    static let standardBorderColor = VideoRGBA(1, 1, 1, 0.22)
 
     init() {}
 
@@ -102,7 +112,13 @@ nonisolated struct VideoFrameStyle: Codable, Equatable, Sendable {
     /// fixed aspect ratio adds space around the recording.
     var drawsBackground: Bool { enabled || aspect != .auto }
 
-    private enum CodingKeys: String, CodingKey { case enabled, background, aspect, padding, cornerRadius, shadow, border }
+    /// Like `padding`, the sides count only while the frame is on.
+    var activePaddingSides: VideoFramePadding? { enabled ? paddingSides : nil }
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled, background, aspect, padding, cornerRadius, shadow, border
+        case paddingSides, shadowSize, borderWidth, borderColor
+    }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         enabled = c.decode(.enabled, or: false)
@@ -112,6 +128,10 @@ nonisolated struct VideoFrameStyle: Codable, Equatable, Sendable {
         cornerRadius = VideoProjectLimits.clamp(c.decode(.cornerRadius, or: 14), Self.radiusRange, 14)
         shadow = VideoProjectLimits.unit(c.decode(.shadow, or: 0.6))
         border = c.decode(.border, or: false)
+        paddingSides = c.decodeOptional(.paddingSides)
+        shadowSize = VideoProjectLimits.clamp(c.decode(.shadowSize, or: 1), Self.shadowSizeRange, 1)
+        borderWidth = VideoProjectLimits.clamp(c.decode(.borderWidth, or: 1.5), Self.borderWidthRange, 1.5)
+        borderColor = c.decode(.borderColor, or: Self.standardBorderColor)
     }
 }
 

@@ -2080,22 +2080,14 @@ class OverlayView: NSView {
         drawSnapHighlight()
 
         // Helper text (capture instructions). Suppressed when the user has
-        // enabled "Hide capture instructions" in Settings (issue #226).
-        if UserDefaults.standard.bool(forKey: "hideCaptureInstructions") {
-            hidePreSelectionPresetButton()
+        // enabled "Hide capture instructions" in Settings (issue #226), but not
+        // what a drag keeps to: without that it looks broken (#581).
+        let showsInstructions = !UserDefaults.standard.bool(forKey: "hideCaptureInstructions")
+        if state == .idle, screenshotImage != nil {
+            if showsInstructions { drawIdleHelperText() } else { drawActivePreset() }
         } else {
-            if state == .idle {
-                if screenshotImage != nil {
-                    drawIdleHelperText()
-                } else {
-                    hidePreSelectionPresetButton()
-                }
-            } else if state == .selecting {
-                hidePreSelectionPresetButton()
-                drawSelectingHelperText()
-            } else {
-                hidePreSelectionPresetButton()
-            }
+            hidePreSelectionPresetButton()
+            if state == .selecting { drawSelectingHelperText(showsInstructions: showsInstructions) }
         }
 
         // Draw remote selection region (cross-screen drag from another overlay)
@@ -2653,9 +2645,7 @@ class OverlayView: NSView {
     private static let helperSmallBoldFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
     // The capture hint pills keep their translucent black look in the dark
     // palette and switch to the light toolbar palette only when it is active.
-    private var helperPrimaryColor: NSColor {
-        ToolbarLayout.usesLightPalette ? ToolbarLayout.iconColor : .white
-    }
+    private var helperPrimaryColor: NSColor { ToolbarLayout.hintTextColor }
     private var helperDimColor: NSColor { helperPrimaryColor.withAlphaComponent(0.7) }
     private var helperPillColor: NSColor {
         ToolbarLayout.usesLightPalette
@@ -2706,7 +2696,7 @@ class OverlayView: NSView {
 
         let lineSpacing: CGFloat = 6
         let padding: CGFloat = 14
-        let buttonSize = NSSize(width: 34, height: 28)
+        let buttonSize = PreSelectionPresetButton.size(for: preSelectionPresetDisplayLabel)
         let buttonGap: CGFloat = 10
         let showPresetButton = shouldShowPreSelectionPresetButton
         let buttonBlockHeight = showPresetButton ? buttonSize.height + buttonGap : 0
@@ -2750,19 +2740,39 @@ class OverlayView: NSView {
             withAttributes: attrs2suffix)
     }
 
-    private func drawSelectingHelperText() {
+    /// With the instructions hidden an active preset still shows, and can be changed here.
+    private func drawActivePreset() {
+        guard shouldShowPreSelectionPresetButton, let preset = preSelectionPresetDisplayLabel else {
+            hidePreSelectionPresetButton()
+            return
+        }
+        let size = PreSelectionPresetButton.size(for: preset)
+        let frame = NSRect(x: (bounds.midX - size.width / 2).rounded(), y: bounds.minY + 24,
+                           width: size.width, height: size.height)
+        helperPillColor.setFill()
+        NSBezierPath(roundedRect: frame.insetBy(dx: -3, dy: -3), xRadius: 8, yRadius: 8).fill()
+        showPreSelectionPresetButton(frame: frame)
+    }
+
+    private func drawSelectingHelperText(showsInstructions: Bool) {
         guard selectionRect.width >= 1, selectionRect.height >= 1 else { return }
 
-        let text = autoQuickSaveMode
+        // What the drag keeps to comes first, then how to go on.
+        let preset = preSelectionPresetDisplayLabel
+        let instructions = autoQuickSaveMode
             ? L("Hold Space to move. Release to finish")
             : L("Hold Space to move. Release to annotate and edit")
+        let text = [preset, showsInstructions ? instructions : nil].compactMap { $0 }.joined(separator: "  ·  ")
+        guard !text.isEmpty else { return }
+        let lock = preset == nil ? nil : ToolbarLayout.hintSymbol("lock.fill")
+        let lockWidth = lock.map { $0.size.width + 5 } ?? 0
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 12, weight: .medium),
             .foregroundColor: helperPrimaryColor,
         ]
         let size = (text as NSString).size(withAttributes: attrs)
         let padding: CGFloat = 10
-        let bgWidth = size.width + padding * 2
+        let bgWidth = lockWidth + size.width + padding * 2
         let bgHeight = size.height + padding
 
         // Position below the selection, centered
@@ -2773,15 +2783,20 @@ class OverlayView: NSView {
         if labelY < bounds.minY + 4 {
             labelY = selectionRect.maxY + 8
         }
-        // Clamp horizontal
+        // Keep it on the screen, inside a selection as tall as that
         labelX = max(bounds.minX + 4, min(labelX, bounds.maxX - bgWidth - 4))
+        labelY = min(labelY, bounds.maxY - bgHeight - 4)
 
         let bgRect = NSRect(x: labelX, y: labelY, width: bgWidth, height: bgHeight)
         helperPillColor.setFill()
         NSBezierPath(roundedRect: bgRect, xRadius: 6, yRadius: 6).fill()
 
+        if let lock {
+            lock.draw(in: NSRect(x: bgRect.minX + padding, y: bgRect.midY - lock.size.height / 2,
+                                 width: lock.size.width, height: lock.size.height))
+        }
         (text as NSString).draw(
-            at: NSPoint(x: bgRect.minX + padding, y: bgRect.minY + padding / 2),
+            at: NSPoint(x: bgRect.minX + padding + lockWidth, y: bgRect.minY + padding / 2),
             withAttributes: attrs)
     }
 
@@ -2964,11 +2979,11 @@ class OverlayView: NSView {
             box.onPresets = { [weak self] anchor in self?.showResolutionPresets(from: anchor) }
             resolutionBox = box
         }
+        box.setActivePresetLabel(preSelectionPresetDisplayLabel)
         let frame = resolutionBoxFrame(size: box.preferredSize, dimsCenterX: box.dimensionsCenterX)
         resolutionBoxRect = frame  // overlay-space rect (for chrome/cursor/zoom anchor)
         let px = selectionDisplaySize
         box.setDimensions(w: px.w, h: px.h)
-        box.setActivePresetLabel(preSelectionPresetDisplayLabel)
 
         // Inline: a solid-bg overlay subview at the overlay-space frame.
         if box.superview !== self { box.removeFromSuperview(); addSubview(box) }
@@ -3214,9 +3229,7 @@ class OverlayView: NSView {
 
         preSelectionPresetButtonRect = frame
         button.frame = frame
-        let label = preSelectionPresetDisplayLabel
-        let title = L("Aspect ratio & resolution presets")
-        button.update(active: label != nil, tooltip: label.map { "\(title): \($0)" } ?? title)
+        button.update(label: preSelectionPresetDisplayLabel)
         button.isHidden = false
     }
 
@@ -3256,11 +3269,6 @@ class OverlayView: NSView {
         if state == .selected {
             refreshResolutionAndToolbarLayout()
         }
-        preSelectionPresetButton?.update(
-            active: preSelectionPresetDisplayLabel != nil,
-            tooltip: preSelectionPresetDisplayLabel.map {
-                "\(L("Aspect ratio & resolution presets")): \($0)"
-            } ?? L("Aspect ratio & resolution presets"))
         needsDisplay = true
     }
 
@@ -11333,103 +11341,5 @@ private class TooltipBackgroundView: NSView {
         NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
         let pad: CGFloat = 6
         (text as NSString).draw(at: NSPoint(x: pad, y: pad / 2), withAttributes: attrs)
-    }
-}
-
-/// Compact icon-only control shown in the pre-selection helper. It opens the
-/// same ratio/resolution presets as the selected-area size control without
-/// turning the idle helper into a full toolbar.
-private final class PreSelectionPresetButton: NSButton {
-    private var hovered = false
-    private var activePreset = false
-    private var trackingArea: NSTrackingArea?
-
-    init() {
-        super.init(frame: .zero)
-        isBordered = false
-        bezelStyle = .regularSquare
-        imagePosition = .imageOnly
-        imageScaling = .scaleProportionallyDown
-        focusRingType = .none
-        setButtonType(.momentaryChange)
-        if #available(macOS 11.0, *) {
-            let symbol = NSImage(systemSymbolName: "aspectratio", accessibilityDescription: nil)
-                ?? NSImage(systemSymbolName: "rectangle.dashed", accessibilityDescription: nil)
-            symbol?.isTemplate = true
-            image = symbol
-        }
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(hudColorsChanged),
-            name: .toolbarColorsDidChange, object: nil)
-    }
-
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
-
-    @objc private func hudColorsChanged() {
-        contentTintColor = activePreset ? ToolbarLayout.accentColor : ToolbarLayout.iconColor.withAlphaComponent(0.88)
-        needsDisplay = true
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    func update(active: Bool, tooltip: String) {
-        activePreset = active
-        toolTip = tooltip
-        contentTintColor = active ? ToolbarLayout.accentColor : ToolbarLayout.iconColor.withAlphaComponent(0.88)
-        needsDisplay = true
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingArea { removeTrackingArea(trackingArea) }
-        let area = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil)
-        addTrackingArea(area)
-        trackingArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovered = true
-        needsDisplay = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovered = false
-        needsDisplay = true
-    }
-
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .arrow)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let bg: NSColor
-        if isHighlighted {
-            bg = ToolbarLayout.accentColor.withAlphaComponent(0.28)
-        } else if hovered {
-            bg = ToolbarLayout.iconColor.withAlphaComponent(0.14)
-        } else if ToolbarLayout.usesLightPalette {
-            bg = NSColor.black.withAlphaComponent(0.05)
-        } else {
-            bg = NSColor.white.withAlphaComponent(0.07)
-        }
-        bg.setFill()
-        NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
-
-        let stroke = activePreset
-            ? ToolbarLayout.accentColor.withAlphaComponent(0.85)
-            : ToolbarLayout.iconColor.withAlphaComponent(0.18)
-        stroke.setStroke()
-        let border = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
-        border.lineWidth = activePreset ? 1.3 : 1.0
-        border.stroke()
-
-        super.draw(dirtyRect)
     }
 }

@@ -1040,3 +1040,5 @@
 "⇧ format" = "⇧ định dạng";
 "  ·  ⌥ color picker" = "  ·  ⌥ Bộ chọn màu";
 "⌥ close" = "⌥ đóng";
+"Mark saved images as screenshots" = "Đánh dấu ảnh đã lưu là ảnh chụp màn hình";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Thêm cùng siêu dữ liệu mà macOS gán cho ảnh chụp màn hình của chính nó, để Spotlight và các công cụ ảnh chụp màn hình nhận ra tệp.";

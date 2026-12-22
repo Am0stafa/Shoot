@@ -99,6 +99,13 @@ struct HistoryImageSnapshot: Sendable {
 
     @MainActor init(image: NSImage, rawImage: NSImage?, annotations: [Annotation]?, editState: CaptureEditState?) throws {
         composited = try Image(image)
+        // Kept as the finished picture only, see RedactedCapturePolicy.
+        if RedactedCapturePolicy.flattens(annotations) {
+            raw = nil
+            self.annotations = nil
+            self.editState = nil
+            return
+        }
         let needsAnnotations = !(annotations?.isEmpty ?? true)
         let needsEditState = editState?.hasEditableState == true
         if needsAnnotations || needsEditState {

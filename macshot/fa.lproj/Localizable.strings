@@ -1044,3 +1044,5 @@
 "⇧ format" = "⇧ قالب";
 "  ·  ⌥ color picker" = "  ·  ⌥ انتخابگر رنگ";
 "⌥ close" = "⌥ بستن";
+"Mark saved images as screenshots" = "علامت‌گذاری تصاویر ذخیره‌شده به‌عنوان اسکرین‌شات";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "همان فراداده‌ای را که macOS به اسکرین‌شات‌های خودش می‌دهد اضافه می‌کند تا Spotlight و ابزارهای اسکرین‌شات فایل‌ها را بشناسند.";

@@ -2660,41 +2660,31 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     private func saveAllThumbnailsToFolder() {
         // Only what the user can see: not a preview hidden while it's edited.
-        let images = thumbnailControllers.filter { !$0.isSuspended }.map { $0.image }
-        guard !images.isEmpty else { return }
+        let batch = thumbnailControllers.filter { !$0.isSuspended }
+        guard !batch.isEmpty else { return }
 
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.prompt = "Save Here"
-        panel.message = "Choose a folder to save \(images.count) screenshot\(images.count == 1 ? "" : "s")"
+        panel.message = "Choose a folder to save \(batch.count) screenshot\(batch.count == 1 ? "" : "s")"
         panel.level = .floating
 
         NSApp.activate(ignoringOtherApps: true)
         DispatchQueue.main.async {
             panel.begin { [weak self] response in
                 guard response == .OK, let dirURL = panel.url else { return }
-                let rawTemplate = UserDefaults.standard.string(forKey: FilenameFormatter.userDefaultsKey) ?? FilenameFormatter.defaultTemplate
-                // Ensure batch writes don't collide when the template lacks {index}.
-                let template = rawTemplate.contains("{index}") ? rawTemplate : "\(rawTemplate)-{index}"
-                let batchDate = Date()
-
-                DispatchQueue.global(qos: .userInitiated).async {
-                    for (i, image) in images.enumerated() {
-                        guard let data = ImageEncoder.encode(image) else { continue }
-                        let base = FilenameFormatter.format(template: template, index: i + 1, date: batchDate)
-                        let filename = "\(base).\(ImageEncoder.fileExtension)"
-                        let fileURL = dirURL.appendingPathComponent(filename)
-                        try? data.write(to: fileURL)
+                ImageSaveService.saveAll(batch.map { $0.image }, in: dirURL) { success in
+                    // After a failure the previews stay, so nothing is lost.
+                    guard success, let self else { return }
+                    self.playCopySound()
+                    // Not one that appeared since: it hasn't been saved.
+                    let saved = self.thumbnailControllers.filter { controller in
+                        !controller.isSuspended && batch.contains { $0 === controller }
                     }
-                    DispatchQueue.main.async {
-                        guard let self else { return }
-                        self.playCopySound()
-                        let saved = self.thumbnailControllers.filter { !$0.isSuspended }
-                        self.thumbnailControllers.removeAll { controller in saved.contains { $0 === controller } }
-                        for c in saved { c.dismiss() }
-                    }
+                    self.thumbnailControllers.removeAll { controller in saved.contains { $0 === controller } }
+                    for c in saved { c.dismiss() }
                 }
             }
         }

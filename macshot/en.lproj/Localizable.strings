@@ -1139,3 +1139,77 @@
 "⇧ format" = "⇧ format";
 "  ·  ⌥ color picker" = "  ·  ⌥ color picker";
 "⌥ close" = "⌥ close";
+
+/* r2-redaction */
+"Keep redacted captures editable in history" = "Keep redacted captures editable in history";
+"When off, history keeps only the finished image of a redacted capture, without the original underneath. Captures already in history stay as they are." = "When off, history keeps only the finished image of a redacted capture, without the original underneath. Captures already in history stay as they are.";
+/* The menu of what automatic redaction looks for in a screenshot */
+"Emails" = "Emails";
+"Phone Numbers" = "Phone Numbers";
+/* US social security numbers */
+"SSN" = "SSN";
+"Credit Cards" = "Credit Cards";
+"CVV Codes" = "CVV Codes";
+/* Of payment cards */
+"Expiry Dates" = "Expiry Dates";
+"Passwords and Secrets" = "Passwords and Secrets";
+/* API tokens of services such as GitHub, Slack and Stripe */
+"Service Tokens" = "Service Tokens";
+"AWS Keys" = "AWS Keys";
+/* JSON Web Tokens; the abbreviation is common */
+"JWTs" = "JWTs";
+/* Tokens in a web request's Authorization header */
+"Bearer Tokens" = "Bearer Tokens";
+"Private Keys" = "Private Keys";
+/* Long hexadecimal strings that look like keys */
+"Hex Keys" = "Hex Keys";
+/* Random letters and digits that look like a key of no known service */
+"Long Random Strings" = "Long Random Strings";
+"IPv4 Addresses" = "IPv4 Addresses";
+"IPv6 Addresses" = "IPv6 Addresses";
+"MAC Addresses" = "MAC Addresses";
+/* Heading above URLs, host names and domains in the same menu */
+"Technical Identifiers" = "Technical Identifiers";
+"URLs" = "URLs";
+"Host Names" = "Host Names";
+"Domains" = "Domains";
+"Automatic Redaction" = "Automatic Redaction";
+/* Followed by a menu: Pixelate, Blur, Solid, Erase or Scramble */
+"Cover with:" = "Cover with:";
+"Used for the text, faces and people that are found automatically. The censor tool keeps its own style." = "Used for the text, faces and people that are found automatically. The censor tool keeps its own style.";
+/* Notices after an automatic redaction that covered nothing */
+"No sensitive text found" = "No sensitive text found";
+"No text found" = "No text found";
+"No faces found" = "No faces found";
+"No people found" = "No people found";
+/* %@ is one of the four notices above. The user asked to copy, save or share while the redaction was running, and that was not done */
+"%@. Repeat the last action to use the capture as it is." = "%@. Repeat the last action to use the capture as it is.";
+"Text recognition failed, so nothing was redacted" = "Text recognition failed, so nothing was redacted";
+"The image could not be searched, so nothing was redacted" = "The image could not be searched, so nothing was redacted";
+"The selection changed during the search. Redact it again before you share it." = "The selection changed during the search. Redact it again before you share it.";
+/* The user asked to copy, save or share while an automatic redaction is still running */
+"Waiting for the redaction to finish. Press Esc to cancel." = "Waiting for the redaction to finish. Press Esc to cancel.";
+"Still redacting. Try again in a moment." = "Still redacting. Try again in a moment.";
+"Redaction cancelled" = "Redaction cancelled";
+"The image changed, so the redaction was stopped. Run it again." = "The image changed, so the redaction was stopped. Run it again.";
+/* Asked when a project that contains redactions is saved. The three buttons are Flatten Redactions, Keep Editable and Cancel */
+"This project keeps the original pixels under redactions." = "This project keeps the original pixels under redactions.";
+"Anyone who opens the file can move or delete a redaction and see what is under it. Flattened redactions become part of the image and stay." = "Anyone who opens the file can move or delete a redaction and see what is under it. Flattened redactions become part of the image and stay.";
+/* Button: make the redactions a permanent part of the image */
+"Flatten Redactions" = "Flatten Redactions";
+/* Button: save the redactions as objects that can still be changed */
+"Keep Editable" = "Keep Editable";
+"Saves the image with its redactions built in. Open the file in macshot to keep editing." = "Saves the image with its redactions built in. Open the file in macshot to keep editing.";
+/* A censor style, next to Pixelate, Blur, Solid and Erase: random tiles in the colors around the censor */
+"Scramble" = "Scramble";
+/* Tooltip of the censor styles Pixelate and Blur; "it" is the censor */
+"Text under it can sometimes be read back" = "Text under it can sometimes be read back";
+/* Tooltip of the censor style Solid */
+"Covers everything with one color" = "Covers everything with one color";
+/* Tooltip of the censor style Erase; "it" is the censor */
+"Continues the colors around it" = "Continues the colors around it";
+/* Tooltip of the censor style Scramble; "it" is the censor */
+"Random tiles in the colors around it" = "Random tiles in the colors around it";
+/* Setting: saved image files get the mark that macOS puts on its own screenshots */
+"Mark saved images as screenshots" = "Mark saved images as screenshots";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files.";

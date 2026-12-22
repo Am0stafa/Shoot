@@ -1038,3 +1038,5 @@
 "⇧ format" = "⇧ muoto";
 "  ·  ⌥ color picker" = "  ·  ⌥ Värivalitsin";
 "⌥ close" = "⌥ sulje";
+"Mark saved images as screenshots" = "Merkitse tallennetut kuvat kuvakaappauksiksi";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Lisää samat metatiedot, jotka macOS antaa omille kuvakaappauksilleen, jotta Spotlight ja kuvakaappaustyökalut tunnistavat tiedostot.";

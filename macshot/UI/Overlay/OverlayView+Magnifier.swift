@@ -42,11 +42,11 @@ extension OverlayView {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = graphics
         // In the order of `captureSelectedRegion()`.
-        for annotation in annotations where annotation.tool == .pixelate {
+        for annotation in annotations.underDim {
             annotation.draw(in: graphics)
         }
         Annotation.drawHighlightDim(for: annotations, in: highlightDimBounds)
-        for annotation in annotations where annotation.tool != .pixelate {
+        for annotation in annotations.overDim {
             annotation.draw(in: graphics)
         }
         NSGraphicsContext.restoreGraphicsState()

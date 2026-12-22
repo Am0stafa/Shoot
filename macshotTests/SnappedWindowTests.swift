@@ -326,6 +326,79 @@ final class SnappedWindowTests: XCTestCase {
         XCTAssertFalse(Fixture.isWindowColor(ImageProbe.pixelColor(image, x: 10, y: 12)), "covered")
     }
 
+    /// From the search to the file: the part of the window the overlay can't
+    /// show is covered like the rest, with every cover.
+    func testAutomaticRedactionCoversWhatHangsOffTheScreen() async throws {
+        let hanging = NSRect(x: -20, y: 30, width: 38, height: 26)
+        // Ten columns of the window past the screen's edge, in its middle.
+        let secret = NSRect(x: 4, y: 8, width: 10, height: 10)
+        let window = ImageProbe.makeImage(width: 38, height: 26) { context in
+            context.setFillColor(Fixture.windowColor)
+            context.fill(CGRect(x: 0, y: 0, width: 38, height: 26))
+            // Every other pixel, like fine print: averaged, none of it stays white.
+            context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+            for x in 0..<10 {
+                for y in 0..<10 where (x + y) % 2 == 0 {
+                    context.fill(CGRect(x: secret.minX + CGFloat(x), y: secret.minY + CGFloat(y), width: 1, height: 1))
+                }
+            }
+        }.backingCGImage
+        for mode in CensorMode.allCases {
+            let (view, _) = makeOverlay()
+            view.applySelection(hanging.intersection(Self.bounds))
+            view.selectionIsWindowSnap = true
+            view.adoptSnappedWindow(SnappedWindowCompositor.Window(
+                image: try XCTUnwrap(window), frame: hanging, shadowInsets: .zero, scale: 1, screen: nil))
+            // A search that finds the secret where it is in the window.
+            view.redactions.redactor = { request, completion in
+                var request = request
+                request.cover = mode
+                return AutoRedactor.run(request, readText: { image, _, done in
+                    let box = CGRect(x: secret.minX / 38, y: secret.minY / 26, width: secret.width / 38, height: secret.height / 26)
+                    done(image.width == 38 ? [OCRTextObservation(text: "secret", boundingBox: box)] : [], nil)
+                }, completion: completion)
+            }
+            view.performRedactAllText()
+            for _ in 0..<200 where view.redactions.isBusy { try await Task.sleep(nanoseconds: 5_000_000) }
+
+            let censor = try XCTUnwrap(view.annotations.first, mode.label)
+            XCTAssertEqual(censor.boundingRect, secret.offsetBy(dx: -20, dy: 30).insetBy(dx: -2, dy: -2), mode.label)
+            let grid = try PixelGrid(try XCTUnwrap(view.captureSelectedRegion()))
+            XCTAssertEqual(grid.width, 38, "the whole window")
+            let whites = (0..<grid.height).flatMap { y in (0..<grid.width).filter { grid.rgba($0, y) == [255, 255, 255, 255] } }
+            XCTAssertEqual(whites.count, 0, "\(mode.label) leaves the secret's own pixels")
+        }
+    }
+
+    /// A window that lies on two displays is one capture already. Stitching it
+    /// from the displays again would lose its clear corners and bring back
+    /// what covers it there.
+    func testASnappedWindowIsNeverStitchedFromTheDisplays() throws {
+        let screen = try XCTUnwrap(NSScreen.main, "no main screen in this environment")
+        try withDefaults(["captureSnapMode": OverlayView.SnapMode.off.rawValue, "playCopySound": false,
+                          "beautifyEnabled": false]) {
+            let controller = OverlayWindowController(screen: screen)
+            defer { controller.tearDown() }
+            controller.setScreenshot(try XCTUnwrap(ImageProbe.solidImage(
+                width: Int(screen.frame.width), height: Int(screen.frame.height)).backingCGImage))
+            controller.applySelection(frame)
+            let view = try XCTUnwrap(OverlayProbe.view(of: controller))
+            let delegate = OverlayRequestRecorder()
+            delegate.crossScreenImage = ImageProbe.solidImage(width: 300, height: 80)
+            controller.overlayDelegate = delegate
+            XCTAssertNotNil(controller.overlayViewStitchedSelection(), "an ordinary selection")
+
+            view.selectionIsWindowSnap = true
+            view.adoptSnappedWindow(SnappedWindowCompositor.Window(
+                image: try Fixture.isolatedCapture(), frame: frame, shadowInsets: Fixture.insets, scale: 1, screen: nil))
+            view.annotations = [censor(NSRect(x: 44, y: 34, width: 10, height: 10), in: view)]
+            XCTAssertNil(controller.overlayViewStitchedSelection())
+            controller.overlayViewDidRequestPin()
+            XCTAssertEqual(delegate.pinned?.size, NSSize(width: 50, height: 44), "the window with its shadow")
+            XCTAssertEqual(delegate.annotationData?.rawImage.size, NSSize(width: 50, height: 44))
+        }
+    }
+
     func testRedactionSearchesTheOverlayWhenItShowsAllOfTheWindow() throws {
         let (view, _) = makeOverlay()
         view.adoptSnappedWindow(try capturedWindow(in: view))

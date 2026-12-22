@@ -16,6 +16,23 @@ final class MarkerToolHandler: AnnotationToolHandler {
     /// Cached OCR observations for the current selection, to avoid re-running OCR on every stroke.
     private var cachedObservations: [OCRTextObservation]?
     private var cachedSelectionRect: NSRect = .zero
+    /// Counts the images. Overlays are reused, so a reading can outlive the
+    /// capture it was started for.
+    private var imageGeneration = 0
+
+    /// Replaced in tests. Calls back on any queue.
+    var recognizeText: (CGImage, @escaping ([OCRTextObservation]) -> Void) -> Void = { image, completion in
+        DispatchQueue.global(qos: .userInitiated).async {
+            VisionOCR.performTextRecognition(cgImage: image) { lines, _ in completion(lines) }
+        }
+    }
+
+    /// The canvas shows another image, or none.
+    func forgetText() {
+        imageGeneration += 1
+        cachedObservations = nil
+        ocrInFlight = false
+    }
 
     var cursor: NSCursor? { nil }  // dot preview replaces system cursor in normal mode
 
@@ -177,16 +194,20 @@ final class MarkerToolHandler: AnnotationToolHandler {
             return
         }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            VisionOCR.performTextRecognition(cgImage: cgImage) { [weak self, weak canvas] observations, _ in
-                guard let self = self, let canvas = canvas else { return }
-                DispatchQueue.main.async {
-                    self.cachedObservations = observations
-                    self.cachedSelectionRect = selectionRect
-                    self.applySmartSnap(annotation: annotation, observations: observations,
-                                        strokeMinX: minX, strokeMaxX: maxX, strokeY: strokeY,
-                                        selectionRect: selectionRect, canvas: canvas)
+        let generation = imageGeneration
+        recognizeText(cgImage) { [weak self, weak canvas] observations in
+            DispatchQueue.main.async {
+                guard let self, let canvas else { return }
+                guard self.imageGeneration == generation else {
+                    // The stroke belongs to an image that is gone.
+                    if canvas.activeAnnotation === annotation { canvas.activeAnnotation = nil }
+                    return
                 }
+                self.cachedObservations = observations
+                self.cachedSelectionRect = selectionRect
+                self.applySmartSnap(annotation: annotation, observations: observations,
+                                    strokeMinX: minX, strokeMaxX: maxX, strokeY: strokeY,
+                                    selectionRect: selectionRect, canvas: canvas)
             }
         }
     }
@@ -247,7 +268,10 @@ final class MarkerToolHandler: AnnotationToolHandler {
         if let lastPt = annotation.points?.last {
             canvas.drawingCursorPoint = lastPt
         }
+        // The next stroke may have begun while the text was read.
+        let active = canvas.activeAnnotation
         commitAnnotation(annotation, canvas: canvas)
+        if active !== annotation { canvas.activeAnnotation = active }
     }
 
     // MARK: - Live text line height detection
@@ -281,20 +305,20 @@ final class MarkerToolHandler: AnnotationToolHandler {
             return
         }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            VisionOCR.performTextRecognition(cgImage: cgImage) { [weak self] observations, _ in
-                DispatchQueue.main.async { [weak self] in
-                    self?.cachedObservations = observations
-                    self?.cachedSelectionRect = selectionRect
-                    self?.ocrInFlight = false
-                }
+        let generation = imageGeneration
+        recognizeText(cgImage) { [weak self] observations in
+            DispatchQueue.main.async {
+                guard let self, self.imageGeneration == generation else { return }
+                self.cachedObservations = observations
+                self.cachedSelectionRect = selectionRect
+                self.ocrInFlight = false
             }
         }
     }
 
     /// Returns the text line height at the given canvas point, or nil if no text detected there.
     func textLineHeight(at point: NSPoint, canvas: AnnotationCanvas) -> CGFloat? {
-        guard let observations = cachedObservations else { return nil }
+        guard let observations = cachedObservations, cachedSelectionRect == canvas.selectionRect else { return nil }
         let selectionRect = canvas.selectionRect
 
         var bestHeight: CGFloat?

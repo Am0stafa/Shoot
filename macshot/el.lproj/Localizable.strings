@@ -1044,3 +1044,5 @@
 "⇧ format" = "⇧ μορφή";
 "  ·  ⌥ color picker" = "  ·  ⌥ Επιλογέας χρώματος";
 "⌥ close" = "⌥ κλείσιμο";
+"Mark saved images as screenshots" = "Σήμανση αποθηκευμένων εικόνων ως στιγμιότυπα οθόνης";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Προσθέτει τα ίδια μεταδεδομένα που δίνει το macOS στα δικά του στιγμιότυπα οθόνης, ώστε το Spotlight και τα εργαλεία στιγμιότυπων να αναγνωρίζουν τα αρχεία.";

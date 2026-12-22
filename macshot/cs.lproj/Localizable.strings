@@ -1042,3 +1042,5 @@
 "⇧ format" = "⇧ formát";
 "  ·  ⌥ color picker" = "  ·  ⌥ Výběr barvy";
 "⌥ close" = "⌥ zavřít";
+"Mark saved images as screenshots" = "Označovat uložené obrázky jako snímky obrazovky";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Přidá stejná metadata, jaká macOS dává svým snímkům obrazovky, aby soubory rozpoznal Spotlight i nástroje pro snímky obrazovky.";

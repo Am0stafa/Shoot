@@ -1038,3 +1038,5 @@
 "⇧ format" = "⇧ format";
 "  ·  ⌥ color picker" = "  ·  ⌥ Farvev\U00E6lger";
 "⌥ close" = "⌥ luk";
+"Mark saved images as screenshots" = "Markér gemte billeder som skærmbilleder";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Tilføjer de samme metadata, som macOS giver sine egne skærmbilleder, så Spotlight og skærmbilledværktøjer genkender filerne.";

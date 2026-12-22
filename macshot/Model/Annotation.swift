@@ -117,13 +117,31 @@ enum CensorMode: Int, CaseIterable {
     case blur = 1
     case solid = 2
     case erase = 3
+    case scramble = 4
+
+    /// The mode for new censor annotations, "censorMode" in UserDefaults. Solid
+    /// by default: pixelated or blurred text can sometimes be read back.
+    static var current: CensorMode {
+        (UserDefaults.standard.object(forKey: "censorMode") as? Int).flatMap(CensorMode.init(rawValue:)) ?? .solid
+    }
 
     var label: String {
         switch self {
-        case .pixelate: return "Pixelate"
-        case .blur: return "Blur"
-        case .solid: return "Solid"
-        case .erase: return "Erase"
+        case .pixelate: return L("Pixelate")
+        case .blur: return L("Blur")
+        case .solid: return L("Solid")
+        case .erase: return L("Erase")
+        case .scramble: return L("Scramble")
+        }
+    }
+
+    /// What is left of the original, for the tooltips of the styles.
+    var explanation: String {
+        switch self {
+        case .pixelate, .blur: return L("Text under it can sometimes be read back")
+        case .solid: return L("Covers everything with one color")
+        case .erase: return L("Continues the colors around it")
+        case .scramble: return L("Random tiles in the colors around it")
         }
     }
 }
@@ -217,9 +235,9 @@ class Annotation {
     var fontFamilyName: String?       // font family for text (nil = system default)
     var outlineColor: NSColor?        // shape/arrow/line outline color (nil = no outline)
     /// Stable per-annotation seed for deterministic procedural variation
-    /// (e.g. the sketchy arrow style's wobble offsets). Seeded on creation,
-    /// preserved across clone/codable so the same arrow renders identically
-    /// across redraws and reloads.
+    /// (the sketchy arrow style's wobble offsets, a Scramble censor's tiles).
+    /// Seeded on creation, preserved across clone/codable so the same
+    /// annotation renders identically across redraws and reloads.
     var randomSeed: UInt32 = UInt32.random(in: 1...UInt32.max)
     /// Magnification factor for loupe annotations.
     var loupeMagnification: CGFloat = 2.0
@@ -373,6 +391,21 @@ class Annotation {
             maxX = max(maxX, cp.x); maxY = max(maxY, cp.y)
         }
         return NSRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
+    /// The censor tool in any of its modes, and the blur tool it replaced.
+    var isCensor: Bool { tool == .pixelate || tool == .blur }
+
+    /// Whether this annotation hides what is under it: the censor tool
+    /// (pixelate, blur, solid fill, erase), the legacy blur tool, and a shape
+    /// filled with a color that isn't see-through. It decides what history and
+    /// project files may keep of the original.
+    var isRedaction: Bool {
+        switch tool {
+        case .pixelate, .blur, .filledRectangle: return true
+        case .rectangle, .ellipse: return rectFillStyle == .fill && color.alphaComponent > 0.9
+        default: return false
+        }
     }
 
     /// Whether this annotation type can be moved
@@ -2089,21 +2122,40 @@ class Annotation {
 
     // MARK: - Shared region crop
 
-    /// Render the source image region matching boundingRect into a new NSImage.
-    /// Uses NSImage drawing which handles all coordinate transforms correctly.
-    private func cropRegionFromSource() -> NSImage? {
-        guard let sourceImage = sourceImage else { return nil }
+    /// The source pixels under this annotation, filled out to its edges. Where a
+    /// censor reaches past the image there is nothing to sample, and transparent
+    /// pixels there would spread into the blurred or averaged ones and let the
+    /// original show through them, so the image's outermost pixels continue.
+    private func cropRegionFromSource() -> CGImage? {
         let rect = boundingRect
-        guard rect.width > 4, rect.height > 4 else { return nil }
+        let bounds = sourceImageBounds
+        guard rect.width > 0, rect.height > 0, bounds.width > 0, bounds.height > 0,
+              let source = sourceImage?.backingCGImage else { return nil }
+        let pixels = CGSize(width: (rect.width * CGFloat(source.width) / bounds.width).rounded(.up),
+                            height: (rect.height * CGFloat(source.height) / bounds.height).rounded(.up))
+        guard pixels.width.isFinite, pixels.height.isFinite, pixels.width * pixels.height < 2.5e8,
+              let context = CGContext(data: nil, width: Int(pixels.width), height: Int(pixels.height),
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: source.rgbaContextColorSpace,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        let scaleX = pixels.width / rect.width, scaleY = pixels.height / rect.height
+        context.scaleBy(x: scaleX, y: scaleY)
+        context.translateBy(x: -rect.minX, y: -rect.minY)
+        context.draw(source, in: bounds)
+        guard let region = context.makeImage() else { return nil }
+        if bounds.contains(rect) { return region }
 
-        let srcBounds = sourceImageBounds
-        let regionImage = NSImage(size: rect.size, flipped: false) { _ in
-            sourceImage.draw(in: NSRect(x: -rect.minX, y: -rect.minY,
-                                         width: srcBounds.width, height: srcBounds.height),
-                             from: .zero, operation: .copy, fraction: 1.0)
-            return true
-        }
-        return regionImage
+        let full = CGRect(origin: .zero, size: pixels)
+        let image = CGRect(x: (bounds.minX - rect.minX) * scaleX, y: (bounds.minY - rect.minY) * scaleY,
+                           width: bounds.width * scaleX, height: bounds.height * scaleY).intersection(full)
+        // Only pixels the image covers completely.
+        let minX = image.minX.rounded(.up), minY = image.minY.rounded(.up)
+        let covered = CGRect(x: minX, y: minY, width: image.maxX.rounded(.down) - minX,
+                             height: image.maxY.rounded(.down) - minY)
+        guard !image.isNull, covered.width >= 1, covered.height >= 1 else { return nil }
+        return Annotation.ciContext.createCGImage(
+            CIImage(cgImage: region).cropped(to: covered).clampedToExtent(),
+            from: full, format: .RGBA8, colorSpace: source.rgbaContextColorSpace)
     }
 
     // MARK: - Pixelate
@@ -2123,27 +2175,21 @@ class Annotation {
 
         // Solid mode: no source image needed — just a filled rect
         if mode == .solid {
-            let opaqueColor = color.withAlphaComponent(1)
-            let img = NSImage(size: rect.size, flipped: false) { drawRect in
-                opaqueColor.setFill()
-                NSBezierPath(rect: drawRect).fill()
-                return true
-            }
-            bakedBlurNSImage = img
+            bakedBlurNSImage = solidCover()
             return
         }
 
-        // Erase mode: sample edge colors and fill with smooth gradient
-        if mode == .erase {
-            guard let _ = sourceImage else { return }
-            bakedBlurNSImage = bakeErase()
+        // Made from the colors next to the censor, never from what it covers.
+        if mode == .erase || mode == .scramble {
+            guard let image = sourceImage?.backingCGImage else { return }
+            let cover = mode == .erase
+                ? CensorFill.erase(rect, of: image, in: sourceImageBounds)
+                : CensorFill.scramble(rect, of: image, in: sourceImageBounds, seed: randomSeed)
+            bakedBlurNSImage = cover.map { NSImage(cgImage: $0, size: rect.size) }
             return
         }
 
-        guard let _ = sourceImage, let regionImage = cropRegionFromSource() else { return }
-        guard let tiffData = regionImage.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiffData),
-              let cgImage = bitmap.cgImage else { return }
+        guard let cgImage = cropRegionFromSource() else { return }
 
         if mode == .blur {
             guard let blurredCG = applyGaussianBlur(to: cgImage) else { return }
@@ -2151,7 +2197,7 @@ class Annotation {
         } else {
             // Pixelate: down-sample → up-scale with nearest-neighbor
             // Blocks are 8 pt on every display (4 pt here, halved again below).
-            // The region is rasterized at the screen's scale, so count pixels
+            // The region has the source's density, so count pixels
             // per point: a fixed 8 px made 16 px = 8 pt blocks on Retina but
             // 16 pt blocks on a 1x screen, about one block per letter.
             let pixelsPerPoint = Double(cgImage.width) / Double(rect.width)
@@ -2187,32 +2233,58 @@ class Annotation {
         }
     }
 
+    /// An opaque fill in the censor's color, whatever the swatch's opacity.
+    private func solidCover() -> NSImage {
+        let opaqueColor = color.withAlphaComponent(1)
+        return NSImage(size: boundingRect.size, flipped: false) { drawRect in
+            opaqueColor.setFill()
+            NSBezierPath(rect: drawRect).fill()
+            return true
+        }
+    }
+
+    /// Gives a censor without a finished cover one, before an output is rendered:
+    /// mid-drag, or restored without its cover, a censor is only a faint tint
+    /// over the original. With no image to work from, the cover is a plain fill.
+    func sealCensor(from image: NSImage?, bounds: NSRect) {
+        guard isCensor, bakedBlurNSImage == nil else { return }
+        if let image {
+            sourceImage = image
+            sourceImageBounds = bounds
+        }
+        bakePixelate()
+        if bakedBlurNSImage == nil { bakedBlurNSImage = solidCover() }
+    }
+
     /// Unified censor drawing — dispatches based on censorMode.
     private func drawCensor(in context: NSGraphicsContext) {
         let rect = boundingRect
         guard rect.width > 0, rect.height > 0 else { return }
 
-        // A solid censor must cover the source even when an older project
-        // contains a translucent baked image or the swatch has an alpha value.
-        if censorMode == .solid {
-            color.withAlphaComponent(1).setFill()
-            NSBezierPath(rect: rect).fill()
-            return
-        }
-
-        // The minimum sampling size only applies to image-based effects.
-        // Thin solid strips must still cover the selected pixels.
-        guard rect.width > 4, rect.height > 4 else { return }
-
-        // Baked (finalized) — draw the result
-        if let baked = bakedBlurNSImage {
-            baked.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
+        let baked = censorMode == .solid ? nil : bakedBlurNSImage
+        if censorMode == .solid || baked != nil {
+            context.saveGraphicsState()
+            let cover = context.cgContext.wholePixels(touchedBy: rect)
+            context.cgContext.setShouldAntialias(false)
+            if let baked {
+                // The result replaces what is under it. Drawn over it instead, any
+                // pixel that isn't fully opaque (a window capture's shadow, a cover
+                // baked by an older version) would let the original through.
+                if censorMode == .scramble { context.imageInterpolation = .none }  // crisp tiles at any zoom
+                baked.draw(in: cover, from: .zero, operation: .copy, fraction: 1.0)
+            } else {
+                // Opaque even when an older project contains a translucent baked
+                // image or the swatch has an alpha value.
+                color.withAlphaComponent(1).setFill()
+                cover.fill()
+            }
+            context.restoreGraphicsState()
             return
         }
 
         // Live preview while drawing
         switch censorMode {
-        case .pixelate:
+        case .pixelate, .scramble:
             NSColor.black.withAlphaComponent(0.3).setFill()
             NSBezierPath(rect: rect).fill()
         case .blur:
@@ -2304,126 +2376,6 @@ class Annotation {
         }
         guard !rects.isEmpty else { return }
         drawHighlightDim(highlightRects: rects, in: bounds, opacity: opacity)
-    }
-
-    /// Erase mode: sample the border pixels around the rect from the source image,
-    /// then fill each pixel by interpolating from the nearest edge colors.
-    /// Per-row left/right colors and per-column top/bottom colors are blended
-    /// so gradients and solid colors are both reproduced perfectly.
-    private func bakeErase() -> NSImage? {
-        guard let src = sourceImage, let srcBounds = sourceImageBounds as NSRect? else { return nil }
-        let rect = boundingRect
-        guard rect.width > 2, rect.height > 2 else { return nil }
-
-        // Render the source region with some padding into a bitmap for pixel sampling
-        let samplePad: CGFloat = 4  // pixels outside the rect to sample
-        let sampleRect = NSRect(
-            x: rect.minX - samplePad, y: rect.minY - samplePad,
-            width: rect.width + samplePad * 2, height: rect.height + samplePad * 2)
-
-        let regionImage = NSImage(size: sampleRect.size, flipped: false) { _ in
-            src.draw(in: NSRect(x: -(sampleRect.minX - srcBounds.minX),
-                                y: -(sampleRect.minY - srcBounds.minY),
-                                width: srcBounds.width, height: srcBounds.height),
-                     from: .zero, operation: .copy, fraction: 1.0)
-            return true
-        }
-        guard let tiffData = regionImage.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiffData) else { return nil }
-
-        let bmpW = bitmap.pixelsWide, bmpH = bitmap.pixelsHigh
-        guard bmpW > 4, bmpH > 4 else { return nil }
-
-        // Inner rect in bitmap pixel coords
-        let scaleX = CGFloat(bmpW) / sampleRect.width
-        let scaleY = CGFloat(bmpH) / sampleRect.height
-        let ix = Int(samplePad * scaleX)
-        let iy = Int(samplePad * scaleY)
-        let iw = Int(rect.width * scaleX)
-        let ih = Int(rect.height * scaleY)
-        guard iw > 0, ih > 0 else { return nil }
-
-        func samplePixel(_ x: Int, _ y: Int) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
-            let cx = max(0, min(bmpW - 1, x))
-            let cy = max(0, min(bmpH - 1, y))
-            var pixel: [Int] = [0, 0, 0, 0]
-            bitmap.getPixel(&pixel, atX: cx, y: cy)
-            return (CGFloat(pixel[0]) / 255, CGFloat(pixel[1]) / 255, CGFloat(pixel[2]) / 255)
-        }
-
-        // Sample left and right edge colors per row (just outside the rect)
-        var leftColors = [(r: CGFloat, g: CGFloat, b: CGFloat)]()
-        var rightColors = [(r: CGFloat, g: CGFloat, b: CGFloat)]()
-        for row in 0..<ih {
-            let sy = iy + row
-            // Average a few pixels outside the left/right edge
-            var lr: CGFloat = 0, lg: CGFloat = 0, lb: CGFloat = 0
-            var rr: CGFloat = 0, rg: CGFloat = 0, rb: CGFloat = 0
-            let n = max(1, min(ix, 3))  // sample up to 3 pixels
-            for d in 1...n {
-                let l = samplePixel(ix - d, sy)
-                lr += l.r; lg += l.g; lb += l.b
-                let r = samplePixel(ix + iw - 1 + d, sy)
-                rr += r.r; rg += r.g; rb += r.b
-            }
-            leftColors.append((lr / CGFloat(n), lg / CGFloat(n), lb / CGFloat(n)))
-            rightColors.append((rr / CGFloat(n), rg / CGFloat(n), rb / CGFloat(n)))
-        }
-
-        // Sample top and bottom edge colors per column
-        var topColors = [(r: CGFloat, g: CGFloat, b: CGFloat)]()
-        var bottomColors = [(r: CGFloat, g: CGFloat, b: CGFloat)]()
-        for col in 0..<iw {
-            let sx = ix + col
-            var tr: CGFloat = 0, tg: CGFloat = 0, tb: CGFloat = 0
-            var br: CGFloat = 0, bg: CGFloat = 0, bb: CGFloat = 0
-            let n = max(1, min(iy, 3))
-            for d in 1...n {
-                let t = samplePixel(sx, iy + ih - 1 + d)
-                tr += t.r; tg += t.g; tb += t.b
-                let b = samplePixel(sx, iy - d)
-                br += b.r; bg += b.g; bb += b.b
-            }
-            topColors.append((tr / CGFloat(n), tg / CGFloat(n), tb / CGFloat(n)))
-            bottomColors.append((br / CGFloat(n), bg / CGFloat(n), bb / CGFloat(n)))
-        }
-
-        // Render the fill: for each pixel, blend horizontal interpolation (left↔right)
-        // with vertical interpolation (bottom↔top)
-        let outW = iw, outH = ih
-        let cs = CGColorSpace(name: CGColorSpace.sRGB)!
-        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
-        guard let ctx = CGContext(data: nil, width: outW, height: outH,
-                                  bitsPerComponent: 8, bytesPerRow: outW * 4,
-                                  space: cs, bitmapInfo: bitmapInfo),
-              let outData = ctx.data else { return nil }
-        let outPtr = outData.bindMemory(to: UInt8.self, capacity: outW * outH * 4)
-
-        for row in 0..<outH {
-            let ty = CGFloat(row) / max(1, CGFloat(outH - 1))  // 0 = bottom, 1 = top
-            let lc = leftColors[row], rc = rightColors[row]
-            for col in 0..<outW {
-                let tx = CGFloat(col) / max(1, CGFloat(outW - 1))  // 0 = left, 1 = right
-                let tc = topColors[col], bc = bottomColors[col]
-                // Horizontal lerp from left/right edge colors for this row
-                let hr = lc.r + (rc.r - lc.r) * tx
-                let hg = lc.g + (rc.g - lc.g) * tx
-                let hb = lc.b + (rc.b - lc.b) * tx
-                // Vertical lerp from bottom/top edge colors for this column
-                let vr = bc.r + (tc.r - bc.r) * ty
-                let vg = bc.g + (tc.g - bc.g) * ty
-                let vb = bc.b + (tc.b - bc.b) * ty
-                // Average horizontal and vertical
-                let off = (row * outW + col) * 4
-                outPtr[off]   = UInt8(max(0, min(255, (hr + vr) * 0.5 * 255)))
-                outPtr[off+1] = UInt8(max(0, min(255, (hg + vg) * 0.5 * 255)))
-                outPtr[off+2] = UInt8(max(0, min(255, (hb + vb) * 0.5 * 255)))
-                outPtr[off+3] = 255
-            }
-        }
-
-        guard let resultCG = ctx.makeImage() else { return nil }
-        return NSImage(cgImage: resultCG, size: rect.size)
     }
 
     private static let ciContext = CIContext()

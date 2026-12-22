@@ -1042,3 +1042,5 @@
 "⇧ format" = "⇧ format";
 "  ·  ⌥ color picker" = "  ·  ⌥ Tagapili ng Kulay";
 "⌥ close" = "⌥ isara";
+"Mark saved images as screenshots" = "Markahan ang mga na-save na larawan bilang screenshot";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Idinadagdag ang parehong metadata na ibinibigay ng macOS sa sarili nitong mga screenshot, para makilala ng Spotlight at ng mga screenshot tool ang mga file.";

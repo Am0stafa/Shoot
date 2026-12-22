@@ -548,13 +548,14 @@ class ToolOptionsRowView: NSView {
         (seg.cell as? NSSegmentedCell)?.segmentStyle = .roundRect
         for (i, mode) in CensorMode.allCases.enumerated() {
             seg.setLabel(mode.label, forSegment: i)
+            seg.setToolTip(mode.explanation, forSegment: i)
             seg.setWidth(0, forSegment: i)
         }
         let currentMode: CensorMode
         if let ann = editingAnnotation, ann.tool == .pixelate || ann.tool == .blur {
             currentMode = ann.censorMode
         } else {
-            currentMode = CensorMode(rawValue: UserDefaults.standard.integer(forKey: "censorMode")) ?? .pixelate
+            currentMode = CensorMode.current
         }
         seg.selectedSegment = currentMode.rawValue
         seg.sizeToFit()
@@ -1722,9 +1723,8 @@ class ToolOptionsRowView: NSView {
         if let ann = editingAnnotation, ann.tool == .pixelate || ann.tool == .blur {
             ensureSnapshot()
             ann.censorMode = mode
-            // Clear the baked image so bakePixelate re-runs with the new mode.
-            ann.bakedBlurNSImage = nil
-            ann.bakePixelate()
+            // A new mode needs a new cover, made from the image on the canvas.
+            overlayView?.rebakeEffect(of: ann)
             overlayView?.cachedCompositedImage = nil
             overlayView?.needsDisplay = true
         }

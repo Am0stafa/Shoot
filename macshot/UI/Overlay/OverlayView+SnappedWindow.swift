@@ -30,7 +30,10 @@ extension OverlayView {
     var redactionSource: (image: NSImage, imageBounds: NSRect, area: NSRect)? {
         guard exportsSnappedWindow, let window = snappedWindowImage, let frame = snappedWindowFrame,
               !selectionRect.insetBy(dx: -1, dy: -1).contains(frame), let pixels = window.backingCGImage
-        else { return screenshotImage.map { ($0, captureDrawRect, selectionRect) } }
+        else {
+            // Outputs are cut on the pixel grid, up to half a pixel outside the drag.
+            return screenshotImage.map { ($0, captureDrawRect, selectionRect.union(pixelSnappedSelectionRect)) }
+        }
         // A censor made from see-through pixels would let the window through.
         let opaque = NSImage(cgImage: ImageEncoder.compositeOverWhite(pixels), size: window.size)
         return (opaque, snappedWindowImageRect, frame)
@@ -112,11 +115,11 @@ extension OverlayView {
         windowImage?.draw(in: imageRect, from: .zero, operation: .sourceOver, fraction: 1.0)
 
         // The window doesn't move, so annotations draw where they are.
-        for annotation in annotations where annotation.tool == .pixelate {
+        for annotation in annotations.underDim {
             annotation.draw(in: context)
         }
         Annotation.drawHighlightDim(for: annotations, extra: currentAnnotation, in: selectionRect)
-        for annotation in annotations where annotation.tool != .pixelate {
+        for annotation in annotations.overDim {
             annotation.draw(in: context)
         }
         currentAnnotation?.draw(in: context)
@@ -273,6 +276,7 @@ extension OverlayView {
         cgCtx.draw(windowCG, in: CGRect(x: 0, y: 0, width: windowCG.width, height: windowCG.height))
 
         if includeAnnotations {
+            sealCensors()
             cgCtx.scaleBy(x: scale, y: scale)
             cgCtx.translateBy(x: -imageRect.minX, y: -imageRect.minY)
             let nsContext = NSGraphicsContext(cgContext: cgCtx, flipped: false)
@@ -284,7 +288,7 @@ extension OverlayView {
             cgCtx.saveGState()
             cgCtx.setBlendMode(.sourceAtop)
             cgCtx.beginTransparencyLayer(auxiliaryInfo: nil)
-            for annotation in annotations where annotation.tool == .pixelate {
+            for annotation in annotations.underDim {
                 annotation.draw(in: nsContext)
             }
             cgCtx.endTransparencyLayer()
@@ -292,7 +296,7 @@ extension OverlayView {
             // off the screen is dimmed there too.
             Annotation.drawHighlightDim(for: annotations, in: imageRect)
             cgCtx.restoreGState()
-            for annotation in annotations where annotation.tool != .pixelate {
+            for annotation in annotations.overDim {
                 annotation.draw(in: nsContext)
             }
             NSGraphicsContext.restoreGraphicsState()

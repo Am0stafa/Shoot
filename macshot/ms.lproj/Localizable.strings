@@ -1042,3 +1042,5 @@
 "⇧ format" = "⇧ format";
 "  ·  ⌥ color picker" = "  ·  ⌥ Pemilih Warna";
 "⌥ close" = "⌥ tutup";
+"Mark saved images as screenshots" = "Tandakan imej yang disimpan sebagai tangkapan skrin";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Menambah metadata yang sama seperti yang diberikan macOS kepada tangkapan skrinnya sendiri, supaya Spotlight dan alat tangkapan skrin mengenali fail tersebut.";

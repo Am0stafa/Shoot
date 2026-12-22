@@ -251,6 +251,7 @@ enum ImageSaveService {
                                    copyPathToClipboard: Bool? = nil,
                                    completion: Completion?) {
         let shouldCopyPath = copyPathToClipboard ?? copyPathAfterSave
+        let markAsScreenshot = ScreenCaptureMetadata.isEnabled
         MediaExportCoordinator.shared.start(title: url.lastPathComponent, status: L("Saving..."), operation: { cancellation, _ in
             let savedURL = try await MediaExportIO.perform {
                 defer { withExtendedLifetime(lease) {} }
@@ -263,10 +264,12 @@ enum ImageSaveService {
                             data,
                             in: url.deletingLastPathComponent(),
                             filename: url.lastPathComponent,
+                            markAsScreenshot: markAsScreenshot,
                             beforePublish: cancellation.beginPublication)
                     } else {
                         let transaction = try AtomicMediaSave(destinationURL: url)
                         try data.write(to: transaction.stagingURL)
+                        if markAsScreenshot { ScreenCaptureMetadata.mark(transaction.stagingURL) }
                         try transaction.commit(beforePublish: cancellation.beginPublication)
                         return url
                     }
@@ -275,14 +278,49 @@ enum ImageSaveService {
             if shouldCopyPath {
                 copyFilePathToClipboard(savedURL)
             }
-        }, completion: { result in
-            switch result {
-            case .success: completion?(true)
-            case .failure(let error):
-                reportFailure(String(format: L("Could not save the screenshot: %@"), error.localizedDescription))
-                completion?(false)
+        }, completion: { finish($0, completion) })
+    }
+
+    private static func finish(_ result: Result<Void, Error>, _ completion: Completion?) {
+        switch result {
+        case .success: completion?(true)
+        case .failure(let error):
+            reportFailure(String(format: L("Could not save the screenshot: %@"), error.localizedDescription))
+            completion?(false)
+        }
+    }
+
+    /// Save All: each image gets a name of its own in `directory`, and no file
+    /// that is already there is replaced. An image that can't be written is
+    /// reported and doesn't stop the others.
+    static func saveAll(_ images: [NSImage], in directory: URL, completion: Completion?) {
+        let configured = UserDefaults.standard.string(forKey: FilenameFormatter.userDefaultsKey)
+            ?? FilenameFormatter.defaultTemplate
+        // Ensure batch writes don't collide when the template lacks {index}.
+        let template = configured.contains("{index}") ? configured : "\(configured)-{index}"
+        let date = Date()
+        let files = images.enumerated().map { index, image in
+            (name: FilenameFormatter.format(template: template, index: index + 1, date: date),
+             image: try? ImageEncoder.PreparedImage(image))
+        }
+        let markAsScreenshot = ScreenCaptureMetadata.isEnabled
+        MediaExportCoordinator.shared.start(title: directory.lastPathComponent, status: L("Saving..."), operation: { cancellation, _ in
+            try await MediaExportIO.perform {
+                try cancellation.beginPublication()
+                var failure: Error?
+                for file in files {
+                    autoreleasepool {
+                        do {
+                            guard let image = file.image, let data = image.encode() else { throw CocoaError(.fileWriteUnknown) }
+                            _ = try writeWithoutOverwriting(
+                                data, in: directory, filename: "\(file.name).\(image.format.fileExtension)",
+                                markAsScreenshot: markAsScreenshot, beforePublish: {})
+                        } catch { failure = error }
+                    }
+                }
+                if let failure { throw failure }
             }
-        })
+        }, completion: { finish($0, completion) })
     }
 
     /// Creates the folders between an existing `root` and `url`'s parent.
@@ -359,6 +397,7 @@ enum ImageSaveService {
     nonisolated private static func writeWithoutOverwriting(_ data: Data,
                                                 in dirURL: URL,
                                                 filename: String,
+                                                markAsScreenshot: Bool = false,
                                                 beforePublish: () throws -> Void) throws -> URL {
         try beforePublish()
         let base = (filename as NSString).deletingPathExtension
@@ -370,6 +409,7 @@ enum ImageSaveService {
             do {
                 let transaction = try AtomicMediaSave(destinationURL: candidate)
                 try data.write(to: transaction.stagingURL)
+                if markAsScreenshot { ScreenCaptureMetadata.mark(transaction.stagingURL) }
                 // Exclusive rename arbitrates concurrent saves of the same name.
                 try transaction.commit(overwritingExisting: false)
                 return candidate

@@ -1044,3 +1044,5 @@
 "⇧ format" = "⇧ format";
 "  ·  ⌥ color picker" = "  ·  ⌥ Selector de color";
 "⌥ close" = "⌥ tanca";
+"Mark saved images as screenshots" = "Marca les imatges desades com a captures de pantalla";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Afegeix les mateixes metadades que macOS dona a les seves captures de pantalla, perquè Spotlight i les eines de captures reconeguin els fitxers.";

@@ -4,6 +4,10 @@ import Vision
 /// Handles text translation overlay: OCR → translate → create overlay annotations.
 enum TranslateOverlay {
 
+    typealias Translator = (_ screenshot: NSImage, _ selectionRect: NSRect, _ captureDrawRect: NSRect,
+                            _ targetLang: String, _ onError: @escaping (String) -> Void,
+                            _ completion: @escaping ([Annotation]) -> Void) -> Void
+
     /// Perform OCR + translation on the selected region. Calls completion with overlay annotations.
     static func translate(
         screenshot: NSImage,
@@ -48,7 +52,7 @@ enum TranslateOverlay {
                 TranslationService.translateBatch(texts: blocks.map { $0.text }, targetLang: targetLang) { result in
                     switch result {
                     case .failure(let error):
-                        onError("Translation failed: \(error.localizedDescription)")
+                        DispatchQueue.main.async { onError("Translation failed: \(error.localizedDescription)") }
 
                     case .success(let translations):
                         var annotations: [Annotation] = []

@@ -1042,3 +1042,5 @@
 "⇧ format" = "⇧ 切换格式";
 "  ·  ⌥ color picker" = "  ·  ⌥ 颜色选取器";
 "⌥ close" = "⌥ 关闭";
+"Mark saved images as screenshots" = "将保存的图像标记为截屏";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "添加与 macOS 自带截屏相同的元数据，让 Spotlight 和截屏工具能识别这些文件。";

@@ -42,37 +42,6 @@ extension OverlayView {
     }
     #endif
 
-    func showRedactTypePopover(anchorRect: NSRect, anchorView: NSView? = nil) {
-        if PopoverHelper.toggleClosedIfOpen() { return }
-        let types = AutoRedactor.redactTypeNames
-        let picker = ListPickerView()
-        picker.items = types.map { item in
-            .init(
-                title: item.label,
-                isSelected: UserDefaults.standard.object(forKey: item.key) as? Bool ?? true)
-        }
-        picker.onSelect = { [weak self] idx in
-            let key = types[idx].key
-            let current = UserDefaults.standard.object(forKey: key) as? Bool ?? true
-            UserDefaults.standard.set(!current, forKey: key)
-            picker.items = types.map { item in
-                .init(
-                    title: item.label,
-                    isSelected: UserDefaults.standard.object(forKey: item.key) as? Bool ?? true)
-            }
-            self?.needsDisplay = true
-        }
-        let size = picker.preferredSize
-        if let anchor = anchorView {
-            PopoverHelper.show(
-                picker, size: size, relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
-        } else {
-            PopoverHelper.showAtPoint(
-                picker, size: size, at: NSPoint(x: anchorRect.maxX + 4, y: anchorRect.midY),
-                in: self, preferredEdge: .maxX)
-        }
-    }
-
     func showTranslatePopover(anchorRect: NSRect, anchorView: NSView? = nil) {
         if PopoverHelper.toggleClosedIfOpen() { return }
         let languages = TranslationService.availableLanguages
@@ -481,75 +450,6 @@ extension OverlayView {
         }
     }
 
-    // MARK: - Auto-redact & Translate actions
-
-    func performAutoRedact() {
-        redactSelection {
-            AutoRedactor.redactPII(
-                screenshot: $0, selectionRect: $1, captureDrawRect: $2, redactTool: $3, color: $4,
-                sourceImage: $5, sourceImageBounds: $6, completion: $7)
-        }
-    }
-
-    func performRedactAllText() {
-        redactSelection {
-            AutoRedactor.redactAllText(
-                screenshot: $0, selectionRect: $1, captureDrawRect: $2, redactTool: $3, color: $4,
-                sourceImage: $5, sourceImageBounds: $6, completion: $7)
-        }
-    }
-
-    func performRedactFaces() {
-        redactSelection {
-            AutoRedactor.redactFaces(
-                screenshot: $0, selectionRect: $1, captureDrawRect: $2, redactTool: $3, color: $4,
-                sourceImage: $5, sourceImageBounds: $6, completion: $7)
-        }
-    }
-
-    func performRedactPeople() {
-        redactSelection {
-            AutoRedactor.redactPeople(
-                screenshot: $0, selectionRect: $1, captureDrawRect: $2, redactTool: $3, color: $4,
-                sourceImage: $5, sourceImageBounds: $6, completion: $7)
-        }
-    }
-
-    private func redactSelection(
-        with redact: (
-            _ screenshot: NSImage, _ selectionRect: NSRect, _ captureDrawRect: NSRect,
-            _ redactTool: AnnotationTool, _ color: NSColor,
-            _ sourceImage: NSImage?, _ sourceImageBounds: NSRect,
-            _ completion: @escaping ([Annotation]) -> Void
-        ) -> Void
-    ) {
-        guard state == .selected, let source = redactionSource else { return }
-        let tool: AnnotationTool = currentTool == .pixelate ? .pixelate : .rectangle
-        // The redactor takes the image to start at the origin.
-        let origin = source.imageBounds.origin
-        let imageBounds = NSRect(origin: .zero, size: source.imageBounds.size)
-        redact(
-            source.image, source.area.offsetBy(dx: -origin.x, dy: -origin.y), imageBounds,
-            tool, currentColor, tool == .pixelate ? source.image : nil, imageBounds
-        ) { [weak self] anns in
-            guard let self = self, !anns.isEmpty else { return }
-            if origin != .zero {
-                for ann in anns {
-                    // Moving a censor drops its cover, but this one was made for its place.
-                    let cover = ann.bakedBlurNSImage
-                    ann.move(dx: origin.x, dy: origin.y)
-                    ann.bakedBlurNSImage = cover
-                }
-            }
-            self.annotations.append(contentsOf: anns)
-            self.undoStack.append(contentsOf: anns.map { .added($0) })
-            self.redoStack.removeAll()
-            if source.image !== self.screenshotImage { self.rebindEffectSourcesToCanvas() }
-            self.cachedCompositedImage = nil
-            self.needsDisplay = true
-        }
-    }
-
     func showEffectsPopover(anchorView: NSView? = nil, anchorRect: NSRect = .zero) {
         if PopoverHelper.toggleClosedIfOpen() { return }
         let picker = EffectsPickerView(config: effectsConfig)
@@ -583,22 +483,51 @@ extension OverlayView {
         }
     }
 
+    // MARK: - Translate action
+
+    /// The image the way it may leave this Mac. The translation service gets the
+    /// text that is read from it, so what a censor covers has to be covered.
+    private func imageToTranslate() -> NSImage? {
+        guard let screenshot = screenshotImage else { return nil }
+        let covers = annotations.filter(\.isRedaction)
+        guard !covers.isEmpty else { return screenshot }
+        guard let pixels = screenshot.backingCGImage else { return nil }
+        let area = captureDrawRect
+        return AnnotationCompositor.render(covers.map { cover in
+            let copy = cover.clone()
+            copy.moveWithImage(dx: -area.minX, dy: -area.minY)
+            return copy
+        }, over: NSImage(cgImage: pixels, size: area.size))
+    }
+
     func performTranslate(targetLang: String) {
-        guard state == .selected, let screenshot = screenshotImage else { return }
+        // The text goes to a translation service, so this waits like any output.
+        let isHeld = holdForRedactions { [weak self] in
+            self?.translateEnabled = true
+            self?.performTranslate(targetLang: targetLang)
+            self?.rebuildToolbarLayout()
+        }
+        guard !isHeld else {
+            translateEnabled = annotations.contains { $0.tool == .translateOverlay }
+            return
+        }
+        guard state == .selected, let image = imageToTranslate() else { return }
         annotations.removeAll { $0.tool == .translateOverlay }
         isTranslating = true
+        translationRun += 1
+        let run = translationRun
         needsDisplay = true
 
-        TranslateOverlay.translate(
-            screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect,
-            targetLang: targetLang,
-            onError: { [weak self] msg in
-                self?.isTranslating = false
-                self?.showOverlayError(msg)
-                self?.needsDisplay = true
+        translator(
+            image, selectionRect, captureDrawRect, targetLang,
+            { [weak self] msg in
+                guard let self, self.isTranslating, self.translationRun == run else { return }
+                self.isTranslating = false
+                self.showOverlayError(msg)
             },
-            completion: { [weak self] anns in
-                guard let self = self else { return }
+            { [weak self] anns in
+                // Switched off, another language, or another image since.
+                guard let self, self.isTranslating, self.translationRun == run else { return }
                 self.isTranslating = false
                 self.annotations.removeAll { $0.tool == .translateOverlay }
                 self.annotations.append(contentsOf: anns)

@@ -166,6 +166,83 @@ final class ImageSaveServiceTests: XCTestCase {
         XCTAssertEqual(widths.sorted(), Array(10..<22))
     }
 
+    // MARK: - Screenshot metadata
+
+    /// Spotlight and screenshot organizers (e.g. ones that rename new
+    /// screenshots) only treat a file as a screenshot when it carries the
+    /// attribute macOS's own tool writes.
+    func testSavedScreenshotIsMarkedAsAScreenCaptureByDefault() {
+        withDefaults(["imageFormat": "png", "downscaleRetina": false,
+                      ScreenCaptureMetadata.userDefaultsKey: nil]) {
+            XCTAssertTrue(save(ImageProbe.solidImage(), as: "marked.png"))
+        }
+        XCTAssertTrue(ScreenCaptureMetadata.isMarked(directory.appendingPathComponent("marked.png")))
+    }
+
+    func testTurningTheSettingOffLeavesSavedImagesUnmarked() {
+        withDefaults(["imageFormat": "png", "downscaleRetina": false,
+                      ScreenCaptureMetadata.userDefaultsKey: false]) {
+            XCTAssertTrue(save(ImageProbe.solidImage(), as: "plain.png"))
+        }
+        XCTAssertFalse(ScreenCaptureMetadata.isMarked(directory.appendingPathComponent("plain.png")))
+    }
+
+    func testSaveAsIsMarkedToo() throws {
+        let destination = directory.appendingPathComponent("save-as.png")
+        let finished = expectation(description: "save as")
+        try withDefaults(["imageFormat": "png", "downscaleRetina": false,
+                          ScreenCaptureMetadata.userDefaultsKey: nil]) {
+            let prepared = try ImageEncoder.PreparedImage(ImageProbe.solidImage())
+            ImageSaveService.writePreparedImage(prepared, to: destination, chooseAvailableName: false) { success in
+                XCTAssertTrue(success)
+                finished.fulfill()
+            }
+        }
+        wait(for: [finished], timeout: 5)
+        XCTAssertTrue(ScreenCaptureMetadata.isMarked(destination))
+    }
+
+    // MARK: - Save All
+
+    private func saveAll(_ images: [NSImage]) -> Bool {
+        let finished = expectation(description: "all saved")
+        var result = false
+        withDefaults(["imageFormat": "png", "downscaleRetina": false,
+                      FilenameFormatter.userDefaultsKey: "Shot", ScreenCaptureMetadata.userDefaultsKey: nil]) {
+            ImageSaveService.saveAll(images, in: directory) { success in
+                result = success
+                finished.fulfill()
+            }
+        }
+        wait(for: [finished], timeout: 5)
+        return result
+    }
+
+    func testSaveAllNamesEveryImageAndReplacesNoFile() throws {
+        XCTAssertTrue(saveAll([ImageProbe.solidImage(width: 10), ImageProbe.solidImage(width: 11)]))
+        XCTAssertTrue(saveAll([ImageProbe.solidImage(width: 12)]))
+
+        XCTAssertEqual(savedFiles, ["Shot-1 (2).png", "Shot-1.png", "Shot-2.png"])
+        let widths = try savedFiles.map { name -> Int in
+            let url = directory.appendingPathComponent(name)
+            XCTAssertTrue(ScreenCaptureMetadata.isMarked(url), name)
+            return try XCTUnwrap(ImageProbe.bitmap(from: XCTUnwrap(NSImage(contentsOf: url)))).pixelsWide
+        }
+        XCTAssertEqual(widths, [12, 10, 11], "the first batch is still there")
+    }
+
+    /// The previews close only after a complete save, so one image that is
+    /// lost has to be reported.
+    func testSaveAllReportsAnImageItCannotWriteAndSavesTheOthers() {
+        XCTAssertFalse(saveAll([ImageProbe.solidImage(width: 10), NSImage(), ImageProbe.solidImage(width: 11)]))
+
+        XCTAssertEqual(savedFiles, ["Shot-1.png", "Shot-3.png"])
+        let shown = expectation(description: "reported")
+        DispatchQueue.main.async { shown.fulfill() }
+        wait(for: [shown], timeout: 5)
+        XCTAssertEqual(reported.count, 1)
+    }
+
     func testFailedSaveAsPreservesExistingFile() throws {
         let destination = directory.appendingPathComponent("existing.png")
         let original = Data("original destination remains intact".utf8)

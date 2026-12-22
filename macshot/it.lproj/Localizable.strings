@@ -1023,3 +1023,5 @@
 "⇧ format" = "⇧ formato";
 "  ·  ⌥ color picker" = "  ·  ⌥ Selettore colore";
 "⌥ close" = "⌥ chiudi";
+"Mark saved images as screenshots" = "Contrassegna le immagini salvate come schermate";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Aggiunge gli stessi metadati che macOS assegna alle proprie schermate, così Spotlight e gli strumenti per le schermate riconoscono i file.";

@@ -1,316 +1,261 @@
 import Cocoa
 import Vision
 
-/// Handles PII auto-redaction: regex pattern matching + Vision OCR to find sensitive text,
-/// creates redaction annotations (filled rect, blur, or pixelate).
+/// Covers what should not be seen. Vision reads the text or finds the faces and
+/// people, `SensitiveTextDetector` says which text is sensitive, and every
+/// match gets a censor.
 enum AutoRedactor {
 
-    // MARK: - Sensitive patterns
+    enum Subject: Sendable {
+        case sensitiveText, allText, faces, people
+    }
 
-    static let redactTypeNames: [(key: String, label: String)] = [
-        ("email", "Emails"),
-        ("phone", "Phone Numbers"),
-        ("ssn", "SSN"),
-        ("credit_card", "Credit Cards"),
-        ("cvv", "CVV Codes"),
-        ("expiry", "Expiry Dates"),
-        ("ipv4", "IP Addresses"),
-        ("aws_key", "AWS Keys"),
-        ("secret_assignment", "Secrets/Tokens"),
-        ("hex_key", "Hex Keys"),
-        ("bearer", "Bearer Tokens"),
-    ]
+    struct Request {
+        var subject: Subject
+        var image: NSImage
+        /// Where `image` lies on the canvas, in points.
+        var imageBounds: NSRect
+        /// The part of the canvas to search.
+        var area: NSRect
+        var cover: CensorMode
+        var color: NSColor
+    }
 
-    private static let sensitivePatterns: [(name: String, pattern: NSRegularExpression)] = {
-        let patterns: [(String, String)] = [
-            ("email", #"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}"#),
-            ("phone", #"(?:\+?1[-.\s]?)?(?:\(?\d{3}\)?[-.\s]?)\d{3}[-.\s]?\d{4}"#),
-            ("ssn", #"\b\d{3}[-\s]\d{2}[-\s]\d{4}\b"#),
-            ("credit_card", #"\d{4}[-\s]*\d{4}[-\s]*\d{4}[-\s]*\d{1,7}"#),
-            ("credit_card", #"\d{4}[-\s]*\d{6}[-\s]*\d{5}"#),
-            // Space-separated card groups that the two patterns above miss.
-            // Three groups minimum, four digits each: two groups of three
-            // digits matched things like "2026 2026", "1024 768" and
-            // "Total 1234 5678", covering ordinary content with a black box.
-            // Cards split across adjacent OCR observations are also checked by
-            // PIIRedactionPlanner, using the same patterns and enabled types.
-            ("credit_card", #"\d{4,6}(?:\s+\d{4,6}){2,4}"#),
-            ("cvv", #"(?:CVV|CVC|CSC|CCV)\s*:?\s*\d{3,4}"#),
-            ("expiry", #"\b(?:\d{2}[/\-]\d{2,4}|\d{4}[/\-]\d{2})\b"#),
-            ("ipv4", #"\b(?:\d{1,3}\.){3}\d{1,3}\b"#),
-            ("aws_key", #"\b(?:AKIA|ABIA|ACCA|ASIA)[0-9A-Z]{16}\b"#),
-            ("secret_assignment", #"(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)\s*[:=]\s*\S+"#),
-            ("hex_key", #"\b[0-9a-fA-F]{32,}\b"#),
-            ("bearer", #"Bearer\s+[A-Za-z0-9\-._~+/]+=*"#),
-        ]
-        return patterns.compactMap { (name, pat) in
-            guard let regex = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) else { return nil }
-            return (name, regex)
+    enum Outcome {
+        case found([Annotation])
+        case nothing
+        /// The area could not be searched. That is not the same as `nothing`:
+        /// it must not pass for clean.
+        case failed
+    }
+
+    /// Reads the lines of an image. `emptyIsPlausible` says that an answer
+    /// without any text needs no second opinion.
+    typealias TextReader = @Sendable (_ image: CGImage, _ emptyIsPlausible: Bool,
+                                      _ completion: @escaping ([OCRTextObservation], Error?) -> Void) -> Void
+
+    /// Searches the request's area and calls `completion` once, on the main
+    /// actor and never before this returns. Cancelling the task saves the rest
+    /// of the search; the caller has to ignore what still arrives.
+    @discardableResult
+    static func run(_ request: Request, readText: @escaping TextReader = recognizeText,
+                    completion: @escaping (Outcome) -> Void) -> Task<Void, Never> {
+        let area = request.area.intersection(request.imageBounds)
+        guard !area.isEmpty else { return Task { completion(.nothing) } }
+        guard let pixels = request.image.backingCGImage,
+              let region = Region(image: pixels, rect: request.imageBounds).cropped(to: area) else {
+            return Task { completion(.failed) }
         }
-    }()
+        let subject = request.subject
+        let detector = SensitiveTextDetector(kinds: RedactionPreferences.enabledKinds)
+        let deliver: @MainActor ([CGRect]?) async -> Void = { places in
+            guard let places else { return completion(.failed) }
+            completion(places.isEmpty ? .nothing : .found(await censors(over: places, for: request)))
+        }
+        // The search is the task itself. In a task of its own it would hear of a
+        // cancellation only once the main actor has time to pass it on.
+        return Task.detached(priority: .userInitiated) {
+            await deliver(await places(of: subject, in: region, detector: detector, readText: readText))
+        }
+    }
 
-    /// Ranges of `text` that match an enabled sensitive pattern, with the name
-    /// of the pattern that matched. This is the whole of the regex layer: OCR
-    /// hands it a recognized line, and every range that comes back gets covered.
-    ///
-    /// `enabledTypes` defaults to the user's selection in settings; nil means
-    /// every pattern is active.
-    static func sensitiveMatches(
-        in text: String,
-        enabledTypes: [String]? = UserDefaults.standard.array(forKey: "enabledRedactTypes") as? [String]
-    ) -> [(name: String, range: Range<String.Index>)] {
-        let active = sensitivePatterns.filter { enabledTypes == nil || enabledTypes!.contains($0.name) }
-        let fullRange = NSRange(location: 0, length: (text as NSString).length)
-        var found: [(name: String, range: Range<String.Index>)] = []
-        for (name, regex) in active {
-            for match in regex.matches(in: text, options: [], range: fullRange) {
-                guard let range = Range(match.range, in: text) else { continue }
-                found.append((name, range))
+    // MARK: - Searching
+
+    /// Pixels to search, and where on the canvas they are.
+    nonisolated struct Region: @unchecked Sendable {
+        let image: CGImage
+        let rect: CGRect
+
+        private var scaleX: CGFloat { CGFloat(image.width) / rect.width }
+        private var scaleY: CGFloat { CGFloat(image.height) / rect.height }
+
+        /// The pixels `area` touches, as the image has them: Vision reads small
+        /// text better in the original than in a resampled copy.
+        func cropped(to area: CGRect) -> Region? {
+            guard rect.width > 0, rect.height > 0 else { return nil }
+            // CGImage counts rows from the top.
+            return part(CGRect(x: (area.minX - rect.minX) * scaleX, y: (rect.maxY - area.maxY) * scaleY,
+                               width: area.width * scaleX, height: area.height * scaleY).integral)
+        }
+
+        private func part(_ pixels: CGRect) -> Region? {
+            let crop = pixels.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            guard crop.width >= 1, crop.height >= 1, let cropped = image.cropping(to: crop) else { return nil }
+            return Region(image: cropped,
+                          rect: CGRect(x: rect.minX + crop.minX / scaleX, y: rect.maxY - crop.maxY / scaleY,
+                                       width: crop.width / scaleX, height: crop.height / scaleY))
+        }
+
+        /// Vision's boxes are fractions of the image, from its bottom-left corner.
+        func onCanvas(_ box: CGRect) -> CGRect {
+            CGRect(x: rect.minX + box.minX * rect.width, y: rect.minY + box.minY * rect.height,
+                   width: box.width * rect.width, height: box.height * rect.height)
+        }
+
+        /// The pieces to read a large region in. Vision shrinks an image before
+        /// it reads it, and small text is lost on the way: with 11-point text on
+        /// a Retina display it reads every line of a 2560-pixel-wide capture and
+        /// not one of a 3456-pixel-wide one. Neighbours overlap far enough for a
+        /// secret and the name in front of it to be whole in one of them.
+        var pieces: [Region] {
+            func starts(over length: Int, piece: Int, overlap: Double) -> [Int] {
+                guard length > piece else { return [0] }
+                let steps = (Double(length - piece) / (Double(piece) * (1 - overlap))).rounded(.up)
+                return (0...Int(steps)).map { Int(Double(length - piece) * Double($0) / steps) }
             }
-        }
-        return found
-    }
-
-    /// Whether any enabled pattern matches — the question a redaction pass asks
-    /// of each OCR line.
-    static func containsSensitiveText(_ text: String, enabledTypes: [String]? = nil) -> Bool {
-        !sensitiveMatches(in: text, enabledTypes: enabledTypes).isEmpty
-    }
-
-    // MARK: - Public API
-
-    /// Redact PII patterns in the selected region. Runs OCR on background thread, calls completion with annotations.
-    static func redactPII(
-        screenshot: NSImage,
-        selectionRect: NSRect,
-        captureDrawRect: NSRect,
-        redactTool: AnnotationTool,
-        color: NSColor,
-        sourceImage: NSImage?,
-        sourceImageBounds: NSRect,
-        completion: @escaping ([Annotation]) -> Void
-    ) {
-        let cgImage = cropToCGImage(screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect)
-        guard let cgImage = cgImage else { completion([]); return }
-        let enabledTypes = UserDefaults.standard.array(forKey: "enabledRedactTypes") as? [String]
-        let censorMode = CensorMode(rawValue: UserDefaults.standard.integer(forKey: "censorMode")) ?? .pixelate
-
-        DispatchQueue.global(qos: .userInitiated).async {
-            VisionOCR.performTextRecognition(cgImage: cgImage, includeCharacterBoxes: true) { observations, _ in
-                let annotations = buildPIIRedactions(
-                    observations: observations, selectionRect: selectionRect,
-                    redactTool: redactTool, color: color,
-                    sourceImage: sourceImage, sourceImageBounds: sourceImageBounds,
-                    enabledTypes: enabledTypes
-                )
-                for ann in annotations { ann.censorMode = censorMode; ann.bakePixelate() }
-                DispatchQueue.main.async { completion(annotations) }
-            }
-        }
-    }
-
-    /// Redact ALL text in the selected region (not just PII). Runs OCR, calls completion with annotations.
-    static func redactAllText(
-        screenshot: NSImage,
-        selectionRect: NSRect,
-        captureDrawRect: NSRect,
-        redactTool: AnnotationTool,
-        color: NSColor,
-        sourceImage: NSImage?,
-        sourceImageBounds: NSRect,
-        completion: @escaping ([Annotation]) -> Void
-    ) {
-        let cgImage = cropToCGImage(screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect)
-        guard let cgImage = cgImage else { completion([]); return }
-
-        DispatchQueue.global(qos: .userInitiated).async {
-            VisionOCR.performTextRecognition(cgImage: cgImage) { observations, _ in
-                let groupID = UUID()
-                let padding: CGFloat = 2
-                var annotations: [Annotation] = []
-
-                for observation in observations {
-                    let box = observation.boundingBox
-                    let viewX = selectionRect.origin.x + box.origin.x * selectionRect.width - padding
-                    let viewY = selectionRect.origin.y + box.origin.y * selectionRect.height - padding
-                    let viewW = box.width * selectionRect.width + padding * 2
-                    let viewH = box.height * selectionRect.height + padding * 2
-                    let ann = Annotation(tool: redactTool,
-                        startPoint: NSPoint(x: viewX, y: viewY),
-                        endPoint: NSPoint(x: viewX + viewW, y: viewY + viewH),
-                        color: color, strokeWidth: 0)
-                    ann.groupID = groupID
-                    if redactTool == .rectangle { ann.rectFillStyle = .fill }
-                    else if redactTool == .blur || redactTool == .pixelate {
-                        ann.sourceImage = sourceImage
-                        ann.sourceImageBounds = sourceImageBounds
-                    }
-                    annotations.append(ann)
+            let side = Int(Self.pieceLength * max(1, scaleX))
+            return starts(over: image.height, piece: side, overlap: 0.2).flatMap { y in
+                starts(over: image.width, piece: side, overlap: 0.45).compactMap { x in
+                    part(CGRect(x: x, y: y, width: side, height: side))
                 }
-                let censorMode = CensorMode(rawValue: UserDefaults.standard.integer(forKey: "censorMode")) ?? .pixelate
-                for ann in annotations { ann.censorMode = censorMode; ann.bakePixelate() }
-                DispatchQueue.main.async { completion(annotations) }
+            }
+        }
+        /// In points.
+        private static let pieceLength: CGFloat = 1024
+    }
+
+    nonisolated static let recognizeText: TextReader = { image, emptyIsPlausible, completion in
+        VisionOCR.performTextRecognition(cgImage: image, includeCharacterBoxes: true,
+                                         emptyIsPlausible: emptyIsPlausible, completionHandler: completion)
+    }
+
+    /// The places to cover, or nil when part of the region could not be searched.
+    private nonisolated static func places(of subject: Subject, in region: Region, detector: SensitiveTextDetector,
+                                           readText: TextReader) async -> [CGRect]? {
+        switch subject {
+        case .faces:
+            return await detected(by: VNDetectFaceRectanglesRequest(), in: region)
+        case .people:
+            return await detected(by: VNDetectHumanRectanglesRequest(), in: region)
+        case .allText:
+            return await read(region, with: readText).map { pages in
+                merged(pages.flatMap { page in page.lines.map { padded(page.region.onCanvas($0.boundingBox)) } })
+            }
+        case .sensitiveText:
+            return await read(region, with: readText).map { pages in
+                merged(pages.flatMap { sensitivePlaces(in: $0, detector: detector) })
             }
         }
     }
 
-    // MARK: - Face redaction
+    private nonisolated struct Page {
+        let region: Region
+        let lines: [OCRTextObservation]
+    }
 
-    /// Detect faces in the selected region and create blur/pixelate/filled-rect annotations over each face.
-    static func redactFaces(
-        screenshot: NSImage,
-        selectionRect: NSRect,
-        captureDrawRect: NSRect,
-        redactTool: AnnotationTool,
-        color: NSColor,
-        sourceImage: NSImage?,
-        sourceImageBounds: NSRect,
-        completion: @escaping ([Annotation]) -> Void
-    ) {
-        let cgImage = cropToCGImage(screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect)
-        guard let cgImage = cgImage else { completion([]); return }
+    /// One reading after the other: the OCR service works on one at a time.
+    private nonisolated static func read(_ region: Region, with readText: TextReader) async -> [Page]? {
+        var pages: [Page] = []
+        func add(_ part: Region, emptyIsPlausible: Bool) async -> Bool {
+            guard !Task.isCancelled else { return false }
+            let (lines, error) = await withCheckedContinuation { continuation in
+                readText(part.image, emptyIsPlausible) { continuation.resume(returning: ($0, $1)) }
+            }
+            pages.append(Page(region: part, lines: lines))
+            return error == nil
+        }
+        let pieces = region.pieces
+        guard pieces.count > 1 else { return await add(region, emptyIsPlausible: false) ? pages : nil }
+        // A piece without text is nothing unusual, but the OCR service would be
+        // taken for broken and restarted, and what follows read by a model that
+        // garbles tokens. Only when all of them are empty is that worth checking.
+        for piece in pieces {
+            guard await add(piece, emptyIsPlausible: true) else { return nil }
+        }
+        if pages.allSatisfy(\.lines.isEmpty) {
+            for piece in pieces {
+                guard await add(piece, emptyIsPlausible: false) else { return nil }
+            }
+        }
+        // For lines that are too long for a piece, in large type.
+        return await add(region, emptyIsPlausible: true) ? pages : nil
+    }
 
-        let request = VNDetectFaceRectanglesRequest { request, _ in
-            guard let observations = request.results as? [VNFaceObservation] else { completion([]); return }
-            let groupID = UUID()
-            let padding: CGFloat = 4
-            var annotations: [Annotation] = []
+    private nonisolated static func sensitivePlaces(in page: Page, detector: SensitiveTextDetector) -> [CGRect] {
+        let matches = detector.matches(in: page.lines.map {
+            SensitiveTextDetector.Line(text: $0.text, bounds: page.region.onCanvas($0.boundingBox))
+        })
+        return SensitiveTextDetector.covering(matches).map { index, range in
+            padded(page.region.onCanvas(page.lines[index].coverBox(for: range)))
+        }
+    }
 
-            for observation in observations {
-                let box = observation.boundingBox
-                let viewX = selectionRect.origin.x + box.origin.x * selectionRect.width - padding
-                let viewY = selectionRect.origin.y + box.origin.y * selectionRect.height - padding
-                let viewW = box.width * selectionRect.width + padding * 2
-                let viewH = box.height * selectionRect.height + padding * 2
-                let ann = Annotation(tool: redactTool,
-                    startPoint: NSPoint(x: viewX, y: viewY),
-                    endPoint: NSPoint(x: viewX + viewW, y: viewY + viewH),
-                    color: color, strokeWidth: 0)
-                ann.groupID = groupID
-                if redactTool == .rectangle { ann.rectFillStyle = .fill }
-                else if redactTool == .blur || redactTool == .pixelate {
-                    ann.sourceImage = sourceImage
-                    ann.sourceImageBounds = sourceImageBounds
+    private nonisolated static func padded(_ rect: CGRect) -> CGRect { rect.insetBy(dx: -2, dy: -2) }
+
+    /// What was read in two pieces gets one cover, not two on top of each other.
+    nonisolated static func merged(_ places: [CGRect]) -> [CGRect] {
+        func areOne(_ a: CGRect, _ b: CGRect) -> Bool {
+            let shared = a.intersection(b)
+            return a.contains(b) || b.contains(a)
+                || shared.width > 0 && shared.height > max(a.height, b.height) * 0.6
+        }
+        var result: [CGRect] = []
+        for place in places {
+            var cover = place
+            while let index = result.firstIndex(where: { areOne($0, cover) }) {
+                cover = cover.union(result.remove(at: index))
+            }
+            result.append(cover)
+        }
+        return result
+    }
+
+    private nonisolated static func detected(by request: VNImageBasedRequest, in region: Region) async -> [CGRect]? {
+        // Vision blocks its thread, which must not be one of Swift's own few.
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    try VNImageRequestHandler(cgImage: region.image, options: [:]).perform([request])
+                    let found = request.results as? [VNDetectedObjectObservation] ?? []
+                    continuation.resume(returning: found.map {
+                        region.onCanvas($0.boundingBox).insetBy(dx: -4, dy: -4)
+                    })
+                } catch {
+                    continuation.resume(returning: nil)
                 }
-                annotations.append(ann)
             }
-            let censorMode = CensorMode(rawValue: UserDefaults.standard.integer(forKey: "censorMode")) ?? .pixelate
-            for ann in annotations { ann.censorMode = censorMode; ann.bakePixelate() }
-            DispatchQueue.main.async { completion(annotations) }
-        }
-
-        DispatchQueue.global(qos: .userInitiated).async {
-            try? VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([request])
         }
     }
 
-    /// Detect human bodies in the selected region and create blur/pixelate/filled-rect annotations over each person.
-    static func redactPeople(
-        screenshot: NSImage,
-        selectionRect: NSRect,
-        captureDrawRect: NSRect,
-        redactTool: AnnotationTool,
-        color: NSColor,
-        sourceImage: NSImage?,
-        sourceImageBounds: NSRect,
-        completion: @escaping ([Annotation]) -> Void
-    ) {
-        let cgImage = cropToCGImage(screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect)
-        guard let cgImage = cgImage else { completion([]); return }
+    // MARK: - Covering
 
-        let request = VNDetectHumanRectanglesRequest { request, _ in
-            guard let observations = request.results as? [VNHumanObservation] else { completion([]); return }
-            let groupID = UUID()
-            let padding: CGFloat = 4
-            var annotations: [Annotation] = []
-
-            for observation in observations {
-                let box = observation.boundingBox
-                let viewX = selectionRect.origin.x + box.origin.x * selectionRect.width - padding
-                let viewY = selectionRect.origin.y + box.origin.y * selectionRect.height - padding
-                let viewW = box.width * selectionRect.width + padding * 2
-                let viewH = box.height * selectionRect.height + padding * 2
-                let ann = Annotation(tool: redactTool,
-                    startPoint: NSPoint(x: viewX, y: viewY),
-                    endPoint: NSPoint(x: viewX + viewW, y: viewY + viewH),
-                    color: color, strokeWidth: 0)
-                ann.groupID = groupID
-                if redactTool == .rectangle { ann.rectFillStyle = .fill }
-                else if redactTool == .blur || redactTool == .pixelate {
-                    ann.sourceImage = sourceImage
-                    ann.sourceImageBounds = sourceImageBounds
-                }
-                annotations.append(ann)
+    private static func censors(over places: [CGRect], for request: Request) async -> [Annotation] {
+        let group = UUID()
+        var censors: [Annotation] = []
+        var batchStart = CFAbsoluteTimeGetCurrent()
+        for place in places {
+            let censor = Annotation(tool: .pixelate, startPoint: place.origin,
+                                    endPoint: NSPoint(x: place.maxX, y: place.maxY),
+                                    color: request.color, strokeWidth: 0)
+            censor.censorMode = request.cover
+            censor.groupID = group
+            if request.cover != .solid {
+                censor.sourceImage = request.image
+                censor.sourceImageBounds = request.imageBounds
             }
-            let censorMode = CensorMode(rawValue: UserDefaults.standard.integer(forKey: "censorMode")) ?? .pixelate
-            for ann in annotations { ann.censorMode = censorMode; ann.bakePixelate() }
-            DispatchQueue.main.async { completion(annotations) }
-        }
-
-        DispatchQueue.global(qos: .userInitiated).async {
-            try? VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([request])
-        }
-    }
-
-    // MARK: - Helpers
-
-    private static func cropToCGImage(screenshot: NSImage, selectionRect: NSRect, captureDrawRect: NSRect) -> CGImage? {
-        let regionImage = NSImage(size: selectionRect.size, flipped: false) { _ in
-            screenshot.draw(in: NSRect(x: -selectionRect.origin.x, y: -selectionRect.origin.y,
-                                        width: captureDrawRect.width, height: captureDrawRect.height),
-                            from: .zero, operation: .copy, fraction: 1.0)
-            return true
-        }
-        guard let tiffData = regionImage.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiffData) else { return nil }
-        return bitmap.cgImage
-    }
-
-    private static func buildPIIRedactions(
-        observations: [OCRTextObservation],
-        selectionRect: NSRect,
-        redactTool: AnnotationTool,
-        color: NSColor,
-        sourceImage: NSImage?,
-        sourceImageBounds: NSRect,
-        enabledTypes: [String]?
-    ) -> [Annotation] {
-        var annotations: [Annotation] = []
-        let groupID = UUID()
-        let padding: CGFloat = 2
-
-        func addRedaction(box: CGRect) {
-            let viewX = selectionRect.origin.x + box.origin.x * selectionRect.width - padding
-            let viewY = selectionRect.origin.y + box.origin.y * selectionRect.height - padding
-            let viewW = box.width * selectionRect.width + padding * 2
-            let viewH = box.height * selectionRect.height + padding * 2
-            let ann = Annotation(tool: redactTool,
-                startPoint: NSPoint(x: viewX, y: viewY),
-                endPoint: NSPoint(x: viewX + viewW, y: viewY + viewH),
-                color: color, strokeWidth: 0)
-            ann.groupID = groupID
-            if redactTool == .rectangle { ann.rectFillStyle = .fill }
-            else if redactTool == .blur || redactTool == .pixelate {
-                ann.sourceImage = sourceImage
-                ann.sourceImageBounds = sourceImageBounds
+            censor.bakePixelate()
+            censors.append(censor)
+            // A page of blurred lines is a lot of work for one turn of the run loop.
+            if CFAbsoluteTimeGetCurrent() - batchStart > 0.008 {
+                await Task.yield()
+                batchStart = CFAbsoluteTimeGetCurrent()
             }
-            annotations.append(ann)
         }
+        return censors
+    }
+}
 
-        let lines = observations.map { observation in
-            let box = observation.boundingBox
-            return PIIRedactionPlanner.Line(text: observation.text,
-                bounds: CGRect(x: box.minX * selectionRect.width, y: box.minY * selectionRect.height,
-                               width: box.width * selectionRect.width, height: box.height * selectionRect.height))
-        }
-        for match in PIIRedactionPlanner.matches(in: lines, enabledTypes: enabledTypes) {
-            let observation = observations[match.lineIndex]
-            // If Vision can't return a substring box, cover the recognized line
-            // rather than silently leaving detected sensitive text exposed.
-            let box = observation.boundingBox(for: match.range) ?? observation.boundingBox
-            addRedaction(box: box)
-        }
-
-        return annotations
+nonisolated extension OCRTextObservation {
+    /// What to cover to hide `range`: its own box, or the whole line's when
+    /// Vision can't say where the range starts and ends. A box made only from
+    /// the characters that have one would leave the others showing.
+    func coverBox(for range: Range<String.Index>) -> CGRect {
+        let part = text[range]
+        guard let first = part.firstIndex(where: { !$0.isWhitespace }),
+              let last = part.lastIndex(where: { !$0.isWhitespace }),
+              let start = boundingBox(for: first..<text.index(after: first)),
+              let end = boundingBox(for: last..<text.index(after: last)),
+              let whole = boundingBox(for: first..<text.index(after: last)) else { return boundingBox }
+        return start.union(end).union(whole)
     }
 }

@@ -1,14 +1,14 @@
 import Cocoa
 
-/// Handles the unified censor tool (pixelate, blur, solid).
-/// Mode is read from UserDefaults "censorMode". Shift-constrains to square.
+/// Handles the unified censor tool (pixelate, blur, solid, erase, scramble).
+/// Mode comes from `CensorMode.current`. Shift-constrains to square.
 /// Captures composited image source for pixelate/blur baking.
 final class PixelateToolHandler: AnnotationToolHandler {
 
     let tool: AnnotationTool = .pixelate
 
     func start(at point: NSPoint, canvas: AnnotationCanvas) -> Annotation? {
-        let mode = CensorMode(rawValue: UserDefaults.standard.integer(forKey: "censorMode")) ?? .pixelate
+        let mode = CensorMode.current
         let annotation = Annotation(
             tool: .pixelate,
             startPoint: point,
@@ -51,24 +51,9 @@ final class PixelateToolHandler: AnnotationToolHandler {
         }
 
         if UserDefaults.standard.bool(forKey: "censorTextOnly") {
-            let drawnRect = annotation.boundingRect
-            let sourceImg = annotation.sourceImage
-            let sourceImgBounds = annotation.sourceImageBounds
             canvas.activeAnnotation = nil
             canvas.setNeedsDisplay()
-            guard let screenshot = canvas.screenshotImage else { return }
-            AutoRedactor.redactAllText(
-                screenshot: screenshot, selectionRect: drawnRect,
-                captureDrawRect: canvas.captureDrawRect,
-                redactTool: .pixelate, color: canvas.currentColor,
-                sourceImage: sourceImg, sourceImageBounds: sourceImgBounds
-            ) { [weak canvas] anns in
-                guard let canvas = canvas, !anns.isEmpty else { return }
-                canvas.annotations.append(contentsOf: anns)
-                canvas.undoStack.append(contentsOf: anns.map { .added($0) })
-                canvas.redoStack.removeAll()
-                canvas.setNeedsDisplay()
-            }
+            canvas.censorText(in: annotation.boundingRect, mode: annotation.censorMode, color: annotation.color)
         } else {
             commitAnnotation(annotation, canvas: canvas)
         }

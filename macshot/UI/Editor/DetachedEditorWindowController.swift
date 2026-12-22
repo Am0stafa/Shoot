@@ -52,6 +52,13 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     private var projectURL: URL? {
         didSet { updateWindowTitle() }
     }
+    /// What the project files of this editor keep under redactions. Asked once,
+    /// and again by Save As: that copy is often for somebody else.
+    private var projectRedactions: ProjectRedactions.Choice?
+    /// Replaced in tests.
+    var askAboutRedactions: (NSWindow?, @escaping (ProjectRedactions.Choice?) -> Void) -> Void = {
+        ProjectRedactions.ask(in: $0, completion: $1)
+    }
     private var defaultWindowTitle = ""
 
     /// Optional callbacks for whoever opened the editor (e.g. a floating preview).
@@ -349,26 +356,58 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     }
 
     /// Capture the editor exactly as it is now (image, editable annotations,
-    /// edit state, flattened output) before any panel can let it change.
-    private func captureProjectSave() -> (MacshotProjectFile.Snapshot, HistorySave)? {
-        guard let view = overlayView else { return nil }
+    /// edit state, flattened output) before any panel can let it change. Nil
+    /// when that fails or the user cancels the question about redactions.
+    func captureProjectSave(askAgain: Bool,
+                            completion: @escaping ((MacshotProjectFile.Snapshot, HistorySave)?) -> Void) {
+        guard let view = overlayView else { return completion(nil) }
         view.commitTextFieldIfNeeded()
-        guard let save = captureHistorySave(), let raw = view.captureSelectedRegionRaw() else { return nil }
-        let annotations = view.annotations.filter { $0.isMovable }.map { $0.clone() }
-        do {
-            let snapshot = try MacshotProjectFile.Snapshot(
-                rawImage: raw, flattenedImage: save.image, annotations: annotations,
-                editState: save.editState)
-            return (snapshot, save)
-        } catch {
-            (NSApp.delegate as? AppDelegate)?.showFailureToast(
-                String(format: L("Could not save the project: %@"), error.localizedDescription))
-            return nil
+        guard let save = captureHistorySave(), let raw = view.captureSelectedRegionRaw() else { return completion(nil) }
+        let annotations = view.annotations.map { $0.clone() }
+        let finish: (ProjectRedactions.Choice?) -> Void = { [weak self] choice in
+            guard let self, let choice else { return completion(nil) }
+            do {
+                completion((try self.projectSnapshot(of: raw, annotations, choice, save), save))
+            } catch {
+                (NSApp.delegate as? AppDelegate)?.showFailureToast(
+                    String(format: L("Could not save the project: %@"), error.localizedDescription))
+                completion(nil)
+            }
+        }
+        guard annotations.contains(where: \.isRedaction) else { return finish(.keepEditable) }
+        if !askAgain, let projectRedactions { return finish(projectRedactions) }
+        askAboutRedactions(window) { [weak self] choice in
+            if let choice { self?.projectRedactions = choice }
+            finish(choice)
         }
     }
 
+    private func projectSnapshot(of raw: NSImage, _ annotations: [Annotation], _ redactions: ProjectRedactions.Choice,
+                                 _ save: HistorySave) throws -> MacshotProjectFile.Snapshot {
+        guard redactions == .flatten else {
+            return try MacshotProjectFile.Snapshot(
+                rawImage: raw, flattenedImage: save.image, annotations: annotations.filter { $0.isMovable },
+                editState: save.editState)
+        }
+        guard let flat = ProjectRedactions.flatten(annotations, into: raw),
+              let picture = AnnotationCompositor.render(flat.annotations, over: flat.image) else {
+            throw MacshotProjectFile.ProjectError.cannotEncode
+        }
+        return try MacshotProjectFile.Snapshot(
+            rawImage: flat.image, flattenedImage: applyPostProcessing(picture), annotations: flat.annotations,
+            editState: save.editState)
+    }
+
     private func saveProject(choosingLocation: Bool, completion: ((Bool) -> Void)? = nil) {
-        guard let (snapshot, save) = captureProjectSave() else { completion?(false); return }
+        if waitsForRedactions({ $0.saveProject(choosingLocation: choosingLocation, completion: completion) }) { return }
+        captureProjectSave(askAgain: choosingLocation) { [weak self] captured in
+            guard let self, let (snapshot, save) = captured else { completion?(false); return }
+            self.saveProject(snapshot, save: save, choosingLocation: choosingLocation, completion: completion)
+        }
+    }
+
+    private func saveProject(_ snapshot: MacshotProjectFile.Snapshot, save: HistorySave, choosingLocation: Bool,
+                             completion: ((Bool) -> Void)?) {
         // A Save As still in the queue already decided where the project lives.
         if !choosingLocation, let target = requestedProjectURL ?? projectURL {
             writeProject(snapshot, save: save, to: target, completion: completion)
@@ -378,7 +417,10 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         panel.allowedContentTypes = [MacshotProjectFile.contentType]
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
-        panel.message = L("Saves the image with every annotation still editable. Open the file in macshot to keep editing.")
+        let isFlattened = projectRedactions == .flatten && save.annotationData?.annotations.contains(where: \.isRedaction) == true
+        panel.message = isFlattened
+            ? L("Saves the image with its redactions built in. Open the file in macshot to keep editing.")
+            : L("Saves the image with every annotation still editable. Open the file in macshot to keep editing.")
         if let projectURL {
             panel.directoryURL = projectURL.deletingLastPathComponent()
             panel.nameFieldStringValue = projectURL.lastPathComponent
@@ -608,8 +650,18 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
             undoState: view.undoStateIdentity, editState: view.captureEditState(), revision: contentRevision)
     }
 
+    /// First line of every output: true when a redaction is still searching. The
+    /// output then runs once everything it found is covered; when nothing was,
+    /// it never does and its completion isn't called.
+    private func waitsForRedactions(_ output: @escaping (DetachedEditorWindowController) -> Void) -> Bool {
+        overlayView?.holdForRedactions { [weak self] in
+            if let self { output(self) }
+        } ?? false
+    }
+
     /// Save current editor state to the linked history entry (without closing).
     private func saveToHistory(completion: ((Bool) -> Void)? = nil) {
+        if waitsForRedactions({ $0.saveToHistory(completion: completion) }) { return }
         guard let save = captureHistorySave() else { completion?(false); return }
         saveToHistory(save, completion: completion)
     }
@@ -659,6 +711,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
 
     /// Commit current editor state back to the history entry, then close.
     private func commitToHistory() {
+        if waitsForRedactions({ $0.commitToHistory() }) { return }
         guard let save = captureHistorySave() else { return }
         saveToHistory(save) { [weak self] success in
             guard success, let self, !self.isDirty() else { return }
@@ -673,7 +726,12 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
 
     /// Snapshot the output for a drag from the top-bar handle. Like Copy, the
     /// image includes annotations, effects and beautify as they are right now.
-    private func beginDragOut() -> NSImage? {
+    func beginDragOut() -> NSImage? {
+        // The drag begins now or not at all.
+        guard overlayView?.redactions.isBusy != true else {
+            overlayView?.showOverlayError(L("Still redacting. Try again in a moment."), isError: false)
+            return nil
+        }
         overlayView?.commitTextFieldIfNeeded()
         guard let save = captureHistorySave() else { return nil }
         pendingDragSave = save
@@ -733,6 +791,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
     func overlayViewDidCancel() { window?.performClose(nil) }
 
     func overlayViewDidConfirm() {
+        if waitsForRedactions({ $0.overlayViewDidConfirm() }) { return }
         guard let save = captureHistorySave() else { return }
         ImageEncoder.copyToClipboard(save.image)
         playCopySound()
@@ -753,6 +812,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
     }
 
     func overlayViewDidRequestSaveAs() {
+        if waitsForRedactions({ $0.overlayViewDidRequestSaveAs() }) { return }
         guard let save = captureHistorySave() else { return }
         ImageSaveService.showSavePanel(for: save.image, sheetWindow: window) { [weak self] success in
             if success {
@@ -763,6 +823,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
     }
 
     func overlayViewDidRequestPin() {
+        if waitsForRedactions({ $0.overlayViewDidRequestPin() }) { return }
         guard let save = captureHistorySave() else { return }
         playCopySound()
         (NSApp.delegate as? AppDelegate)?.showPin(image: save.image)
@@ -770,6 +831,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
     }
 
     func overlayViewDidRequestOCR() {
+        if waitsForRedactions({ $0.overlayViewDidRequestOCR() }) { return }
         guard let image = overlayView?.captureSelectedRegion(),
               let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
         DispatchQueue.global(qos: .userInitiated).async {
@@ -800,6 +862,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
     }
 
     func overlayViewDidRequestQuickSave() {
+        if waitsForRedactions({ $0.overlayViewDidRequestQuickSave() }) { return }
         guard let save = captureHistorySave() else { return }
 
         let mode = QuickCaptureMode.current
@@ -819,6 +882,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
     }
 
     func overlayViewDidRequestFileSave() {
+        if waitsForRedactions({ $0.overlayViewDidRequestFileSave() }) { return }
         guard let save = captureHistorySave() else { return }
         ImageSaveService.saveToConfiguredFolder(save.image, sheetWindow: window) { [weak self] success in
             if success {
@@ -830,6 +894,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
 
     func overlayViewDidRequestUpload() {
         #if !OFFLINE
+        if waitsForRedactions({ $0.overlayViewDidRequestUpload() }) { return }
         guard let save = captureHistorySave() else { return }
         playCopySound()
         (NSApp.delegate as? AppDelegate)?.uploadImage(save.image)
@@ -838,6 +903,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
     }
 
     func overlayViewDidRequestShare(anchorView: NSView?) {
+        if waitsForRedactions({ $0.overlayView?.handleToolbarAction(.share) }) { return }
         guard let save = captureHistorySave(), let imageData = ImageEncoder.encode(save.image) else { return }
         let tempURL = TmpScratchDirectory.makeURL(filename: FilenameFormatter.defaultImageFilename())
         try? imageData.write(to: tempURL)
@@ -853,6 +919,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
 
     @available(macOS 14.0, *)
     func overlayViewDidRequestRemoveBackground() {
+        if waitsForRedactions({ $0.overlayViewDidRequestRemoveBackground() }) { return }
         guard let image = overlayView?.captureSelectedRegion(),
               let cgImage = image.backingCGImage else { return }
         let request = VNGenerateForegroundInstanceMaskRequest()

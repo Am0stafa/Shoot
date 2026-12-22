@@ -57,6 +57,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var savePathField: NSTextField!
     private var saveActionPopup: NSPopUpButton!
     private var copyPathAfterSaveCheckbox: NSButton!
+    private var markAsScreenshotCheckbox: NSButton!
     private var ocrActionPopup: NSPopUpButton!
     private var pinPlacementPopup: NSPopUpButton!
     private var copySoundCheckbox: NSButton!
@@ -76,6 +77,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var thumbnailLetterboxCheckbox: NSButton!
     private var historyUnlimitedCheckbox: NSButton!
     private var historyOrderByLastEditCheckbox: NSButton!
+    private let redactionSettings = RedactionSettings()
     private var thumbnailScaleLabel: NSTextField!
     private var launchAtLoginCheckbox: NSButton!
     /// Says why macOS won't open macshot at login although it is turned on.
@@ -1090,6 +1092,15 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(indented(copyPathAfterSaveCheckbox))
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
 
+        markAsScreenshotCheckbox = NSButton(
+            checkboxWithTitle: L("Mark saved images as screenshots"),
+            target: self,
+            action: #selector(markAsScreenshotChanged(_:))
+        )
+        markAsScreenshotCheckbox.toolTip = L("Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files.")
+        stack.addArrangedSubview(indented(markAsScreenshotCheckbox))
+        stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
+
         // Filename template
         let filenameResetBtn = NSButton(title: L("Reset"), target: self, action: #selector(filenameTemplateReset(_:)))
         filenameResetBtn.bezelStyle = .rounded
@@ -1207,6 +1218,15 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         orderNote.font = NSFont.systemFont(ofSize: 10)
         orderNote.textColor = .tertiaryLabelColor
         stack.addArrangedSubview(indented(orderNote))
+        stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
+
+        stack.addArrangedSubview(indented(redactionSettings.makeHistoryCheckbox()))
+        stack.setCustomSpacing(2, after: stack.arrangedSubviews.last!)
+
+        let redactedNote = NSTextField(wrappingLabelWithString: redactionSettings.historyNote)
+        redactedNote.font = NSFont.systemFont(ofSize: 10)
+        redactedNote.textColor = .tertiaryLabelColor
+        stack.addArrangedSubview(indented(redactedNote))
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
         // ── Translation ──────────────────────────────────────
@@ -1883,6 +1903,20 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
                                        defaultsKey: "enabledTools", enabledValues: enabledTools)
         stack.addArrangedSubview(toolsGrid)
         toolsGrid.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
+        stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
+
+        // ── Automatic Redaction ──────────────────────────────
+        stack.addArrangedSubview(sectionHeader(L("Automatic Redaction")))
+        stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
+
+        let coverNote = NSTextField(wrappingLabelWithString: redactionSettings.coverNote)
+        coverNote.font = NSFont.systemFont(ofSize: 11)
+        coverNote.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(coverNote)
+        coverNote.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
+        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
+
+        stack.addArrangedSubview(redactionSettings.makeCoverRow())
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
         // ── Bottom Toolbar Actions ───────────────────────────
@@ -2925,6 +2959,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         savePathField.stringValue = SaveDirectoryAccess.displayPath
         selectSaveAction(SaveActionPreference.current)
         copyPathAfterSaveCheckbox.state = ImageSaveService.copyPathAfterSave ? .on : .off
+        markAsScreenshotCheckbox.state = ScreenCaptureMetadata.isEnabled ? .on : .off
 
         // Migrate legacy bool to new int setting
         if UserDefaults.standard.object(forKey: "ocrAction") == nil {
@@ -3168,6 +3203,9 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     }
     @objc private func copyPathAfterSaveChanged(_ sender: NSButton) {
         ImageSaveService.copyPathAfterSave = sender.state == .on
+    }
+    @objc private func markAsScreenshotChanged(_ sender: NSButton) {
+        ScreenCaptureMetadata.isEnabled = sender.state == .on
     }
     @objc private func copySoundChanged(_ sender: NSButton) {
         UserDefaults.standard.set(sender.state == .on, forKey: "playCopySound")

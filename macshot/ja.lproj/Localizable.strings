@@ -1040,3 +1040,5 @@
 "⇧ format" = "⇧ フォーマット";
 "  ·  ⌥ color picker" = "  ·  ⌥ カラーピッカー";
 "⌥ close" = "⌥ 閉じる";
+"Mark saved images as screenshots" = "保存した画像をスクリーンショットとしてマーク";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "macOS が自身のスクリーンショットに付けるのと同じメタデータを追加し、Spotlight やスクリーンショット管理ツールがファイルを認識できるようにします。";

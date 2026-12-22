@@ -1044,3 +1044,5 @@
 "⇧ format" = "⇧ biçim";
 "  ·  ⌥ color picker" = "  ·  ⌥ Renk Seçici";
 "⌥ close" = "⌥ kapat";
+"Mark saved images as screenshots" = "Kaydedilen görüntüleri ekran görüntüsü olarak işaretle";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "macOS'in kendi ekran görüntülerine verdiği meta verileri ekler; böylece Spotlight ve ekran görüntüsü araçları dosyaları tanır.";

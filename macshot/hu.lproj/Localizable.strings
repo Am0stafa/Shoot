@@ -1042,3 +1042,5 @@
 "⇧ format" = "⇧ formátum";
 "  ·  ⌥ color picker" = "  ·  ⌥ Színválasztó";
 "⌥ close" = "⌥ bezárás";
+"Mark saved images as screenshots" = "Mentett képek megjelölése képernyőképként";
+"Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Ugyanazokat a metaadatokat adja hozzá, amelyeket a macOS a saját képernyőképeinek ad, így a Spotlight és a képernyőkép-eszközök felismerik a fájlokat.";

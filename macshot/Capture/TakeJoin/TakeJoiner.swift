@@ -47,8 +47,10 @@ enum TakeJoiner {
     /// Builds the take in a scratch folder and moves it into the library as a
     /// whole when it is done. Until then nothing is there, and after a failure
     /// or Cancel nothing is left.
+    /// - Parameter scratchRoot: Where it is built, nil for macshot's own
+    ///   scratch folder, which every process of this user shares.
     /// - Returns: The new take's folder.
-    static func join(_ folders: [URL], filename: String, root: URL = RecordingSessionStore.rootURL,
+    static func join(_ folders: [URL], filename: String, root: URL = RecordingSessionStore.rootURL, scratchRoot: URL? = nil,
                      cancellation: MediaExportCancellation = MediaExportCancellation(),
                      freeBytes: @escaping @Sendable (URL) -> Int64? = { TakeJoiner.freeBytes(at: $0) },
                      progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> URL {
@@ -66,7 +68,7 @@ enum TakeJoiner {
                                  encodedAt: encoding?.bitRate, duration: clock.duration.seconds)
         if let free = try await MediaExportIO.perform({ freeBytes(root) }), free < needed { throw JoinError.noSpace(needed) }
 
-        let scratch = TmpScratchDirectory.makeURL(filename: "take").deletingLastPathComponent()
+        let scratch = (scratchRoot ?? TmpScratchDirectory.url).appendingPathComponent(UUID().uuidString, isDirectory: true)
         let hold = ScratchHold(folder: scratch)
         let result: Result<URL, Error>
         do {

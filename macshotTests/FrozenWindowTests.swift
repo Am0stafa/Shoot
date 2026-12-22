@@ -434,6 +434,15 @@ final class FrozenWindowTests: XCTestCase {
                        "another app's window and another document do, its own alert doesn't")
     }
 
+    /// Capturing a display takes a third of a second. A notification that comes
+    /// meanwhile can be on it, and so can a popover that goes.
+    func testWindowsThatCameOrWentDuringTheCaptureCount() {
+        let bounds = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let before = [listed(3, bounds), listed(7, name: "Document", bounds)]
+        let now = [listed(20, pid: getpid(), bounds), listed(11, pid: 2, bounds), listed(7, name: "Document", bounds)]
+        XCTAssertEqual(FrozenWindow.adding(now, to: before).map(\.id), [11, 3, 7], "not the overlay of another display")
+    }
+
     /// Its window is as large as the display and lies on top of every other.
     func testTheDockCoversOnlyWhereItIs() {
         let display = CGRect(x: 1500, y: 0, width: 1500, height: 970), other = CGRect(x: 0, y: 0, width: 1500, height: 970)

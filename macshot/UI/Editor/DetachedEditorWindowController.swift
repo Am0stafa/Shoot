@@ -1014,7 +1014,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
         editorWindow.orderOut(nil)
         ColorCopyToastController.dismiss()
 
-        let frozenWindows = FrozenWindow.windowsOnScreen()
+        let windowsBefore = FrozenWindow.windowsOnScreen()
         ScreenCaptureManager.captureAllScreens { [weak self] captures in
             guard let self = self else { return }
             guard !captures.isEmpty else {
@@ -1036,6 +1036,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
             self.addCaptureHandler = handler
 
             NSApp.activate(ignoringOtherApps: true)
+            let frozenWindows = FrozenWindow.windowsOnScreen(since: windowsBefore)
             for capture in captures {
                 let controller = OverlayWindowController(capture: capture)
                 controller.frozenWindows = frozenWindows

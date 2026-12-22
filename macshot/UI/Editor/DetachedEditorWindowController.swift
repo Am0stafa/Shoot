@@ -52,6 +52,13 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     private var projectURL: URL? {
         didSet { updateWindowTitle() }
     }
+    /// What the project files of this editor keep under redactions. Asked once,
+    /// and again by Save As: that copy is often for somebody else.
+    private var projectRedactions: ProjectRedactions.Choice?
+    /// Replaced in tests.
+    var askAboutRedactions: (NSWindow?, @escaping (ProjectRedactions.Choice?) -> Void) -> Void = {
+        ProjectRedactions.ask(in: $0, completion: $1)
+    }
     private var defaultWindowTitle = ""
 
     /// Optional callbacks for whoever opened the editor (e.g. a floating preview).
@@ -349,27 +356,58 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     }
 
     /// Capture the editor exactly as it is now (image, editable annotations,
-    /// edit state, flattened output) before any panel can let it change.
-    private func captureProjectSave() -> (MacshotProjectFile.Snapshot, HistorySave)? {
-        guard let view = overlayView else { return nil }
+    /// edit state, flattened output) before any panel can let it change. Nil
+    /// when that fails or the user cancels the question about redactions.
+    func captureProjectSave(askAgain: Bool,
+                            completion: @escaping ((MacshotProjectFile.Snapshot, HistorySave)?) -> Void) {
+        guard let view = overlayView else { return completion(nil) }
         view.commitTextFieldIfNeeded()
-        guard let save = captureHistorySave(), let raw = view.captureSelectedRegionRaw() else { return nil }
-        let annotations = view.annotations.filter { $0.isMovable }.map { $0.clone() }
-        do {
-            let snapshot = try MacshotProjectFile.Snapshot(
-                rawImage: raw, flattenedImage: save.image, annotations: annotations,
-                editState: save.editState)
-            return (snapshot, save)
-        } catch {
-            (NSApp.delegate as? AppDelegate)?.showFailureToast(
-                String(format: L("Could not save the project: %@"), error.localizedDescription))
-            return nil
+        guard let save = captureHistorySave(), let raw = view.captureSelectedRegionRaw() else { return completion(nil) }
+        let annotations = view.annotations.map { $0.clone() }
+        let finish: (ProjectRedactions.Choice?) -> Void = { [weak self] choice in
+            guard let self, let choice else { return completion(nil) }
+            do {
+                completion((try self.projectSnapshot(of: raw, annotations, choice, save), save))
+            } catch {
+                (NSApp.delegate as? AppDelegate)?.showFailureToast(
+                    String(format: L("Could not save the project: %@"), error.localizedDescription))
+                completion(nil)
+            }
         }
+        guard annotations.contains(where: \.isRedaction) else { return finish(.keepEditable) }
+        if !askAgain, let projectRedactions { return finish(projectRedactions) }
+        askAboutRedactions(window) { [weak self] choice in
+            if let choice { self?.projectRedactions = choice }
+            finish(choice)
+        }
+    }
+
+    private func projectSnapshot(of raw: NSImage, _ annotations: [Annotation], _ redactions: ProjectRedactions.Choice,
+                                 _ save: HistorySave) throws -> MacshotProjectFile.Snapshot {
+        guard redactions == .flatten else {
+            return try MacshotProjectFile.Snapshot(
+                rawImage: raw, flattenedImage: save.image, annotations: annotations.filter { $0.isMovable },
+                editState: save.editState)
+        }
+        guard let flat = ProjectRedactions.flatten(annotations, into: raw),
+              let picture = AnnotationCompositor.render(flat.annotations, over: flat.image) else {
+            throw MacshotProjectFile.ProjectError.cannotEncode
+        }
+        return try MacshotProjectFile.Snapshot(
+            rawImage: flat.image, flattenedImage: applyPostProcessing(picture), annotations: flat.annotations,
+            editState: save.editState)
     }
 
     private func saveProject(choosingLocation: Bool, completion: ((Bool) -> Void)? = nil) {
         if waitsForRedactions({ $0.saveProject(choosingLocation: choosingLocation, completion: completion) }) { return }
-        guard let (snapshot, save) = captureProjectSave() else { completion?(false); return }
+        captureProjectSave(askAgain: choosingLocation) { [weak self] captured in
+            guard let self, let (snapshot, save) = captured else { completion?(false); return }
+            self.saveProject(snapshot, save: save, choosingLocation: choosingLocation, completion: completion)
+        }
+    }
+
+    private func saveProject(_ snapshot: MacshotProjectFile.Snapshot, save: HistorySave, choosingLocation: Bool,
+                             completion: ((Bool) -> Void)?) {
         // A Save As still in the queue already decided where the project lives.
         if !choosingLocation, let target = requestedProjectURL ?? projectURL {
             writeProject(snapshot, save: save, to: target, completion: completion)
@@ -379,7 +417,10 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         panel.allowedContentTypes = [MacshotProjectFile.contentType]
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
-        panel.message = L("Saves the image with every annotation still editable. Open the file in macshot to keep editing.")
+        let isFlattened = projectRedactions == .flatten && save.annotationData?.annotations.contains(where: \.isRedaction) == true
+        panel.message = isFlattened
+            ? L("Saves the image with its redactions built in. Open the file in macshot to keep editing.")
+            : L("Saves the image with every annotation still editable. Open the file in macshot to keep editing.")
         if let projectURL {
             panel.directoryURL = projectURL.deletingLastPathComponent()
             panel.nameFieldStringValue = projectURL.lastPathComponent

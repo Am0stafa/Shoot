@@ -1022,3 +1022,11 @@
 "Still redacting. Try again in a moment." = "Still redacting. Try again in a moment.";
 "Redaction cancelled" = "Redaction cancelled";
 "The image changed, so the redaction was stopped. Run it again." = "The image changed, so the redaction was stopped. Run it again.";
+/* Asked when a project that contains redactions is saved. The three buttons are Flatten Redactions, Keep Editable and Cancel */
+"This project keeps the original pixels under redactions." = "This project keeps the original pixels under redactions.";
+"Anyone who opens the file can move or delete a redaction and see what is under it. Flattened redactions become part of the image and stay." = "Anyone who opens the file can move or delete a redaction and see what is under it. Flattened redactions become part of the image and stay.";
+/* Button: make the redactions a permanent part of the image */
+"Flatten Redactions" = "Flatten Redactions";
+/* Button: save the redactions as objects that can still be changed */
+"Keep Editable" = "Keep Editable";
+"Saves the image with its redactions built in. Open the file in macshot to keep editing." = "Saves the image with its redactions built in. Open the file in macshot to keep editing.";

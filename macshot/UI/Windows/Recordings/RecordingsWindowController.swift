@@ -19,7 +19,7 @@ final class RecordingsWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
     private let library: RecordingLibrary
     private let loader: TakeFactsLoader
     private var search = TakeSearch("")
-    /// The one being previewed.
+    /// What Quick Look shows for this window, nil while it doesn't.
     private var previewed: URL?
     private var joinSheet: JoinTakesSheet?
     /// Shows a question or a message, opens a movie and moves to the Trash.
@@ -51,6 +51,7 @@ final class RecordingsWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
         }
         window.initialFirstResponder = view.grid
         window.previewController = self
+        window.onPreview = { [weak self] isOn in self?.previewed = isOn ? self?.movieToPreview : nil }
         window.autorecalculatesKeyViewLoop = true
         connect()
         library.onChange = { [weak self] in self?.update() }
@@ -138,6 +139,7 @@ final class RecordingsWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
         view.joinButton.isEnabled = takes.count > 1
         view.moreButton.isEnabled = !takes.isEmpty
         view.setSelectionText(selectionText(takes))
+        updatePreview()
     }
 
     private func selectionText(_ takes: [RecordedTake]) -> String {
@@ -174,8 +176,7 @@ final class RecordingsWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let takes = selected
         switch item.action {
-        case #selector(openSelected(_:)): return takes.contains(where: \.canOpen)
-        case #selector(togglePreview(_:)): return takes.first?.canOpen == true
+        case #selector(openSelected(_:)), #selector(togglePreview(_:)): return takes.contains(where: \.canOpen)
         case #selector(renameSelected(_:)): return takes.count == 1
         case #selector(joinSelected(_:)): return takes.count > 1
         default: return !takes.isEmpty
@@ -221,9 +222,24 @@ final class RecordingsWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
     @objc private func togglePreview(_ sender: Any?) {
         guard let panel = QLPreviewPanel.shared() else { return }
         if QLPreviewPanel.sharedPreviewPanelExists(), panel.isVisible { return panel.orderOut(nil) }
-        guard let movie = selected.first(where: \.canOpen)?.movieToOpen else { return NSSound.beep() }
-        previewed = movie
+        guard movieToPreview != nil else { return NSSound.beep() }
         panel.makeKeyAndOrderFront(nil)
+    }
+
+    private var movieToPreview: URL? { selected.first(where: \.canOpen)?.movieToOpen }
+
+    /// As in Finder, an open preview shows what is selected. It closes when
+    /// there is nothing left to show, such as after a move to the Trash.
+    private func updatePreview() {
+        guard previewed != nil else { return }
+        // A click deselects one take first, and then selects the other.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.previewed != nil, QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared() else { return }
+            guard let movie = self.movieToPreview else { return panel.orderOut(nil) }
+            guard movie != self.previewed else { return }
+            self.previewed = movie
+            panel.reloadData()
+        }
     }
 
     // MARK: Rename
@@ -327,11 +343,12 @@ final class RecordingsWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
             let app = NSApp.delegate as? AppDelegate
             switch result {
             case .success(let folder):
-                guard let self, self.window.isVisible else {
+                // The window may have been closed, and opened again, meanwhile.
+                guard let controller = [self, Self.current].compactMap({ $0 }).first(where: \.window.isVisible) else {
                     app?.showNoticeToast { String(format: L("Joined %@ into one. It is in the list of recordings."), RecordingTexts.count(takes.count)) }
                     return
                 }
-                self.reveal(folder)
+                controller.reveal(folder)
             case .failure(let error) where error is CancellationError:
                 app?.showNoticeToast { L("Joining was cancelled. The recordings are unchanged.") }
             case .failure(let error):
@@ -400,6 +417,8 @@ struct TrashQuestion: Equatable {
 final class RecordingsWindow: NSWindow {
     var onFind: () -> Void = {}
     weak var previewController: (any QLPreviewPanelDataSource & QLPreviewPanelDelegate)?
+    /// Quick Look turned to this window, or it was closed or left it.
+    var onPreview: (Bool) -> Void = { _ in }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if attachedSheet == nil, KeyboardShortcutMatcher.matches(event, character: "f", modifiers: .command) {
@@ -415,6 +434,7 @@ final class RecordingsWindow: NSWindow {
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { previewController != nil }
 
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        onPreview(true)
         panel.dataSource = previewController
         panel.delegate = previewController
     }
@@ -422,6 +442,7 @@ final class RecordingsWindow: NSWindow {
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
         panel.dataSource = nil
         panel.delegate = nil
+        onPreview(false)
     }
 }
 
@@ -436,12 +457,10 @@ extension RecordingsWindowController: QLPreviewPanelDataSource, QLPreviewPanelDe
         view.selectedIDs.first.flatMap(view.frameOnScreen(of:)) ?? .zero
     }
 
-    /// The arrows go on selecting while the preview is up, and it follows.
+    /// The arrows go on selecting while the preview has the keyboard.
     func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
         guard event.type == .keyDown, (123...126).contains(event.keyCode) else { return false }
         view.grid.keyDown(with: event)
-        previewed = selected.first(where: \.canOpen)?.movieToOpen
-        panel.reloadData()
         return true
     }
 }

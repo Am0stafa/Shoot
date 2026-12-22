@@ -1,4 +1,5 @@
 import AppKit
+import Quartz
 import XCTest
 
 /// The Recordings window without a screen: it is never ordered in, and its
@@ -315,6 +316,28 @@ final class RecordingsWindowTests: XCTestCase {
         XCTAssertEqual(alerts.map(\.messageText), [L("Rename Recording")])
         await library.refreshed()
         XCTAssertEqual(library.takes.map(\.isNamed), [false])
+    }
+
+    // MARK: Quick Look
+
+    /// It asks the window what to show: the first selected take that has a
+    /// video, and nothing any more once it turned to another window.
+    func testQuickLookShowsTheSelectedTake() async throws {
+        let demo = try take("Demo", day: 1), noVideo = try take("No video", day: 2, files: ["camera.mp4": 5])
+        await library.refreshed()
+        controller.view.select([noVideo, demo])
+        XCTAssertEqual(controller.numberOfPreviewItems(in: nil), 0, "it isn't open")
+        controller.window.onPreview(true)
+        XCTAssertEqual(controller.numberOfPreviewItems(in: nil), 1)
+        XCTAssertEqual(controller.previewPanel(nil, previewItemAt: 0)?.previewItemURL?.pathComponents.suffix(2), [demo, "Demo.mp4"])
+        controller.window.onPreview(false)
+        XCTAssertEqual(controller.numberOfPreviewItems(in: nil), 0)
+
+        controller.view.select([noVideo])
+        let item = NSMenuItem(title: "", action: Selector(("togglePreview:")), keyEquivalent: "")
+        XCTAssertFalse(controller.validateMenuItem(item))
+        controller.view.select([noVideo, demo])
+        XCTAssertTrue(controller.validateMenuItem(item))
     }
 
     // MARK: Joining

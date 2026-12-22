@@ -270,6 +270,8 @@ class OverlayWindowController {
         timingMark?("after makeFirstResponder")
         // Window is now key — resetCursorRects (called by AppKit on key change)
         // installs the crosshair rect. No need to NSCursor.set() imperatively.
+
+        if let view = overlayView { CaptureMagnifier.shared.begin(on: view) }
     }
 
     /// Install the captured screenshot after showOverlay() has already made the

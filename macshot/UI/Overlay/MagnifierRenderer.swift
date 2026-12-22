@@ -3,8 +3,8 @@ import Cocoa
 /// PixPin-style color picker magnifier: a floating panel near the cursor that
 /// shows the pixels around it zoomed with a grid, the center (picked) pixel
 /// boxed, its color value in the active format, the cursor coordinates, and
-/// the keyboard hints. Pure renderer — OverlayView owns activation, sampling,
-/// and the copy action.
+/// the keyboard hints. It only draws: `CaptureMagnifier` owns activation,
+/// sampling and the copy action.
 nonisolated enum MagnifierRenderer {
 
     // Grid geometry: odd cell counts so a center pixel exists.
@@ -78,56 +78,27 @@ nonisolated enum MagnifierRenderer {
 
     // MARK: - Drawing
 
-    static func draw(
-        in context: NSGraphicsContext,
-        cgImage: CGImage,
-        centerPixelX: Int,
-        centerPixelY: Int,
-        cursorView: NSPoint,
-        viewBounds: NSRect,
-        colorText: String,
-        coordText: String,
-        copyHint: String,
-        formatHint: String,
-        closeHint: String? = nil
-    ) {
-        let panel = panelRect(cursor: cursorView, viewBounds: viewBounds)
+    @MainActor
+    static func draw(_ content: MagnifierPanelView.Content, in panel: NSRect, context: NSGraphicsContext) {
         let gridRect = NSRect(
             x: panel.minX, y: panel.maxY - gridSize.height,
             width: gridSize.width, height: gridSize.height)
+        let ink = ToolbarLayout.iconColor
 
         context.saveGraphicsState()
+        defer { context.restoreGraphicsState() }
 
-        // Panel background
+        // Everything inside follows the panel's rounded corners.
         let panelPath = NSBezierPath(roundedRect: panel, xRadius: 8, yRadius: 8)
-        NSColor.black.withAlphaComponent(0.85).setFill()
-        panelPath.fill()
-
-        // Zoomed pixels, clipped to the rounded panel so corner cells follow the shape
-        context.saveGraphicsState()
         panelPath.addClip()
-        let crop = cropRect(centerPixelX: centerPixelX, y: centerPixelY)
-        let imageBounds = CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height)
-        let visible = crop.intersection(imageBounds)
-        if !visible.isNull, !visible.isEmpty, visible.width > 0, visible.height > 0,
-           let piece = cgImage.cropping(to: visible) {
-            // Offset within the grid: how far the clamped crop shifted from the
-            // requested crop origin, in cells. Image rows flip into bottom-left
-            // view space: larger image y means LOWER on screen.
-            let colOffset = visible.minX - crop.minX
-            let rowsFromTop = visible.minY - crop.minY
-            let dest = NSRect(
-                x: gridRect.minX + colOffset * cellSize,
-                y: gridRect.maxY - (rowsFromTop + visible.height) * cellSize,
-                width: visible.width * cellSize,
-                height: visible.height * cellSize)
-            context.cgContext.interpolationQuality = .none
-            context.cgContext.draw(piece, in: dest)
-        }
-        context.restoreGraphicsState()
+        ToolbarLayout.bgColor.setFill()
+        panel.fill()
 
-        // Pixel gridlines — subtle, skipped where the image is out of bounds anyway
-        NSColor.white.withAlphaComponent(0.16).setStroke()
+        context.cgContext.interpolationQuality = .none
+        context.cgContext.draw(content.pixels, in: gridRect)
+
+        // Mid gray, so the grid shows on white pages and dark ones.
+        NSColor(white: 0.5, alpha: 0.3).setStroke()
         let gridLines = NSBezierPath()
         for i in 1..<cellsWide {
             let x = gridRect.minX + CGFloat(i) * cellSize
@@ -142,7 +113,19 @@ nonisolated enum MagnifierRenderer {
         gridLines.lineWidth = 0.5
         gridLines.stroke()
 
-        // Center pixel box — dark outer ring + white inner ring readable on any color
+        // The selection's edge runs between pixels. Snapping can put it a few
+        // away from the pointer.
+        if let selection = content.selection, !selection.isEmpty {
+            context.saveGraphicsState()
+            gridRect.clip()
+            ToolbarLayout.accentColor.setStroke()
+            let edge = NSBezierPath(rect: panelRect(of: selection, gridRect: gridRect))
+            edge.lineWidth = 2
+            edge.stroke()
+            context.restoreGraphicsState()
+        }
+
+        // The picked pixel: a dark ring and a white one, readable on any color.
         let center = centerCellRect(gridRect: gridRect)
         NSColor.black.withAlphaComponent(0.85).setStroke()
         let outer = NSBezierPath(rect: center.insetBy(dx: -0.5, dy: -0.5))
@@ -153,38 +136,38 @@ nonisolated enum MagnifierRenderer {
         inner.lineWidth = 1.5
         inner.stroke()
 
-        // Panel outline
-        NSColor.white.withAlphaComponent(0.25).setStroke()
-        panelPath.lineWidth = 0.5
-        panelPath.stroke()
+        ink.withAlphaComponent(0.25).setStroke()
+        let outline = NSBezierPath(roundedRect: panel.insetBy(dx: 0.25, dy: 0.25), xRadius: 8, yRadius: 8)
+        outline.lineWidth = 0.5
+        outline.stroke()
 
-        // Info row 1: color value left, coordinates right
         let valueFont = UIFonts.monospaced(ofSize: 11, weight: .semibold)
-        let valueAttrs: [NSAttributedString.Key: Any] = [.font: valueFont, .foregroundColor: NSColor.white]
-        let coordAttrs: [NSAttributedString.Key: Any] = [
-            .font: valueFont, .foregroundColor: NSColor.white.withAlphaComponent(0.55),
+        let valueAttrs: [NSAttributedString.Key: Any] = [.font: valueFont, .foregroundColor: ink]
+        let coordinateAttrs: [NSAttributedString.Key: Any] = [
+            .font: valueFont, .foregroundColor: ink.withAlphaComponent(0.6),
         ]
-        let sidePad: CGFloat = 8
-        let row1Y = panel.minY + infoHeight - 18
-        (colorText as NSString).draw(
-            at: NSPoint(x: panel.minX + sidePad, y: row1Y), withAttributes: valueAttrs)
-        let coordSize = (coordText as NSString).size(withAttributes: coordAttrs)
-        (coordText as NSString).draw(
-            at: NSPoint(x: panel.maxX - sidePad - coordSize.width, y: row1Y), withAttributes: coordAttrs)
+        let sidePadding: CGFloat = 8
+        let valueY = panel.minY + infoHeight - 18
+        (content.colorText as NSString).draw(
+            at: NSPoint(x: panel.minX + sidePadding, y: valueY), withAttributes: valueAttrs)
+        let coordinateWidth = (content.coordinates as NSString).size(withAttributes: coordinateAttrs).width
+        (content.coordinates as NSString).draw(
+            at: NSPoint(x: panel.maxX - sidePadding - coordinateWidth, y: valueY), withAttributes: coordinateAttrs)
 
-        // Info row 2: keyboard hints, centered
-        let hintFont = NSFont.systemFont(ofSize: 9)
-        let hintAttrs: [NSAttributedString.Key: Any] = [
-            .font: hintFont, .foregroundColor: NSColor.white.withAlphaComponent(0.45),
-        ]
-        var hints = [copyHint, formatHint]
-        if let closeHint { hints.append(closeHint) }
-        let hintText = hints.joined(separator: "   ")
-        let hintSize = (hintText as NSString).size(withAttributes: hintAttrs)
-        (hintText as NSString).draw(
-            at: NSPoint(x: panel.midX - hintSize.width / 2, y: panel.minY + 7),
-            withAttributes: hintAttrs)
+        let hintAttrs = hintAttributes(color: ink.withAlphaComponent(0.6))
+        let hints = content.hints.joined(separator: hintSeparator) as NSString
+        let hintWidth = hints.size(withAttributes: hintAttrs).width
+        hints.draw(at: NSPoint(x: panel.midX - hintWidth / 2, y: panel.minY + 7), withAttributes: hintAttrs)
+    }
 
-        context.restoreGraphicsState()
+    static let hintSeparator = "   "
+    static func hintAttributes(color: NSColor) -> [NSAttributedString.Key: Any] {
+        [.font: NSFont.systemFont(ofSize: 9), .foregroundColor: color]
+    }
+
+    /// `rect`, in the crop's pixels with y down, where the grid draws it.
+    static func panelRect(of rect: CGRect, gridRect: NSRect) -> NSRect {
+        NSRect(x: gridRect.minX + rect.minX * cellSize, y: gridRect.maxY - rect.maxY * cellSize,
+               width: rect.width * cellSize, height: rect.height * cellSize)
     }
 }

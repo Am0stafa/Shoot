@@ -1,54 +1,40 @@
 import Cocoa
 
-/// Click-through overlay for the color picker magnifier. The magnifier must sit
-/// above the toolbar strips, which are real subviews of OverlayView — anything
-/// drawn in OverlayView.draw() composites underneath them no matter what. This
-/// view is added as a sibling ABOVE the overlay view instead, so z-order stops
-/// being a concern; hit-testing is disabled so every click falls through to the
-/// canvas and toolbars below.
+/// The magnifier's panel. A view of its own above the overlay: the toolbars
+/// are subviews of the overlay and would cover anything the overlay draws, and
+/// moving this one redraws nothing underneath.
 final class MagnifierPanelView: NSView {
 
     struct Content {
-        let cgImage: CGImage
-        let centerPixelX: Int
-        let centerPixelY: Int
-        let cursorView: NSPoint  // overlay-view coordinates (this view shares them)
+        /// `MagnifierRenderer.cropRect` of the capture; clear outside it.
+        let pixels: CGImage
+        /// The selection in the same pixels, y down. nil while there is none.
+        let selection: CGRect?
         let colorText: String
-        let coordText: String
-        let copyHint: String
-        let formatHint: String
-        let closeHint: String?
+        let coordinates: String
+        let hints: [String]
     }
 
-    /// nil hides the panel. Assigning re-renders — the caller derives the content
-    /// fresh every time, so no invalidation bookkeeping lives here.
     var content: Content? {
-        didSet {
-            let wasHidden = isHidden
-            isHidden = content == nil
-            if content != nil || wasHidden != isHidden { needsDisplay = true }
-        }
+        didSet { needsDisplay = true }
     }
 
-    override var isOpaque: Bool { false }
+    init() {
+        super.init(frame: NSRect(origin: .zero, size: MagnifierRenderer.panelSize))
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    }
 
-    /// Purely visual: clicks, drags and scrolls must reach the canvas and the
-    /// toolbar strips underneath as if this view did not exist.
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    /// Clicks, drags and scrolls reach the canvas and the toolbars underneath.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let content, let context = NSGraphicsContext.current else { return }
-        MagnifierRenderer.draw(
-            in: context,
-            cgImage: content.cgImage,
-            centerPixelX: content.centerPixelX,
-            centerPixelY: content.centerPixelY,
-            cursorView: content.cursorView,
-            viewBounds: bounds,
-            colorText: content.colorText,
-            coordText: content.coordText,
-            copyHint: content.copyHint,
-            formatHint: content.formatHint,
-            closeHint: content.closeHint)
+        MagnifierRenderer.draw(content, in: bounds, context: context)
     }
 }

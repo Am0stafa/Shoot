@@ -974,9 +974,9 @@
 
 /* Color picker magnifier */
 "Always" = "Mereu";
-"Press ⌥ Option" = "Apăsați ⌥ Option";
-"Color picker magnifier:" = "Lupa selectorului de culoare:";
-"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Cât timp lupa este vizibilă: apasă C pentru a copia culoarea și Shift pentru a schimba formatul.";
+"Press ⌥ Option" = "Apasă ⌥ Option";
+"Color picker magnifier:" = "Lupă pentru selectorul de culoare:";
+"While the magnifier is visible: press C to copy the color, Shift to switch format." = "Când este vizibilă: apasă C ca să copiezi culoarea și Shift ca să schimbi formatul.";
 "C copy" = "C copiază";
 "⇧ format" = "⇧ format";
 "  ·  ⌥ color picker" = "  ·  ⌥ Alegător de culori";

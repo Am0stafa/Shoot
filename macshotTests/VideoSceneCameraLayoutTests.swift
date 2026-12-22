@@ -161,6 +161,48 @@ final class VideoSceneCameraLayoutTests: XCTestCase {
         }
     }
 
+    /// The camera's whole picture stands for a person without a room. The
+    /// tile that cuts it off can't be seen, so it goes on beyond it, up to
+    /// where the picture ends, and the recording stays in front.
+    func testAPersonWithoutARoomIsNotCutOffAtTheTile() throws {
+        for aspect in aspects {
+            for side in VideoCameraLayoutSegment.Side.allCases {
+                let project = project(aspect, [VideoCameraLayoutSegment(startTime: 2, endTime: 8, layout: .sideBySide, transition: 0.5, side: side)]) {
+                    $0.look.camera.background = .remove
+                    $0.look.camera.size = 0.3
+                    $0.look.zoom.motionBlur = 0
+                }
+                let scene = try snapshot(project), canvas = scene.layout.canvasSize
+                func isPerson(_ color: Color) -> Bool { color.g > 200 && color.b < 60 }
+                for time in [2.2, 2.35, 5, 7.7] {
+                    let note = "\(aspect.label) \(side) at \(time)"
+                    let image = bitmap(render(scene, at: time)), pose = try XCTUnwrap(scene.cameraMoment(at: time)).pose
+                    let picture = VideoSceneRenderer.pictureRect(of: cameraSize, in: pose.camera, style: project.look.camera)
+                    var beyond = 0, wrong = 0
+                    for y in stride(from: 2, to: Int(canvas.height) - 2, by: 5) {
+                        for x in stride(from: 2, to: Int(canvas.width) - 2, by: 5) {
+                            let p = CGPoint(x: x, y: y)
+                            // Not at an edge, where two colors mix.
+                            func isIn(_ rect: CGRect) -> Bool? {
+                                rect.insetBy(dx: 3, dy: 3).contains(p) ? true : rect.insetBy(dx: -3, dy: -3).contains(p) ? nil : false
+                            }
+                            guard let inTile = isIn(pose.camera), let inWindow = isIn(pose.window),
+                                  let inReach = isIn(pose.reach.intersection(picture)) else { continue }
+                            // Rounded corners show what is behind them.
+                            let corner = pose.window.insetBy(dx: pose.windowRadius, dy: pose.windowRadius)
+                            if inWindow, p.x < corner.minX || p.x > corner.maxX, p.y < corner.minY || p.y > corner.maxY { continue }
+                            let expected = inTile || inReach && !inWindow
+                            if expected, !inTile { beyond += 1 }
+                            if isPerson(image[x, y]) != expected { wrong += 1 }
+                        }
+                    }
+                    XCTAssertEqual(wrong, 0, note)
+                    if time == 5, picture.width > pose.camera.width * 1.1 { XCTAssertGreaterThan(beyond, 20, note) }
+                }
+            }
+        }
+    }
+
     func testSideBySideHonorsCropAndMissingFrame() throws {
         // Cropped to the part without the blue corner, and no frame at all.
         let project = project(.auto, [VideoCameraLayoutSegment(startTime: 2, endTime: 8, layout: .sideBySide)]) {

@@ -33,6 +33,9 @@ nonisolated struct CameraPose: Equatable, Sendable {
     var areaRadius: CGFloat
     var areaScale: CGFloat
     var camera: CGRect
+    /// A person cut out of the room isn't cut off at the edge of `camera`,
+    /// which nobody sees, but at this one, and by the recording.
+    var reach: CGRect
     /// Corner radius as a fraction of the camera's shorter side.
     var cameraRadius: CGFloat
     var cameraOpacity: CGFloat
@@ -55,7 +58,8 @@ nonisolated struct CameraPose: Equatable, Sendable {
                           window: mix(a.window, b.window), windowRadius: mix(a.windowRadius, b.windowRadius),
                           area: mix(a.area, b.area), areaRadius: mix(a.areaRadius, b.areaRadius),
                           areaScale: mix(a.areaScale, b.areaScale),
-                          camera: mix(a.camera, b.camera), cameraRadius: mix(a.cameraRadius, b.cameraRadius),
+                          camera: mix(a.camera, b.camera), reach: mix(a.reach, b.reach),
+                          cameraRadius: mix(a.cameraRadius, b.cameraRadius),
                           cameraOpacity: mix(a.cameraOpacity, b.cameraOpacity), framing: mix(a.framing, b.framing),
                           rim: mix(a.rim, b.rim), fullness: mix(a.fullness, b.fullness))
     }
@@ -140,8 +144,8 @@ nonisolated enum CameraStage {
         let zoom = placement(of: context.zoom, canvas: layout.canvasSize)
         var pose = CameraPose(backdrop: zoom, recording: zoom, window: zoom.applied(to: layout.videoRect),
                               windowRadius: layout.cornerRadius * zoom.scale, area: canvas, areaRadius: 0, areaScale: 1,
-                              camera: context.bubble, cameraRadius: context.bubbleRadius, cameraOpacity: 1,
-                              framing: 1, rim: 1, fullness: 0)
+                              camera: context.bubble, reach: context.bubble, cameraRadius: context.bubbleRadius,
+                              cameraOpacity: 1, framing: 1, rim: 1, fullness: 0)
         switch look {
         case .bubble:
             break
@@ -158,6 +162,7 @@ nonisolated enum CameraStage {
                     pose.camera = CGRect(x: r.minX + r.width * 0.05, y: r.minY + r.height * (context.isCutOut ? 0.1 : 0.05),
                                          width: r.width * 0.9, height: r.height * 0.9)
                 }
+                pose.reach = other == .bubble ? pose.camera : shown.reach
             }
             pose.cameraOpacity = 0
         case .fullScreen:
@@ -167,6 +172,7 @@ nonisolated enum CameraStage {
             pose.window = layout.videoRect
             pose.windowRadius = layout.cornerRadius
             pose.camera = canvas
+            pose.reach = canvas
             pose.cameraRadius = 0
             pose.framing = 0
             pose.rim = 0
@@ -181,6 +187,8 @@ nonisolated enum CameraStage {
             pose.areaRadius = tiles.radius
             pose.areaScale = tiles.recording.width / max(layout.videoRect.width, 1)
             pose.camera = context.isCutOut ? grounded(tiles.camera, above: tiles.recording, canvas: canvas) : tiles.camera
+            // Not below the floor they stand on.
+            pose.reach = CGRect(x: 0, y: 0, width: canvas.width, height: pose.camera.maxY)
             pose.cameraRadius = context.isCutOut ? 0 : tiles.radius / max(1, min(tiles.camera.width, tiles.camera.height))
             pose.rim = 0
         }

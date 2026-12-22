@@ -291,9 +291,12 @@ nonisolated extension VideoSceneRenderer {
         let canvas = CGRect(origin: .zero, size: scene.layout.canvasSize)
         guard pose.cameraOpacity > 0.001 else { return image }
         let rect = flipped(pose.camera, height: canvas.height), radius = min(rect.width, rect.height) * pose.cameraRadius
+        let reach = layer.style.background == .remove && pose.reach != pose.camera
+            ? Reach(area: flipped(pose.reach, height: canvas.height), recording: flipped(pose.window, height: canvas.height),
+                    radius: pose.windowRadius) : nil
         let result = drawCamera(frame, on: image, style: layer.style, rect: rect, radius: radius, canvas: canvas.size,
                                 framing: pose.framing, rim: pose.rim, border: 1 - pose.fullness, opacity: pose.cameraOpacity,
-                                fillsEdges: true)
+                                fillsEdges: true, reach: reach)
         guard layer.style.background != .remove, let tiles = scene.cameraLayouts?.sideBySide else { return result }
         // The frame's border, cut to corners that are rounder on the way.
         var border = bordered(CIImage.empty(), tiles[state.from]?.camera, opacity: state.isSettled ? 0 : 1 - state.weight,
@@ -302,16 +305,34 @@ nonisolated extension VideoSceneRenderer {
         return border.extent.isEmpty ? result : rounded(border, to: rect, radius: radius).composited(over: result)
     }
 
+    /// How far a person cut out of the room shows beyond the camera's rect. Its
+    /// edge can't be seen: a shoulder that ended there would look sawn off.
+    private struct Reach {
+        var area: CGRect
+        /// The recording's window, which the person is behind.
+        var recording: CGRect
+        var radius: CGFloat
+    }
+
+    /// The person as far as they reach: in front of everything in `rect`,
+    /// behind the recording elsewhere.
+    private static func person(_ image: CIImage, within reach: Reach, from rect: CGRect, picture: CGRect) -> CIImage {
+        let hidden = rounded(CIImage(color: .white), to: reach.recording, radius: reach.radius)
+            .applyingFilter("CISourceOutCompositing", parameters: [kCIInputBackgroundImageKey: CIImage(color: .white).cropped(to: rect)])
+        return image.cropped(to: rect.union(reach.area.intersection(picture)))
+            .applyingFilter("CISourceOutCompositing", parameters: [kCIInputBackgroundImageKey: hidden])
+    }
+
     /// Draws the camera picture into `rect` (Core Image coordinates) with its
     /// shadow and border. The one place that does: a layout that has just
     /// begun looks exactly like the bubble it leaves.
     private static func drawCamera(_ frame: CIImage, on image: CIImage, style: VideoCameraStyle, rect: CGRect, radius: CGFloat,
                                    canvas: CGSize, framing: CGFloat = 1, rim: CGFloat = 1, border: CGFloat = 1,
-                                   opacity: CGFloat = 1, fillsEdges: Bool = false) -> CIImage {
+                                   opacity: CGFloat = 1, fillsEdges: Bool = false, reach: Reach? = nil) -> CIImage {
         guard rect.width > 1, rect.height > 1 else { return image }
         guard opacity >= 0.999 else {
             let group = drawCamera(frame, on: CIImage.empty(), style: style, rect: rect, radius: radius, canvas: canvas,
-                                   framing: framing, rim: rim, border: border, fillsEdges: fillsEdges)
+                                   framing: framing, rim: rim, border: border, fillsEdges: fillsEdges, reach: reach)
             return withOpacity(group.cropped(to: CGRect(origin: .zero, size: canvas)), opacity).composited(over: image)
         }
         let short = min(canvas.width, canvas.height)
@@ -331,7 +352,7 @@ nonisolated extension VideoSceneRenderer {
         cam = cam.transformed(by: CGAffineTransform(translationX: -fe.minX, y: -fe.minY)
             .concatenating(CGAffineTransform(scaleX: fill, y: fill))
             .concatenating(CGAffineTransform(translationX: picture.minX, y: picture.minY)))
-        let bubble = rounded(cam, to: rect, radius: radius)
+        let bubble = reach.map { person(cam, within: $0, from: rect, picture: picture) } ?? rounded(cam, to: rect, radius: radius)
         var output = image
         if style.shadow, rim > 0.001 {
             let isCutOut = style.background == .remove

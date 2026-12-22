@@ -276,7 +276,8 @@ final class CameraStageTests: XCTestCase {
                 let isVisible = last.cameraOpacity > 0.001 && next.cameraOpacity > 0.001
                 // Smootherstep's steepest slope is 1.875; the zoom adds its own.
                 let limit = diagonal * CGFloat(1.875 * frame / transition) * 2.4
-                for (a, b) in [(last.window, next.window), isVisible ? (last.camera, next.camera) : (.zero, .zero)] {
+                for (a, b) in [(last.window, next.window), isVisible ? (last.camera, next.camera) : (.zero, .zero),
+                               isVisible ? (last.reach, next.reach) : (.zero, .zero)] {
                     XCTAssertLessThan(hypot(a.minX - b.minX, a.minY - b.minY), limit, "\(item.name) at \(t)")
                     XCTAssertLessThan(hypot(a.maxX - b.maxX, a.maxY - b.maxY), limit, "\(item.name) at \(t)")
                 }
@@ -301,6 +302,28 @@ final class CameraStageTests: XCTestCase {
                 XCTAssertEqual(pose.camera.minY, tiles.camera.minY, item.name)
                 XCTAssertTrue(pose.camera.intersection(tiles.recording).isEmpty, item.name)
                 XCTAssertEqual(pose.cameraRadius, 0)
+            }
+        }
+    }
+
+    /// Nobody sees the edge of a tile without a room, so nobody is cut off at
+    /// it. A bubble keeps the crop the user chose, and a move opens it up.
+    func testAPersonWithoutARoomReachesBeyondTheTile() throws {
+        for item in try cases() {
+            let canvas = item.layout.canvasSize, context = context(item.layout, cutOut: true)
+            XCTAssertEqual(CameraStage.pose(for: .settled(.bubble), in: context).reach, context.bubble)
+            for side in sides {
+                let look = CameraLook.sideBySide(leads: side.leads, split: side.split)
+                let pose = CameraStage.pose(for: .settled(look), in: context)
+                assertClose(pose.reach, CGRect(x: 0, y: 0, width: canvas.width, height: pose.camera.maxY), 0.01, item.name)
+                for other in looks where other != look {
+                    for weight in stride(from: CGFloat(0), through: 1, by: 0.125) {
+                        for state in [CameraLayoutPath.State(from: other, to: look, weight: weight), .init(from: look, to: other, weight: weight)] {
+                            let pose = CameraStage.pose(for: state, in: context)
+                            XCTAssertTrue(pose.reach.insetBy(dx: -0.01, dy: -0.01).contains(pose.camera), "\(item.name) \(state)")
+                        }
+                    }
+                }
             }
         }
     }

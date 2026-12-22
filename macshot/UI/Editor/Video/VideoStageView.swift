@@ -827,9 +827,10 @@ final class VideoStageOverlay: NSView {
         let displayedVideoHeight = canvasRect.height * layout.textReference / layout.canvasSize.height
         var fontSize = max(8, min(segment.fontSize * displayedVideoHeight / 1080, frame.height * 0.78))
         if layout.fill != nil {
-            fontSize = VideoTextRasterizer.fittedSize(
-                VideoTextRasterizer.spec(for: segment, pixelWidth: Int(frame.width), pixelHeight: Int(frame.height),
-                                         renderHeight: Int(displayedVideoHeight), wraps: true), upTo: fontSize)
+            let spec = VideoTextRasterizer.spec(for: segment, pixelWidth: Int(frame.width), pixelHeight: Int(frame.height),
+                                                renderHeight: Int(displayedVideoHeight), wraps: true)
+            let unit = VideoTextRasterizer.layoutScale(of: spec)
+            fontSize = VideoTextRasterizer.fittedSize(spec, upTo: fontSize / unit) * unit
         }
         let font = VideoTextRasterizer.font(family: segment.fontFamily, size: fontSize, bold: segment.bold, italic: segment.italic)
         let paragraph = NSMutableParagraphStyle()

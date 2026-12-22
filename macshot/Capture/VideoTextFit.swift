@@ -3,10 +3,18 @@ import AppKit
 /// Finds the size at which a text fits into a narrow box
 /// (`VideoTextRasterizer.Spec.wraps`).
 extension VideoTextRasterizer {
+    /// Pixels per unit of a text's layout. A font isn't equally wide at every size, so
+    /// where lines wrap, they are laid out as in a 1080p picture and only drawn smaller
+    /// or larger: they break at the same words in the preview and in every file.
+    static func layoutScale(of spec: Spec) -> CGFloat {
+        spec.wraps ? CGFloat(max(spec.renderHeight, 1)) / 1080 : 1
+    }
+
     /// The largest font size up to `size` at which all of the text shows, with
-    /// no line broken inside a word.
+    /// no line broken inside a word. In units of its layout.
     static func fittedSize(_ spec: Spec, upTo size: CGFloat) -> CGFloat {
-        let words = unbreakableParts(of: spec.text)
+        let words = unbreakableParts(of: spec.text), unit = layoutScale(of: spec)
+        let box = CGSize(width: CGFloat(spec.pixelWidth) / unit, height: CGFloat(spec.pixelHeight) / unit)
         func fits(_ size: CGFloat) -> Bool {
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byWordWrapping
@@ -15,7 +23,7 @@ extension VideoTextRasterizer {
             ]
             // The margins `render` leaves.
             let pad = size * 0.18
-            let width = CGFloat(spec.pixelWidth) - 2 * pad, height = CGFloat(spec.pixelHeight) - pad
+            let width = box.width - 2 * pad, height = box.height - pad
             guard width > 0, height > 0,
                   words.allSatisfy({ ($0 as NSString).size(withAttributes: attributes).width <= width }) else { return false }
             let needed = (spec.text as NSString).boundingRect(

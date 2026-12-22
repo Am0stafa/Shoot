@@ -85,13 +85,15 @@ enum VideoTextRasterizer {
         // missing (avoids zero-size text on early-render edge cases).
         let renderH = CGFloat(max(spec.renderHeight, 1))
         let scale = renderH / referenceHeight1080
-        var pxFontSize = max(8, spec.fontSize * scale)
+        // Everything below is in the units of the layout: pixels, unless lines wrap.
+        let unit = layoutScale(of: spec), box = CGSize(width: CGFloat(pxW) / unit, height: CGFloat(pxH) / unit)
+        var pxFontSize = max(8, spec.fontSize * scale / unit)
 
         // Cap font size to the rect's height so very tall rects don't draw
         // text that immediately gets clipped by the canvas. This is a
         // practical ceiling, not a quality knob — single-line text fits
         // comfortably within ~80% of the rect's height.
-        let maxByRect = CGFloat(pxH) * 0.78
+        let maxByRect = box.height * 0.78
         if pxFontSize > maxByRect { pxFontSize = max(8, maxByRect) }
         if spec.wraps { pxFontSize = fittedSize(spec, upTo: pxFontSize) }
 
@@ -163,7 +165,8 @@ enum VideoTextRasterizer {
         // Inset the text rect slightly inside the bg so descenders / italics
         // don't kiss the edges. Pad relative to font size so it scales.
         let pad = pxFontSize * 0.18
-        let textRect = fullRect.insetBy(dx: pad, dy: pad * 0.5)
+        let textRect = NSRect(origin: .zero, size: box).insetBy(dx: pad, dy: pad * 0.5)
+        if unit != 1 { ctx.scaleBy(x: unit, y: unit) }
 
         // Compute the natural drawing height (one or more lines word-wrapped
         // to textRect.width) so we can vertically center it. Use a generous
@@ -191,7 +194,7 @@ enum VideoTextRasterizer {
         // scaled like fontSize, doubled because half of the centered stroke
         // hides under the fill) to a percentage.
         if spec.outlineEnabled, spec.outlineWidth > 0 {
-            let pxOutline = max(0.5, spec.outlineWidth * scale)
+            let pxOutline = max(0.5, spec.outlineWidth * scale / unit)
             let strokePercent = (pxOutline * 2 / pxFontSize) * 100
             var strokeAttrs = attrs
             strokeAttrs[.strokeColor] = nsColor(spec.outlineColor)

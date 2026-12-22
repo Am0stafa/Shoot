@@ -12,9 +12,20 @@ nonisolated final class CameraLayouts: @unchecked Sendable {
     struct Tile: @unchecked Sendable {
         /// Where the artwork was drawn (canvas pixels, top-left origin).
         let rect: CGRect
+        /// Its corner radius there.
+        let radius: CGFloat
         /// The shadow on white, to be multiplied with whatever is behind.
         let shade: CIImage?
         let border: CIImage?
+
+        /// Where the shadow goes under a picture at `rect`. On its way a
+        /// picture can be rounder than the tile: the shadow's corners stay
+        /// under its own.
+        func tucked(under rect: CGRect, radius: CGFloat) -> CGRect {
+            let scale = min(rect.width / max(self.rect.width, 1), rect.height / max(self.rect.height, 1))
+            let corner = max(0, radius - self.radius * scale) * (1 - CGFloat(0.5).squareRoot())
+            return rect.insetBy(dx: corner, dy: corner)
+        }
     }
     struct Tiles: @unchecked Sendable {
         let recording: Tile
@@ -140,11 +151,20 @@ nonisolated extension VideoSceneRenderer {
     /// shadows, with the zoom's motion blur while it moves.
     private static func movedRecording(_ content: CIImage, moment: CameraMoment, layouts: CameraLayouts,
                                        scene: VideoSceneSnapshot, time: Double) -> CIImage {
-        func still(_ moment: CameraMoment) -> CIImage {
-            recordingTile(content, moment: moment, layouts: layouts, scene: scene)
+        let layout = scene.layout
+        // The same for every sample: what lies under the recording is soft.
+        let ground = ground(moment: moment, layouts: layouts, scene: scene)
+        func still() -> CIImage {
+            // The frame draws the shape that casts its shadow under the
+            // recording. It shows in the smooth edge of the corners.
+            let caster = layouts.framed.shade.map { _ in
+                rounded(CIImage(color: .black), to: flipped(moment.pose.window, height: layout.canvasSize.height),
+                        radius: moment.pose.windowRadius).composited(over: ground)
+            }
+            return windowedRecording(content, moment: moment, layouts: layouts, layout: layout).composited(over: caster ?? ground)
         }
         let shutter = maxShutter * Double(scene.cameraMotionBlur)
-        guard shutter > 0, let earlier = scene.cameraMoment(at: time - shutter) else { return still(moment) }
+        guard shutter > 0, let earlier = scene.cameraMoment(at: time - shutter) else { return still() }
         // How far a corner of the picture, and what it shows, have moved.
         let window = moment.pose.window, before = earlier.pose.window
         let shown = moment.pose.recording.transform.inverted().concatenating(earlier.pose.recording.transform)
@@ -154,61 +174,70 @@ nonisolated extension VideoSceneRenderer {
             let q = a.applying(shown)
             return max(hypot(a.x - b.x, a.y - b.y), hypot(a.x - q.x, a.y - q.y))
         }.max() ?? 0
-        guard displacement > 1.5 else { return still(moment) }
+        guard displacement > 1.5 else { return still() }
         let samples = min(10, max(3, Int(displacement / 3)))
-        var accumulated: CIImage?
+        var accumulated = CIImage.empty()
         for k in 0..<samples {
             let t = time - shutter * (1 - Double(k) / Double(samples - 1))
-            let sample = scaled(still(scene.cameraMoment(at: t) ?? moment), 1 / CGFloat(samples))
-            accumulated = accumulated.map {
-                sample.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: $0])
-            } ?? sample
+            let sample = scaled(windowedRecording(content, moment: scene.cameraMoment(at: t) ?? moment, layouts: layouts, layout: layout),
+                                1 / CGFloat(samples))
+            accumulated = k == 0 ? sample
+                : sample.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: accumulated])
         }
-        return accumulated ?? still(moment)
+        return accumulated.composited(over: ground)
     }
 
-    private static func recordingTile(_ content: CIImage, moment: CameraMoment, layouts: CameraLayouts,
-                                      scene: VideoSceneSnapshot) -> CIImage {
-        let layout = scene.layout
-        let H = layout.canvasSize.height
-        let canvas = CGRect(origin: .zero, size: layout.canvasSize)
+    /// The background with the shadows of both pictures. They lie under the
+    /// pictures: neighbours don't darken each other.
+    private static func ground(moment: CameraMoment, layouts: CameraLayouts, scene: VideoSceneSnapshot) -> CIImage {
+        let canvas = CGRect(origin: .zero, size: scene.layout.canvasSize)
         let pose = moment.pose, state = moment.state
         var result = CIImage(color: .black).cropped(to: canvas)
         if let backdrop = layouts.backdrop {
             result = pose.backdrop == .identity ? backdrop
-                : backdrop.transformed(by: coreImageTransform(pose.backdrop.transform, height: H)).cropped(to: canvas)
+                : backdrop.transformed(by: coreImageTransform(pose.backdrop.transform, height: canvas.height)).cropped(to: canvas)
         }
-
-        // Shadows lie under both pictures: neighbours don't darken each other.
-        let from = layouts.sideBySide[state.from], to = layouts.sideBySide[state.to]
-        let recordings = (from?.recording ?? layouts.framed, to?.recording ?? layouts.framed)
-        func shaded(_ base: CIImage, _ a: CameraLayouts.Tile?, _ b: CameraLayouts.Tile?, at rect: CGRect) -> CIImage {
+        func shaded(_ base: CIImage, _ a: CameraLayouts.Tile?, _ b: CameraLayouts.Tile?, at rect: CGRect, radius: CGFloat) -> CIImage {
+            func shade(_ tile: CameraLayouts.Tile?) -> CIImage? {
+                tile.flatMap { artwork($0.shade, of: $0, at: $0.tucked(under: rect, radius: radius), clamped: true, canvas: canvas) }
+            }
             let white = CIImage(color: .white).cropped(to: canvas)
-            let first = state.isSettled ? nil : a.flatMap { artwork($0.shade, of: $0, at: rect, clamped: true, canvas: canvas) }
-            let second = b.flatMap { artwork($0.shade, of: $0, at: rect, clamped: true, canvas: canvas) }
+            let first = state.isSettled ? nil : shade(a), second = shade(b)
             guard first != nil || second != nil else { return base }
             let shade = state.isSettled ? second ?? white
                 : withOpacity(second ?? white, state.weight).composited(over: first ?? white)
             return shade.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: base])
         }
-        result = shaded(result, recordings.0, recordings.1, at: pose.window)
+        let from = layouts.sideBySide[state.from], to = layouts.sideBySide[state.to]
+        result = shaded(result, from?.recording ?? layouts.framed, to?.recording ?? layouts.framed, at: pose.window,
+                        radius: pose.windowRadius)
         if scene.webcam?.style.background != .remove {
-            result = shaded(result, from?.camera, to?.camera, at: pose.camera)
+            result = shaded(result, from?.camera, to?.camera, at: pose.camera,
+                            radius: min(pose.camera.width, pose.camera.height) * pose.cameraRadius)
         }
+        return result
+    }
 
+    /// The recording as seen through its window, with the frame's border, on
+    /// nothing.
+    private static func windowedRecording(_ content: CIImage, moment: CameraMoment, layouts: CameraLayouts,
+                                          layout: VideoSceneLayout) -> CIImage {
+        let canvas = CGRect(origin: .zero, size: layout.canvasSize)
+        let pose = moment.pose, state = moment.state
         // Straight from the frame's pixels: one resampling, however it moves.
         let crop = layout.crop
         let cw = layout.contentSize.width, ch = layout.contentSize.height
         let source = CGRect(x: crop.minX * cw, y: (1 - crop.maxY) * ch, width: crop.width * cw, height: crop.height * ch)
-        let place = mapping(source, to: flipped(layout.videoRect, height: H))
-            .concatenating(coreImageTransform(pose.recording.transform, height: H))
-        let window = flipped(pose.window, height: H)
-        let picture = content.cropped(to: source).transformed(by: place)
-        result = rounded(picture, to: window, radius: pose.windowRadius).composited(over: result)
-
-        result = bordered(result, recordings.0, opacity: state.isSettled ? 0 : 1 - state.weight, at: pose.window, canvas: canvas)
-        result = bordered(result, recordings.1, opacity: state.weight, at: pose.window, canvas: canvas)
-        return result.cropped(to: canvas)
+        let place = mapping(source, to: flipped(layout.videoRect, height: canvas.height))
+            .concatenating(coreImageTransform(pose.recording.transform, height: canvas.height))
+        // As in the frame: enlarging blends an image's border with what lies
+        // outside it, a dark line where the recording touches the canvas's edge.
+        var picture = layout.fillsEdges ? content.clampedToExtent().transformed(by: place).cropped(to: source.applying(place))
+            : content.cropped(to: source).transformed(by: place)
+        let from = layouts.sideBySide[state.from]?.recording ?? layouts.framed, to = layouts.sideBySide[state.to]?.recording ?? layouts.framed
+        picture = bordered(picture, from, opacity: state.isSettled ? 0 : 1 - state.weight, at: pose.window, canvas: canvas)
+        picture = bordered(picture, to, opacity: state.weight, at: pose.window, canvas: canvas)
+        return rounded(picture, to: flipped(pose.window, height: canvas.height), radius: pose.windowRadius).cropped(to: canvas)
     }
 
     private static func bordered(_ image: CIImage, _ tile: CameraLayouts.Tile?, opacity: CGFloat, at rect: CGRect,
@@ -265,16 +294,37 @@ nonisolated extension VideoSceneRenderer {
         let pose = moment.pose, state = moment.state
         let canvas = CGRect(origin: .zero, size: scene.layout.canvasSize)
         guard pose.cameraOpacity > 0.001 else { return image }
-        var result = drawCamera(frame, on: image, style: layer.style, rect: flipped(pose.camera, height: canvas.height),
-                                radius: min(pose.camera.width, pose.camera.height) * pose.cameraRadius, canvas: canvas.size,
+        let rect = flipped(pose.camera, height: canvas.height), radius = min(rect.width, rect.height) * pose.cameraRadius
+        let reach = layer.style.background == .remove && pose.reach != pose.camera
+            ? Reach(area: flipped(pose.reach, height: canvas.height), recording: flipped(pose.window, height: canvas.height),
+                    radius: pose.windowRadius) : nil
+        let result = drawCamera(frame, on: image, style: layer.style, rect: rect, radius: radius, canvas: canvas.size,
                                 framing: pose.framing, rim: pose.rim, border: 1 - pose.fullness, opacity: pose.cameraOpacity,
-                                fillsEdges: true)
-        if layer.style.background != .remove, let tiles = scene.cameraLayouts?.sideBySide {
-            result = bordered(result, tiles[state.from]?.camera, opacity: state.isSettled ? 0 : 1 - state.weight,
+                                fillsEdges: true, reach: reach)
+        guard layer.style.background != .remove, let tiles = scene.cameraLayouts?.sideBySide else { return result }
+        // The frame's border, cut to corners that are rounder on the way.
+        var border = bordered(CIImage.empty(), tiles[state.from]?.camera, opacity: state.isSettled ? 0 : 1 - state.weight,
                               at: pose.camera, canvas: canvas)
-            result = bordered(result, tiles[state.to]?.camera, opacity: state.weight, at: pose.camera, canvas: canvas)
-        }
-        return result
+        border = bordered(border, tiles[state.to]?.camera, opacity: state.weight, at: pose.camera, canvas: canvas)
+        return border.extent.isEmpty ? result : rounded(border, to: rect, radius: radius).composited(over: result)
+    }
+
+    /// How far a person cut out of the room shows beyond the camera's rect. Its
+    /// edge can't be seen: a shoulder that ended there would look sawn off.
+    private struct Reach {
+        var area: CGRect
+        /// The recording's window, which the person is behind.
+        var recording: CGRect
+        var radius: CGFloat
+    }
+
+    /// The person as far as they reach: in front of everything in `rect`,
+    /// behind the recording elsewhere.
+    private static func person(_ image: CIImage, within reach: Reach, from rect: CGRect, picture: CGRect) -> CIImage {
+        let hidden = rounded(CIImage(color: .white), to: reach.recording, radius: reach.radius)
+            .applyingFilter("CISourceOutCompositing", parameters: [kCIInputBackgroundImageKey: CIImage(color: .white).cropped(to: rect)])
+        return image.cropped(to: rect.union(reach.area.intersection(picture)))
+            .applyingFilter("CISourceOutCompositing", parameters: [kCIInputBackgroundImageKey: hidden])
     }
 
     /// Draws the camera picture into `rect` (Core Image coordinates) with its
@@ -282,11 +332,11 @@ nonisolated extension VideoSceneRenderer {
     /// begun looks exactly like the bubble it leaves.
     private static func drawCamera(_ frame: CIImage, on image: CIImage, style: VideoCameraStyle, rect: CGRect, radius: CGFloat,
                                    canvas: CGSize, framing: CGFloat = 1, rim: CGFloat = 1, border: CGFloat = 1,
-                                   opacity: CGFloat = 1, fillsEdges: Bool = false) -> CIImage {
+                                   opacity: CGFloat = 1, fillsEdges: Bool = false, reach: Reach? = nil) -> CIImage {
         guard rect.width > 1, rect.height > 1 else { return image }
         guard opacity >= 0.999 else {
             let group = drawCamera(frame, on: CIImage.empty(), style: style, rect: rect, radius: radius, canvas: canvas,
-                                   framing: framing, rim: rim, border: border, fillsEdges: fillsEdges)
+                                   framing: framing, rim: rim, border: border, fillsEdges: fillsEdges, reach: reach)
             return withOpacity(group.cropped(to: CGRect(origin: .zero, size: canvas)), opacity).composited(over: image)
         }
         let short = min(canvas.width, canvas.height)
@@ -306,7 +356,7 @@ nonisolated extension VideoSceneRenderer {
         cam = cam.transformed(by: CGAffineTransform(translationX: -fe.minX, y: -fe.minY)
             .concatenating(CGAffineTransform(scaleX: fill, y: fill))
             .concatenating(CGAffineTransform(translationX: picture.minX, y: picture.minY)))
-        let bubble = rounded(cam, to: rect, radius: radius)
+        let bubble = reach.map { person(cam, within: $0, from: rect, picture: picture) } ?? rounded(cam, to: rect, radius: radius)
         var output = image
         if style.shadow, rim > 0.001 {
             let isCutOut = style.background == .remove

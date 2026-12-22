@@ -1,33 +1,33 @@
 import CoreImage
 import XCTest
 
-/// Finds "people" by a rule, after a while; the first answer can take longer,
-/// like a model that is loaded.
+/// Finds "people" by a rule, after a while or once a test lets it.
 nonisolated final class StubSegmenter: CameraSegmenting, @unchecked Sendable {
     private let lock = NSLock()
     private var calls = 0
     private let rule: @Sendable (Int, CVPixelBuffer) throws -> CameraMask
-    let delay: TimeInterval
-    let firstDelay: TimeInterval
-    let patience: Double
+    private let delay: TimeInterval
+    private let gate: Gate?
 
-    init(delay: TimeInterval = 0, firstDelay: TimeInterval = 0, patience: Double = 30,
+    /// - Parameter gate: Holds back the answers until it opens, however slow the
+    ///   Mac is. A frame that asks before that gives up after a second.
+    init(delay: TimeInterval = 0, gate: Gate? = nil,
          rule: @escaping @Sendable (Int, CVPixelBuffer) throws -> CameraMask = { _, picture in StubSegmenter.green(in: picture) }) {
         self.delay = delay
-        self.firstDelay = firstDelay
-        self.patience = patience
+        self.gate = gate
         self.rule = rule
     }
 
     var count: Int { lock.lock(); defer { lock.unlock() }; return calls }
+    var patience: Double { gate?.isOpen == false ? 1 : 30 }
 
     func mask(of picture: CVPixelBuffer) throws -> CameraMask {
         lock.lock()
         calls += 1
         let call = calls
         lock.unlock()
-        let wait = delay + (call == 1 ? firstDelay : 0)
-        if wait > 0 { Thread.sleep(forTimeInterval: wait) }
+        if delay > 0 { Thread.sleep(forTimeInterval: delay) }
+        gate?.pass()
         return try rule(call, picture)
     }
 
@@ -51,6 +51,31 @@ nonisolated final class StubSegmenter: CameraSegmenting, @unchecked Sendable {
             }
         }
         return CameraMask(width: width, height: height, bytes: bytes)
+    }
+}
+
+/// Something a test opens when it is ready, instead of a pause that is too
+/// short on a busy Mac.
+nonisolated final class Gate: @unchecked Sendable {
+    private let condition = NSCondition()
+    private var opened = false
+
+    var isOpen: Bool { condition.lock(); defer { condition.unlock() }; return opened }
+
+    func open() {
+        condition.lock()
+        opened = true
+        condition.broadcast()
+        condition.unlock()
+    }
+
+    /// Returns once it is open, or after a minute: a test that forgets to
+    /// open it fails instead of hanging.
+    func pass() {
+        let limit = Date(timeIntervalSinceNow: 60)
+        condition.lock()
+        while !opened, condition.wait(until: limit) {}
+        condition.unlock()
     }
 }
 
@@ -119,33 +144,38 @@ final class CameraMatteTests: XCTestCase {
     }
 
     func testThePreviewNeverWaitsLongAndSaysWhenTheMaskIsThere() throws {
-        let segmenter = StubSegmenter(delay: 0.3)
+        let model = Gate(), segmenter = StubSegmenter(gate: model)
+        defer { model.open() }
         let matte = CameraMatte(mode: .preview(patience: 0.02), segmenter: segmenter)
         let arrived = expectation(description: "late mask")
         matte.onLateMask { arrived.fulfill() }
         let picture = try picture(person: CGRect(x: 40, y: 20, width: 60, height: 76))
-        let start = ProcessInfo.processInfo.systemUptime
         XCTAssertNil(try matte.mask(for: picture, transform: .identity, time: 1), "nobody knows yet")
-        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 0.2)
-        wait(for: [arrived], timeout: 20)
+        model.open()
+        wait(for: [arrived], timeout: 60)
         XCTAssertGreaterThan(try alpha(try matte.mask(for: picture, transform: .identity, time: 1), 15, 12), 250)
         XCTAssertEqual(segmenter.count, 1)
     }
 
     func testALateFrameShowsTheMaskNextToIt() throws {
+        let busy = Gate()
+        defer { busy.open() }
         let segmenter = StubSegmenter(rule: { call, picture in
-            if call > 1 { Thread.sleep(forTimeInterval: 0.4) }
+            if call > 1 { busy.pass() }
             return StubSegmenter.green(in: picture)
         })
-        let matte = CameraMatte(mode: .preview(patience: 5), segmenter: segmenter)
+        let matte = CameraMatte(mode: .preview(patience: 50), segmenter: segmenter)
         _ = try matte.mask(for: try picture(person: CGRect(x: 40, y: 20, width: 60, height: 76)), transform: .identity, time: 1)
         let impatient = try picture(person: CGRect(x: 44, y: 20, width: 60, height: 76))
         matte.prepare(impatient, transform: .identity, time: 1.03)
         Thread.sleep(forTimeInterval: 0.3)
-        // The model has been busy for a while: no frame waits for it now.
+        // The model has been busy for a while and stays so: no frame waits for
+        // it now, however patient.
+        let asked = ProcessInfo.processInfo.systemUptime
         let near = try matte.mask(for: impatient, transform: .identity, time: 1.03)
-        XCTAssertGreaterThan(try alpha(near, 11, 12), 250, "the first frame's outline")
         let far = try matte.mask(for: try picture(person: CGRect(x: 0, y: 0, width: 8, height: 8)), transform: .identity, time: 9)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - asked, 40)
+        XCTAssertGreaterThan(try alpha(near, 11, 12), 250, "the first frame's outline")
         XCTAssertNil(far, "an outline from eight seconds ago says nothing")
     }
 
@@ -168,12 +198,19 @@ final class CameraMatteTests: XCTestCase {
     }
 
     func testCancellingAnExportDoesNotWaitForItsMask() throws {
-        let matte = CameraMatte(mode: .exact, segmenter: StubSegmenter(delay: 1.5))
+        let model = Gate(), done = Gate()
+        defer { model.open(); done.open() }
+        let matte = CameraMatte(mode: .exact, segmenter: StubSegmenter(rule: { _, picture in
+            model.pass()
+            return StubSegmenter.green(in: picture)
+        }))
         let picture = try picture(person: CGRect(x: 40, y: 20, width: 60, height: 76))
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { matte.stopWaiting() }
-        let start = ProcessInfo.processInfo.systemUptime
+        // More than once: the first may come before anybody waits.
+        DispatchQueue.global().async {
+            while !done.isOpen { Thread.sleep(forTimeInterval: 0.05); matte.stopWaiting() }
+        }
         XCTAssertThrowsError(try matte.mask(for: picture, transform: .identity, time: 1)) { XCTAssertTrue($0 is CancellationError, "\($0)") }
-        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 1.2)
+        XCTAssertFalse(model.isOpen)
     }
 
     /// A frame has one mask, however playback got to it.
@@ -249,29 +286,36 @@ final class CameraMatteTests: XCTestCase {
 
     // MARK: Before an export
 
-    /// The first time on a Mac the model is compiled for about a minute.
+    /// The first time on a Mac the model may have to be compiled.
     func testAnExportLetsTheModelLoadBeforeItsFirstFrame() async throws {
         let picture = try picture(person: CGRect(x: 40, y: 20, width: 60, height: 76))
-        func matte() -> CameraMatte { CameraMatte(mode: .exact, segmenter: StubSegmenter(firstDelay: 3, patience: 1)) }
-        XCTAssertThrowsError(try matte().mask(for: picture, transform: .identity, time: 0), "longer than a frame may take") {
-            XCTAssertTrue($0 is CameraMatteError, "\($0)")
-        }
-        let ready = matte()
-        try await ready.warmUp()
+        let stuck = Gate(), model = Gate()
+        defer { stuck.open(); model.open() }
+        XCTAssertThrowsError(try CameraMatte(mode: .exact, segmenter: StubSegmenter(gate: stuck)).mask(for: picture, transform: .identity, time: 0),
+                             "longer than a frame may take") { XCTAssertTrue($0 is CameraMatteError, "\($0)") }
+        let segmenter = StubSegmenter(gate: model), ready = CameraMatte(mode: .exact, segmenter: segmenter)
+        var isReady = false
+        let waiting = Task { try await ready.warmUp(); isReady = true }
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        XCTAssertFalse(isReady)
+        model.open()
+        try await waiting.value
+        XCTAssertEqual(segmenter.count, 1)
         XCTAssertGreaterThan(try alpha(try ready.mask(for: picture, transform: .identity, time: 0), 15, 12), 250)
         XCTAssertLessThan(VisionPersonSegmenter().patience, MediaExportPump.stallLimit, "a frame fails with its own message")
     }
 
     func testNobodyWaitsForAModelThatDoesNotCome() async throws {
-        let start = ProcessInfo.processInfo.systemUptime
-        let cancelled = CameraMatte(mode: .exact, segmenter: StubSegmenter(firstDelay: 6))
+        let model = Gate()
+        defer { model.open() }
+        let cancelled = CameraMatte(mode: .exact, segmenter: StubSegmenter(gate: model))
         let waiting = Task { try await cancelled.warmUp() }
         try await Task.sleep(nanoseconds: 100_000_000)
         waiting.cancel()
         do { try await waiting.value; XCTFail("cancelled") } catch { XCTAssertTrue(error is CancellationError, "\(error)") }
-        let hung = CameraMatte(mode: .exact, segmenter: StubSegmenter(firstDelay: 6))
+        let hung = CameraMatte(mode: .exact, segmenter: StubSegmenter(gate: model))
         do { try await hung.warmUp(limit: 0.1); XCTFail("no answer") } catch { XCTAssertTrue(error is CameraMatteError, "\(error)") }
-        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 5)
+        XCTAssertFalse(model.isOpen)
     }
 
     func testATurnedCameraIsSegmentedUpright() throws {
@@ -322,8 +366,10 @@ final class CameraMatteTests: XCTestCase {
 
     func testWithoutAMaskNothingOfTheRoomShows() throws {
         let picture = try picture(person: CGRect(x: 60, y: 24, width: 48, height: 72))
+        let model = Gate()
+        defer { model.open() }
         func shown(_ background: VideoCameraStyle.Background) throws -> CIImage? {
-            let slow = CameraMatte(mode: .preview(patience: 0.001), segmenter: StubSegmenter(delay: 0.5))
+            let slow = CameraMatte(mode: .preview(patience: 0.001), segmenter: StubSegmenter(gate: model))
             return try VideoWebcamLayer(trackID: 1, style: style { $0.background = background }, uprightTransform: .identity,
                                         uprightSize: size, matte: slow).picture(picture, time: 0)
         }

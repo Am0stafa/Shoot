@@ -9,7 +9,7 @@ import XCTest
 @MainActor
 final class VideoSceneCameraLayoutTests: XCTestCase {
     private let context = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!])
-    private let contentSize = CGSize(width: 480, height: 300)
+    private var contentSize = CGSize(width: 480, height: 300)
     private let art = CameraLayoutArt()
     private let sceneArt = VideoSceneArtCache()
 
@@ -160,6 +160,85 @@ final class VideoSceneCameraLayoutTests: XCTestCase {
                 let between = image[gap]
                 XCTAssertTrue(between.r == between.g && between.g == between.b && between.r < 128, "\(note): \(between)")
                 assertColor(image[1, 1], .gray, note)
+            }
+        }
+    }
+
+    /// The camera's whole picture stands for a person without a room. The
+    /// tile that cuts it off can't be seen, so it goes on beyond it, up to
+    /// where the picture ends, and the recording stays in front.
+    func testAPersonWithoutARoomIsNotCutOffAtTheTile() throws {
+        for aspect in aspects {
+            for side in VideoCameraLayoutSegment.Side.allCases {
+                let project = project(aspect, [VideoCameraLayoutSegment(startTime: 2, endTime: 8, layout: .sideBySide, transition: 0.5, side: side)]) {
+                    $0.look.camera.background = .remove
+                    $0.look.camera.size = 0.3
+                    $0.look.zoom.motionBlur = 0
+                }
+                let scene = try snapshot(project), canvas = scene.layout.canvasSize
+                func isPerson(_ color: Color) -> Bool { color.g > 200 && color.b < 60 }
+                for time in [2.2, 2.35, 5, 7.7] {
+                    let note = "\(aspect.label) \(side) at \(time)"
+                    let image = bitmap(render(scene, at: time)), pose = try XCTUnwrap(scene.cameraMoment(at: time)).pose
+                    let picture = VideoSceneRenderer.pictureRect(of: cameraSize, in: pose.camera, style: project.look.camera)
+                    var beyond = 0, wrong = 0
+                    for y in stride(from: 2, to: Int(canvas.height) - 2, by: 5) {
+                        for x in stride(from: 2, to: Int(canvas.width) - 2, by: 5) {
+                            let p = CGPoint(x: x, y: y)
+                            // Not at an edge, where two colors mix.
+                            func isIn(_ rect: CGRect) -> Bool? {
+                                rect.insetBy(dx: 3, dy: 3).contains(p) ? true : rect.insetBy(dx: -3, dy: -3).contains(p) ? nil : false
+                            }
+                            guard let inTile = isIn(pose.camera), let inWindow = isIn(pose.window),
+                                  let inReach = isIn(pose.reach.intersection(picture)) else { continue }
+                            // Rounded corners show what is behind them.
+                            let corner = pose.window.insetBy(dx: pose.windowRadius, dy: pose.windowRadius)
+                            if inWindow, p.x < corner.minX || p.x > corner.maxX, p.y < corner.minY || p.y > corner.maxY { continue }
+                            let expected = inTile || inReach && !inWindow
+                            if expected, !inTile { beyond += 1 }
+                            if isPerson(image[x, y]) != expected { wrong += 1 }
+                        }
+                    }
+                    XCTAssertEqual(wrong, 0, note)
+                    if time == 5, picture.width > pose.camera.width * 1.1 { XCTAssertGreaterThan(beyond, 20, note) }
+                }
+            }
+        }
+    }
+
+    /// Without padding the recording reaches the edge of the picture, in its
+    /// frame and in a layout: no line of background or black along it. Odd
+    /// sizes are stretched by a pixel to an even canvas.
+    func testARecordingWithoutPaddingReachesTheEdge() throws {
+        for size in [CGSize(width: 480, height: 300), CGSize(width: 645, height: 401), CGSize(width: 401, height: 603)] {
+            contentSize = size
+            let area = CGRect(origin: .zero, size: size)
+            let pixels = CIImage(cgImage: try XCTUnwrap(context.createCGImage(solid(1, 0, 0, area), from: area, format: .RGBA8,
+                                                                              colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)))
+            for aspect in [VideoAspectRatio.auto, .wide16x9, .vertical9x16] {
+                for side in VideoCameraLayoutSegment.Side.allCases {
+                    let layout = VideoCameraLayoutSegment(startTime: 2, endTime: 8, layout: .sideBySide, side: side)
+                    let project = project(aspect, [layout]) {
+                        $0.look.frame.paddingSides = VideoFramePadding(top: 0, left: 0, bottom: 0, right: 0)
+                    }
+                    for scale in [1, 0.43, 1.7] as [CGFloat] {
+                        let scene = try snapshot(project, scale: scale)
+                        // Settled, and as the move begins.
+                        for (time, rect) in [(5, CameraStage.tiles(layout: scene.layout, leads: side == .leading, split: 0.36).recording),
+                                             (2.0001, scene.layout.videoRect)] {
+                            let image = bitmap(VideoSceneRenderer.render(content: pixels, time: time, scene: scene, censors: [], texts: [],
+                                                                         webcamFrame: cameraFrame))
+                            let edges = [(rect.minX <= 0, CGPoint(x: 0, y: rect.midY)), (rect.minY <= 0, CGPoint(x: rect.midX, y: 0)),
+                                         (Int(rect.maxX) >= image.width, CGPoint(x: CGFloat(image.width - 1), y: rect.midY)),
+                                         (Int(rect.maxY) >= image.height, CGPoint(x: rect.midX, y: CGFloat(image.height - 1)))]
+                                .filter(\.0).map(\.1)
+                            XCTAssertFalse(edges.isEmpty)
+                            for p in edges {
+                                XCTAssertTrue(image[p].isClose(to: .red, 3), "\(image[p]) at \(p) of \(size), \(aspect.label) \(side) \(scale) \(time)")
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -359,6 +438,52 @@ final class VideoSceneCameraLayoutTests: XCTestCase {
         let pose = try XCTUnwrap(scene.cameraMoment(at: 2.2)).pose
         assertColor(image[CGPoint(x: pose.window.midX, y: pose.window.midY)], .red)
         assertColor(image[1, 1], .gray)
+    }
+
+    /// On its way into a tile the round camera is rounder than the tile's
+    /// shadow, and a blurred recording trails behind its own. Only something
+    /// soft may show beside them, never the shape that casts the shadow.
+    func testNothingHardShowsBesideThePicturesOnTheirWay() throws {
+        /// Pixels in the rounded rect or within three pixels of it.
+        func cover(_ rect: CGRect, radius: CGFloat, in covered: inout [Bool], width: Int, height: Int) {
+            let r = min(radius, min(rect.width, rect.height) / 2), inner = rect.insetBy(dx: r, dy: r), reach = (r + 3) * (r + 3)
+            for y in max(0, Int(rect.minY) - 4)..<min(height, Int(rect.maxY) + 4) {
+                let py = CGFloat(y) + 0.5, dy = max(inner.minY - py, py - inner.maxY, 0)
+                for x in max(0, Int(rect.minX) - 4)..<min(width, Int(rect.maxX) + 4) where !covered[y * width + x] {
+                    let px = CGFloat(x) + 0.5, dx = max(inner.minX - px, px - inner.maxX, 0)
+                    covered[y * width + x] = dx * dx + dy * dy < reach
+                }
+            }
+        }
+        for (aspect, blur) in [(VideoAspectRatio.wide16x9, 1.0), (.vertical9x16, 0)] {
+            let project = project(aspect, [VideoCameraLayoutSegment(startTime: 2, endTime: 8, layout: .sideBySide, transition: 0.5)]) {
+                $0.look.zoom.motionBlur = blur
+                $0.look.frame.shadow = 1
+                $0.look.camera.size = 0.4
+            }
+            let scene = try snapshot(project)
+            for time in [2.2, 2.3, 7.75] {
+                let image = bitmap(render(scene, at: time)), width = image.width, height = image.height
+                let camera = try XCTUnwrap(scene.cameraMoment(at: time)).pose.camera
+                let radius = try XCTUnwrap(scene.cameraMoment(at: time)).pose.cameraRadius * min(camera.width, camera.height)
+                var covered = [Bool](repeating: false, count: width * height)
+                cover(camera, radius: radius, in: &covered, width: width, height: height)
+                for back in stride(from: 0, through: VideoSceneRenderer.maxShutter * blur, by: 0.005) {
+                    guard let pose = scene.cameraMoment(at: time - back)?.pose else { continue }
+                    cover(pose.window, radius: pose.windowRadius, in: &covered, width: width, height: height)
+                }
+                var hardest = (step: 0, x: 0, y: 0)
+                for y in 1..<height {
+                    for x in 1..<width where !covered[y * width + x] {
+                        let i = y * width + x, here = Int(image.bytes[i * 4 + 1])
+                        let steps = [covered[i - 1] ? 0 : abs(here - Int(image.bytes[(i - 1) * 4 + 1])),
+                                     covered[i - width] ? 0 : abs(here - Int(image.bytes[(i - width) * 4 + 1]))]
+                        if steps[0] > hardest.step || steps[1] > hardest.step { hardest = (max(steps[0], steps[1]), x, y) }
+                    }
+                }
+                XCTAssertLessThan(hardest.step, 14, "\(aspect.label) blur \(blur) at \(time): \(hardest)")
+            }
+        }
     }
 
     // MARK: Old projects

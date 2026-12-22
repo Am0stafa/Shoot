@@ -2094,7 +2094,7 @@ class OverlayView: NSView {
                         // annotations' borders.
                         Annotation.drawHighlightDim(for: annotations, in: highlightDimBounds)
                         for annotation in selectedAnnotations {
-                            annotation.draw(in: context)
+                            annotations.asDrawn(annotation).draw(in: context)
                         }
                     } else if drawingHighlightPreview {
                         // Drawing a NEW highlight: draw only pre-dim effects here.
@@ -2142,7 +2142,7 @@ class OverlayView: NSView {
                     // re-dimmed by the preview pass.
                     if !drawingHighlightPreview {
                         Annotation.drawHighlightDim(for: annotations, in: highlightDimBounds)
-                        for annotation in annotations where annotation.tool != .translateOverlay && annotation.tool != .pixelate {
+                        for annotation in annotations.overDim {
                             annotation.draw(in: context)
                         }
                     }
@@ -2167,7 +2167,7 @@ class OverlayView: NSView {
                     annotation.draw(in: context)
                 }
             }
-            currentAnnotation?.draw(in: context)
+            currentAnnotation.map(annotations.asDrawn)?.draw(in: context)
             autoMeasurePreview?.draw(in: context)
             context.restoreGraphicsState()
 
@@ -2266,7 +2266,7 @@ class OverlayView: NSView {
                 if currentAnnotation != nil || autoMeasurePreview != nil {
                     context.saveGraphicsState()
                     applyCanvasTransform(to: context)
-                    currentAnnotation?.draw(in: context)
+                    currentAnnotation.map(annotations.asDrawn)?.draw(in: context)
                     autoMeasurePreview?.draw(in: context)
                     context.restoreGraphicsState()
                 }
@@ -2341,7 +2341,7 @@ class OverlayView: NSView {
                 for annotation in annotations.underDim { annotation.draw(in: context) }
                 Annotation.drawHighlightDim(for: annotations, extra: currentAnnotation, in: highlightDimBounds)
                 for annotation in annotations.overDim { annotation.draw(in: context) }
-                currentAnnotation?.draw(in: context)
+                currentAnnotation.map(annotations.asDrawn)?.draw(in: context)
                 context.restoreGraphicsState()
 
                 // Re-draw overlays on top of effects preview
@@ -3568,7 +3568,7 @@ class OverlayView: NSView {
             for annotation in annotations.overDim {
                 annotation.draw(in: context)
             }
-            currentAnnotation?.draw(in: context)
+            currentAnnotation.map(annotations.asDrawn)?.draw(in: context)
             if dx != 0 || dy != 0 {
                 context.cgContext.translateBy(x: -dx, y: -dy)
             }
@@ -3653,7 +3653,7 @@ class OverlayView: NSView {
             for annotation in annotations.overDim {
                 annotation.draw(in: context)
             }
-            currentAnnotation?.draw(in: context)
+            currentAnnotation.map(annotations.asDrawn)?.draw(in: context)
             if dx != 0 || dy != 0 {
                 context.cgContext.translateBy(x: -dx, y: -dy)
             }
@@ -3683,7 +3683,7 @@ class OverlayView: NSView {
             for annotation in annotations.overDim {
                 annotation.draw(in: context)
             }
-            currentAnnotation?.draw(in: context)
+            currentAnnotation.map(annotations.asDrawn)?.draw(in: context)
             if dx != 0 || dy != 0 {
                 context.cgContext.translateBy(x: -dx, y: -dy)
             }
@@ -4865,7 +4865,7 @@ class OverlayView: NSView {
 
         context.saveGraphicsState()
         context.cgContext.setAlpha(0.75)
-        preview.draw(in: context)
+        annotations.asDrawn(preview).draw(in: context)
         context.restoreGraphicsState()
     }
 
@@ -10582,6 +10582,8 @@ class OverlayView: NSView {
     /// Incrementally add a newly committed annotation onto a previous cache snapshot.
     /// Avoids a full rebuild which can cause a visible lag (cursor disappears for a frame).
     func appendToAnnotationCache(_ annotation: Annotation, previousCache: NSImage) {
+        // A redaction also changes what a loupe on it shows.
+        if annotation.isRedaction, annotations.contains(where: { $0.tool == .loupe }) { return }
         guard let existingCG = previousCache.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else { return }
 
@@ -10605,7 +10607,7 @@ class OverlayView: NSView {
         let nsCtx = NSGraphicsContext(cgContext: cgCtx, flipped: false)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = nsCtx
-        annotation.draw(in: nsCtx)
+        annotations.asDrawn(annotation).draw(in: nsCtx)
         NSGraphicsContext.restoreGraphicsState()
 
         guard let cgImage = cgCtx.makeImage() else { return }
@@ -10617,8 +10619,10 @@ class OverlayView: NSView {
     /// of ALL highlights, so it's drawn live in the draw pass over this static
     /// layer rather than baked here (which would dim using stale positions and
     /// double up with the live pass).
+    /// Loupes keep the censors they had when the drag began: without the one that
+    /// is dragged, a lens would show the original until the end.
     private func buildAnnotationLayer(excluding: Set<ObjectIdentifier>) -> NSImage {
-        let filtered = annotations.filter { !excluding.contains(ObjectIdentifier($0)) }
+        let filtered = annotations.filter { !excluding.contains(ObjectIdentifier($0)) }.map(annotations.asDrawn)
         return renderAnnotationBitmap(annotations: filtered, skipHighlightDim: true)
     }
 

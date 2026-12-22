@@ -396,10 +396,10 @@ class Annotation {
     /// The censor tool in any of its modes, and the blur tool it replaced.
     var isCensor: Bool { tool == .pixelate || tool == .blur }
 
-    /// Whether this annotation hides what is under it: the censor tool
-    /// (pixelate, blur, solid fill, erase), the legacy blur tool, and a shape
-    /// filled with a color that isn't see-through. It decides what history and
-    /// project files may keep of the original.
+    /// Whether this annotation hides what is under it: the censor tool in any of
+    /// its modes, the legacy blur tool, and a shape filled with a color that isn't
+    /// see-through. It decides what history and project files may keep of the
+    /// original.
     var isRedaction: Bool {
         switch tool {
         case .pixelate, .blur, .filledRectangle: return true
@@ -2293,44 +2293,10 @@ class Annotation {
         // Real-time geometric magnification of the source underlying the circle
         guard let image = sourceImage else { return nil }
 
-        let bounds = sourceImageBounds
-        let imageSize = image.size
-        let scaleX = imageSize.width / bounds.width
-        let scaleY = imageSize.height / bounds.height
-        
-        let rect = boundingRect
-        let scale = max(1.1, loupeMagnification)
-        
         // Always force a perfect circle
-        let size = min(rect.width, rect.height)
-        guard size > 10 else { return nil }
+        let size = loupeLensSquareRect.width
+        guard size > 10, let cropRect = loupeCropRect(in: image) else { return nil }
 
-        // Two-circle magnifier: sample under the rooted SOURCE circle. Legacy
-        // single loupe: sample under itself.
-        let centerX: CGFloat
-        let centerY: CGFloat
-        if let src = loupeSourceRect {
-            centerX = src.midX
-            centerY = src.midY
-        } else {
-            centerX = rect.origin.x + rect.width / 2
-            centerY = rect.origin.y + rect.height / 2
-        }
-
-        let srcSize = size / scale
-        let srcX = centerX - srcSize / 2
-        let srcY = centerY - srcSize / 2
-        
-        // Extract the original region.
-        // NSImage and the overlay view share the same coordinate system (Y=0 at bottom),
-        // so no Y-flip is needed — just scale directly.
-        let cropRect = NSRect(
-            x: srcX * scaleX,
-            y: srcY * scaleY,
-            width: srcSize * scaleX,
-            height: srcSize * scaleY
-        )
-        
         let magnifiedImage = NSImage(size: NSSize(width: size, height: size), flipped: false) { _ in
             if let ctx = NSGraphicsContext.current {
                 ctx.imageInterpolation = .high
@@ -2343,6 +2309,28 @@ class Annotation {
         }
         
         return magnifiedImage
+    }
+
+    /// The part of the canvas that fills the lens. Two-circle magnifier: under
+    /// the rooted SOURCE circle. Legacy single loupe: under itself. Nil for
+    /// every other tool.
+    var loupeSampleRect: NSRect? {
+        guard tool == .loupe else { return nil }
+        let lens = loupeLensSquareRect
+        let center = loupeSourceRect ?? lens
+        let size = lens.width / max(1.1, loupeMagnification)
+        return NSRect(x: center.midX - size / 2, y: center.midY - size / 2, width: size, height: size)
+    }
+
+    /// The same in the coordinates of `image`, which fills `sourceImageBounds`.
+    /// NSImage and the overlay view both have Y=0 at the bottom, so there is
+    /// nothing to flip.
+    private func loupeCropRect(in image: NSImage) -> NSRect? {
+        guard let sample = loupeSampleRect else { return nil }
+        let bounds = sourceImageBounds
+        let scaleX = image.size.width / bounds.width, scaleY = image.size.height / bounds.height
+        return NSRect(x: (sample.minX - bounds.minX) * scaleX, y: (sample.minY - bounds.minY) * scaleY,
+                      width: sample.width * scaleX, height: sample.height * scaleY)
     }
 
     // Cached loupe chrome objects (shared across all loupe annotations)
@@ -2441,15 +2429,6 @@ class Annotation {
             srcRing.stroke()
         }
 
-        // Source center to sample the magnified content from. With a source rect,
-        // sample under it; otherwise sample under the lens itself (legacy loupe).
-        let sampleCenter: NSPoint
-        if let src = loupeSourceRect {
-            sampleCenter = NSPoint(x: src.midX, y: src.midY)
-        } else {
-            sampleCenter = NSPoint(x: rect.midX, y: rect.midY)
-        }
-
         let path = NSBezierPath(ovalIn: squareRect)
 
         // 1. Outer drop shadow
@@ -2466,19 +2445,8 @@ class Annotation {
         if let baked = bakedBlurNSImage {
             baked.draw(in: squareRect, from: NSRect(origin: .zero, size: baked.size),
                        operation: .sourceOver, fraction: 1.0)
-        } else if let image = sourceImage {
+        } else if let image = sourceImage, let fromRect = loupeCropRect(in: image) {
             // Draw directly from source without creating an intermediate image.
-            let imgSize = image.size
-            let scaleX = imgSize.width / sourceImageBounds.width
-            let scaleY = imgSize.height / sourceImageBounds.height
-            let magnification = max(1.1, loupeMagnification)
-            let srcSize = size / magnification
-            let fromRect = NSRect(
-                x: (sampleCenter.x - srcSize/2) * scaleX,
-                y: (sampleCenter.y - srcSize/2) * scaleY,
-                width: srcSize * scaleX,
-                height: srcSize * scaleY
-            )
             context.imageInterpolation = .high
             image.draw(in: squareRect, from: fromRect, operation: .copy, fraction: 1.0)
         }

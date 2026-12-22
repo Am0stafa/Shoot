@@ -1516,6 +1516,8 @@
 "%@ can't be left out of recordings." = "%@ can't be left out of recordings.";
 /* Next to the recording bar. %@ is the names of the open apps that this recording leaves out. */
 "Not recorded: %@" = "Not recorded: %@";
+/* The name of an app in a list of apps, in your language's quotation marks. */
+"“%@”" = "“%@”";
 "None of the apps you never record is open." = "None of the apps you never record is open.";
 /* In the menu bar while recording, where apps aren't named. A hidden app is one that is never recorded. */
 "The sound of a hidden app can be in this recording." = "The sound of a hidden app can be in this recording.";
@@ -1586,6 +1588,8 @@
 /* Name of the permission in System Settings › Privacy & Security, as macOS translates it. */
 "Accessibility" = "Accessibility";
 "Scrolls other apps for scroll capture, and finds the buttons and other parts of a window to snap to." = "Scrolls other apps for scroll capture, and finds the buttons and other parts of a window to snap to.";
+/* About the Accessibility permission. %@ is the name of its page in System Settings, which macOS 27 calls “Device Control and Data Access”. */
+"System Settings calls it “%@”." = "System Settings calls it “%@”.";
 /* Name of the permission in System Settings › Privacy & Security, as macOS translates it. */
 "Input Monitoring" = "Input Monitoring";
 "Shows mouse clicks and pressed keys in recordings." = "Shows mouse clicks and pressed keys in recordings.";

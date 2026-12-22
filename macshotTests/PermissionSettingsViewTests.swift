@@ -45,7 +45,7 @@ final class PermissionSettingsViewTests: XCTestCase {
         XCTAssertEqual(performed, [], "macOS must not ask because somebody looked")
         for permission in AppPermission.allCases {
             XCTAssertTrue(texts(of: view).contains(permission.title))
-            XCTAssertTrue(texts(of: view).contains(permission.purpose))
+            XCTAssertTrue(texts(of: view).contains(permission.note(for: states[permission] ?? .off)))
         }
     }
 

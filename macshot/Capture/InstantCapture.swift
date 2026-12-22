@@ -60,12 +60,13 @@ enum InstantCapture: Equatable {
         var frozen: FrozenWindow?
         var frozenScreen: CGImage?
         if target.hasAttachedWindows {
-            frozen = FrozenWindow(target.windowID, in: FrozenWindow.windowsOnScreen())
+            let windows = FrozenWindow.windowsOnScreen()
             switch await capture(target.screen) {
             case .captured(let image): frozenScreen = image
             case .permissionDenied: return .permissionDenied
             case .failed: break
             }
+            frozen = FrozenWindow(target.windowID, in: FrozenWindow.windowsOnScreen(since: windows))
         }
 
         switch await ScreenCaptureManager.captureWindow(

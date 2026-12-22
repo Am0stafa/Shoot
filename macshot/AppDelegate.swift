@@ -2165,6 +2165,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 measureCaptureTiming("set screenshot") {
                     controller.setScreenshot(image)
                 }
+                // What came up while the display was captured, such as a notification, is on it.
+                controller.frozenWindows = FrozenWindow.windowsOnScreen(since: controller.frozenWindows)
             }
             measureCaptureTiming("show overlay") {
                 controller.showOverlay()

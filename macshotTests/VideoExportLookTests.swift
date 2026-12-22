@@ -2,10 +2,10 @@ import AVFoundation
 import ImageIO
 import XCTest
 
-/// The fade of the whole edit in finished files and in the preview, measured
-/// in their pixels.
+/// The fade of the whole edit, and a look with everything on, in finished files
+/// and in the preview, measured in their pixels.
 @MainActor
-final class VideoExportFadeTests: XCTestCase {
+final class VideoExportLookTests: XCTestCase {
     private var directory: URL!
 
     override func setUpWithError() throws {
@@ -53,20 +53,24 @@ final class VideoExportFadeTests: XCTestCase {
         return Double(sum) / Double(96 * 64 * 3)
     }
 
-    private func levels(_ movie: AVAsset) throws -> [(time: Double, level: Double)] {
+    private func frames(_ movie: AVAsset) throws -> [(time: Double, image: CGImage)] {
         let reader = try AVAssetReader(asset: movie)
         let output = AVAssetReaderTrackOutput(track: try XCTUnwrap(movie.tracks(withMediaType: .video).first),
             outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
         reader.add(output)
         XCTAssertTrue(reader.startReading())
         let context = CIContext()
-        var result: [(Double, Double)] = []
+        var result: [(Double, CGImage)] = []
         while let sample = output.copyNextSampleBuffer() {
             let image = CIImage(cvPixelBuffer: try XCTUnwrap(sample.imageBuffer))
-            result.append((sample.presentationTimeStamp.seconds, try level(try XCTUnwrap(context.createCGImage(image, from: image.extent)))))
+            result.append((sample.presentationTimeStamp.seconds, try XCTUnwrap(context.createCGImage(image, from: image.extent))))
         }
         XCTAssertEqual(reader.status, .completed)
         return result
+    }
+
+    private func levels(_ movie: AVAsset) throws -> [(time: Double, level: Double)] {
+        try frames(movie).map { ($0.time, try level($0.image)) }
     }
 
     private func check(_ levels: [(time: Double, level: Double)], _ name: String) throws {
@@ -151,6 +155,104 @@ final class VideoExportFadeTests: XCTestCase {
             // The preview's clock starts at the recording's beginning: 12 frames earlier.
             let time = CMTime(value: Int64((frame.time * 30).rounded()) + 12, timescale: 30)
             XCTAssertEqual(try level(try generator.copyCGImage(at: time, actualTime: nil)), frame.level, accuracy: 3, "at \(frame.time)")
+        }
+    }
+
+    // MARK: The whole look
+
+    /// Left half white with a red quarter, right half dark blue.
+    private nonisolated static func scenery(_ width: Int, _ height: Int) throws -> CVPixelBuffer {
+        let pixels = try RecordingMediaFixture.pixels(width: width, height: height)
+        CVPixelBufferLockBaseAddress(pixels, [])
+        defer { CVPixelBufferUnlockBaseAddress(pixels, []) }
+        let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(pixels)).assumingMemoryBound(to: UInt8.self)
+        let stride = CVPixelBufferGetBytesPerRow(pixels)
+        for y in 0..<height {
+            for x in 0..<width {
+                let color: (UInt8, UInt8, UInt8) = x >= width / 2 ? (120, 40, 20) : y >= height / 2 ? (30, 40, 220) : (240, 240, 240)
+                let i = y * stride + 4 * x
+                base[i] = color.0; base[i + 1] = color.1; base[i + 2] = color.2
+            }
+        }
+        return pixels
+    }
+
+    /// The mean color of each of 24 × 16 cells.
+    private func cells(_ image: CGImage) throws -> [UInt8] {
+        // Averages first: a file and a preview smooth an edge differently.
+        let cell = 8, width = 24, height = 16
+        var bytes = [UInt8](repeating: 0, count: width * cell * height * cell * 4)
+        let context = try XCTUnwrap(CGContext(data: &bytes, width: width * cell, height: height * cell, bitsPerComponent: 8,
+            bytesPerRow: width * cell * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width * cell, height: height * cell))
+        var means = [Int](repeating: 0, count: width * height * 3)
+        for y in 0..<(height * cell) {
+            for x in 0..<(width * cell) {
+                for c in 0..<3 { means[(y / cell * width + x / cell) * 3 + c] += Int(bytes[(y * width * cell + x) * 4 + c]) }
+            }
+        }
+        return means.map { UInt8($0 / (cell * cell)) }
+    }
+
+    /// Everything a look and the frame offer at once: the preview at half the
+    /// size and the finished file are the same picture, moment for moment.
+    func testThePreviewShowsTheWholeLookLikeTheFile() async throws {
+        let movie = try await RecordingMediaFixture.mixedMovie(in: directory, size: CGSize(width: 480, height: 320), frameCount: 45,
+            pixelsForFrame: { _ in try Self.scenery(480, 320) })
+        let snapshot = try VideoSourceSnapshot.prepare(url: movie, deleteOnClose: false,
+            workspaceRoot: directory.appendingPathComponent("working"), cleanupQueue: DispatchQueue(label: "macshot.tests.look-cleanup"))
+        let prepared = try await PreparedVideoSource.load(snapshot)
+        let document = VideoEditorDocument(prepared: prepared, asset: try XCTUnwrap(prepared.asset),
+                                           externalProjectsRoot: directory.appendingPathComponent("projects"))
+        defer { document.saveNow(synchronously: true) }
+        document.edit([.timing, .segments, .render]) { project in
+            project.crop = CGRect(x: 0.05, y: 0.1, width: 0.9, height: 0.85)
+            var frame = VideoFrameStyle()
+            frame.enabled = true
+            frame.background.kind = .gradient
+            frame.background.gradientID = VideoCustomGradient.id
+            frame.background.customGradient = VideoCustomGradient(angle: 30, stops: [
+                .init(VideoRGBA(0.9, 0.2, 0.3), at: 0), .init(VideoRGBA(0.95, 0.8, 0.2), at: 0.4), .init(VideoRGBA(0.1, 0.5, 0.9), at: 1)])
+            frame.paddingSides = VideoFramePadding(top: 0.2, left: 0.3, bottom: -0.2, right: 0.05)
+            frame.cornerRadius = 60
+            frame.shadow = 0.9
+            frame.shadowSize = 2
+            frame.border = true
+            frame.borderWidth = 14
+            frame.borderColor = VideoRGBA(0, 0.8, 0.4)
+            project.look.frame = frame
+            project.color = VideoColorAdjustment(brightness: 0.1, contrast: 0.2, saturation: -0.4)
+            project.zooms = [VideoZoomSegment(startTime: 0.4, endTime: 1.2, zoomLevel: 1.7, center: CGPoint(x: 0.45, y: 0.4))]
+            project.zooms[0].fadeIn = 0.2
+            project.zooms[0].fadeOut = 0.2
+            project.fadeIn = 0.2
+            project.fadeOut = 0.2
+        }
+        var settings = VideoExportSettings()
+        settings.quality = .high
+        let url = directory.appendingPathComponent("look.mp4")
+        try await VideoEditorExporter(document: document).mp4Job(settings, outputURL: url).export(to: url)
+        let file = try frames(AVURLAsset(url: url))
+        XCTAssertEqual(file.count, 45)
+
+        let planner = VideoRenderPlanner(document: document), project = document.project
+        let timeline = try planner.processed(project: project, from: 0, to: document.duration, includeAudio: true)
+        var options = VideoRenderPlanner.Options()
+        options.exactPointer = true
+        options.scale = 0.5
+        let generator = AVAssetImageGenerator(asset: timeline.composition)
+        generator.videoComposition = try planner.videoComposition(project: project, processed: timeline, options: options)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        for frame in file {
+            let time = CMTime(value: Int64((frame.time * 30).rounded()), timescale: 30)
+            let preview = try generator.copyCGImage(at: time, actualTime: nil)
+            XCTAssertEqual(CGFloat(preview.width), CGFloat(frame.image.width) / 2, accuracy: 2)
+            let a = try cells(preview), b = try cells(frame.image)
+            let differences = zip(a, b).map { abs(Int($0) - Int($1)) }
+            XCTAssertLessThan(try XCTUnwrap(differences.max()), 24, "at \(frame.time)")
+            XCTAssertLessThan(Double(differences.reduce(0, +)) / Double(differences.count), 2, "at \(frame.time)")
         }
     }
 }

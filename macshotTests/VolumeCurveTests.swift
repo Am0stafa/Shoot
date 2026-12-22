@@ -57,4 +57,3 @@ final class VolumeCurveTests: XCTestCase {
                        [.init(start: 0, end: 100, from: 0.5, to: 0.5)])
     }
 }
-

@@ -15,9 +15,9 @@ final class VideoAudioSoundsTests: XCTestCase {
 
     private typealias Fixture = StudioAudioFixture
 
-    private func document(seconds: Double = 4, microphone: Fixture.Sound? = StudioAudioFixture.tone(440),
+    private func document(seconds: Double = 4, fps: Int = 30, microphone: Fixture.Sound? = StudioAudioFixture.tone(440),
                           system: Fixture.Sound? = nil) async throws -> VideoEditorDocument {
-        try await Fixture.document(for: try await Fixture.take(in: directory, seconds: seconds, microphone: microphone, system: system),
+        try await Fixture.document(for: try await Fixture.take(in: directory, seconds: seconds, fps: fps, microphone: microphone, system: system),
                                    in: directory)
     }
 
@@ -77,7 +77,7 @@ final class VideoAudioSoundsTests: XCTestCase {
     /// Left to itself, AVFoundation would play this one 12 ms early: it
     /// miscounts the silence before it (see `SoundReader`).
     func testASoundAtAnotherSampleRateStartsWhereThePictureIs() async throws {
-        let document = try await document(seconds: 10.5)
+        let document = try await document(seconds: 10.5, fps: 10)
         let name = try Fixture.write(Fixture.tone(1_000, 0.5), seconds: 0.5, rate: 44_100, as: "m4a", to: document)
         let sound = clip(name, at: 9.5, duration: 0.5, media: 0.5)
         // On its own, and beside the recording.

@@ -99,6 +99,15 @@ final class VideoExportCheckTests: XCTestCase {
         try await assertAccepted("nothing of the sound is left", movie: shorter, formats: [.mp4, .prores422]) { $0.trimStart = 0.5 }
     }
 
+    /// A recording of the Mac's own sound has none until something plays, and
+    /// an edit may keep nothing but that.
+    func testSoundThatStartsLateIsAccepted() async throws {
+        let movie = try await ExportFixture.movie(in: directory, frames: 60, tones: [440], soundStart: 1.2)
+        try await assertAccepted("the sound starts late", movie: movie, formats: everyFormat)
+        try await assertAccepted("only the quiet start is left", movie: movie, formats: everyFormat) { $0.trimEnd = 1 }
+        try await assertAccepted("the sound starts with the last frame", movie: movie) { $0.trimEnd = 1.21 }
+    }
+
     func testTrimsBetweenFramesAndSingleFramesAreAccepted() async throws {
         let movie = try await ExportFixture.movie(in: directory, tones: [440])
         try await assertAccepted("trimmed between two frames", movie: movie) { $0.trimStart = 0.2511; $0.trimEnd = 0.8123 }

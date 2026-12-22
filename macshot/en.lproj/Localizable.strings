@@ -1052,5 +1052,16 @@
 "Volume" = "Volume";
 
 /* r2-studio-camera */
+/* Where the camera sits when it and the recording share a tall frame: below the recording. */
+"Bottom" = "Bottom";
+/* Which side of the frame the camera takes next to the recording: Left/Right, or Top/Bottom in a tall frame. */
+"Camera side" = "Camera side";
+/* The camera's share of the frame next to the recording. */
+"Camera size" = "Camera size";
+"The camera moves into the layout and out of it. Layouts that touch flow into each other." = "The camera moves into the layout and out of it. Layouts that touch flow into each other.";
 /* An export failed. "Original" is a choice of the camera's Background setting. */
 "The person could not be told apart from the background. Set the camera's background to Original, or try again." = "The person could not be told apart from the background. Set the camera's background to Original, or try again.";
+"This recording has no separate camera, so camera layouts change nothing." = "This recording has no separate camera, so camera layouts change nothing.";
+/* Where the camera sits when it and the recording share a tall frame: above the recording. */
+"Top" = "Top";
+"Zooms pause while the camera fills the frame." = "Zooms pause while the camera fills the frame.";

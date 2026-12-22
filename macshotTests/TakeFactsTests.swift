@@ -178,17 +178,43 @@ final class TakeFactsTests: XCTestCase {
 /// A movie that takes macshot down is opened by itself only once.
 final class TakeReadingJournalTests: XCTestCase {
     private var root: URL!
-    private var journal: URL { root.deletingLastPathComponent().appendingPathComponent("being-read.plist") }
+    private var place: URL { root.deletingLastPathComponent() }
+    /// The other copies of macshot that run.
+    private let others = Others()
+
+    private final class Others: @unchecked Sendable {
+        private let lock = NSLock()
+        private var ids: Set<pid_t> = []
+        var running: Set<pid_t> {
+            get { lock.withLock { ids } }
+            set { lock.withLock { ids = newValue } }
+        }
+    }
 
     override func setUpWithError() throws { root = try LibraryFixture.root(for: self) }
 
-    private func names() -> [String]? {
-        (try? Data(contentsOf: journal)).flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) as? [String] }
+    private func journal(_ process: pid_t = 100, notifications: NotificationCenter = NotificationCenter()) -> TakeReadingJournal {
+        TakeReadingJournal(root: root, process: process, copies: RunningCopies { [others] in others.running.subtracting([process]) }, notifications: notifications)
     }
+
+    /// Without a process: the one list the first versions had.
+    private func list(_ process: pid_t? = 100) -> URL {
+        place.appendingPathComponent("recordings-being-read" + (process.map { "-\($0)" } ?? "") + ".plist")
+    }
+
+    private func names(_ process: pid_t? = 100) -> [String]? {
+        (try? Data(contentsOf: list(process))).flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) as? [String] }
+    }
+
+    private func leave(_ names: [String], by process: pid_t?) throws {
+        try PropertyListSerialization.data(fromPropertyList: names, format: .xml, options: 0).write(to: list(process))
+    }
+
+    private func state(_ folder: URL) -> RecordedTake.State { RecordingLibraryScan.take(in: folder).state }
 
     func testTheTakeIsOnDiskOnlyWhileItsMovieIsRead() throws {
         let folder = try LibraryFixture.take(in: root), other = try LibraryFixture.take(in: root)
-        let reading = TakeReadingJournal(url: journal, root: root)
+        let reading = journal()
         XCTAssertNil(names())
         let result = try reading.noting(folder) { () -> Int in
             XCTAssertEqual(names(), [folder.lastPathComponent])
@@ -203,24 +229,89 @@ final class TakeReadingJournalTests: XCTestCase {
         XCTAssertEqual(RecordingSessionStore.manifest(in: folder)?.isPlayable, nil)
     }
 
+    /// Left by a process that is gone, by one that had the same id as this one,
+    /// or by a version that had one list for all.
     func testAMovieAnEarlierLaunchWentDownWithIsNotOpenedAgain() throws {
-        let folder = try LibraryFixture.take(in: root), fine = try LibraryFixture.take(in: root)
-        XCTAssertEqual(RecordingLibraryScan.take(in: folder).state, .ready)
-        try PropertyListSerialization.data(fromPropertyList: [folder.lastPathComponent, "../elsewhere", UUID().uuidString], format: .xml, options: 0).write(to: journal)
-        _ = TakeReadingJournal(url: journal, root: root)
-        XCTAssertEqual(RecordingLibraryScan.take(in: folder).state, .doubtful)
-        XCTAssertEqual(RecordingLibraryScan.take(in: fine).state, .ready)
-        XCTAssertNil(names(), "settled")
-        // The user opened it in Studio, and it plays.
-        RecordingSessionStore.noteMovieOpened(folder.appendingPathComponent("Take.mp4"), root: root)
-        XCTAssertEqual(RecordingLibraryScan.take(in: folder).state, .ready)
+        let fine = try LibraryFixture.take(in: root)
+        for process in [99, 100, nil] as [pid_t?] {
+            let folder = try LibraryFixture.take(in: root), what = process.map { "process \($0)" } ?? "no process"
+            XCTAssertEqual(state(folder), .ready, what)
+            try leave([folder.lastPathComponent, "../elsewhere", UUID().uuidString], by: process)
+            _ = journal()
+            XCTAssertEqual(state(folder), .doubtful, what)
+            XCTAssertEqual(state(fine), .ready, what)
+            XCTAssertNil(names(process), "settled")
+            // The user opened it in Studio, and it plays.
+            RecordingSessionStore.noteMovieOpened(folder.appendingPathComponent("Take.mp4"), root: root)
+            XCTAssertEqual(state(folder), .ready, what)
+        }
+    }
+
+    /// "Restart macshot" starts the next copy while the last one still reads.
+    func testAnotherCopysMoviesAreLeftAloneUntilItIsGone() throws {
+        let theirs = try LibraryFixture.take(in: root), ours = try LibraryFixture.take(in: root), old = try LibraryFixture.take(in: root)
+        others.running = [1, 2]
+        let outgoing = journal(1)
+        try outgoing.noting(theirs) {
+            try leave([old.lastPathComponent], by: nil)
+            let next = journal(2)
+            XCTAssertEqual(state(theirs), .ready, "nothing is wrong with it")
+            XCTAssertEqual(names(1), [theirs.lastPathComponent])
+            try next.noting(ours) {
+                XCTAssertEqual(names(1), [theirs.lastPathComponent])
+                XCTAssertEqual(names(2), [ours.lastPathComponent])
+                next.settle()
+                XCTAssertEqual(names(2), [ours.lastPathComponent], "never its own")
+            }
+            XCTAssertEqual(state(old), .ready, "whoever wrote it may still run")
+            next.close()
+            XCTAssertEqual(names(1), [theirs.lastPathComponent])
+        }
+        XCTAssertNil(names(1))
+        XCTAssertEqual(state(theirs), .ready)
+
+        // It goes down later, with a movie open.
+        let next = journal(2)
+        try leave([theirs.lastPathComponent], by: 1)
+        next.settle()
+        XCTAssertEqual(state(theirs), .ready)
+        others.running = [2]
+        next.settle()
+        XCTAssertEqual(state(theirs), .doubtful)
+        XCTAssertEqual(state(old), .doubtful)
+        XCTAssertNil(names(1))
+        XCTAssertNil(names(nil))
+        XCTAssertEqual(state(ours), .ready)
+    }
+
+    /// Process 1 always runs, and is never macshot.
+    func testAProcessIdThatNowBelongsToAnotherProgramKeepsNothing() throws {
+        let folder = try LibraryFixture.take(in: root)
+        try leave([folder.lastPathComponent], by: 1)
+        _ = TakeReadingJournal(root: root, copies: .system, notifications: NotificationCenter())
+        XCTAssertEqual(state(folder), .doubtful)
+        XCTAssertNil(names(1))
+    }
+
+    /// Otherwise the movie would be opened again as soon as there is space.
+    func testAListStaysUntilWhatItSaysIsWrittenDown() throws {
+        let folder = try LibraryFixture.take(in: root)
+        try leave([folder.lastPathComponent], by: 99)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+        let reading = journal()
+        XCTAssertEqual(names(99), [folder.lastPathComponent])
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        reading.settle()
+        XCTAssertEqual(state(folder), .doubtful)
+        XCTAssertNil(names(99))
     }
 
     /// Quitting in the middle of a movie says nothing about it.
     func testQuittingLeavesNothingBehind() throws {
         let folder = try LibraryFixture.take(in: root)
         let notifications = NotificationCenter()
-        let reading = TakeReadingJournal(url: journal, root: root, notifications: notifications)
+        let reading = journal(notifications: notifications)
         try reading.noting(folder) {
             notifications.post(name: NSApplication.willTerminateNotification, object: nil)
             XCTAssertNil(names())
@@ -231,7 +322,7 @@ final class TakeReadingJournalTests: XCTestCase {
 
     func testWithoutANoteTheMovieIsNotOpened() throws {
         let folder = try LibraryFixture.take(in: root)
-        let reading = TakeReadingJournal(url: root.appendingPathComponent("no such folder/being-read.plist"), root: root)
+        let reading = TakeReadingJournal(folder: root.appendingPathComponent("no such folder"), root: root)
         XCTAssertThrowsError(try reading.noting(folder) { XCTFail("opened without a note") })
     }
 }

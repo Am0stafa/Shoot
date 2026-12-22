@@ -2,8 +2,8 @@ import AVFoundation
 import XCTest
 
 /// A take with microphone and system audio has a track for each, and most
-/// players play only the first. Unless the user says otherwise it is merged
-/// into one before it is delivered.
+/// players play only the first. Unless the user says otherwise, or the take
+/// opens in the editor, it is merged into one before it is delivered.
 @MainActor
 final class RecordingAudioMergeTests: XCTestCase {
 
@@ -23,14 +23,27 @@ final class RecordingAudioMergeTests: XCTestCase {
         }
     }
 
+    private func step(_ mode: RecordingAudioMergeMode, microphone: Bool = true, systemAudio: Bool = true,
+                      isGIF: Bool = false, opensInEditor: Bool = false) -> RecordingAudioMergeMode.Step {
+        mode.step(microphone: microphone, systemAudio: systemAudio, isGIF: isGIF, opensInEditor: opensInEditor)
+    }
+
     func testOnlyATakeWithBothSourcesAndSoundIsMergedOrAskedAbout() {
-        XCTAssertEqual(RecordingAudioMergeMode.merge.step(microphone: true, systemAudio: true, isGIF: false), .merge)
-        XCTAssertEqual(RecordingAudioMergeMode.ask.step(microphone: true, systemAudio: true, isGIF: false), .ask)
-        XCTAssertEqual(RecordingAudioMergeMode.separate.step(microphone: true, systemAudio: true, isGIF: false), .deliver)
+        XCTAssertEqual(step(.merge), .merge)
+        XCTAssertEqual(step(.ask), .ask)
+        XCTAssertEqual(step(.separate), .deliver)
         for mode in RecordingAudioMergeMode.allCases {
-            XCTAssertEqual(mode.step(microphone: true, systemAudio: false, isGIF: false), .deliver)
-            XCTAssertEqual(mode.step(microphone: false, systemAudio: true, isGIF: false), .deliver)
-            XCTAssertEqual(mode.step(microphone: true, systemAudio: true, isGIF: true), .deliver, "a GIF has no sound")
+            XCTAssertEqual(step(mode, systemAudio: false), .deliver)
+            XCTAssertEqual(step(mode, microphone: false), .deliver)
+            XCTAssertEqual(step(mode, isGIF: true), .deliver, "a GIF has no sound")
+        }
+    }
+
+    /// The editor changes the microphone and the system audio on their own,
+    /// and mixes them into one track in every export.
+    func testATakeThatOpensInTheEditorKeepsBothTracksInEveryMode() {
+        for mode in RecordingAudioMergeMode.allCases {
+            XCTAssertEqual(step(mode, opensInEditor: true), .deliver, mode.rawValue)
         }
     }
 

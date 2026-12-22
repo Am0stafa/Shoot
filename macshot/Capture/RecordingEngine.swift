@@ -47,11 +47,11 @@ final class RecordingEngine: NSObject {
     /// Set when macshot quits during the take: its completion is not
     /// delivered, so the take is left for the next launch to offer.
     private var deliveryDeferred = false
-    /// Set before the take ends when the caller delivers it only after asking
-    /// the user something (the audio-track prompt for a take with microphone
-    /// and system audio). Until `confirmDelivery()` the manifest says
-    /// `undelivered`, so a quit, crash or power loss while the prompt waits
-    /// leaves the take on offer at the next launch.
+    /// Set before the take ends when the caller can't deliver it right away:
+    /// its microphone and system audio are merged first, or the user is asked
+    /// about them. Until `confirmDelivery()` the manifest says `undelivered`,
+    /// so a quit, crash or power loss in between leaves the take on offer at
+    /// the next launch.
     var deliveryAwaitsConfirmation = false
     /// The take waiting for `confirmDelivery()`, and the problem it ended with.
     private var takeAwaitingConfirmation: (store: RecordingSessionStore, error: Error?)?
@@ -550,13 +550,13 @@ final class RecordingEngine: NSObject {
         if let stored = stored {
             // A movie that never reaches the user (Quit, or a finalization
             // failure) stays on offer for the next launch, and so does one
-            // whose delivery waits on the caller's prompt until it confirms.
-            let awaitsConfirmation = url != nil && !deliveryDeferred && deliveryAwaitsConfirmation
+            // whose delivery waits on the caller until it confirms.
+            let delivery = TakeDelivery(isFinished: url != nil, isQuitting: deliveryDeferred,
+                                        awaitsConfirmation: deliveryAwaitsConfirmation)
             let status = RecordingSessionStore.Status.ending(
-                delivered: url != nil && !deliveryDeferred && !awaitsConfirmation,
-                movieExists: mediaExists, failed: error != nil)
+                delivered: delivery == .now, movieExists: mediaExists, failed: error != nil)
             recordingQueue.async { stored.close(status: status, error: error) }
-            if awaitsConfirmation { takeAwaitingConfirmation = (stored, error) }
+            if delivery == .onceConfirmed { takeAwaitingConfirmation = (stored, error) }
         }
         if let error = error, let stored = stored {
             onCompletion?(url, Self.completionError(error, mediaURL: stored.mediaURL, mediaExists: mediaExists))

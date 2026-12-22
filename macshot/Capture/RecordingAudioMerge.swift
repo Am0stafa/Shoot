@@ -15,10 +15,12 @@ nonisolated enum RecordingAudioMergeMode: String, CaseIterable, Sendable {
 
     enum Step: Equatable, Sendable { case deliver, merge, ask }
 
-    /// What happens between the end of a take and its delivery.
-    func step(microphone: Bool, systemAudio: Bool, isGIF: Bool) -> Step {
-        // One source has nothing to merge, and a GIF has no sound.
-        guard microphone, systemAudio, !isGIF else { return .deliver }
+    /// What happens between the end of a take and its delivery. A take that
+    /// opens in the editor always keeps both tracks: the editor plays them
+    /// together, changes each on its own, and exports them as one. One source
+    /// has nothing to merge, and a GIF has no sound.
+    func step(microphone: Bool, systemAudio: Bool, isGIF: Bool, opensInEditor: Bool) -> Step {
+        guard microphone, systemAudio, !isGIF, !opensInEditor else { return .deliver }
         switch self {
         case .merge: return .merge
         case .ask: return .ask

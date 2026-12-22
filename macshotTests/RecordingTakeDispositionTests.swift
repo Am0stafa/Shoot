@@ -26,6 +26,23 @@ final class RecordingTakeDispositionTests: XCTestCase {
                        .init(delivers: false, movesToTrash: false, recordsAgain: false))
     }
 
+    /// Quit right after Stop, while the movie is finalized: the take is left
+    /// for the next launch. A take that opens in the editor waits for no
+    /// audio merge or prompt that would keep it on offer, so Quit has to.
+    func testQuitRightAfterStoppingLeavesTheTakeOnOffer() {
+        typealias Status = RecordingSessionStore.Status
+        func status(quitting: Bool, awaitsConfirmation: Bool) -> String {
+            let delivery = TakeDelivery(isFinished: true, isQuitting: quitting, awaitsConfirmation: awaitsConfirmation)
+            return Status.ending(delivered: delivery == .now, movieExists: true, failed: false)
+        }
+        XCTAssertEqual(status(quitting: true, awaitsConfirmation: false), Status.undelivered)
+        XCTAssertEqual(status(quitting: true, awaitsConfirmation: true), Status.undelivered)
+        XCTAssertEqual(status(quitting: false, awaitsConfirmation: true), Status.undelivered, "until it is confirmed")
+        XCTAssertEqual(status(quitting: false, awaitsConfirmation: false), Status.complete)
+        XCTAssertEqual(TakeDelivery(isFinished: false, isQuitting: false, awaitsConfirmation: true), .never,
+                       "nothing to confirm without a movie")
+    }
+
     func testUntilTheFirstFrameATakeCanOnlyBeCalledOff() {
         let available = TakeAction.allCases.filter { $0.isAvailable(hasStarted: false, isPaused: false) }
         XCTAssertEqual(Set(available), [.stop, .discard])

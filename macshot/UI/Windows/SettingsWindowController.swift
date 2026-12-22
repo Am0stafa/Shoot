@@ -2140,8 +2140,8 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         return scroll
     }
 
-    /// What happens to a take with microphone and system audio, and how loud
-    /// each one is in the merged track.
+    /// What happens to a take with microphone and system audio that isn't
+    /// opened in the editor, and how loud each one is in the merged track.
     private func addAudioMergeRows(to stack: NSStackView) {
         recordingAudioMergePopup = NSPopUpButton()
         // In the order of RecordingAudioMergeMode.allCases.
@@ -2152,7 +2152,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         recordingAudioMergePopup.action = #selector(recordingAudioMergeChanged(_:))
         stack.addArrangedSubview(labeledRow(L("Audio tracks:"), controls: [recordingAudioMergePopup]))
         stack.setCustomSpacing(2, after: stack.arrangedSubviews.last!)
-        let note = NSTextField(wrappingLabelWithString: L("When the microphone and system audio are both recorded. Most players and websites play only the first track."))
+        let note = NSTextField(wrappingLabelWithString: L("For recordings with microphone and system audio that aren't opened in the editor. Most players and websites play only the first track."))
         note.font = NSFont.systemFont(ofSize: 10)
         note.textColor = .secondaryLabelColor
         note.preferredMaxLayoutWidth = 420

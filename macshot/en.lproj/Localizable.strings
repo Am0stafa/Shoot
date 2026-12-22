@@ -1004,4 +1004,4 @@
 "Merge into one track" = "Merge into one track";
 "Ask each time" = "Ask each time";
 "Keep separate tracks" = "Keep separate tracks";
-"When the microphone and system audio are both recorded. Most players and websites play only the first track." = "When the microphone and system audio are both recorded. Most players and websites play only the first track.";
+"For recordings with microphone and system audio that aren't opened in the editor. Most players and websites play only the first track." = "For recordings with microphone and system audio that aren't opened in the editor. Most players and websites play only the first track.";

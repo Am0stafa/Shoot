@@ -3454,8 +3454,10 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         // Shortcuts Only (the default) keeps typed text out of the take's data.
         let keystrokeMode: CursorTelemetry.KeystrokeMode =
             UserDefaults.standard.bool(forKey: "keystrokeShowAll") ? .allKeystrokes : .shortcutsOnly
+        let opensInEditor = (onStopOverride ?? UserDefaults.standard.string(forKey: "recordingOnStop") ?? "editor") == "editor"
         let audioStep = RecordingAudioMergeMode.stored().step(
-            microphone: hadMicAudio, systemAudio: hadSystemAudio, isGIF: output.isGIF)
+            microphone: hadMicAudio, systemAudio: hadSystemAudio, isGIF: output.isGIF,
+            opensInEditor: opensInEditor)
         // Such a take is delivered only once its audio is merged, or the
         // prompt is answered: until then it stays on offer for the next launch.
         engine.deliveryAwaitsConfirmation = audioStep != .deliver
@@ -3619,8 +3621,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         var excludeIDs: [CGWindowID] = []
         if let w = selectionBorderOverlay { excludeIDs.append(CGWindowID(w.windowNumber)) }
         if let hud = recordingHUDPanel { excludeIDs += hud.captureExcludedWindowIDs }
-        let onStop = onStopOverride ?? UserDefaults.standard.string(forKey: "recordingOnStop") ?? "editor"
-        let editable = onStop == "editor" && Self.recordsEditablePointer
+        let editable = opensInEditor && Self.recordsEditablePointer
         if editable {
             if let w = mouseHighlightOverlay { excludeIDs.append(CGWindowID(w.windowNumber)) }
             if let w = keystrokeOverlay { excludeIDs.append(CGWindowID(w.windowNumber)) }

@@ -72,6 +72,26 @@ nonisolated enum TakeDisposition: Equatable, Sendable {
     }
 }
 
+/// When the finished movie of a take reaches the user. Until it does, every
+/// launch offers the take (`RecordingSessionStore.Status.undelivered`).
+nonisolated enum TakeDelivery: Equatable, Sendable {
+    case now
+    /// Something has to be done with it first, such as merging its audio, and
+    /// `RecordingEngine.confirmDelivery` says when it is over.
+    case onceConfirmed
+    /// There is no finished movie, or macshot is quitting and hands nothing
+    /// over any more, whatever the take was waiting for.
+    case never
+
+    init(isFinished: Bool, isQuitting: Bool, awaitsConfirmation: Bool) {
+        if !isFinished || isQuitting {
+            self = .never
+        } else {
+            self = awaitsConfirmation ? .onceConfirmed : .now
+        }
+    }
+}
+
 /// The one way a take leaves the recording library: the user discarded or
 /// restarted it, and its whole folder goes to the Trash, where it can be put
 /// back. Nothing here deletes.

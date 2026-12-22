@@ -2028,15 +2028,18 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         // The same two choices are in the video editor's Background panel.
         let startingLook = VideoLookStartPopup()
         startingLookPopup = startingLook
+        // As wide as its longest name otherwise, past the edge of the tab.
+        startingLook.widthAnchor.constraint(lessThanOrEqualToConstant: 260).isActive = true
         stack.addArrangedSubview(labeledRow(L("Look of new recordings:"), controls: [startingLook]))
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
         let autoZoom = NSButton(checkboxWithTitle: L("Auto Zoom new recordings"),
                                 target: self, action: #selector(autoZoomNewRecordingsChanged(_:)))
         autoZoomCheckbox = autoZoom
         stack.addArrangedSubview(indented(autoZoom))
-        let autoZoomNote = NSTextField(labelWithString: L("Place zooms automatically the first time a recording opens"))
+        let autoZoomNote = NSTextField(wrappingLabelWithString: L("Place zooms automatically the first time a recording opens."))
         autoZoomNote.font = NSFont.systemFont(ofSize: 10)
         autoZoomNote.textColor = .secondaryLabelColor
+        autoZoomNote.preferredMaxLayoutWidth = 420
         stack.addArrangedSubview(indented(autoZoomNote))
         stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
         refreshVideoLookRows()

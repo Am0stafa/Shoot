@@ -91,7 +91,7 @@ extension VideoInspectorView {
             add?.isEnabled = gradient.canAddStop
             remove?.isEnabled = gradient.canRemoveStop
             // A radial gradient looks the same from every side.
-            angle?.slider.isEnabled = gradient.kind == .linear
+            angle?.isHidden = gradient.kind == .radial
         }
         refresh()
         refreshers.append(refresh)
@@ -107,7 +107,7 @@ extension VideoInspectorView {
     /// One slider for all sides, or one for each.
     func paddingRows() -> [NSView] {
         let each = look.frame.paddingSides != nil
-        let choice = toggle(L("Padding for each side"), subtitle: each ? L("Below 0% the recording runs off that edge") : nil,
+        let choice = toggle(L("Padding for each side"), subtitle: each ? L("Below 0% the recording runs off that edge.") : nil,
                             get: { [unowned self] in self.look.frame.paddingSides != nil }) { [unowned self] p, on in
             p.look.frame.paddingSides = on ? VideoFramePadding(all: p.look.frame.padding) : nil
             p.look.frame.enabled = true

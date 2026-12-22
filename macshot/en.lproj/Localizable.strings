@@ -1059,7 +1059,7 @@
 "Another color for right clicks" = "Another color for right clicks";
 "Another look has this name." = "Another look has this name.";
 "Auto Zoom new recordings" = "Auto Zoom new recordings";
-"Below 0% the recording runs off that edge" = "Below 0% the recording runs off that edge";
+"Below 0% the recording runs off that edge." = "Below 0% the recording runs off that edge.";
 "Bottom" = "Bottom";
 "Custom gradient" = "Custom gradient";
 "Delete “%@”?" = "Delete “%@”?";
@@ -1080,7 +1080,7 @@
 "New recordings" = "New recordings";
 "No saved looks" = "No saved looks";
 "Padding for each side" = "Padding for each side";
-"Place zooms automatically the first time a recording opens" = "Place zooms automatically the first time a recording opens";
+"Place zooms automatically the first time a recording opens." = "Place zooms automatically the first time a recording opens.";
 /* A soft circle that shows a click in a video. */
 "Pulse" = "Pulse";
 /* A gradient that spreads from its center. */

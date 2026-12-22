@@ -32,7 +32,7 @@ extension VideoInspectorView {
             rows.append(inlineRow(L("New recordings"), starting))
         }
         let autoZoom = InspectorSwitchRow(title: L("Auto Zoom new recordings"),
-                                          subtitle: L("Place zooms automatically the first time a recording opens"),
+                                          subtitle: L("Place zooms automatically the first time a recording opens."),
                                           isOn: VideoEditorDocument.autoZoomsNewRecordings) { VideoEditorDocument.autoZoomsNewRecordings = $0 }
         // Settings has this switch too.
         refreshers.append { [weak autoZoom] in autoZoom?.toggle.state = VideoEditorDocument.autoZoomsNewRecordings ? .on : .off }

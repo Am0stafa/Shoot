@@ -20,7 +20,7 @@ enum DiagnosticsSettings {
         }
     }
 
-    static let all = [captures, files, previews, recording, looks, app, uploads].flatMap { $0 }
+    static let all = [captures, files, previews, recording, studio, looks, app, uploads].flatMap { $0 }
 
     private static let captures: [Setting] = [
         choice("quickCaptureMode", QuickCaptureMode.self), choice("saveAction", SaveActionPreference.self),
@@ -56,6 +56,11 @@ enum DiagnosticsSettings {
         choice("webcamPosition", WebcamPosition.self),
         flag("recordMouseHighlight"), flag("recordKeystroke"), flag("keystrokeShowAll"), flag("recordEditablePointer"),
         flag("hideRecordingHUD"), presence("recordingSaveDirectory"), presence("recordingFilenameTemplate"),
+    ]
+
+    private static let studio: [Setting] = [
+        choice("videoEditorExportFormat", VideoExportSettings.Format.self), choice("lastExportQuality", VideoQuality.self),
+        number("gifExportFPS"),
     ]
 
     private static let looks: [Setting] = [

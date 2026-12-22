@@ -160,11 +160,11 @@ final class DiagnosticsReportTests: XCTestCase {
     func testSettingsReadAsWhatTheyMean() {
         let stored: [String: Any] = ["quickCaptureMode": 4, "imageQuality": 0.85, "downscaleRetina": true, "historySize": 25,
                                      "captureSnapMode": 1, "saveDirectory": "/Users/anna/Clients", "recordingOnStop": "finder",
-                                     "hudAppearance": "system", "pinPlacement": 7, "launchAtLogin": false]
+                                     "hudAppearance": "system", "pinPlacement": 7, "launchAtLogin": false, "videoEditorExportFormat": "gif"]
         XCTAssertEqual(DiagnosticsSettings.lines { stored[$0] }.sorted(), [
             "captureSnapMode: element", "downscaleRetina: on", "historySize: 25", "hudAppearance: system", "imageQuality: 0.85",
             "launchAtLogin: off", "pinPlacement: not readable", "quickCaptureMode: saveAndCopyPath", "recordingOnStop: finder",
-            "saveDirectory: set",
+            "saveDirectory: set", "videoEditorExportFormat: gif",
         ])
     }
 
@@ -204,6 +204,13 @@ final class DiagnosticsReportTests: XCTestCase {
     }
 
     // MARK: - Reading the log back
+
+    /// The log service can take seconds, or not answer at all.
+    func testAReportComesWithoutTheLogWhenThatTakesTooLong() async {
+        let text = await DiagnosticsCollector.reportText(logWithin: 0)
+        XCTAssertTrue(text.hasSuffix("No lines: macOS had not handed over the log after 0 seconds\n"), String(text.suffix(200)))
+        XCTAssertTrue(text.contains("Permissions\nScreen recording: "), text)
+    }
 
     func testThisProcessReadsItsOwnLinesWithPrivateValuesHidden() async throws {
         let mark = UUID().uuidString.prefix(8)

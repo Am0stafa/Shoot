@@ -39,7 +39,7 @@ final class CopyDiagnosticsView: NSStackView {
     required init?(coder: NSCoder) { fatalError() }
 
     @objc private func copyReport() {
-        let clipboard = pasteboard.changeCount
+        let clipboard = ClipboardMoment(pasteboard)
         reset?.cancel()
         let hadFocus = window?.firstResponder === button
         button.isEnabled = false
@@ -47,7 +47,7 @@ final class CopyDiagnosticsView: NSStackView {
         Task { @MainActor [weak self, collect, pasteboard] in
             let report = await collect()
             // It can take seconds. Whatever was copied meanwhile stays.
-            let isFree = pasteboard.changeCount == clipboard
+            let isFree = clipboard.isCurrent
             if isFree {
                 pasteboard.clearContents()
                 pasteboard.setString(report, forType: .string)

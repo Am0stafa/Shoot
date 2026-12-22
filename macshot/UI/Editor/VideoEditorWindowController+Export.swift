@@ -153,7 +153,7 @@ extension VideoEditorWindowController: VideoExportPanelOwner {
         }
         // The render can take minutes and outlive the editor: whatever the
         // user copies meanwhile is newer than this request and stays.
-        let clipboard = NSPasteboard.general.changeCount
+        let clipboard = ClipboardMoment()
         renderTemporary(settings, reporter: reporter) { url, folder in
             guard VideoExportClipboard.copy(url, type: settings.format.contentType, ifUnchangedSince: clipboard) else {
                 try? FileManager.default.removeItem(at: folder)

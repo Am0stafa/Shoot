@@ -3624,6 +3624,9 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                 if let apps = engine?.audibleHiddenApps, !apps.isEmpty {
                     self.showNoticeToast { TakeExclusionState.Warning.audible(apps).text }
                 }
+                // Merging the audio and making a GIF take a while: whatever
+                // is copied from here on is newer than the recording.
+                let clipboard = ClipboardMoment()
                 let deliverRecording: (URL) -> Void = { [weak self] finalURL in
                     guard let self = self else { return }
                     let onStop = onStopOverride ?? UserDefaults.standard.string(forKey: "recordingOnStop") ?? "editor"
@@ -3631,11 +3634,11 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                     // receives the converted GIF.
                     if output.isGIF, onStop != "editor", finalURL.pathExtension.lowercased() != "gif" {
                         self.convertRecordingToGIF(finalURL, pixelsPerPoint: output.pixelsPerPoint) { [weak self] gifURL in
-                            self?.deliverFinishedRecording(gifURL, onStop: onStop, output: output)
+                            self?.deliverFinishedRecording(gifURL, onStop: onStop, output: output, clipboard: clipboard)
                         }
                         return
                     }
-                    self.deliverFinishedRecording(finalURL, onStop: onStop, output: output)
+                    self.deliverFinishedRecording(finalURL, onStop: onStop, output: output, clipboard: clipboard)
                 }
 
                 // Held until the audio is dealt with, to confirm delivery.
@@ -3970,16 +3973,17 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
     }
 
-    private func deliverFinishedRecording(_ finalURL: URL, onStop: String, output: RecordingOutput) {
+    /// - Parameter clipboard: As it was when the take ended.
+    private func deliverFinishedRecording(_ finalURL: URL, onStop: String, output: RecordingOutput, clipboard: ClipboardMoment) {
         switch onStop {
         case "finder":
             // Publish a user-visible copy while keeping the
             // original take available in the recording library.
             revealRecordingInFinder(tmpURL: finalURL, appName: output.appName, date: output.startDate)
         case "clipboard":
-            copyRecordingToClipboard(url: finalURL)
+            copyRecordingToClipboard(url: finalURL, ifUnchangedSince: clipboard)
         case "save":
-            archiveRecording(tmpURL: finalURL, appName: output.appName, date: output.startDate)
+            archiveRecording(tmpURL: finalURL, appName: output.appName, date: output.startDate, clipboard: clipboard)
         default:
             // Record GIF keeps the take editable and opens it ready to export a GIF.
             VideoEditorWindowController.open(url: finalURL, exportFormat: output.isGIF ? .gif : nil)
@@ -4015,8 +4019,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     /// (screenshot folder as fallback) using the recording filename template,
     /// whose `/` separators may create dated subfolders, then copy the saved
     /// file to the clipboard, like a screenshot's "Save + copy".
-    private func archiveRecording(tmpURL: URL, appName: String?, date: Date) {
-        let copySaved: (URL) -> Void = { [weak self] in self?.copyRecordingToClipboard(url: $0) }
+    private func archiveRecording(tmpURL: URL, appName: String?, date: Date, clipboard: ClipboardMoment) {
+        let copySaved: (URL) -> Void = { [weak self] in self?.copyRecordingToClipboard(url: $0, ifUnchangedSince: clipboard) }
         guard let directory = SaveDirectoryAccess.resolveRecordingDirectoryIfAccessible()
             ?? SaveDirectoryAccess.resolveIfAccessible() else {
             promptToSaveRecording(tmpURL: tmpURL, revealInFinder: false, onSuccess: copySaved)
@@ -4140,7 +4144,13 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         MediaExportProgressController.show(for: job)
     }
 
-    private func copyRecordingToClipboard(url: URL) {
+    /// Something copied since `moment` stays, and the recording is offered.
+    private func copyRecordingToClipboard(url: URL, ifUnchangedSince moment: ClipboardMoment? = nil) {
+        if let moment, !moment.isCurrent {
+            VideoExportToasts.offer(L("Recording not copied: the clipboard changed in the meantime."),
+                                    actionTitle: L("Copy")) { [weak self] in self?.copyRecordingToClipboard(url: url) }
+            return
+        }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
 

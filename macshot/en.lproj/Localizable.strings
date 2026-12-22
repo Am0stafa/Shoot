@@ -944,6 +944,7 @@
 "Not copied: the clipboard changed during the export." = "Not copied: the clipboard changed during the export.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "Recording finished with a problem: %@";
+"Recording not copied: the clipboard changed in the meantime." = "Recording not copied: the clipboard changed in the meantime.";
 "Recovered an unfinished recording from %@." = "Recovered an unfinished recording from %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Recovered %d unfinished recordings. The newest is from %@.";
 

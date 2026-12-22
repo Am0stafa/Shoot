@@ -266,7 +266,7 @@ final class VideoTimelineMediaTests: XCTestCase {
         XCTAssertEqual(writer.status, .completed)
         let ntsc = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let sourceFrames = try frameIDs(ntsc)
-        XCTAssertEqual(sourceFrames.count, 19)
+        XCTAssertEqual(sourceFrames.map(\.1), Array(0..<19), "the fixture")
         for (index, frame) in sourceFrames.enumerated() {
             XCTAssertEqual(frame.0, Double(index) * 1001 / 30_000, accuracy: 0.000001,
                            "The input fixture itself must have genuine NTSC timestamps")
@@ -276,18 +276,18 @@ final class VideoTimelineMediaTests: XCTestCase {
                            compositionDuration: ntsc.duration.seconds)], includeAudio: false)
         XCTAssertEqual(CMTimeCompare(built.composition.duration, ntsc.duration), 0)
         XCTAssertEqual(built.frameDuration.seconds, 1001.0 / 30_000, accuracy: 0.00000001)
-        let customOutput = try await exportPlain(built)
         let highURL = directory.appendingPathComponent("ntsc-high.mp4")
         let highComposition = try VideoCompositionRendering.scaleComposition(track: built.videoTrack,
             renderSize: CGSize(width: 64, height: 64), duration: built.composition.duration, frameDuration: built.frameDuration)
         try await VideoEditorExporter.mp4Job(processed: built, composition: highComposition, plan: ExportFixture.plan(.high),
             frameDuration: built.frameDuration, sourceLease: nil, outputURL: highURL).export(to: highURL)
-        for output in [customOutput, AVAsset(url: highURL)] {
+        for (name, output) in [("the built-in compositor", try await exportPlain(built)),
+                               ("the editor's compositor", try await exportPlain(built, usingEffects: true)),
+                               ("High", AVAsset(url: highURL))] {
             let frames = try frameIDs(output)
-            XCTAssertEqual(frames.count, 19)
+            XCTAssertEqual(frames.map(\.1), Array(0..<19), name)
             for (index, frame) in frames.enumerated() {
-                XCTAssertEqual(frame.0, Double(index) * 1001 / 30_000, accuracy: 0.000001)
-                XCTAssertEqual(frame.1, index)
+                XCTAssertEqual(frame.0, Double(index) * 1001 / 30_000, accuracy: 0.000001, name)
             }
         }
     }

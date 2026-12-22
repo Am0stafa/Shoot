@@ -86,6 +86,18 @@ final class RecordingStatusItemTests: XCTestCase {
         XCTAssertEqual(try item(L("Speaker Notes"), in: statusItem.makeMenu()).state, .on)
     }
 
+    /// The status menu's own rows can't be reached during a take.
+    func testTheMenuEndsWithRowsThatAreNotAboutTheTake() throws {
+        let statusItem = RecordingStatusItem(button: NSButton()) { _, _ in }
+        let count = statusItem.makeMenu().items.count
+        XCTAssertEqual(statusItem.makeMenu().items.last?.isSeparatorItem, false)
+        statusItem.extraItems = { [NSMenuItem(title: "Pins", action: nil, keyEquivalent: "")] }
+        let items = statusItem.makeMenu().items
+        XCTAssertEqual(items.count, count + 2)
+        XCTAssertTrue(items[count].isSeparatorItem)
+        XCTAssertEqual(items.last?.title, "Pins")
+    }
+
     /// One slip in the menu must not cost a long take: Restart and Discard
     /// only open another row then, and that one does it.
     func testALongTakeIsGivenUpFromTheMenuWithASecondClick() throws {

@@ -45,7 +45,7 @@ enum DiagnosticsSettings {
     private static let previews: [Setting] = [
         flag("showFloatingThumbnail"), flag("thumbnailStacking"), number("thumbnailAutoDismiss"),
         choice("thumbnailClickAction", ThumbnailClickAction.self), choice("thumbnailEditBehavior", ThumbnailEditBehavior.self),
-        choice("pinPlacement", PinPlacement.self),
+        choice("pinPlacement", PinPlacement.self), flag(PinStore.userDefaultsKey),
     ]
 
     private static let recording: [Setting] = [

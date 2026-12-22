@@ -138,7 +138,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var onboardingController: PermissionOnboardingController?
     // Snapshot before Sparkle starts and can mark this as a previous launch.
     private let hasUsedMacshotBefore = PermissionOnboardingController.isReturningUser()
-    private var pinControllers: [PinWindowController] = []
+    private lazy var pinBoard = PinBoard(
+        show: { [weak self] in self?.showOutsideTake($0) },
+        hide: { [weak self] in
+            self?.leftOutWindows.forget($0)
+            $0.orderOut(nil)
+        })
     private let leftOutWindows = LeftOutWindowPresenter()
     private lazy var speakerNotes = SpeakerNotesController(
         show: { [weak self] in self?.showOutsideTake($0) },
@@ -363,6 +368,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // Offer any take that never reached the user: cut short by a crash,
         // force quit or power loss, ended by Quit, or never finalized.
         RecoveredRecordingsNotice.offer(createdBefore: launchDate, afterExitOf: otherPIDs)
+        pinBoard.onFailure = { [weak self] error in
+            self?.showFailureToast(L("A pin could not be saved for the next start.") + " " + error.localizedDescription)
+        }
+        Task { [pinBoard] in
+            // An outgoing instance still writes where its pins are.
+            if await RecoveredRecordingsNotice.waitForExit(of: otherPIDs) { await pinBoard.restorePins() }
+        }
 
         // Replay requests on the next run-loop turn so AppKit has completely
         // finished its launch lifecycle before an action presents UI or starts
@@ -688,7 +700,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // after the user quit.
         countdowns.cancelForQuit()
         return terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MP4WriterSession.parkedWritersHoldUpQuit
-                                                  || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites,
+                                                  || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites
+                                                  || pinBoard.hasPendingWrites,
             drain: { [weak self] in
                 if let self, let engine = self.recordingEngine {
                     self.terminatingAfterRecording = true
@@ -700,6 +713,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 }
                 await MediaExportCoordinator.shared.waitUntilIdle()
                 await ScreenshotHistory.shared.waitUntilIdle()
+                await self?.pinBoard.waitUntilIdle()
                 // A take whose finalization outlived its watchdog gets one more
                 // window (15 s from then) to complete before the process exits.
                 // After it the writer no longer counts as active work, so the
@@ -1083,6 +1097,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         pinClipboardItem.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: pinClipboardTitle)
         HotkeyManager.applyMenuShortcut(for: .pinFromClipboard, to: pinClipboardItem)
         menu.addItem(pinClipboardItem)
+        menu.addItem(pinBoard.makeMenuItem())
 
         menu.addItem(NSMenuItem.separator())
 
@@ -1356,7 +1371,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     /// True when floating thumbnails or pin windows are visible.
     var hasVisibleFloatingPanels: Bool {
-        !thumbnailControllers.isEmpty || !pinControllers.isEmpty
+        !thumbnailControllers.isEmpty || !pinBoard.pins.isEmpty
     }
 
     /// Call when a macshot window closes. If no titled windows remain,
@@ -1401,6 +1416,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 )
             }
         }
+    }
+
+    /// A save panel that a preview or a pin opens needs the keyboard. Run the
+    /// result when it is gone: the app that had the keyboard gets it back.
+    static func borrowFocus() -> () -> Void {
+        guard !NSApp.isActive, let app = NSWorkspace.shared.frontmostApplication else { return {} }
+        return { if NSApp.isActive { activateApp(app) } }
     }
 
     /// Activate another app using the modern cooperative activation API.
@@ -1720,12 +1742,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         measureCaptureTiming("hide thumbnails before capture") {
             for tc in thumbnailControllers { tc.hideWindow() }
+            pinBoard.captureStarts()
         }
         updateToastVisibility()
         // Otherwise they leave the screen at the end of this turn, and the
         // first display may be captured before that.
         CATransaction.flush()
     }
+
+    /// The editor's Add Capture takes a screenshot of its own. A pin that is
+    /// hidden from screenshots isn't in that one either.
+    func addCaptureStarts() {
+        pinBoard.captureStarts()
+        CATransaction.flush()
+    }
+
+    func addCaptureEnded() { pinBoard.captureEnded() }
 
     /// Capture Delay. The countdown never activates macshot, so the app being
     /// captured keeps its hover states, open menus and active window chrome
@@ -2320,6 +2352,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 for tc in thumbnailControllers { tc.showWindow() }
             }
         }
+        pinBoard.captureEnded()
         // Stays hidden when the capture continues as a recording.
         updateToastVisibility()
         if refocusPreviousApp {
@@ -2769,7 +2802,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     private func saveThumbnailImage(_ image: NSImage) {
+        let returnFocus = Self.borrowFocus()
         ImageSaveService.save(image, panelLevel: .floating, activateApp: true) { [weak self] success in
+            returnFocus()
             if success {
                 self?.playCopySound()
             }
@@ -2777,7 +2812,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     private func saveThumbnailImageAs(_ image: NSImage) {
+        let returnFocus = Self.borrowFocus()
         ImageSaveService.showSavePanel(for: image, panelLevel: .floating, activateApp: true) { [weak self] success in
+            returnFocus()
             if success {
                 self?.playCopySound()
             }
@@ -2848,10 +2885,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     func showPin(image: NSImage) {
-        let pin = PinWindowController(image: image)
-        pin.delegate = self
-        pin.show(showOutsideTake)
-        pinControllers.append(pin)
+        pinBoard.add(PinWindowController(image: image))
     }
 
     // MARK: - Speaker notes
@@ -3371,10 +3405,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         )
         let appToRefocus = previousApp
         dismissOverlays(refocusPreviousApp: false)
-        let pin = PinWindowController(image: image, source: source)
-        pin.delegate = self
-        pin.show()
-        pinControllers.append(pin)
+        pinBoard.add(PinWindowController(image: image, source: source))
         // Return focus to previous app — pin stays visible (hidesOnDeactivate=false, orderFrontRegardless)
         if let app = appToRefocus, !app.isTerminated, app.bundleIdentifier != Bundle.main.bundleIdentifier {
             DispatchQueue.main.async { AppDelegate.activateApp(app) }
@@ -3574,6 +3605,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                                                        backingScale: pixelsPerPoint) ?? rect
         recordingScreenRect = rect
         // Again for a take that starts over: the setting can have changed.
+        pinBoard.takeStarts()
         settlePreviewsForTake()
         let engine = RecordingEngine()
         pendingRecordingOutput.pixelsPerPoint = pixelsPerPoint
@@ -3945,6 +3977,12 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             }
         }
         showSpeakerNotesState()
+        // The status menu is gone until the take ends, and a locked pin can
+        // be in the way of what is being recorded.
+        recordingStatusItem?.extraItems = { [weak self] in
+            guard let self, !self.pinBoard.pins.isEmpty else { return [] }
+            return [self.pinBoard.makeMenuItem()]
+        }
     }
 
     private func exitRecordingMenuBarMode() {
@@ -4444,14 +4482,6 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
     }
 
-}
-
-// MARK: - PinWindowControllerDelegate
-
-extension AppDelegate: PinWindowControllerDelegate {
-    func pinWindowDidClose(_ controller: PinWindowController) {
-        pinControllers.removeAll { $0 === controller }
-    }
 }
 
 // MARK: - Menu validation

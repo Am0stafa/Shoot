@@ -1587,3 +1587,22 @@
 /* While Copy Diagnostics reads what it copies. */
 "Collecting…" = "Collecting…";
 "Not copied: the clipboard changed in the meantime." = "Not copied: the clipboard changed in the meantime.";
+/* Menu bar menu: what can be done to all pinned screenshots at once. */
+"Pins" = "Pins";
+"Unlock All Pins" = "Unlock All Pins";
+"Hide All" = "Hide All";
+"Show All" = "Show All";
+/* Right-click menu of a pinned screenshot. "Actual Size" is 100 %. */
+"Actual Size" = "Actual Size";
+/* A locked pin lets clicks through to what is under it. */
+"Lock (click-through)" = "Lock (click-through)";
+"Hide from Screenshots and Recordings" = "Hide from Screenshots and Recordings";
+"macshot never captures this pin. Other apps are asked to leave it out, but some can still show it on recent versions of macOS." = "macshot never captures this pin. Other apps are asked to leave it out, but some can still show it on recent versions of macOS.";
+/* Shown on a pin for a few seconds after it was locked. "Pins" and "Unlock All Pins" are the menu items above. */
+"To unlock it, choose Pins › Unlock All Pins in the macshot menu" = "To unlock it, choose Pins › Unlock All Pins in the macshot menu";
+/* The same, for someone who hides macshot's menu bar icon. Opening the app again brings it back. */
+"To unlock it, open macshot again and choose Pins › Unlock All Pins in the menu bar" = "To unlock it, open macshot again and choose Pins › Unlock All Pins in the menu bar";
+/* Settings › Capture, below "Pin position:". Restart is of macshot or of the Mac. */
+"Keep pins after restart" = "Keep pins after restart";
+"Pins come back where you left them the next time macshot starts. Their pictures are stored on this Mac until you close them. The 20 newest are kept." = "Pins come back where you left them the next time macshot starts. Their pictures are stored on this Mac until you close them. The 20 newest are kept.";
+"A pin could not be saved for the next start." = "A pin could not be saved for the next start.";

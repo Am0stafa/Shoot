@@ -7,16 +7,19 @@ import XCTest
 final class TakeJoinTests: XCTestCase {
     private var directory: URL!
     private var library: URL!
+    /// Of its own: other processes that run these tests join in the shared one.
+    private var scratch: URL!
 
     override func setUpWithError() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         library = directory.appendingPathComponent("Recordings", isDirectory: true)
-        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        scratch = directory.appendingPathComponent("Scratch", isDirectory: true)
+        for folder in [library, scratch] { try FileManager.default.createDirectory(at: folder!, withIntermediateDirectories: true) }
     }
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
 
     private func join(_ takes: [URL], name: String = "Joined") async throws -> (folder: URL, movie: AVURLAsset) {
-        let folder = try await TakeJoiner.join(takes, filename: name, root: library)
+        let folder = try await TakeJoiner.join(takes, filename: name, root: library, scratchRoot: scratch)
         let movie = try XCTUnwrap(RecordingSessionStore.manifest(in: folder)?.mediaURL(in: folder))
         return (folder, AVURLAsset(url: movie))
     }
@@ -80,7 +83,7 @@ final class TakeJoinTests: XCTestCase {
                                                microphoneBlips: [0]).write(into: library))
         }
         let steps = ProgressLog()
-        let folder = try await TakeJoiner.join(takes, filename: "Joined", root: library) { steps.add($0) }
+        let folder = try await TakeJoiner.join(takes, filename: "Joined", root: library, scratchRoot: scratch) { steps.add($0) }
         let movie = AVURLAsset(url: folder.appendingPathComponent("Joined.mp4"))
         XCTAssertEqual(steps.values, steps.values.sorted(), "the bar never goes back")
         XCTAssertEqual(steps.values.last, 1)
@@ -316,12 +319,11 @@ final class TakeJoinTests: XCTestCase {
 
     // MARK: What goes wrong
 
-    /// Nothing in the library but the takes, and nothing left in the scratch folder.
+    /// Nothing in the library but the takes, and nothing at all in the scratch folder.
     private func assertNothingWasLeft(_ takes: [URL], _ before: [[String: String]], file: StaticString = #filePath, line: UInt = #line) throws {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: library.path).sorted(), takes.map(\.lastPathComponent).sorted(), file: file, line: line)
         XCTAssertEqual(try takes.map(TakeFixture.contents(of:)), before, file: file, line: line)
-        let scratch = try FileManager.default.subpathsOfDirectory(atPath: TmpScratchDirectory.url.path).filter { $0.hasSuffix("Doomed.mp4") || $0.hasSuffix(RecordingSessionStore.manifestFilename) }
-        XCTAssertEqual(scratch, [], file: file, line: line)
+        XCTAssertEqual(try FileManager.default.subpathsOfDirectory(atPath: scratch.path), [], file: file, line: line)
     }
 
     func testCancelLeavesNothing() async throws {
@@ -331,7 +333,7 @@ final class TakeJoinTests: XCTestCase {
         for moment in [0.0, 0.3, 0.85, 0.99] {
             let cancellation = MediaExportCancellation()
             let task = Task {
-                try await TakeJoiner.join(takes, filename: "Doomed", root: library, cancellation: cancellation) { progress in
+                try await TakeJoiner.join(takes, filename: "Doomed", root: library, scratchRoot: scratch, cancellation: cancellation) { progress in
                     if progress >= moment { cancellation.cancel() }
                 }
             }
@@ -346,7 +348,7 @@ final class TakeJoinTests: XCTestCase {
     func testCancellingTheTaskStopsTheWriter() async throws {
         let takes = [try await TakeFixture(frames: 60).write(into: library), try await TakeFixture(frames: 60, fps: 60).write(into: library)]
         let before = try takes.map(TakeFixture.contents(of:))
-        let task = Task { try await TakeJoiner.join(takes, filename: "Doomed", root: library) }
+        let task = Task { try await TakeJoiner.join(takes, filename: "Doomed", root: library, scratchRoot: scratch) }
         task.cancel()
         do {
             _ = try await task.value
@@ -362,7 +364,7 @@ final class TakeJoinTests: XCTestCase {
         store.close(status: RecordingSessionStore.Status.complete, error: nil)
         let takes = [good, store.directoryURL], before = try takes.map(TakeFixture.contents(of:))
         do {
-            _ = try await TakeJoiner.join(takes, filename: "Doomed", root: library)
+            _ = try await TakeJoiner.join(takes, filename: "Doomed", root: library, scratchRoot: scratch)
             XCTFail("one of them is no movie")
         } catch { XCTAssertEqual(error as? TakeJoiner.JoinError, .unreadable(store.directoryURL)) }
         try assertNothingWasLeft(takes, before)
@@ -379,7 +381,7 @@ final class TakeJoinTests: XCTestCase {
         let takes = [try await take.write(into: library), try await take.write(into: library)]
         let before = try takes.map(TakeFixture.contents(of:))
         do {
-            _ = try await TakeJoiner.join(takes, filename: "Doomed", root: library) { _ in XCTFail("it went on to the movie") }
+            _ = try await TakeJoiner.join(takes, filename: "Doomed", root: library, scratchRoot: scratch) { _ in XCTFail("it went on to the movie") }
             XCTFail("more than the file has room for")
         } catch { XCTAssertEqual(error as? TakeJoiner.JoinError, .tooManyTakes) }
         try assertNothingWasLeft(takes, before)
@@ -389,7 +391,7 @@ final class TakeJoinTests: XCTestCase {
         let takes = [try await TakeFixture(frames: 10).write(into: library), try await TakeFixture(frames: 10).write(into: library)]
         let before = try takes.map(TakeFixture.contents(of:))
         do {
-            _ = try await TakeJoiner.join(takes, filename: "Doomed", root: library, freeBytes: { _ in 1_000_000 })
+            _ = try await TakeJoiner.join(takes, filename: "Doomed", root: library, scratchRoot: scratch, freeBytes: { _ in 1_000_000 })
             XCTFail("a megabyte is not enough")
         } catch {
             guard case .noSpace(let needed)? = error as? TakeJoiner.JoinError else { return XCTFail("\(error)") }
@@ -409,7 +411,7 @@ final class TakeJoinTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: library.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: library.path) }
         do {
-            _ = try await TakeJoiner.join(takes, filename: "Doomed", root: library)
+            _ = try await TakeJoiner.join(takes, filename: "Doomed", root: library, scratchRoot: scratch)
             XCTFail("nothing can be put there")
         } catch { XCTAssertEqual((error as? POSIXError)?.code, .EACCES) }
         try assertNothingWasLeft(takes, before)

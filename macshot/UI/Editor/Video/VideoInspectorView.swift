@@ -98,9 +98,18 @@ final class VideoInspectorView: NSView {
             button.tag = s.rawValue
             button.cornerRadius = 9
             button.widthAnchor.constraint(equalToConstant: 38).isActive = true
-            button.heightAnchor.constraint(equalToConstant: 38).isActive = true
+            // In a low window all of them get lower, so the last ones stay in
+            // reach. Weaker than the window's own size, which it must not hold.
+            let height = button.heightAnchor.constraint(equalToConstant: 38)
+            height.priority = .init(NSLayoutConstraint.Priority.dragThatCannotResizeWindow.rawValue - 1)
+            height.isActive = true
+            button.setContentHuggingPriority(.init(1), for: .vertical)
+            button.setContentCompressionResistancePriority(.init(1), for: .vertical)
             railButtons[s] = button
             rail.addArrangedSubview(button)
+            if let first = rail.arrangedSubviews.first, first !== button {
+                button.heightAnchor.constraint(equalTo: first.heightAnchor).isActive = true
+            }
         }
         addSubview(rail)
         let divider = NSBox()
@@ -112,6 +121,7 @@ final class VideoInspectorView: NSView {
         NSLayoutConstraint.activate([
             rail.leadingAnchor.constraint(equalTo: leadingAnchor),
             rail.topAnchor.constraint(equalTo: topAnchor),
+            rail.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
             rail.widthAnchor.constraint(equalToConstant: Self.railWidth),
             divider.leadingAnchor.constraint(equalTo: rail.trailingAnchor),
             divider.topAnchor.constraint(equalTo: topAnchor),

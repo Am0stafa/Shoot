@@ -68,7 +68,7 @@ extension VideoEditorWindowController {
         if topBar.statusLabel.stringValue == Self.cutHint { showStatus("") }
     }
 
-    private static var cutHint: String { L("The cut starts here. Press X again where it ends, or Esc to cancel.") }
+    private static var cutHint: String { L("Press X where the cut ends, or Esc to cancel") }
 
     // MARK: Menus
 

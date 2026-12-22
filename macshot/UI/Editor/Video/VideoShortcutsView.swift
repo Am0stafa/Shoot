@@ -6,7 +6,9 @@ final class VideoShortcutsView: NSView {
         let keys: [String]
         let title: String
 
-        init(_ keys: String..., title: String) {
+        init(_ keys: String..., title: String) { self.init(keys: keys, title: title) }
+
+        init(keys: [String], title: String) {
             self.keys = keys
             self.title = title
         }
@@ -44,10 +46,15 @@ final class VideoShortcutsView: NSView {
             Row("⌥←", "⌥→", title: L("Move the selected item one frame, with ⇧ ten")),
             Row("⌘D", title: L("Duplicate the selected item")),
             Row("⌫", title: L("Delete the selected item")),
-            Row(EditorCommandShortcutManager.displayString(for: .undo), title: L("Undo")),
-            Row(EditorCommandShortcutManager.displayString(for: .redo), title: L("Redo")),
+            Row(keys: keys(of: .undo), title: L("Undo")),
+            Row(keys: keys(of: .redo), title: L("Redo")),
             Row("+", "−", title: L("Zoom the timeline")),
          ])]]
+    }
+
+    /// One cap for each of a command's shortcuts.
+    private static func keys(of action: EditorCommandShortcutManager.Action) -> [String] {
+        EditorCommandShortcutManager.displayString(for: action).components(separatedBy: " / ")
     }
 
     private static let margin: CGFloat = 18, titleWidth: CGFloat = 200
@@ -76,16 +83,19 @@ final class VideoShortcutsView: NSView {
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 8
-        for group in groups {
+        // As wide as the widest keys, so the titles of all groups start at one line.
+        let caps = groups.map { $0.rows.map { Self.caps($0.keys) } }
+        let keysWidth = caps.joined().map(\.fittingSize.width).max() ?? 0
+        for (group, caps) in zip(groups, caps) {
             let header = VideoEditorStyle.label(group.title, size: 12, weight: .semibold)
             if let last = column.arrangedSubviews.last { column.setCustomSpacing(18, after: last) }
             column.addArrangedSubview(header)
-            let grid = NSGridView(views: group.rows.map { [caps($0.keys), title($0.title)] })
+            let grid = NSGridView(views: zip(caps, group.rows).map { [$0, title($1.title)] })
             grid.rowSpacing = 6
             grid.columnSpacing = 12
-            grid.rowAlignment = .firstBaseline
+            grid.yPlacement = .center
             grid.column(at: 0).xPlacement = .leading
-            grid.column(at: 0).width = 74
+            grid.column(at: 0).width = keysWidth
             column.addArrangedSubview(grid)
         }
         return column
@@ -105,7 +115,7 @@ final class VideoShortcutsView: NSView {
     private static func caps(_ keys: [String]) -> NSView {
         let caps = NSStackView(views: keys.map(cap))
         caps.orientation = .horizontal
-        caps.alignment = .firstBaseline
+        caps.alignment = .centerY
         caps.spacing = 4
         return caps
     }
@@ -126,7 +136,6 @@ final class VideoShortcutsView: NSView {
             label.topAnchor.constraint(equalTo: cap.topAnchor, constant: 2.5),
             label.bottomAnchor.constraint(equalTo: cap.bottomAnchor, constant: -2.5),
             cap.widthAnchor.constraint(greaterThanOrEqualToConstant: 24),
-            cap.firstBaselineAnchor.constraint(equalTo: label.firstBaselineAnchor),
         ])
         return cap
     }

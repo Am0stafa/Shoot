@@ -1753,7 +1753,7 @@
 /* Menu entry for the selected item. */
 "Duplicate" = "Duplicate";
 /* Status line after the first of two presses of X. Esc is the Escape key. */
-"The cut starts here. Press X again where it ends, or Esc to cancel." = "The cut starts here. Press X again where it ends, or Esc to cancel.";
+"Press X where the cut ends, or Esc to cancel" = "Press X where the cut ends, or Esc to cancel";
 "There is nothing to cut between these two points" = "There is nothing to cut between these two points";
 /* A panel of the video editor: how fast parts of the video play, and the markers on its timeline */
 "Speed & Markers" = "Speed & Markers";

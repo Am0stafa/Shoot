@@ -149,7 +149,8 @@ final class RecordingEngine: NSObject {
             let savedFPS = defaults.integer(forKey: "recordingFPS")
             let template = defaults.string(forKey: FilenameFormatter.recordingUserDefaultsKey) ?? FilenameFormatter.defaultRecordingTemplate
             configuration = try RecordingConfiguration(displayID: displayID, rect: rect, displayBounds: screen.frame,
-                backingScale: screen.backingScaleFactor, frameRate: fpsOverride ?? ((1...120).contains(savedFPS) ? savedFPS : 30),
+                backingScale: RecordingVideoFormat.pixelsPerPoint(backingScale: screen.backingScaleFactor),
+                frameRate: fpsOverride ?? ((1...120).contains(savedFPS) ? savedFPS : 30),
                 microphone: microphone.isOn, systemAudio: defaults.bool(forKey: "recordSystemAudio"),
                 microphoneDeviceID: microphone.deviceID, excludedWindows: excludeWindowNumbers,
                 filename: Self.takeFilename(template: template, appName: appName))

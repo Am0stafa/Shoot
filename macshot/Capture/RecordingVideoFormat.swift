@@ -5,6 +5,7 @@ import VideoToolbox
 /// take afterwards works with any of these choices.
 nonisolated enum RecordingVideoFormat {
     static let codecKey = "recordingVideoCodec"
+    static let recordsAt1xKey = "recordRetinaAt1x"
 
     // MARK: Codec
 
@@ -71,5 +72,18 @@ nonisolated enum RecordingVideoFormat {
             compressionSessionOut: &session)
         if let session { VTCompressionSessionInvalidate(session) }
         return status == noErr
+    }
+
+    // MARK: Scale
+
+    static func recordsAt1x(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: recordsAt1xKey)
+    }
+
+    /// The movie's pixels per point of a display: all it has, or one. The
+    /// recorded area stays the same, and pointer data and the camera's place
+    /// are measured against that area, so only the picture gets smaller.
+    static func pixelsPerPoint(backingScale: CGFloat, in defaults: UserDefaults = .standard) -> CGFloat {
+        recordsAt1x(in: defaults) ? min(1, backingScale) : backingScale
     }
 }

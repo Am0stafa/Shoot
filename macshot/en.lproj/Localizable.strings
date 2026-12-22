@@ -1158,3 +1158,6 @@
 "H.264 (most compatible)" = "H.264 (most compatible)";
 "HEVC (smaller files)" = "HEVC (smaller files)";
 "Some browsers and apps can't play HEVC. The editor can still export H.264." = "Some browsers and apps can't play HEVC. The editor can still export H.264.";
+/* A checkbox. Retina displays have two pixels per point of width and height; 1x records one. */
+"Record Retina displays at 1x" = "Record Retina displays at 1x";
+"Half the width and height: smaller files, but text is less sharp when you zoom in." = "Half the width and height: smaller files, but text is less sharp when you zoom in.";

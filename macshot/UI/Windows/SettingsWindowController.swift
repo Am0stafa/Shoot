@@ -1969,6 +1969,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(indented(NSTextField.settingsNote(L("Some browsers and apps can't play HEVC. The editor can still export H.264."))))
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
 
+        stack.addArrangedSubview(indented(RecordRetinaAt1xCheckbox()))
+        stack.setCustomSpacing(2, after: stack.arrangedSubviews.last!)
+        stack.addArrangedSubview(indented(NSTextField.settingsNote(L("Half the width and height: smaller files, but text is less sharp when you zoom in."))))
+        stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
+
         recSavePathField = NSTextField()
         recSavePathField.isEditable = false
         recSavePathField.isSelectable = false

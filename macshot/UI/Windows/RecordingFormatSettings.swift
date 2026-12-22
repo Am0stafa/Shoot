@@ -19,3 +19,22 @@ final class RecordingCodecPopup: NSPopUpButton {
         RecordingVideoFormat.store(Self.codecs[indexOfSelectedItem])
     }
 }
+
+/// Settings › Recording › Output: whether a Retina display is recorded at half
+/// its width and height (`RecordingVideoFormat.pixelsPerPoint`).
+final class RecordRetinaAt1xCheckbox: NSButton {
+    init() {
+        super.init(frame: .zero)
+        setButtonType(.switch)
+        title = L("Record Retina displays at 1x")
+        state = RecordingVideoFormat.recordsAt1x() ? .on : .off
+        target = self
+        action = #selector(changed)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    @objc private func changed() {
+        UserDefaults.standard.set(state == .on, forKey: RecordingVideoFormat.recordsAt1xKey)
+    }
+}

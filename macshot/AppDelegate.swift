@@ -1279,7 +1279,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         var isGIF = false
         var appName: String?
         var startDate = Date()
-        var backingScale: CGFloat = 1
+        /// The movie's pixels per point of the screen.
+        var pixelsPerPoint: CGFloat = 1
     }
     private var pendingFullScreen: Bool = false
     private var pendingFullScreenRecord: Bool = false
@@ -3344,7 +3345,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             sessionOverride: controller.sessionRecordingDelay,
             configured: UserDefaults.standard.integer(forKey: "captureDelaySeconds"))
         pendingRecordingOutput = RecordingOutput(isGIF: nextRecordingIsGIF, appName: controller.resolvedAppName(),
-                                                 startDate: Date(), backingScale: screen.backingScaleFactor)
+                                                 startDate: Date())
         nextRecordingIsGIF = false
         // One request for the immediate and the delayed start alike. The
         // webcam preview is detached before the overlays go, so the take
@@ -3472,14 +3473,16 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                                  onStopOverride: String?,
                                  existingWebcam: WebcamOverlay? = nil,
                                  hideHUD: Bool = false) {
+        let pixelsPerPoint = RecordingVideoFormat.pixelsPerPoint(backingScale: screen.backingScaleFactor)
         // The border, overlays, HUD, camera placement and the take all use
         // the exact area the video holds: whole pixels with even sides.
         let rect = RecordingConfiguration.capturedRect(for: rect, displayBounds: screen.frame,
-                                                       backingScale: screen.backingScaleFactor) ?? rect
+                                                       backingScale: pixelsPerPoint) ?? rect
         recordingScreenRect = rect
         // Again for a take that starts over: the setting can have changed.
         settlePreviewsForTake()
         let engine = RecordingEngine()
+        pendingRecordingOutput.pixelsPerPoint = pixelsPerPoint
         let output = pendingRecordingOutput
         pendingRecordingOutput = RecordingOutput()
         engine.onProgress = { [weak self] seconds in
@@ -3533,7 +3536,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                     // The editor exports GIFs itself; every other destination
                     // receives the converted GIF.
                     if output.isGIF, onStop != "editor", finalURL.pathExtension.lowercased() != "gif" {
-                        self.convertRecordingToGIF(finalURL, backingScale: output.backingScale) { [weak self] gifURL in
+                        self.convertRecordingToGIF(finalURL, pixelsPerPoint: output.pixelsPerPoint) { [weak self] gifURL in
                             self?.deliverFinishedRecording(gifURL, onStop: onStop, output: output)
                         }
                         return
@@ -3883,7 +3886,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
     /// Record GIF: encode the finished take as a looping GIF at point size.
     /// On failure the MP4 is delivered instead, so a take is never lost.
-    private func convertRecordingToGIF(_ source: URL, backingScale: CGFloat, completion: @escaping (URL) -> Void) {
+    private func convertRecordingToGIF(_ source: URL, pixelsPerPoint: CGFloat, completion: @escaping (URL) -> Void) {
         let gifName = source.deletingPathExtension().lastPathComponent + ".gif"
         let gifURL = TmpScratchDirectory.makeURL(filename: gifName)
         let savedFPS = UserDefaults.standard.integer(forKey: VideoExportSettings.gifFPSKey)
@@ -3891,7 +3894,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         let job = MediaExportCoordinator.shared.start(title: gifName, status: L("Exporting..."),
             operation: { cancellation, progress in
                 try await RecordingGIFConverter.convert(source: source, to: gifURL, fps: fps,
-                                                        scale: 1 / max(1, backingScale),
+                                                        scale: 1 / max(1, pixelsPerPoint),
                                                         cancellation: cancellation, progress: progress)
             }, completion: { [weak self] result in
                 switch result {

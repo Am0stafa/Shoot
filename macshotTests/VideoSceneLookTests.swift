@@ -432,6 +432,33 @@ final class VideoSceneLookTests: XCTestCase {
         XCTAssertEqual(wide.videoRect.minX / (wide.canvasSize.width - wide.videoRect.maxX), 3, accuracy: 0.01)
     }
 
+    func testNewItemsStartWhereTheRecordingShows() throws {
+        let size = CGSize(width: 1600, height: 1000), media = CGSize(width: 800, height: 200)
+        let usual: [(String, (CGSize) -> CGRect)] = [
+            ("text", { _ in VideoTextSegment(startTime: 0, endTime: 3).rect }),
+            ("blur", { _ in VideoCensorSegment(startTime: 0, endTime: 3, style: .blur).rect }),
+            ("picture", { VideoOverlaySegment.defaultRect(mediaSize: media, contentSize: $0) }),
+        ]
+        // Nothing hides them: the usual place, over the background too.
+        let inside = frame { $0.paddingSides = VideoFramePadding(top: 0.3, left: 0.1, bottom: 0, right: 0.2) }
+        for (name, rect) in usual {
+            XCTAssertEqual(try layout(size, VideoFrameStyle()).startingRect(rect), rect(size), name)
+            XCTAssertEqual(try layout(size, inside).startingRect(rect), rect(size), name)
+            XCTAssertEqual(try layout(size, frame(), crop: CGRect(x: 0.04, y: 0.05, width: 0.92, height: 0.85)).startingRect(rect), rect(size), name)
+        }
+        // Off the bottom and the right, and a crop that leaves the middle out.
+        let off = frame { $0.paddingSides = VideoFramePadding(top: 0.1, left: 0.1, bottom: -0.4, right: -0.4) }
+        for (name, rect) in usual {
+            for crop in [full, CGRect(x: 0, y: 0, width: 0.4, height: 1), CGRect(x: 0.5, y: 0.6, width: 0.5, height: 0.4)] {
+                let layout = try layout(size, off, crop: crop)
+                let placed = layout.startingRect(rect), shown = layout.canvasRect(forContent: placed)
+                XCTAssertTrue(CGRect(origin: .zero, size: layout.canvasSize).contains(shown), "\(name) \(crop) \(shown)")
+                XCTAssertTrue(layout.videoRect.contains(shown), "\(name) \(crop) \(shown)")
+                if name == "picture" { XCTAssertEqual(shown.width / shown.height, 4, accuracy: 0.01, "keeps its shape") }
+            }
+        }
+    }
+
     /// Whatever is placed on the recording stays on it: texts and pointer go
     /// through the same layout, here with a crop and a zoom on top.
     func testContentStaysPutWithSidesCropAndZoom() throws {

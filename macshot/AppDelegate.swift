@@ -237,8 +237,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// Asks before a long take is given up: in the recording controls, or in
     /// the menu bar while those are hidden.
     private lazy var takeGuard = TakeGuard { [weak self] question in
-        let display: RecordingTakeDisplay? = self?.recordingHUDPanel ?? self?.recordingStatusItem
-        display?.show(question)
+        self?.messageDisplay?.show(question)
     }
     private var recordingScreenRect: NSRect = .zero  // screen-space capture rect
     private var recordingScreen: NSScreen?
@@ -3494,6 +3493,10 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             }
 
             if let url = url {
+                // What the controls warned about during the take, for whoever missed it.
+                if engine?.microphoneHeardNothing == true {
+                    self.showNoticeToast { L("No sound came from the microphone during the recording. Check that it isn't muted.") }
+                }
                 let deliverRecording: (URL) -> Void = { [weak self] finalURL in
                     guard let self = self else { return }
                     let onStop = onStopOverride ?? UserDefaults.standard.string(forKey: "recordingOnStop") ?? "editor"
@@ -3553,6 +3556,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             // Show the floating controls. A restart keeps the bar that is up,
             // wherever the user dragged it.
             let hud = recordingHUDPanel ?? RecordingHUDPanel()
+            hud.showsMicrophone = microphone.isOn
             hud.prepareForTake()
             if !hud.userHasDragged { hud.positionOnScreen(relativeTo: rect, screen: screen) }
             hud.onAction = { [weak self] in self?.performTakeAction($0, from: .click) }
@@ -3565,6 +3569,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         engine.onPauseChanged = { [weak self] paused in
             self?.takeDisplays.forEach { $0.setPaused(paused) }
         }
+        engine.onMicrophone = { [weak self] in self?.messageDisplay?.update(microphone: $0) }
 
         // Start mouse highlight overlay if enabled (requires Input Monitoring
         // permission). A restart keeps the overlays that are up, unless they
@@ -3776,6 +3781,10 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         let displays: [RecordingTakeDisplay?] = [recordingHUDPanel, recordingStatusItem]
         return displays.compactMap { $0 }
     }
+
+    /// Where the take asks and warns. A full-screen take records the menu
+    /// bar, so its item speaks up only when there are no controls to do it.
+    private var messageDisplay: RecordingTakeDisplay? { recordingHUDPanel ?? recordingStatusItem }
 
     private func updateRecordingHUD(seconds: Int) {
         takeDisplays.forEach { $0.update(elapsedSeconds: seconds) }

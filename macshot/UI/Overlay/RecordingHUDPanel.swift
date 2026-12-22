@@ -1,9 +1,9 @@
 import Cocoa
 
-/// Floating recording control bar: stop, pause/resume, elapsed time, restart,
-/// discard and a drag handle. One bar serves a take and its restarts.
-/// Sits at `.statusBar + 2` so it's above all recording overlays; the take
-/// leaves `captureExcludedWindowIDs` out of the recording.
+/// Floating recording control bar: stop, pause/resume, elapsed time, the
+/// microphone, restart, discard and a drag handle. One bar serves a take and
+/// its restarts. Sits at `.statusBar + 2` so it's above all recording
+/// overlays; the take leaves `captureExcludedWindowIDs` out of the recording.
 final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
 
     /// A button was used. The bar only asks; it shows what it is told.
@@ -16,7 +16,19 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
     private var question: TakeConfirmation.Question?
     fileprivate(set) var userHasDragged = false
 
-    let layout = RecordingHUDLayout()
+    /// Whether the take records a microphone. Settled before each take: the
+    /// bar keeps its width while one runs.
+    var showsMicrophone = false {
+        didSet {
+            guard showsMicrophone != oldValue else { return }
+            layout = RecordingHUDLayout(showsMicrophone: showsMicrophone)
+            layoutControls()
+            refresh()
+        }
+    }
+    /// The bar has said by itself that no sound comes from the microphone.
+    private var hasWarnedOfSilence = false
+    private(set) var layout = RecordingHUDLayout()
     private let stopButton = NSButton()
     private let pauseButton = NSButton()
     private let restartButton = NSButton()
@@ -24,6 +36,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
     private let recordDot = RecordDotView()
     /// The elapsed time, or the words standing in for it.
     private let statusLabel = NSTextField(labelWithString: "")
+    private let microphoneView = RecordingMicrophoneView()
     private let dragHandle = NSImageView()
     private let containerView = HUDContainerView()
     private let hint = RecordingHUDHintPanel()
@@ -68,6 +81,8 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         statusLabel.lineBreakMode = .byTruncatingTail
         containerView.addSubview(recordDot)
         containerView.addSubview(statusLabel)
+        containerView.addSubview(microphoneView)
+        explain(microphoneView) { [weak self] in self?.microphoneView.explanation ?? "" }
         dragHandle.image = NSImage(systemSymbolName: "line.3.horizontal", accessibilityDescription: nil)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10, weight: .medium))
         dragHandle.imageScaling = .scaleProportionallyDown
@@ -95,6 +110,8 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         phase = .starting
         elapsedSeconds = 0
         question = nil
+        hasWarnedOfSilence = false
+        microphoneView.reset()
         hideHint()
         refresh()
     }
@@ -126,6 +143,19 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
 
     private func instruction(for action: TakeAction) -> String? {
         question?.action == action ? question?.instruction : nil
+    }
+
+    /// Once per take, as soon as the hint line is free, the bar says by
+    /// itself that no sound comes from the microphone. The orange glyph stays
+    /// for as long as that is so, and pointing at it tells.
+    func update(microphone: MicrophoneState) {
+        microphoneView.show(microphone)
+        if !microphone.isSilent {
+            if hintText == RecordingMicrophoneView.silenceWarning { hideHint() }
+        } else if !hasWarnedOfSilence, hintText == nil {
+            hasWarnedOfSilence = true
+            showHint(RecordingMicrophoneView.silenceWarning, for: 8)
+        }
     }
 
     /// The bar and its hint line, as the take must leave them out of the
@@ -247,6 +277,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         stopButton.frame = layout.stop
         pauseButton.frame = layout.pause
         recordDot.frame = layout.dot
+        if let microphone = layout.microphone { microphoneView.frame = microphone }
         restartButton.frame = layout.restart
         discardButton.frame = layout.discard
         dragHandle.frame = layout.handle
@@ -265,6 +296,7 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         for button in [stopButton, pauseButton] { button.contentTintColor = ToolbarLayout.iconColor }
         dragHandle.contentTintColor = ToolbarLayout.iconColor.withAlphaComponent(0.35)
         statusLabel.textColor = ToolbarLayout.iconColor
+        microphoneView.applyColors()
         containerView.needsDisplay = true
         hint.applyColors()
     }
@@ -282,6 +314,8 @@ final class RecordingHUDPanel: NSPanel, RecordingTakeDisplay {
         pauseButton.isEnabled = phase != .starting
         pauseButton.image = Self.symbol(phase == .paused ? "play.fill" : "pause.fill")
         pauseButton.setAccessibilityLabel(phase == .paused ? L("Resume") : L("Pause"))
+        microphoneView.isHidden = layout.microphone == nil || message != nil
+        microphoneView.isPaused = phase == .paused
         restartButton.isHidden = message != nil && !asksToRestart
         restartButton.contentTintColor = asksToRestart ? .systemRed : ToolbarLayout.iconColor
         discardButton.contentTintColor = question?.action == .discard ? .systemRed : ToolbarLayout.iconColor

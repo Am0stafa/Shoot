@@ -14,6 +14,9 @@ protocol RecordingTakeDisplay: AnyObject {
     /// Only one display shows it: the menu bar is part of a full-screen
     /// recording, so its item does only while the controls are hidden.
     func show(_ question: TakeConfirmation.Question?)
+    /// How the microphone sounds, for a take that records one. Shown, like a
+    /// question, by one display only.
+    func update(microphone: MicrophoneState)
 }
 
 /// The menu bar item while a take runs: a stop button with the elapsed time
@@ -32,6 +35,7 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
     private var isPaused = false
     private var elapsedSeconds = 0
     private var question: TakeConfirmation.Question?
+    private var isMicrophoneSilent = false
     private weak var openMenu: NSMenu?
 
     /// Takes over `button` until `end()`.
@@ -72,6 +76,7 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
         isPaused = false
         elapsedSeconds = 0
         question = nil
+        isMicrophoneSilent = false
         refresh()
     }
 
@@ -95,23 +100,50 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
         refresh()
     }
 
+    /// A small orange microphone stands beside the time while no sound comes
+    /// from it. There is no meter: it would move in a full-screen recording.
+    func update(microphone: MicrophoneState) {
+        guard microphone.isSilent != isMicrophoneSilent else { return }
+        isMicrophoneSilent = microphone.isSilent
+        refresh()
+    }
+
     private func refresh() {
         // No time until something is recorded: a running clock would say the
         // take has begun.
         let text = question?.title ?? (hasStarted ? RecordingTimeText.string(seconds: elapsedSeconds) : nil)
-        let color: NSColor? = question != nil ? .systemRed : isPaused && hasStarted ? .systemOrange : nil
+        let warnsOfSilence = isMicrophoneSilent && hasStarted && question == nil
+        let color: NSColor? = question != nil ? .systemRed : isPaused && hasStarted ? .systemOrange
+            : warnsOfSilence ? .labelColor : nil
         if let text, let color {
-            button.attributedTitle = NSAttributedString(string: " " + text, attributes: [
+            let title = NSMutableAttributedString(string: " " + text, attributes: [
                 .font: font, .foregroundColor: color,
             ])
+            if warnsOfSilence {
+                title.append(NSAttributedString(string: " ", attributes: [.font: font]))
+                title.append(NSAttributedString(attachment: silentMicrophone))
+            }
+            button.attributedTitle = title
         } else {
             // A plain title takes the menu bar's own text color, which follows
             // the wallpaper behind it.
             button.title = text.map { " " + $0 } ?? ""
         }
-        let toolTip = question?.instruction ?? usualToolTip
+        let toolTip = question?.instruction ?? (warnsOfSilence ? RecordingMicrophoneView.silenceWarning : usualToolTip)
         if button.toolTip != toolTip { button.toolTip = toolTip }
     }
+
+    private lazy var silentMicrophone: NSTextAttachment = {
+        let attachment = NSTextAttachment()
+        let configuration = NSImage.SymbolConfiguration(pointSize: font.pointSize - 2, weight: .medium)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.systemOrange]))
+        guard let glyph = NSImage(systemSymbolName: "mic.slash.fill", accessibilityDescription: RecordingMicrophoneView.silenceWarning)?
+            .withSymbolConfiguration(configuration) else { return attachment }
+        attachment.image = glyph
+        // Centred on the digits, which are as tall as the capitals.
+        attachment.bounds = NSRect(origin: NSPoint(x: 0, y: (font.capHeight - glyph.size.height) / 2), size: glyph.size)
+        return attachment
+    }()
 
     // MARK: - Clicks
 

@@ -129,6 +129,35 @@ final class RecordingStatusItemTests: XCTestCase {
         XCTAssertEqual(button.toolTip, usual)
     }
 
+    /// With the controls hidden, this is also where a silent microphone shows.
+    func testASilentMicrophoneShowsBesideTheTime() {
+        let button = NSButton()
+        let item = RecordingStatusItem(button: button) { _, _ in }
+        let usual = button.toolTip
+        let silence = MicrophoneState(isSilent: true)
+        item.update(microphone: silence)
+        XCTAssertEqual(button.title, "", "nothing is recorded yet")
+        XCTAssertEqual(button.toolTip, usual)
+
+        item.takeStarted()
+        item.update(elapsedSeconds: 7)
+        XCTAssertTrue(button.title.hasPrefix(" 00:07"))
+        XCTAssertTrue(button.attributedTitle.containsAttachments)
+        XCTAssertEqual(button.toolTip, L("No sound from the microphone"))
+
+        var confirmation = TakeConfirmation()
+        XCTAssertEqual(confirmation.decide(.restart, from: .shortcut, recordedSeconds: 60, showsControls: false, at: 0), .ask)
+        item.show(confirmation.question)
+        XCTAssertEqual(button.title, " " + L("Restart?"), "a question waits for an answer; the warning can wait")
+        item.show(nil)
+        XCTAssertTrue(button.attributedTitle.containsAttachments)
+
+        item.update(microphone: MicrophoneState(level: 0.4))
+        XCTAssertEqual(button.title, " 00:07")
+        XCTAssertFalse(button.attributedTitle.containsAttachments)
+        XCTAssertEqual(button.toolTip, usual)
+    }
+
     /// The same button is the ordinary menu bar item again after the take.
     func testTheButtonGoesBackToWhatItWas() {
         let button = NSButton()

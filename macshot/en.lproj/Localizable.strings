@@ -1018,6 +1018,11 @@
 "Ask each time" = "Ask each time";
 "Keep separate tracks" = "Keep separate tracks";
 "For recordings with microphone and system audio that aren't opened in the editor. Most players and websites play only the first track." = "For recordings with microphone and system audio that aren't opened in the editor. Most players and websites play only the first track.";
+/* Next to the recording bar, and tooltip of the menu bar icon, while the microphone being recorded is silent. */
+"No sound from the microphone" = "No sound from the microphone";
+/* Explains the small level meter in the recording bar. */
+"Microphone level" = "Microphone level";
+"No sound came from the microphone during the recording. Check that it isn't muted." = "No sound came from the microphone during the recording. Check that it isn't muted.";
 /* The next five are the alert shown before a recording whose microphone is missing. */
 "The selected microphone isn't connected." = "The selected microphone isn't connected.";
 "No microphone is connected." = "No microphone is connected.";

@@ -38,25 +38,31 @@ final class RecordingHUDTests: XCTestCase {
         try XCTUnwrap(hud.contentView?.subviews.compactMap { $0 as? NSTextField }.first).stringValue
     }
 
+    private func microphone(in hud: RecordingHUDPanel) throws -> RecordingMicrophoneView {
+        try XCTUnwrap(hud.contentView?.subviews.compactMap { $0 as? RecordingMicrophoneView }.first)
+    }
+
     // MARK: - Layout
 
     func testEveryControlHasItsOwnPlaceInTheBar() {
-        let layout = RecordingHUDLayout()
-        let controls = [layout.stop, layout.pause, layout.dot, layout.time, layout.restart, layout.discard, layout.dragZone]
-        for (left, right) in zip(controls, controls.dropFirst()) {
-            XCTAssertLessThanOrEqual(left.maxX, right.minX)
+        for layout in [RecordingHUDLayout(), RecordingHUDLayout(showsMicrophone: true)] {
+            let controls = [layout.stop, layout.pause, layout.dot, layout.time, layout.microphone,
+                            layout.restart, layout.discard, layout.dragZone].compactMap { $0 }
+            for (left, right) in zip(controls, controls.dropFirst()) {
+                XCTAssertLessThanOrEqual(left.maxX, right.minX)
+            }
+            let bar = CGRect(x: 0, y: 0, width: layout.width, height: RecordingHUDLayout.height)
+            XCTAssertTrue(controls.allSatisfy { bar.contains($0) })
+            for button in [layout.stop, layout.pause, layout.restart, layout.discard] {
+                XCTAssertEqual(button.size, CGSize(width: 24, height: 24))
+            }
+            // Where they have always been: a hand that knows the bar hits them.
+            XCTAssertEqual(layout.stop.minX, 6)
+            XCTAssertEqual(layout.pause.minX, 32)
+            XCTAssertTrue(layout.dragZone.contains(layout.handle))
+            XCTAssertFalse(layout.message(upTo: layout.discard).intersects(layout.discard), "clickable while the bar asks")
+            XCTAssertFalse(layout.message(upTo: layout.restart).intersects(layout.restart))
         }
-        let bar = CGRect(x: 0, y: 0, width: layout.width, height: RecordingHUDLayout.height)
-        XCTAssertTrue(controls.allSatisfy { bar.contains($0) })
-        for button in [layout.stop, layout.pause, layout.restart, layout.discard] {
-            XCTAssertEqual(button.size, CGSize(width: 24, height: 24))
-        }
-        // Where they have always been: a hand that knows the bar hits them.
-        XCTAssertEqual(layout.stop.minX, 6)
-        XCTAssertEqual(layout.pause.minX, 32)
-        XCTAssertTrue(layout.dragZone.contains(layout.handle))
-        XCTAssertFalse(layout.message(upTo: layout.discard).intersects(layout.discard), "clickable while the bar asks")
-        XCTAssertFalse(layout.message(upTo: layout.restart).intersects(layout.restart))
     }
 
     /// The bar never resizes during a take, so the longest time must fit.
@@ -156,6 +162,65 @@ final class RecordingHUDTests: XCTestCase {
         XCTAssertEqual(try status(of: hud), "10:00")
         discard.performClick(nil)
         XCTAssertEqual(done(), [.togglePause], "the first click after that asks again")
+    }
+
+    // MARK: - Microphone
+
+    private let silence = MicrophoneState(isSilent: true)
+
+    func testTheMicrophoneIsThereOnlyForATakeThatRecordsOne() throws {
+        let (hud, _) = makeHUD()
+        defer { hud.close() }
+        let microphone = try microphone(in: hud)
+        hud.takeStarted()
+        XCTAssertTrue(microphone.isHidden)
+
+        hud.showsMicrophone = true
+        hud.prepareForTake()
+        XCTAssertTrue(microphone.isHidden, "the word that stands in for the time needs the room")
+        hud.takeStarted()
+        XCTAssertFalse(microphone.isHidden)
+        XCTAssertEqual(microphone.frame, hud.layout.microphone)
+        XCTAssertEqual(hud.frame.width, hud.layout.width)
+    }
+
+    /// The glyph tells for as long as it lasts. The words next to the bar
+    /// come by themselves only once: a presenter may stay silent on purpose.
+    func testTheBarSaysOncePerTakeThatTheMicrophoneIsSilent() throws {
+        let (hud, _) = makeHUD()
+        defer { hud.close() }
+        hud.showsMicrophone = true
+        let microphone = try microphone(in: hud)
+        for take in 1...2 {
+            hud.prepareForTake()
+            hud.takeStarted()
+            XCTAssertFalse(microphone.isSilent, "take \(take)")
+            hud.update(microphone: silence)
+            XCTAssertTrue(microphone.isSilent)
+            XCTAssertEqual(hud.hintText, L("No sound from the microphone"), "take \(take)")
+            XCTAssertEqual(microphone.accessibilityLabel(), L("No sound from the microphone"))
+
+            hud.update(microphone: MicrophoneState(level: 0.6))
+            XCTAssertFalse(microphone.isSilent)
+            XCTAssertNil(hud.hintText, "it is no longer true")
+            hud.update(microphone: silence)
+            XCTAssertTrue(microphone.isSilent)
+            XCTAssertNil(hud.hintText)
+        }
+    }
+
+    func testTheWarningWaitsForAQuestionToBeAnswered() throws {
+        let (hud, _) = makeGuardedHUD(recorded: 600)
+        defer { hud.close() }
+        hud.showsMicrophone = true
+        try button(L("Discard Recording"), in: hud).performClick(nil)
+        let question = hud.hintText
+        hud.update(microphone: silence)
+        XCTAssertEqual(hud.hintText, question)
+        XCTAssertNotNil(question)
+        try button(L("Pause"), in: hud).performClick(nil)
+        hud.update(microphone: silence)
+        XCTAssertEqual(hud.hintText, L("No sound from the microphone"))
     }
 
     // MARK: - The line next to the bar

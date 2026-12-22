@@ -62,6 +62,13 @@ final class RecordingEngine: NSObject {
     // MARK: - Mic capture
 
     private var microphoneCapture: MicrophoneCapture?
+    private var microphoneWatch: MicrophoneWatch?
+    /// Called about ten times a second while a take with a microphone is
+    /// being recorded or paused.
+    var onMicrophone: ((MicrophoneState) -> Void)?
+    /// The take has a microphone and not one sound came from it. Still
+    /// answers once the take has ended.
+    var microphoneHeardNothing: Bool { microphoneWatch?.heardNothing ?? false }
 
     // MARK: - Pointer data
 
@@ -162,6 +169,7 @@ final class RecordingEngine: NSObject {
     func startRecording(configuration: RecordingConfiguration) {
         guard let sessionID = lifecycle.begin() else { return }
         captureError = nil
+        microphoneWatch = nil
         recordingClock = RecordingClock()
         setupTask = Task { [weak self] in
             guard let self = self, self.lifecycle.isPreparing(sessionID) else { return }
@@ -237,6 +245,7 @@ final class RecordingEngine: NSObject {
         power.setPaused(true)
         progressTimer?.invalidate()
         progressTimer = nil
+        microphoneWatch?.stop()
         let startingTask = setupTask
         if stream == nil && writerSession == nil {
             // Permissions and display enumeration own no capture resources.
@@ -424,9 +433,16 @@ final class RecordingEngine: NSObject {
             // latency cannot cut the beginning off the recorded audio. Pre-roll
             // is bounded and clipped to the first complete video frame.
             if configuration.microphone {
+                let watch = MicrophoneWatch(
+                    recordedSeconds: { [weak self] in self?.recordedSeconds ?? 0 },
+                    onChange: { [weak self] in self?.onMicrophone?($0) })
+                microphoneWatch = watch
                 microphoneCapture = try await MicrophoneCapture.start(
                     deviceID: configuration.microphoneDeviceID, sampleQueue: recordingQueue,
-                    onSample: { sample in writer.handleMicSample(sample) },
+                    onSample: { [meter = watch.meter] sample in
+                        meter.measure(sample)
+                        writer.handleMicSample(sample)
+                    },
                     onFailure: { [weak self] error in
                         DispatchQueue.main.async {
                             guard let self = self, self.lifecycle.isCurrent(sessionID) else { return }
@@ -450,6 +466,7 @@ final class RecordingEngine: NSObject {
             }
 
             startProgressTimer()
+            microphoneWatch?.start()
             reportStart()
 
         } catch {
@@ -547,6 +564,7 @@ final class RecordingEngine: NSObject {
         power.end()
         progressTimer?.invalidate()
         progressTimer = nil
+        microphoneWatch?.stop()
         setupTask = nil
         recordingClock = RecordingClock()
         outputURL = nil

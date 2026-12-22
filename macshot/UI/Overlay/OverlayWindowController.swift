@@ -299,6 +299,12 @@ class OverlayWindowController {
         overlayView?.prepareForSession()
     }
 
+    /// The windows on the screen when it was frozen. Set them before the overlay shows.
+    var frozenWindows: [WindowSelectionCandidate] {
+        get { overlayView?.frozenWindows ?? [] }
+        set { overlayView?.frozenWindows = newValue }
+    }
+
     /// Whether the user has started or finished a selection on this display.
     var hasSelection: Bool {
         guard let state = overlayView?.state else { return false }

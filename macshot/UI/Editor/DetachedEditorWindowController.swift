@@ -1014,6 +1014,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
         editorWindow.orderOut(nil)
         ColorCopyToastController.dismiss()
 
+        let frozenWindows = FrozenWindow.windowsOnScreen()
         ScreenCaptureManager.captureAllScreens { [weak self] captures in
             guard let self = self else { return }
             guard !captures.isEmpty else {
@@ -1037,6 +1038,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
             NSApp.activate(ignoringOtherApps: true)
             for capture in captures {
                 let controller = OverlayWindowController(capture: capture)
+                controller.frozenWindows = frozenWindows
                 controller.overlayDelegate = handler
                 controller.setAutoConfirmMode()  // no toolbars, auto-confirm on selection
                 controller.showOverlay()

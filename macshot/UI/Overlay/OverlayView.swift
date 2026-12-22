@@ -1159,8 +1159,11 @@ class OverlayView: NSView {
     private static let preSelectionPresetAspectKey = "preSelectionResolutionPresetAspect"
     private static let preSelectionPresetWidthKey = "preSelectionResolutionPresetWidth"
     private static let preSelectionPresetHeightKey = "preSelectionResolutionPresetHeight"
+    /// The windows on the screen when it was frozen, front to back. A snapped
+    /// window is taken as it was then (`FrozenWindow`).
+    var frozenWindows: [WindowSelectionCandidate] = []
     var snappedWindowID: CGWindowID? = nil
-    /// The snapped window captured on its own: transparent outside its rounded
+    /// The snapped window's own picture: transparent outside its rounded
     /// corners, with its system shadow when Settings includes it. Every output
     /// of a window snap is rendered from this, not from the frozen screen.
     /// The rest of a window snap lives in OverlayView+SnappedWindow.
@@ -11169,6 +11172,7 @@ class OverlayView: NSView {
         cancelRedactions()
         presetSession = PresetSession()
         frozenScreenUnderSnappedWindow = nil  // the image goes away, don't put it back
+        frozenWindows = []
         toolbarMover.reset()
         state = .idle
         selectionRect = .zero

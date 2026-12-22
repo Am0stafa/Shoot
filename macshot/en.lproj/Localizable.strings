@@ -1611,3 +1611,14 @@
 "YouTube shows chapters when there are at least %1$d and each lasts %2$d seconds or longer." = "YouTube shows chapters when there are at least %1$d and each lasts %2$d seconds or longer.";
 /* %@: names of chapters */
 "Too short: %@" = "Too short: %@";
+/* The zoom before or after the selected one */
+"Previous zoom" = "Previous zoom";
+"Next zoom" = "Next zoom";
+/* The selected zoom is the first number, and there are as many as the second one says */
+"Zoom %1$d of %2$d" = "Zoom %1$d of %2$d";
+/* How many zooms the video has */
+"Zooms: %d" = "Zooms: %d";
+/* Buttons for the selected zoom. Level: how close it goes. Speed: how fast the camera moves in and out. */
+"Use This Level for All Zooms" = "Use This Level for All Zooms";
+"Use This Speed for All Zooms" = "Use This Speed for All Zooms";
+"Remove All Zooms" = "Remove All Zooms";

@@ -611,6 +611,8 @@ final class VideoInspectorView: NSView {
         if document.project.zooms.contains(where: { $0.isAutomatic }) {
             add(button(L("Remove Automatic Zooms"), symbol: "trash", action: #selector(removeAutoZooms)))
         }
+        addRemoveAllZoomsButton()
+        addZoomNavigator()
         add(InspectorSectionHeader(L("Motion")))
         let transitions = VideoZoomStyle.Transition.allCases
         add(InspectorCard([
@@ -634,7 +636,11 @@ final class VideoInspectorView: NSView {
         }
     }
 
-    @objc private func autoZoom() { controller?.autoZoom() }
+    @objc private func autoZoom() {
+        controller?.autoZoom()
+        // Now there are zooms to remove and to go through.
+        rebuildSoon()
+    }
 
     @objc private func removeAutoZooms() {
         document.edit([.render, .segments]) { $0.zooms.removeAll { $0.isAutomatic } }
@@ -756,6 +762,7 @@ final class VideoInspectorView: NSView {
         case .zoom(let id):
             titleLabel.stringValue = L("Zoom")
             guard p.zooms.contains(where: { $0.id == id }) else { return }
+            addZoomNavigator(selected: id)
             func zoom(_ project: VideoProject) -> VideoZoomSegment? { project.zooms.first { $0.id == id } }
             add(slider(L("Zoom level"), Double(VideoZoomSegment.minZoom)...Double(VideoZoomSegment.maxZoom),
                        get: { [unowned self] in Double(zoom(self.document.project)?.zoomLevel ?? 2) },
@@ -777,6 +784,7 @@ final class VideoInspectorView: NSView {
                        format: { String(format: "%.2fs", $0) }) { p, v in zoom(p)?.fadeOut = v },
             ]))
             add(note(L("Drag the frame on the preview to choose where the zoom looks.")))
+            addZoomForAllButtons(id: id)
         case .censor(let id):
             titleLabel.stringValue = L("Blur")
             let styles: [VideoCensorSegment.Style] = [.blur, .pixelate, .solid]

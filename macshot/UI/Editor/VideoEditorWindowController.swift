@@ -874,6 +874,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                     }
                 }
             }
+            addZoomMenuItems(id: id, add: add)
         case .speed(let id):
             for factor in VideoSpeedSegment.presetFactors {
                 add(VideoTimelineView.speedLabel(factor), nil) { [weak self] in

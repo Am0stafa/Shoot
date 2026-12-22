@@ -1050,3 +1050,15 @@
 "Title Card" = "Title Card";
 "Voiceover…" = "Voiceover…";
 "Volume" = "Volume";
+
+/* r2-studio-looks */
+"No saved presets yet" = "No saved presets yet";
+"Apply a preset…" = "Apply a preset…";
+"Save Look as Preset…" = "Save Look as Preset…";
+"Save Look as Preset" = "Save Look as Preset";
+"Saves the background, frame, pointer, zoom, keystroke, camera and caption settings. A preset with the same name is replaced." = "Saves the background, frame, pointer, zoom, keystroke, camera and caption settings. A preset with the same name is replaced.";
+"Preset name" = "Preset name";
+"Delete a Preset…" = "Delete a Preset…";
+"Delete a Preset" = "Delete a Preset";
+"Auto Zoom new recordings" = "Auto Zoom new recordings";
+"Place zooms automatically the first time a recording opens" = "Place zooms automatically the first time a recording opens";

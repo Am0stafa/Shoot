@@ -82,6 +82,8 @@ final class VideoEditorDocument {
     private static let saveQueue = DispatchQueue(label: "macshot.video-project-save", qos: .utility)
     /// Revision bumps on every change; exports and caches key off it.
     private(set) var revision: UInt64 = 0
+    /// True when no saved project existed: this is the first time the take is opened.
+    private(set) var isNewProject = false
 
     /// Video pixels per screen point while recording (2 on Retina); 1 when
     /// the take didn't record it, such as a file from elsewhere.
@@ -150,6 +152,7 @@ final class VideoEditorDocument {
                                         keystrokeMode: recording?.header.keystrokeMode,
                                         hasCameraPlacement: cameraPlacement != nil)
             project = VideoProject(sourceDuration: prepared.duration, look: look)
+            isNewProject = true
         }
         savedState = project.encoded()
         initialState = savedState

@@ -391,19 +391,21 @@ enum VideoCompositionBuilder {
 
     private static func appendAudio(source: AVAssetTrack, destination: AVMutableCompositionTrack,
                                     range: CMTimeRange, at cursor: CMTime, scaledDuration: CMTime) throws {
-        let overlap = CMTimeRangeGetIntersection(range, otherRange: source.timeRange)
-        if overlap.isValid, overlap.duration.isNumeric, overlap.duration.value > 0 {
-            let before = CMTimeSubtract(overlap.start, range.start)
-            if before.value > 0 { destination.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: before)) }
-            try destination.insertTimeRange(overlap, of: source, at: CMTimeAdd(cursor, before))
-            let after = CMTimeSubtract(range.end, overlap.end)
-            if after.value > 0 {
-                destination.insertEmptyTimeRange(CMTimeRange(start: CMTimeAdd(cursor,
-                    CMTimeSubtract(overlap.end, range.start)), duration: after))
-            }
-        } else {
-            destination.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: range.duration))
+        var filled = range.start
+        func leaveEmpty(until time: CMTime) {
+            let gap = CMTimeSubtract(time, filled)
+            guard gap.value > 0 else { return }
+            destination.insertEmptyTimeRange(CMTimeRange(start: CMTimeAdd(cursor, CMTimeSubtract(filled, range.start)), duration: gap))
+            filled = time
         }
+        for stretch in PreparedVideoSource.soundStretches(source.segments, of: source.timeRange) {
+            let sound = CMTimeRangeGetIntersection(range, otherRange: stretch)
+            guard sound.isValid, sound.duration.isNumeric, sound.duration.value > 0 else { continue }
+            leaveEmpty(until: sound.start)
+            try destination.insertTimeRange(sound, of: source, at: CMTimeAdd(cursor, CMTimeSubtract(sound.start, range.start)))
+            filled = sound.end
+        }
+        leaveEmpty(until: range.end)
         if CMTimeCompare(range.duration, scaledDuration) != 0 {
             destination.scaleTimeRange(CMTimeRange(start: cursor, duration: range.duration), toDuration: scaledDuration)
         }

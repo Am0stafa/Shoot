@@ -104,8 +104,33 @@ final class VideoExportCheckTests: XCTestCase {
     func testSoundThatStartsLateIsAccepted() async throws {
         let movie = try await ExportFixture.movie(in: directory, frames: 60, tones: [440], soundStart: 1.2)
         try await assertAccepted("the sound starts late", movie: movie, formats: everyFormat)
-        try await assertAccepted("only the quiet start is left", movie: movie, formats: everyFormat) { $0.trimEnd = 1 }
+        let pictures = everyFormat.filter { $0 != .audio }
+        try await assertAccepted("only the quiet start is left", movie: movie, formats: pictures) { $0.trimEnd = 1 }
+        try await assertAccepted("a freeze in the quiet start", movie: movie, formats: pictures) {
+            $0.trimEnd = 1
+            $0.freezes = [VideoFreezeSegment(atTime: 0.5, holdDuration: 0.4)]
+        }
         try await assertAccepted("the sound starts with the last frame", movie: movie) { $0.trimEnd = 1.21 }
+    }
+
+    /// The track says it covers the quiet start as well: it was planned, and
+    /// then nothing could be read from it.
+    func testAQuietStartHasNoSoundToExport() async throws {
+        let movie = try await ExportFixture.movie(in: directory, frames: 60, tones: [440], soundStart: 1.2)
+        let document = try await ExportFixture.document(movie, in: directory)
+        XCTAssertEqual(try XCTUnwrap(document.audioTimeRanges.first).start.seconds, 1.2, accuracy: 0.03)
+        let exporter = VideoEditorExporter(document: document)
+        var settings = VideoExportSettings()
+        settings.format = .audio
+        let url = directory.appendingPathComponent("sound.m4a")
+        XCTAssertNoThrow(try exporter.mp4Job(settings, outputURL: url))
+        document.edit([.timing, .render]) { $0.trimEnd = 1 }
+        XCTAssertThrowsError(try exporter.mp4Job(settings, outputURL: url)) {
+            XCTAssertEqual($0.localizedDescription, L("This video has no sound to export."))
+        }
+        let picture = try exporter.mp4Job(VideoExportSettings(), outputURL: directory.appendingPathComponent("silent.mp4"))
+        try await picture.export(to: directory.appendingPathComponent("silent.mp4"))
+        XCTAssertEqual(AVURLAsset(url: directory.appendingPathComponent("silent.mp4")).tracks(withMediaType: .audio).count, 0)
     }
 
     func testTrimsBetweenFramesAndSingleFramesAreAccepted() async throws {

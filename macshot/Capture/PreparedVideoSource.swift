@@ -39,6 +39,14 @@ struct PreparedVideoSource {
         return enabled.isEmpty ? Array(tracks.prefix(1)) : enabled
     }
 
+    /// Where an audio track has sound to read. Its time range also covers the
+    /// quiet before a sound that starts late, as recorded system audio does:
+    /// an empty edit. A video trimmed to that quiet was promised a sound that
+    /// nothing could fill, and its export failed.
+    nonisolated static func soundStretches(_ segments: [AVAssetTrackSegment], of range: CMTimeRange) -> [CMTimeRange] {
+        segments.isEmpty ? [range] : segments.filter { !$0.isEmpty }.map(\.timeMapping.target)
+    }
+
     static func load(_ snapshot: VideoSourceSnapshot) async throws -> PreparedVideoSource {
         try Task.checkCancellation()
         let fileSize = try await MediaExportIO.perform {
@@ -97,7 +105,9 @@ struct PreparedVideoSource {
                 }
                 var audioTimeRanges: [CMTimeRange] = []
                 for played in PreparedVideoSource.playedAudioTracks(audio, isEnabled: { $0.enabled }) {
-                    audioTimeRanges.append((try? await played.track.load(.timeRange)) ?? .invalid)
+                    let range = (try? await played.track.load(.timeRange)) ?? .invalid
+                    let sound = PreparedVideoSource.soundStretches((try? await played.track.load(.segments)) ?? [], of: range)
+                    audioTimeRanges.append(sound.dropFirst().reduce(sound.first ?? .invalid) { CMTimeRangeGetUnion($0, otherRange: $1) })
                 }
                 try Task.checkCancellation()
                 guard let geometry = VideoRenderGeometry.layout(sourceSize: size, preferredTransform: transform),

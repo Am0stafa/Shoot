@@ -155,8 +155,16 @@ final class AutoRedactorPatternTests: XCTestCase {
             "secret_assignment": "token=abc123",
             "hex_key": "d41d8cd98f00b204e9800998ecf8427e",
             "bearer": "Bearer abc123",
+            "service_token": "ghp" + "_0123456789abcdef",
+            "jwt": "eyJhbGciOiJIUzI1NiJ9",
+            "private_key": "BEGIN PRIVATE KEY",
+            "ipv6": "fe80::1",
+            "mac_address": "00:1b:63:84:45:e6",
+            "url": "https://a.b/c",
+            "host": "root@db01",
+            "domain": "example.com",
         ]
-        for (type, _) in AutoRedactor.redactTypeNames.map({ ($0.key, $0.label) }) {
+        for type in SensitiveTextDetector.Kind.allCases.map(\.rawValue) {
             guard let sample = samples[type] else {
                 return XCTFail("no sample text for advertised redact type `\(type)`")
             }
@@ -166,8 +174,8 @@ final class AutoRedactorPatternTests: XCTestCase {
     }
 
     func testEveryAdvertisedTypeHasALabel() {
-        for entry in AutoRedactor.redactTypeNames {
-            XCTAssertFalse(entry.label.isEmpty, "redact type \(entry.key) has no label")
+        for kind in SensitiveTextDetector.Kind.allCases {
+            XCTAssertFalse(kind.title.isEmpty, "redact type \(kind) has no label")
         }
     }
 

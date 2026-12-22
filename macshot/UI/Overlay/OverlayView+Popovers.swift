@@ -42,37 +42,6 @@ extension OverlayView {
     }
     #endif
 
-    func showRedactTypePopover(anchorRect: NSRect, anchorView: NSView? = nil) {
-        if PopoverHelper.toggleClosedIfOpen() { return }
-        let types = AutoRedactor.redactTypeNames
-        let picker = ListPickerView()
-        picker.items = types.map { item in
-            .init(
-                title: item.label,
-                isSelected: UserDefaults.standard.object(forKey: item.key) as? Bool ?? true)
-        }
-        picker.onSelect = { [weak self] idx in
-            let key = types[idx].key
-            let current = UserDefaults.standard.object(forKey: key) as? Bool ?? true
-            UserDefaults.standard.set(!current, forKey: key)
-            picker.items = types.map { item in
-                .init(
-                    title: item.label,
-                    isSelected: UserDefaults.standard.object(forKey: item.key) as? Bool ?? true)
-            }
-            self?.needsDisplay = true
-        }
-        let size = picker.preferredSize
-        if let anchor = anchorView {
-            PopoverHelper.show(
-                picker, size: size, relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
-        } else {
-            PopoverHelper.showAtPoint(
-                picker, size: size, at: NSPoint(x: anchorRect.maxX + 4, y: anchorRect.midY),
-                in: self, preferredEdge: .maxX)
-        }
-    }
-
     func showTranslatePopover(anchorRect: NSRect, anchorView: NSView? = nil) {
         if PopoverHelper.toggleClosedIfOpen() { return }
         let languages = TranslationService.availableLanguages

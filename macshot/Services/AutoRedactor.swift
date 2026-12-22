@@ -1,81 +1,10 @@
 import Cocoa
 import Vision
 
-/// Handles PII auto-redaction: regex pattern matching + Vision OCR to find sensitive text,
-/// creates redaction annotations (filled rect, blur, or pixelate).
+/// Covers what should not be seen: Vision reads the text, `SensitiveTextDetector`
+/// says what in it is sensitive, and every match becomes a redaction annotation
+/// (filled rect, blur, or pixelate).
 enum AutoRedactor {
-
-    // MARK: - Sensitive patterns
-
-    static let redactTypeNames: [(key: String, label: String)] = [
-        ("email", "Emails"),
-        ("phone", "Phone Numbers"),
-        ("ssn", "SSN"),
-        ("credit_card", "Credit Cards"),
-        ("cvv", "CVV Codes"),
-        ("expiry", "Expiry Dates"),
-        ("ipv4", "IP Addresses"),
-        ("aws_key", "AWS Keys"),
-        ("secret_assignment", "Secrets/Tokens"),
-        ("hex_key", "Hex Keys"),
-        ("bearer", "Bearer Tokens"),
-    ]
-
-    private static let sensitivePatterns: [(name: String, pattern: NSRegularExpression)] = {
-        let patterns: [(String, String)] = [
-            ("email", #"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}"#),
-            ("phone", #"(?:\+?1[-.\s]?)?(?:\(?\d{3}\)?[-.\s]?)\d{3}[-.\s]?\d{4}"#),
-            ("ssn", #"\b\d{3}[-\s]\d{2}[-\s]\d{4}\b"#),
-            ("credit_card", #"\d{4}[-\s]*\d{4}[-\s]*\d{4}[-\s]*\d{1,7}"#),
-            ("credit_card", #"\d{4}[-\s]*\d{6}[-\s]*\d{5}"#),
-            // Space-separated card groups that the two patterns above miss.
-            // Three groups minimum, four digits each: two groups of three
-            // digits matched things like "2026 2026", "1024 768" and
-            // "Total 1234 5678", covering ordinary content with a black box.
-            // Cards split across adjacent OCR observations are also checked by
-            // PIIRedactionPlanner, using the same patterns and enabled types.
-            ("credit_card", #"\d{4,6}(?:\s+\d{4,6}){2,4}"#),
-            ("cvv", #"(?:CVV|CVC|CSC|CCV)\s*:?\s*\d{3,4}"#),
-            ("expiry", #"\b(?:\d{2}[/\-]\d{2,4}|\d{4}[/\-]\d{2})\b"#),
-            ("ipv4", #"\b(?:\d{1,3}\.){3}\d{1,3}\b"#),
-            ("aws_key", #"\b(?:AKIA|ABIA|ACCA|ASIA)[0-9A-Z]{16}\b"#),
-            ("secret_assignment", #"(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)\s*[:=]\s*\S+"#),
-            ("hex_key", #"\b[0-9a-fA-F]{32,}\b"#),
-            ("bearer", #"Bearer\s+[A-Za-z0-9\-._~+/]+=*"#),
-        ]
-        return patterns.compactMap { (name, pat) in
-            guard let regex = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) else { return nil }
-            return (name, regex)
-        }
-    }()
-
-    /// Ranges of `text` that match an enabled sensitive pattern, with the name
-    /// of the pattern that matched. This is the whole of the regex layer: OCR
-    /// hands it a recognized line, and every range that comes back gets covered.
-    ///
-    /// `enabledTypes` defaults to the user's selection in settings; nil means
-    /// every pattern is active.
-    static func sensitiveMatches(
-        in text: String,
-        enabledTypes: [String]? = UserDefaults.standard.array(forKey: "enabledRedactTypes") as? [String]
-    ) -> [(name: String, range: Range<String.Index>)] {
-        let active = sensitivePatterns.filter { enabledTypes == nil || enabledTypes!.contains($0.name) }
-        let fullRange = NSRange(location: 0, length: (text as NSString).length)
-        var found: [(name: String, range: Range<String.Index>)] = []
-        for (name, regex) in active {
-            for match in regex.matches(in: text, options: [], range: fullRange) {
-                guard let range = Range(match.range, in: text) else { continue }
-                found.append((name, range))
-            }
-        }
-        return found
-    }
-
-    /// Whether any enabled pattern matches — the question a redaction pass asks
-    /// of each OCR line.
-    static func containsSensitiveText(_ text: String, enabledTypes: [String]? = nil) -> Bool {
-        !sensitiveMatches(in: text, enabledTypes: enabledTypes).isEmpty
-    }
 
     // MARK: - Public API
 
@@ -92,7 +21,7 @@ enum AutoRedactor {
     ) {
         let cgImage = cropToCGImage(screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect)
         guard let cgImage = cgImage else { completion([]); return }
-        let enabledTypes = UserDefaults.standard.array(forKey: "enabledRedactTypes") as? [String]
+        let detector = SensitiveTextDetector(kinds: RedactionPreferences.enabledKinds)
         let censorMode = CensorMode(rawValue: UserDefaults.standard.integer(forKey: "censorMode")) ?? .pixelate
 
         DispatchQueue.global(qos: .userInitiated).async {
@@ -101,7 +30,7 @@ enum AutoRedactor {
                     observations: observations, selectionRect: selectionRect,
                     redactTool: redactTool, color: color,
                     sourceImage: sourceImage, sourceImageBounds: sourceImageBounds,
-                    enabledTypes: enabledTypes
+                    detector: detector
                 )
                 for ann in annotations { ann.censorMode = censorMode; ann.bakePixelate() }
                 DispatchQueue.main.async { completion(annotations) }
@@ -273,7 +202,7 @@ enum AutoRedactor {
         color: NSColor,
         sourceImage: NSImage?,
         sourceImageBounds: NSRect,
-        enabledTypes: [String]?
+        detector: SensitiveTextDetector
     ) -> [Annotation] {
         var annotations: [Annotation] = []
         let groupID = UUID()
@@ -299,15 +228,15 @@ enum AutoRedactor {
 
         let lines = observations.map { observation in
             let box = observation.boundingBox
-            return PIIRedactionPlanner.Line(text: observation.text,
+            return SensitiveTextDetector.Line(text: observation.text,
                 bounds: CGRect(x: box.minX * selectionRect.width, y: box.minY * selectionRect.height,
                                width: box.width * selectionRect.width, height: box.height * selectionRect.height))
         }
-        for match in PIIRedactionPlanner.matches(in: lines, enabledTypes: enabledTypes) {
-            let observation = observations[match.lineIndex]
+        for (index, range) in SensitiveTextDetector.covering(detector.matches(in: lines)) {
+            let observation = observations[index]
             // If Vision can't return a substring box, cover the recognized line
             // rather than silently leaving detected sensitive text exposed.
-            let box = observation.boundingBox(for: match.range) ?? observation.boundingBox
+            let box = observation.boundingBox(for: range) ?? observation.boundingBox
             addRedaction(box: box)
         }
 

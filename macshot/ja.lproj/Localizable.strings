@@ -968,3 +968,5 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "0.7 秒を超える無音と「えー」などの言いよどみをカットし、息継ぎの余白を少し残します。取り消すと元に戻ります。";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "画面上で何かが動いたり変わったりする部分は残ります。テキスト、ズーム、フリーズフレームも残ります。";
 "%d kept for on-screen activity or your edits" = "画面上の動きや編集内容があるため %d 件を残しました";
+/* r2-editor-history */
+"Edit Last Capture" = "最後のキャプチャを編集";

@@ -970,3 +970,5 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Kivágja a 0,7 mp-nél hosszabb csendeket és az olyan habozásokat, mint az „ööö”, egy kis levegőt hagyva. A visszavonás visszahozza őket.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Azok a pillanatok, amikor valami mozog vagy változik a képernyőn, megmaradnak, ahogy a szövegek, a nagyítások és a kimerevített képek is.";
 "%d kept for on-screen activity or your edits" = "%d megtartva a képernyőn történtek vagy a szerkesztéseid miatt";
+/* r2-editor-history */
+"Edit Last Capture" = "Utolsó felvétel szerkesztése";

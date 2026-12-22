@@ -972,3 +972,5 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "חותך שתיקות ארוכות מ-0.7 שנ׳ והיסוסים כמו „אממ“, ומשאיר מעט מרווח נשימה. ביטול מחזיר אותם.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "רגעים שבהם משהו זז או משתנה על המסך נשמרים, וכך גם טקסטים, הגדלות ופריימים מוקפאים.";
 "%d kept for on-screen activity or your edits" = "%d נשמרו בגלל פעילות על המסך או העריכות שלך";
+/* r2-editor-history */
+"Edit Last Capture" = "ערוך את הצילום האחרון";

@@ -970,3 +970,5 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Knipt stiltes langer dan 0,7 s en aarzelingen zoals ‘eh’ weg, met wat ademruimte. Ongedaan maken zet ze terug.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Momenten waarop iets beweegt of verandert op het scherm blijven behouden, net als teksten, zooms en stilstaande beelden.";
 "%d kept for on-screen activity or your edits" = "%d behouden vanwege activiteit op het scherm of je bewerkingen";
+/* r2-editor-history */
+"Edit Last Capture" = "Laatste opname bewerken";

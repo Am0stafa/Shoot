@@ -970,3 +970,5 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Вырезает паузы длиннее 0,7 с и запинки вроде «э-э», оставляя немного воздуха. «Отменить» вернёт их.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Моменты, когда на экране что-то движется или меняется, сохраняются, как и тексты, масштабирование и стоп-кадры.";
 "%d kept for on-screen activity or your edits" = "Сохранено из-за действий на экране или ваших правок: %d";
+/* r2-editor-history */
+"Edit Last Capture" = "Редактировать последний снимок";

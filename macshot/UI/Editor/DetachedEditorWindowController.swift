@@ -28,8 +28,13 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     private var ocrController: OCRResultController?
     private static var activeControllers: [DetachedEditorWindowController] = []
 
+    /// What this editor shows, to find it again (`focusEditor`).
+    private var identity = OpenEditorIdentity()
     /// History entry ID — when set, "Done" button appears and commits edits back to history.
-    private var historyEntryID: String?
+    private var historyEntryID: String? {
+        get { identity.historyEntryID }
+        set { identity.historyEntryID = newValue }
+    }
     /// Identifies the saved undo branch, including edits made after an undo.
     private var lastSavedUndoState: UUID?
     private var contentRevision: UInt64 = 0
@@ -85,6 +90,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         let controller = DetachedEditorWindowController()
         controller.projectURL = projectURL
         controller.historyEntryID = historyEntryID
+        controller.identity.capturedAt = fromCapture ? Date() : nil
         controller.hooks = hooks
         controller.disableBeautifyOnOpen = disableBeautify
         controller.initialEditState = editState
@@ -318,10 +324,27 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     /// project twice would let two windows overwrite each other's saves.
     static func focusEditor(forProjectURL url: URL) -> Bool {
         let target = url.standardizedFileURL.resolvingSymlinksInPath()
-        guard let controller = activeControllers.first(where: {
+        return bringForward(activeControllers.first {
             $0.projectURL?.standardizedFileURL.resolvingSymlinksInPath() == target
-        }), let window = controller.window else { return false }
+        })
+    }
+
+    /// The last capture's editor, brought to the front with its edits as they
+    /// are. `newest` is the history's newest entry (nil when it is empty).
+    static func focusEditor(forLastCapture newest: HistoryEntry?) -> Bool {
+        bringForward(OpenEditorIdentity.index(forLastCapture: newest, in: activeControllers.map(\.identity))
+            .map { activeControllers[$0] })
+    }
+
+    /// Brings an open editor to the front, out of the Dock if it is minimized.
+    /// False when there is no such editor.
+    private static func bringForward(_ controller: DetachedEditorWindowController?) -> Bool {
+        guard let controller else { return false }
+        // Add Capture hid the window to select an area over it, and brings it
+        // back itself.
+        guard let window = controller.window, controller.addCaptureHandler == nil else { return true }
         NSApp.activate(ignoringOtherApps: true)
+        if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         return true
     }

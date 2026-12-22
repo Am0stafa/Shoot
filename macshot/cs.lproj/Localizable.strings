@@ -970,3 +970,5 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Vystřihne ticho delší než 0,7 s a zaváhání jako „ehm“ a ponechá trochu prostoru na nádech. Zpět je vrátí.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Okamžiky, kdy se na obrazovce něco pohne nebo změní, zůstanou zachovány, stejně jako texty, přiblížení a zastavené snímky.";
 "%d kept for on-screen activity or your edits" = "Ponecháno kvůli dění na obrazovce nebo vašim úpravám: %d";
+/* r2-editor-history */
+"Edit Last Capture" = "Upravit poslední snímek";

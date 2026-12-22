@@ -970,3 +970,5 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Schneidet Stille über 0,7 s und Zögerlaute wie „äh“ heraus und lässt etwas Luft zum Atmen. Widerrufen holt sie zurück.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Momente, in denen sich auf dem Bildschirm etwas bewegt oder ändert, bleiben erhalten, ebenso Texte, Zooms und Standbilder.";
 "%d kept for on-screen activity or your edits" = "%d wegen Bildschirmaktivität oder deiner Bearbeitungen behalten";
+/* r2-editor-history */
+"Edit Last Capture" = "Letzte Aufnahme bearbeiten";

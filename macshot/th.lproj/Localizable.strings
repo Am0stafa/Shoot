@@ -968,3 +968,5 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "ตัดช่วงเงียบที่นานกว่า 0.7 วินาทีและเสียงลังเลอย่าง “เอ่อ” โดยเว้นช่วงหายใจไว้เล็กน้อย เลิกทำจะนำกลับมา";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "ช่วงที่มีบางอย่างขยับหรือเปลี่ยนบนหน้าจอจะถูกเก็บไว้ รวมถึงข้อความ การซูม และเฟรมค้าง";
 "%d kept for on-screen activity or your edits" = "เก็บไว้ %d ช่วงเพราะมีความเคลื่อนไหวบนหน้าจอหรือการแก้ไขของคุณ";
+/* r2-editor-history */
+"Edit Last Capture" = "แก้ไขภาพล่าสุด";

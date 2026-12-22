@@ -970,3 +970,5 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Pinuputol ang mga katahimikang mas mahaba sa 0.7 s at mga pag-aalangan gaya ng “uhm”, na nag-iiwan ng kaunting puwang para huminga. Ibinabalik ito ng I-undo.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Pinapanatili ang mga sandaling may gumagalaw o nagbabago sa screen, pati na ang mga teksto, zoom at freeze frame.";
 "%d kept for on-screen activity or your edits" = "%d ang pinanatili dahil sa galaw sa screen o sa iyong mga edit";
+/* r2-editor-history */
+"Edit Last Capture" = "I-edit ang Huling Kuha";

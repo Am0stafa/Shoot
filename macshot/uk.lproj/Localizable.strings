@@ -970,3 +970,5 @@
 "Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back." = "Вирізає тишу, довшу за 0,7 с, і запинки на кшталт «е-е», залишаючи трохи простору для вдиху. «Скасувати» поверне їх.";
 "Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames." = "Моменти, коли на екрані щось рухається або змінюється, зберігаються, як і тексти, масштабування та стоп-кадри.";
 "%d kept for on-screen activity or your edits" = "Збережено через дії на екрані чи ваші правки: %d";
+/* r2-editor-history */
+"Edit Last Capture" = "Редагувати останній знімок";

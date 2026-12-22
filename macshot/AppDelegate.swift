@@ -1066,6 +1066,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         HotkeyManager.applyMenuShortcut(for: .historyOverlay, to: historyOverlayItem)
         menu.addItem(historyOverlayItem)
 
+        let editLastItem = NSMenuItem(title: L("Edit Last Capture"), action: #selector(editLastCapture), keyEquivalent: "")
+        editLastItem.target = self
+        editLastItem.image = NSImage(systemSymbolName: "pencil.and.outline", accessibilityDescription: nil)
+        editLastItem.keepImageVisible()
+        HotkeyManager.applyMenuShortcut(for: .editLastCapture, to: editLastItem)
+        menu.addItem(editLastItem)
+
         menu.addItem(NSMenuItem.separator())
 
         let openImageItem = NSMenuItem(title: L("Open Image..."), action: #selector(openImageFromMenu), keyEquivalent: "")
@@ -1248,6 +1255,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             recordGIF: { [weak self] in
                 stamp()
                 self?.perform(#selector(AppDelegate.recordGIFFromHotkey))
+            },
+            editLastCapture: { [weak self] in
+                DispatchQueue.main.async { self?.editLastCapture() }
             }
         )
     }
@@ -2977,6 +2987,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // Fall back to the flattened image — beautify already baked in.
         guard let image = ScreenshotHistory.shared.loadImage(for: entry) else { return }
         DetachedEditorWindowController.open(image: image, historyEntryID: id, disableBeautify: true)
+    }
+
+    /// Reopen the newest capture in the editor, annotations still editable, or
+    /// bring its editor forward if it is open.
+    @objc private func editLastCapture() {
+        Task { @MainActor in
+            let history = ScreenshotHistory.shared
+            // A capture or edit that just finished may still be writing its files.
+            await history.waitUntilIdle()
+            // The overlay owns the keyboard until a capture ends.
+            guard !isCapturing, overlayControllers.isEmpty else { return NSSound.beep() }
+            historyOverlayController?.dismiss()
+            let newest = HistoryEntry.newest(in: history.entries)
+            if DetachedEditorWindowController.focusEditor(forLastCapture: newest) { return }
+            guard let newest else { return NSSound.beep() }
+            openHistoryEntryInEditor(id: newest.id)
+        }
     }
 
     @objc private func showRecordingsInFinder() {

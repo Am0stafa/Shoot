@@ -53,15 +53,18 @@ final class VideoSceneCameraLayoutTests: XCTestCase {
         return project
     }
 
-    private func snapshot(_ project: VideoProject, hasCamera: Bool = true, scale: CGFloat = 1) throws -> VideoSceneSnapshot {
+    private func snapshot(_ project: VideoProject, hasCamera: Bool = true, scale: CGFloat = 1,
+                          recording: CursorRecording? = nil) throws -> VideoSceneSnapshot {
         let layout = try XCTUnwrap(VideoSceneGeometry.layout(contentSize: contentSize, crop: project.crop,
                                                              frame: project.look.frame, scale: scale))
         let webcam = hasCamera ? VideoWebcamLayer(trackID: 2, style: project.look.camera, uprightTransform: .identity,
                                                   uprightSize: cameraSize, placement: nil) : nil
         let layouts = hasCamera ? art.layouts(path: CameraLayoutPath(project: project, camera: 0...20), layout: layout,
                                               look: project.look, directory: nil) : nil
-        return VideoSceneBuilder.snapshot(project: project, layout: layout, recording: nil, track: nil,
-                                          assets: VideoSceneBuilder.Assets(), art: sceneArt, directory: nil, drawsCursor: false,
+        return VideoSceneBuilder.snapshot(project: project, layout: layout, recording: recording,
+                                          track: recording.map { CursorMotion.buildTrack(from: $0, smoothing: 0) },
+                                          assets: recording == nil ? VideoSceneBuilder.Assets() : VideoSceneBuilder.makeAssets(recording: recording),
+                                          art: sceneArt, directory: nil, drawsCursor: recording != nil,
                                           rendersOverlays: false, suspendCamera: false, webcam: webcam, cameraLayouts: layouts)
     }
 
@@ -212,6 +215,41 @@ final class VideoSceneCameraLayoutTests: XCTestCase {
             let label = scene.layout.canvasPoint(forContent: CGPoint(x: 0.35, y: 0.35)).applying(place)
             assertColor(image[label], Color(r: 255, g: 255, b: 255), "text at \(time)")
         }
+    }
+
+    /// "Keep size when zooming" leaves out what the zoom adds, not what the
+    /// layout takes away: the pointer still belongs to the smaller recording.
+    func testAPointerThatKeepsItsSizeGetsSmallerWithTheRecording() throws {
+        let header = CursorTelemetry.Header(sourcePointSize: contentSize, pixelSize: contentSize, frameRate: 30,
+                                            cursorHiddenInVideo: true, overlaysInTelemetry: true)
+        let take = CursorRecording(header: header, events: [.start(time: 0), .move(time: 0, x: 0.5, y: 0.5), .move(time: 19, x: 0.5, y: 0.5)])
+        /// The dark dot with its white ring, on the red recording.
+        func pointer(zoom: Double?, keepsSize: Bool = true) throws -> (width: Int, scale: CGFloat) {
+            let project = project(.wide16x9, [VideoCameraLayoutSegment(startTime: 2, endTime: 8, layout: .sideBySide)]) {
+                $0.look.cursor.appearance = .dot
+                $0.look.cursor.size = 3
+                $0.look.cursor.motionBlur = 0
+                $0.look.cursor.keepsSizeWhenZooming = keepsSize
+                if let zoom {
+                    let segment = VideoZoomSegment(startTime: 1, endTime: 15, zoomLevel: zoom, center: CGPoint(x: 0.5, y: 0.5))
+                    segment.fadeIn = 0
+                    segment.fadeOut = 0
+                    $0.zooms = [segment]
+                }
+            }
+            let scene = try snapshot(project, scale: 2, recording: take)
+            let shown = scene.layout.canvasPoint(forContent: CGPoint(x: 0.5, y: 0.5))
+                .applying(scene.recordingCamera(at: 5, laidOut: true).transform(canvasSize: scene.layout.canvasSize))
+            let image = bitmap(render(scene, at: 5)), row = Int(shown.y)
+            let width = (0..<image.width).filter { abs(CGFloat($0) - shown.x) < 120 && !image[$0, row].isClose(to: .red, 60) }.count
+            return (width, try XCTUnwrap(scene.cameraMoment(at: 5, zoomed: false)).camera.zoom)
+        }
+        let plain = try pointer(zoom: nil)
+        XCTAssertGreaterThan(plain.width, 12)
+        XCTAssertLessThan(plain.scale, 0.8)
+        XCTAssertEqual(try pointer(zoom: nil, keepsSize: false).width, plain.width)
+        XCTAssertEqual(Double(try pointer(zoom: 2).width), Double(plain.width), accuracy: 1)
+        XCTAssertEqual(Double(try pointer(zoom: 2, keepsSize: false).width), Double(plain.width) * 2, accuracy: 3)
     }
 
     /// What hangs over the recording's edge is cut off there: it belongs to

@@ -17,6 +17,38 @@ extension VideoInspectorView {
         return button
     }
 
+    /// A media file of the project: its icon, then its name, shortened in the
+    /// middle so that its end stays readable. A file that is gone is marked.
+    func fileRow(symbol: String, name: String, missing: Bool) -> NSView {
+        let view = NSView()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor(white: 1, alpha: 0.045).cgColor
+        view.layer?.cornerRadius = 10
+        let icon = NSImageView(image: VideoEditorStyle.symbol(missing ? "exclamationmark.triangle" : symbol, size: 13) ?? NSImage())
+        icon.contentTintColor = missing ? .systemYellow : VideoEditorStyle.textSecondary
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        icon.setContentHuggingPriority(.required, for: .horizontal)
+        icon.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let label = VideoEditorStyle.label(name, size: 12)
+        label.lineBreakMode = .byTruncatingMiddle
+        label.maximumNumberOfLines = 1
+        label.toolTip = name
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.addSubview(icon)
+        view.addSubview(label)
+        NSLayoutConstraint.activate([
+            view.heightAnchor.constraint(equalToConstant: 36),
+            icon.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            icon.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+            label.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            label.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
+        return view
+    }
+
     /// "Label … [swatch]": one color of the project.
     func colorRow(_ title: String, get: @escaping () -> VideoRGBA, change: VideoEditChange = [.render],
                   set: @escaping (VideoProject, VideoRGBA) -> Void) -> NSView {

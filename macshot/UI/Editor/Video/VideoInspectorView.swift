@@ -267,6 +267,7 @@ final class VideoInspectorView: NSView {
         let icon = NSImageView(image: VideoEditorStyle.symbol(symbol, size: 13) ?? NSImage())
         icon.contentTintColor = VideoEditorStyle.textSecondary
         icon.translatesAutoresizingMaskIntoConstraints = false
+        icon.setContentHuggingPriority(.required, for: .horizontal)
         let label = VideoEditorStyle.label(text, size: 11.5, color: VideoEditorStyle.textSecondary)
         label.lineBreakMode = .byWordWrapping
         label.maximumNumberOfLines = 0

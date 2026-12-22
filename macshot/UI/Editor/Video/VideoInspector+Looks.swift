@@ -93,7 +93,7 @@ extension VideoInspectorView {
     // MARK: Sheets
 
     private func saveNewLook() {
-        askForLookName(L("Save Look"), note: L("Keeps the background, frame, pointer, zoom, keystroke, camera and caption settings for other videos."),
+        askForLookName(L("Save Look"), note: L("Keeps the background, frame, pointer, click sound, zoom, keystroke, camera and caption settings for other videos."),
                        button: L("Save")) { [weak self] name in
             guard let self else { return }
             guard let clean = VideoLookPresets.cleanName(name) else { throw VideoLookError.noName }

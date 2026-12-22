@@ -71,6 +71,25 @@ final class VideoInsertPlaybackTests: XCTestCase {
         XCTAssertEqual(playback.editTimes([2, 0]).map { ($0 * 1000).rounded() / 1000 }, [0, 1, 2, 3])
     }
 
+    /// Music added where an intro starts plays with it; added when the intro is
+    /// over, it leaves the intro silent.
+    func testASoundStartsWhereThePlayheadIs() async throws {
+        let document = try await InsertFixture.document(in: directory, frames: 60)
+        document.edit([.timing, .segments, .render]) { project in
+            project.inserts = [InsertFixture.card(.blue, at: 0, for: 1), InsertFixture.card(.blue, at: 2, for: 0.5)]
+            project.freezes = [VideoFreezeSegment(atTime: 1, holdDuration: 0.5)]
+        }
+        let playback = VideoEditorPlayback(document: document)
+        defer { playback.tearDown(); document.saveNow(synchronously: true) }
+        for (playhead, start) in [(0, 0), (0.5, 0), (1, 1), (1.5, 1.5), (2, 2), (2.3, 2), (2.5, 2.5), (3, 3), (3.5, 3.5), (3.8, 3.5)] {
+            playback.seek(toComposition: playhead)
+            let place = try XCTUnwrap(document.sounds.clock.place(from: playback.soundStartTime), "at \(playhead)")
+            XCTAssertEqual(place.preview, start, accuracy: 0.0015, "at \(playhead)")
+        }
+        playback.seekToEnd()
+        XCTAssertNil(document.sounds.clock.place(from: playback.soundStartTime), "nothing left behind the outro")
+    }
+
     func testStepsGoThroughAnInsertFrameByFrame() async throws {
         let document = try await InsertFixture.document(in: directory, frames: 60)
         let clip = try await InsertFixture.clip(.init(mark: .blue, frames: 8), in: document, at: 1)

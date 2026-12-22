@@ -24,6 +24,9 @@ enum VideoLookFixture {
         look.keystrokes.position = .topLeft
         look.camera.shape = .vertical
         look.camera.position = .topRight
+        look.camera.spot = CGPoint(x: 0.3, y: 0.7)
+        look.camera.zoom = 1.5
+        look.camera.background = .blur
         look.captions.position = .topCenter
         return look
     }

@@ -1135,7 +1135,7 @@
 "Imported “%@”. Choose it from the Look menu." = "Imported “%@”. Choose it from the Look menu.";
 /* The pointer in a video, while the picture is zoomed in. */
 "Keep size when zooming" = "Keep size when zooming";
-"Keeps the background, frame, pointer, zoom, keystroke, camera and caption settings for other videos." = "Keeps the background, frame, pointer, zoom, keystroke, camera and caption settings for other videos.";
+"Keeps the background, frame, pointer, click sound, zoom, keystroke, camera and caption settings for other videos." = "Keeps the background, frame, pointer, click sound, zoom, keystroke, camera and caption settings for other videos.";
 "Last used look" = "Last used look";
 /* The style of a video: its background, frame, pointer, captions and so on. A noun. */
 "Look" = "Look";
@@ -1206,7 +1206,6 @@
 "Border" = "Border";
 "Border color" = "Border color";
 /* Where the camera sits when it and the recording share a tall frame: below the recording. */
-"Bottom" = "Bottom";
 /* Which side of the frame the camera takes next to the recording: Left/Right, or Top/Bottom in a tall frame. */
 "Camera side" = "Camera side";
 /* The camera's share of the frame next to the recording. */
@@ -1229,9 +1228,68 @@
 "The person is found on this Mac. Nothing is uploaded." = "The person is found on this Mac. Nothing is uploaded.";
 "This recording has no separate camera, so camera layouts change nothing." = "This recording has no separate camera, so camera layouts change nothing.";
 /* Where the camera sits when it and the recording share a tall frame: above the recording. */
-"Top" = "Top";
 /* Offset of the camera's picture inside its bubble, up or down. */
 "Vertical" = "Vertical";
 /* "Original" is the switch above it. */
 "Your placement replaces the moves made while recording. Turn on Original to replay them." = "Your placement replaces the moves made while recording. Turn on Original to replay them.";
 "Zooms pause while the camera fills the frame." = "Zooms pause while the camera fills the frame.";
+/* r2-studio-audio */
+/* Volume slider of the sound recorded with the microphone */
+"Microphone" = "Microphone";
+/* Volume slider of the sound the Mac played while recording */
+"System audio" = "System audio";
+"This recording has no sound." = "This recording has no sound.";
+"Music and voiceover" = "Music and voiceover";
+"Add sound…" = "Add sound…";
+"Record voiceover" = "Record voiceover";
+/* Slider: how far music is turned down while someone speaks */
+"Lower music while speaking" = "Lower music while speaking";
+"Replace Sound…" = "Replace Sound…";
+"The sound file is missing or can't be read. Replace it to bring the sound back." = "The sound file is missing or can't be read. Replace it to bring the sound back.";
+/* Slider: how many seconds at the start of a sound file are left out */
+"Skip at the start" = "Skip at the start";
+/* Switch and menu item: play a sound over and over */
+"Loop" = "Loop";
+"Starts over when the file ends" = "Starts over when the file ends";
+/* Menu item: stop looping a sound */
+"Play Once" = "Play Once";
+"Lower while speaking" = "Lower while speaking";
+"Plays quieter while someone speaks in the video" = "Plays quieter while someone speaks in the video";
+"Lower While Speaking" = "Lower While Speaking";
+"Keep Volume While Speaking" = "Keep Volume While Speaking";
+/* Switch: removes noise from the recorded microphone */
+"Clean up audio" = "Clean up audio";
+"Takes out the noise behind a voice and evens out how loud it is" = "Takes out the noise behind a voice and evens out how loud it is";
+/* %d is a percentage */
+"Cleaning up audio... %d%%" = "Cleaning up audio... %d%%";
+"Audio cleaned up" = "Audio cleaned up";
+"The audio couldn't be cleaned up. The original sound plays instead." = "The audio couldn't be cleaned up. The original sound plays instead.";
+/* Name of a recorded voice-over; %d counts them */
+"Voiceover %d" = "Voiceover %d";
+"Waiting for the microphone..." = "Waiting for the microphone...";
+/* Shown with the 3, 2, 1 before a voice-over is recorded */
+"Get ready to speak" = "Get ready to speak";
+"Recording voiceover" = "Recording voiceover";
+/* Checkbox: plays the video's own sound while a voice-over is recorded */
+"Hear the video" = "Hear the video";
+"Use headphones, or the microphone records the video's sound too." = "Use headphones, or the microphone records the video's sound too.";
+"Voiceover added" = "Voiceover added";
+"Voiceover discarded" = "Voiceover discarded";
+"The voiceover was too short to keep." = "The voiceover was too short to keep.";
+"The microphone couldn't be started. Check that it is connected, or choose another one when you set up a recording." = "The microphone couldn't be started. Check that it is connected, or choose another one when you set up a recording.";
+"The microphone sent only silence. Check that it isn't muted, then try again." = "The microphone sent only silence. Check that it isn't muted, then try again.";
+"The microphone stopped working. What you said until then was kept." = "The microphone stopped working. What you said until then was kept.";
+"The microphone stopped working before anything was recorded." = "The microphone stopped working before anything was recorded.";
+"The disk is full. What you said until then was kept." = "The disk is full. What you said until then was kept.";
+"The voiceover couldn't be saved to the project's folder." = "The voiceover couldn't be saved to the project's folder.";
+"The video stopped playing. What you said until then was kept." = "The video stopped playing. What you said until then was kept.";
+"The video couldn't be played, so nothing was recorded." = "The video couldn't be played, so nothing was recorded.";
+"A voiceover that was cut off has been restored" = "A voiceover that was cut off has been restored";
+/* Section of Studio's Audio panel: soft sounds added to recorded clicks and key presses */
+"Click and key sounds" = "Click and key sounds";
+/* Switch: adds a soft sound to every recorded key press */
+"Key presses" = "Key presses";
+/* Under a switch that is off because the recording holds no key presses */
+"Not recorded. Turn on Show Keystrokes before you record." = "Not recorded. Turn on Show Keystrokes before you record.";
+/* Tooltip of the loudspeaker button, which silences the recording but not added music */
+"Unmute the recording" = "Unmute the recording";

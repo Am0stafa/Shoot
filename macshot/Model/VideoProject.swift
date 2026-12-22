@@ -428,10 +428,11 @@ nonisolated struct VideoLook: Codable, Equatable, Sendable {
     var keystrokes = VideoKeystrokeStyle()
     var camera = VideoCameraStyle()
     var captions = VideoCaptionStyle()
+    var soundEffects = VideoSoundEffectsStyle()
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case frame, cursor, zoom, keystrokes, camera, captions }
+    private enum CodingKeys: String, CodingKey { case frame, cursor, zoom, keystrokes, camera, captions, soundEffects }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         frame = c.decode(.frame, or: VideoFrameStyle())
@@ -440,6 +441,7 @@ nonisolated struct VideoLook: Codable, Equatable, Sendable {
         keystrokes = c.decode(.keystrokes, or: VideoKeystrokeStyle())
         camera = c.decode(.camera, or: VideoCameraStyle())
         captions = c.decode(.captions, or: VideoCaptionStyle())
+        soundEffects = c.decode(.soundEffects, or: VideoSoundEffectsStyle())
     }
 
     static let defaultsKey = "videoEditorLook"
@@ -675,7 +677,7 @@ final class VideoProject: Codable {
             || !zooms.isEmpty || !censors.isEmpty || !texts.isEmpty || !cuts.isEmpty
             || !speeds.isEmpty || !freezes.isEmpty || !captions.isEmpty || !annotations.isEmpty || !overlays.isEmpty
             || !inserts.isEmpty || !audioClips.isEmpty || !cameraLayouts.isEmpty
-            || audio != VideoAudioSettings() || fadeIn > 0 || fadeOut > 0
+            || audio.changesSound || fadeIn > 0 || fadeOut > 0
             || !color.isNeutral
     }
 }

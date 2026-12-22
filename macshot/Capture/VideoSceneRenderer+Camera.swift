@@ -53,9 +53,10 @@ nonisolated struct CameraMoment: Sendable {
 
 nonisolated extension VideoSceneSnapshot {
     /// `nil` while the camera has its own look.
-    func cameraMoment(at time: Double) -> CameraMoment? {
+    /// - Parameter zoomed: false for where everything would be without a zoom.
+    func cameraMoment(at time: Double, zoomed: Bool = true) -> CameraMoment? {
         guard let webcam, let state = cameraLayouts?.path.state(at: time) else { return nil }
-        let zoom = camera.state(at: time)
+        let zoom = zoomed ? camera.state(at: time) : .identity
         let bubble = VideoSceneRenderer.webcamRect(style: webcam.style, placement: webcam.placement, layout: layout,
                                                    zoom: zoom.zoom, time: time, pictureAspect: webcam.aspect)
         let context = CameraStage.Context(layout: layout, zoom: zoom,

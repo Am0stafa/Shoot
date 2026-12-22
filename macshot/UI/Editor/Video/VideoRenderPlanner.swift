@@ -113,15 +113,19 @@ final class VideoRenderPlanner {
                                       trimStart: project.trimStart, trimEnd: project.trimEnd)
     }
 
+    /// - Parameter isPreview: Whether this is for the player. Its composition
+    ///   holds the whole recording, and a muted recording stays in it, silenced
+    ///   by the mix, so that muting never swaps the player item.
     func processed(project: VideoProject, from start: Double, to end: Double,
-                   includeAudio: Bool) throws -> VideoCompositionBuilder.Result {
+                   includeAudio: Bool, isPreview: Bool = false) throws -> VideoCompositionBuilder.Result {
         var result = try VideoCompositionBuilder.build(asset: document.asset, pieces: Self.pieces(project: project, from: start, to: end),
-                                                       includeAudio: includeAudio, sourceFrameDuration: document.frameDuration,
+                                                       includeAudio: includeAudio && (isPreview || !project.muted),
+                                                       sourceFrameDuration: document.frameDuration,
                                                        camera: cameraAsset, overlays: videoOverlayInputs(project: project),
                                                        holdsCameraEnds: holdsCameraEnds(project),
-                                                       inserts: inserts.inputs(for: project),
-                                                       insertAudio: includeAudio || project.muted)
-        result.audioMix = VideoAudioMix.make(for: result.sounds, project: project)
+                                                       inserts: inserts.inputs(for: project), insertAudio: includeAudio,
+                                                       microphone: document.sounds.cleanedMicrophone(for: project)?.tracks.first)
+        if includeAudio { document.sounds.addSounds(to: &result, project: project, isPreview: isPreview) }
         return result
     }
 

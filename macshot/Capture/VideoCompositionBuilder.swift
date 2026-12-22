@@ -73,13 +73,16 @@ enum VideoCompositionBuilder {
 
     /// Constructs a privately owned composition. Every insert either succeeds
     /// or throws; a partial timeline must never be presented as a valid export.
-    /// - Parameter insertAudio: Whether inserted clips are heard; as the
-    ///   recording when nil. Muting the recording leaves them their sound.
+    /// - Parameters:
+    ///   - insertAudio: Whether inserted clips are heard; as the recording when
+    ///     nil. Muting the recording leaves them their sound.
+    ///   - microphone: Plays in place of the recording's first audio track, on
+    ///     the same clock.
     static func build(asset: AVAsset, pieces: [VideoSpeeds.Piece], includeAudio: Bool,
                       sourceFrameDuration: CMTime? = nil, camera: AVAsset? = nil,
                       overlays: [OverlayInput] = [], holdsCameraEnds: Bool = false,
-                      inserts: [InsertInput] = [],
-                      insertAudio: Bool? = nil) throws -> Result {
+                      inserts: [InsertInput] = [], insertAudio: Bool? = nil,
+                      microphone: AVAssetTrack? = nil) throws -> Result {
         guard let sourceVideo = asset.tracks(withMediaType: .video).first else { throw BuildError.missingVideo }
         guard !pieces.isEmpty else { throw BuildError.invalidTimeline }
         let composition = AVMutableComposition()
@@ -87,9 +90,10 @@ enum VideoCompositionBuilder {
             preferredTrackID: kCMPersistentTrackID_Invalid) else { throw BuildError.missingVideo }
         // Only what a player plays: never an alternate language or a
         // multi-track file's separate sources on top of its mix.
-        let sourceAudio: [AVAssetTrack] = includeAudio
+        var sourceAudio: [AVAssetTrack] = includeAudio
             ? PreparedVideoSource.playedAudioTracks(asset.tracks(withMediaType: .audio), isEnabled: { $0.isEnabled })
             : []
+        if let microphone, !sourceAudio.isEmpty { sourceAudio[0] = microphone }
         let frameDuration = sourceFrameDuration ?? VideoFrameCadence.declaredDuration(in: asset.metadata)
             ?? VideoFrameCadence.Inspection(track: sourceVideo).duration()
         let timeScale = editingTimeScale(tracks: [sourceVideo] + sourceAudio, frameDuration: frameDuration)

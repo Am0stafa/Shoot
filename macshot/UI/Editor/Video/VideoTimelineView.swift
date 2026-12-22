@@ -135,6 +135,7 @@ final class VideoTimelineView: NSView {
         }
         rebuildItems()
         loadWaveform()
+        observeSounds()
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -277,8 +278,8 @@ final class VideoTimelineView: NSView {
         layouts.sort { $0.start < $1.start }
         result += layouts
         var sounds = p.audioClips.map { a in
-            Item(selection: .audio(a.id), lane: .audio, row: 0, start: a.startTime, end: a.startTime + a.duration,
-                 title: a.displayName, color: VideoEditorStyle.audio, symbol: a.kind == .voiceover ? "mic" : "music.note")
+            Item(selection: .audio(a.id), lane: .audio, row: 0, start: a.startTime, end: document.sounds.clock.end(of: a),
+                 title: a.displayName, color: VideoEditorStyle.audio, symbol: symbol(of: a))
         }
         let audioRows = Self.stack(&sounds)
         result += sounds
@@ -670,6 +671,7 @@ final class VideoTimelineView: NSView {
         let base = item.color
         (selected ? base.withAlphaComponent(0.92) : base.withAlphaComponent(0.34)).setFill()
         path.fill()
+        if case .audio(let id) = item.selection { drawSound(id, in: rect, selected: selected) }
         if item.selection == .cut(item.selection.id), case .cut = item.selection {
             Self.hatch(rect.insetBy(dx: 2, dy: 2), color: NSColor(white: 1, alpha: 0.18))
         }
@@ -928,7 +930,8 @@ final class VideoTimelineView: NSView {
                 let length = originalEnd - originalStart
                 // Freezes, inserts and markers are moments: only where they
                 // start is a place on the recording.
-                let isMoment = Self.isMoment(selection)
+                // How far a sound reaches there depends on where it starts.
+                let isMoment = Self.isMoment(selection) || Self.isSound(selection)
                 start = snap(t - grab, excluding: selection)
                 let snappedEnd = isMoment ? start + length : snap(start + length, excluding: selection)
                 if !isMoment, abs(snappedEnd - (start + length)) > 0.0001,
@@ -1124,21 +1127,11 @@ final class VideoTimelineView: NSView {
                 guard let seg = project.audioClips.first(where: { $0.id == id }) else { return }
                 switch edge {
                 case .body:
-                    seg.startTime = start
+                    seg.startTime = min(start, max(0, document.duration - VideoAudioClip.minDuration))
                 case .end:
-                    seg.duration = VideoOverlayEditing.resizedDuration(proposedEnd: end, startTime: seg.startTime,
-                                                                       minDuration: VideoAudioClip.minDuration,
-                                                                       maxDuration: seg.maxDuration)
+                    document.sounds.clock.moveEnd(of: seg, to: end)
                 case .start:
-                    // A looping clip can always start earlier; its sound
-                    // begins at the same place in the file.
-                    let trim = VideoOverlayEditing.trimHead(kind: seg.loops ? .image : .video, proposedStart: start,
-                                                            originalStart: seg.startTime, originalMediaStart: seg.mediaStart,
-                                                            originalDuration: seg.duration,
-                                                            minDuration: VideoAudioClip.minDuration)
-                    seg.startTime = trim.startTime
-                    if !seg.loops { seg.mediaStart = trim.mediaStart }
-                    seg.duration = trim.duration
+                    document.sounds.clock.moveStart(of: seg, to: start)
                 }
             case .cameraLayout(let id):
                 guard let seg = project.cameraLayouts.first(where: { $0.id == id }) else { return }
@@ -1506,6 +1499,8 @@ final class VideoTimelineGutter: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
+        // The icons of lanes that are scrolled away belong nowhere.
+        NSBezierPath(rect: bounds).addClip()
         VideoEditorStyle.panel.setFill()
         bounds.fill()
         guard let timeline else { return }

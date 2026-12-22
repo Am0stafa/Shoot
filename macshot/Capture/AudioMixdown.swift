@@ -50,7 +50,11 @@ nonisolated final class AudioMixdown: MediaSampleSource, @unchecked Sendable {
     private let frameCount: Int
     private let format: CMAudioFormatDescription
     private var voices: [Voice]
+    private let limiter: PeakLimiter
+    /// Frames added up, given to the limiter and handed out so far.
     private var position = 0
+    private var limited = 0
+    private var delivered = 0
     private var finished = false
 
     /// Adds an output to `reader` for each track. `mix` holds their volumes
@@ -77,17 +81,10 @@ nonisolated final class AudioMixdown: MediaSampleSource, @unchecked Sendable {
             reader.add(output)
             outputs.append(output)
         }
-        var description = AudioStreamBasicDescription(
-            mSampleRate: Double(Self.sampleRate), mFormatID: kAudioFormatLinearPCM,
-            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, mBytesPerPacket: UInt32(4 * channels),
-            mFramesPerPacket: 1, mBytesPerFrame: UInt32(4 * channels), mChannelsPerFrame: UInt32(channels),
-            mBitsPerChannel: 32, mReserved: 0)
-        var format: CMAudioFormatDescription?
-        CMAudioFormatDescriptionCreate(allocator: nil, asbd: &description, layoutSize: 0, layout: nil, magicCookieSize: 0,
-                                       magicCookie: nil, extensions: nil, formatDescriptionOut: &format)
-        guard let format else { throw MediaExportPump.ExportError.invalidSetup }
+        guard let format = Self.format(channels: channels) else { throw MediaExportPump.ExportError.invalidSetup }
         self.format = format
         self.channels = channels
+        limiter = PeakLimiter(channels: channels, sampleRate: Double(Self.sampleRate))
         start = CMTimeConvertScale(timeRange.start, timescale: CMTimeScale(Self.sampleRate), method: .roundHalfAwayFromZero)
         frameCount = Int(duration.value)
         readerOutputs = outputs
@@ -97,7 +94,31 @@ nonisolated final class AudioMixdown: MediaSampleSource, @unchecked Sendable {
     /// The next stretch of the mix; nil after the last sound ended, and when
     /// the reader failed (its status says which).
     func copyNextSampleBuffer() -> CMSampleBuffer? {
-        guard !finished else { return nil }
+        while !finished {
+            var samples = mixNext()
+            if samples.isEmpty {
+                finish()
+                // What the limiter still holds back.
+                samples = [Float](repeating: 0, count: limiter.latency * channels)
+            }
+            let frames = samples.count / channels
+            samples.withUnsafeMutableBufferPointer { buffer in
+                guard let left = buffer.baseAddress else { return }
+                limiter.process(left, channels == 2 ? left + 1 : nil, stride: channels, frames: frames)
+            }
+            // The first frames out of the limiter are from before the mix.
+            let early = min(frames, max(0, limiter.latency - limited))
+            limited += frames
+            guard frames > early else { continue }
+            let time = CMTimeAdd(start, CMTime(value: CMTimeValue(delivered), timescale: CMTimeScale(Self.sampleRate)))
+            delivered += frames - early
+            return Self.buffer(of: Array(samples[(early * channels)...]), channels: channels, format: format, at: time)
+        }
+        return nil
+    }
+
+    /// Adds up the next stretch of every sound; empty after the last one.
+    private func mixNext() -> [Float] {
         let end = min(position + Self.framesPerBuffer, frameCount)
         var mixed = [Float](repeating: 0, count: max(0, end - position) * channels)
         var reached = position
@@ -107,20 +128,18 @@ nonisolated final class AudioMixdown: MediaSampleSource, @unchecked Sendable {
         }
         // The mix is as long as its longest sound.
         if voices.contains(where: { !$0.ended || !$0.blocks.isEmpty }) { reached = end }
-        guard reached > position else { return finish() }
-        let time = CMTimeAdd(start, CMTime(value: CMTimeValue(position), timescale: CMTimeScale(Self.sampleRate)))
-        let buffer = Self.buffer(of: Array(mixed.prefix((reached - position) * channels)), channels: channels, format: format, at: time)
+        guard reached > position else { return [] }
+        mixed.removeLast((end - reached) * channels)
         position = reached
-        return buffer
+        return mixed
     }
 
     /// Outputs run a little past the range after a speed change. The reader
     /// counts as completed only when they were read to the end.
-    private func finish() -> CMSampleBuffer? {
+    private func finish() {
         finished = true
         for voice in voices where !voice.ended { while voice.output.copyNextSampleBuffer() != nil {} }
         voices = []
-        return nil
     }
 
     /// Queues one more buffer of a voice, where its timestamp puts it.
@@ -166,7 +185,21 @@ nonisolated final class AudioMixdown: MediaSampleSource, @unchecked Sendable {
         return reached
     }
 
-    private static func buffer(of samples: [Float], channels: Int, format: CMAudioFormatDescription, at time: CMTime) -> CMSampleBuffer? {
+    /// Interleaved Float32 at `sampleRate`.
+    static func format(channels: Int) -> CMAudioFormatDescription? {
+        var description = AudioStreamBasicDescription(
+            mSampleRate: Double(sampleRate), mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, mBytesPerPacket: UInt32(4 * channels),
+            mFramesPerPacket: 1, mBytesPerFrame: UInt32(4 * channels), mChannelsPerFrame: UInt32(channels),
+            mBitsPerChannel: 32, mReserved: 0)
+        var format: CMAudioFormatDescription?
+        CMAudioFormatDescriptionCreate(allocator: nil, asbd: &description, layoutSize: 0, layout: nil, magicCookieSize: 0,
+                                       magicCookie: nil, extensions: nil, formatDescriptionOut: &format)
+        return format
+    }
+
+    /// A buffer of samples in `format`.
+    static func buffer(of samples: [Float], channels: Int, format: CMAudioFormatDescription, at time: CMTime) -> CMSampleBuffer? {
         let length = samples.count * MemoryLayout<Float>.size
         var block: CMBlockBuffer?
         guard CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: length, blockAllocator: nil,

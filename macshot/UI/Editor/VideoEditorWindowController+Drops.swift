@@ -15,10 +15,10 @@ extension VideoEditorWindowController {
     func dropOnPreview(_ files: VideoDroppedFiles, at place: CGPoint) {
         guard canImportMedia() else { return }
         playback.pause()
-        let time = playback.currentSourceTime, center = contentPoint(at: place)
+        let time = playback.currentSourceTime, heardFrom = playback.soundStartTime, center = contentPoint(at: place)
         importFiles(files.media, prefix: "overlay", fallbackExtension: "mov", status: L("Importing overlay..."),
                     refusal: Self.pictureRefusal) { [weak self] media in self?.addOverlays(media, at: time, center: center) }
-        importSounds(from: files.sounds, at: time)
+        importSounds(from: files.sounds, at: heardFrom)
     }
 
     /// The place on the recording that shows at a point of the canvas, also
@@ -59,7 +59,7 @@ extension VideoEditorWindowController {
                 self.imports.add(first: true) { [weak self] in
                     guard let self, let clip = self.editorDocument.project.audioClips.last,
                           self.editorDocument.project.audioClips.count > before else { return }
-                    next = self.sourceTime(clip.duration, after: clip.startTime)
+                    next = self.editorDocument.sounds.clock.end(of: clip)
                 }
             }
         }

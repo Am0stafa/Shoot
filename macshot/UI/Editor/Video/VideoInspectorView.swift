@@ -946,9 +946,9 @@ final class VideoInspectorView: NSView {
         let entranceLabels = [L("None"), L("Fade"), L("Pop"), L("Draw In"), L("Slide Up"), L("Wipe")]
         let exitLabels = [L("None"), L("Fade"), L("Pop"), L("Draw Out"), L("Slide"), L("Wipe")]
 
-        /// Entrance-affecting edits (animation, its duration, stagger) can
+        /// Edits of the entrance, the stagger and the exit can
         /// move `holdTime`; keep an attached freeze with it in the same
-        /// undo step. Exit doesn't feed `holdTime`, so its edits skip this.
+        /// undo step.
         func withHoldFollow(_ p: VideoProject, _ change: (VideoAnnotationSegment) -> Void) {
             guard let s = segment(p) else { return }
             let oldHold = s.holdTime
@@ -975,14 +975,15 @@ final class VideoInspectorView: NSView {
         add(InspectorSectionHeader(L("Exit")))
         add(InspectorCard([
             popup(L("Animation"), exitLabels,
-                  get: { [unowned self] in animations.firstIndex(of: segment(self.document.project)?.exit ?? .fade) ?? 0 }) { p, i in
-                segment(p)?.exit = animations[i]
+                  get: { [unowned self] in animations.firstIndex(of: segment(self.document.project)?.exit ?? .fade) ?? 0 },
+                  change: [.render, .segments, .timing]) { p, i in
+                withHoldFollow(p) { $0.exit = animations[i] }
                 segment(p)?.rememberAnimationStyle()
             },
             slider(L("Duration"), 0.1...2,
                    get: { [unowned self] in segment(self.document.project)?.fadeOut ?? VideoAnnotationSegment.defaultFade },
-                   format: { String(format: "%.2fs", $0) }) { p, v in
-                segment(p)?.fadeOut = v
+                   format: { String(format: "%.2fs", $0) }, change: [.render, .segments, .timing]) { p, v in
+                withHoldFollow(p) { $0.fadeOut = v }
                 segment(p)?.rememberAnimationStyle()
             },
         ]))

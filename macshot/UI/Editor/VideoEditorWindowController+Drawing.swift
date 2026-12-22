@@ -14,6 +14,8 @@ extension VideoEditorWindowController {
         // Quit hands one over as well, maybe after the last save.
         editorDocument.saveNow(synchronously: true)
         if editorDocument.selection == nil { editorDocument.select(.annotation(drawing.id)) }
+        // It starts with nothing on the screen, or with the beginning of a line.
+        if !drawing.isWhole(at: playback.currentSourceTime) { seekAndReveal(drawing.holdTime) }
     }
 }
 

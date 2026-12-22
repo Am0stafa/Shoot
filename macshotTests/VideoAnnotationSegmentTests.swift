@@ -64,6 +64,57 @@ final class VideoAnnotationSegmentTests: XCTestCase {
         }))
     }
 
+    /// With many items coming one by one, the moment to hold was the drawing's
+    /// very end, when all of it had left again.
+    func testTheHoldShowsAsMuchAsThereEverIs() throws {
+        for exit in [VideoAnnotationSegment.Animation.none, .fade, .draw] {
+            for fadeOut in [0, 0.4] {
+                for count in [1, 4, 9, 12, 20] {
+                    let segment = VideoAnnotationSegment(startTime: 2, endTime: 5, canvasSize: CGSize(width: 320, height: 180), annotationData: try items(count),
+                                                         fadeIn: 0.5, fadeOut: fadeOut, entrance: .draw, exit: exit, stagger: 0.25)
+                    func shown(_ time: Double) -> [CGFloat] {
+                        (0..<count).map { index in
+                            let state = VideoAnnotationMotion.state(t: time, segmentStart: 2, segmentEnd: 5, layerIndex: index, stagger: 0.25,
+                                                                    entrance: .draw, exit: exit, fadeIn: 0.5, fadeOut: fadeOut)
+                            return state.opacity * (state.revealProgress ?? 1)
+                        }
+                    }
+                    let most = stride(from: 2, to: 5, by: 0.005).map { shown($0).reduce(0, +) }.max() ?? 0, name = "\(count) items, \(exit) \(fadeOut)"
+                    // An exit that draws starts slowly: the last items gain a little more than the others lose.
+                    XCTAssertGreaterThan(shown(segment.holdTime).reduce(0, +), most - 0.1, name)
+                    if count < 9 { XCTAssertEqual(segment.holdTime, 2.5 + 0.25 * Double(count - 1), accuracy: 1e-9, "\(name): as before") }
+                }
+            }
+        }
+    }
+
+    /// Where the preview goes when a drawing is done. It stayed at the first
+    /// moment, when nothing of it is there yet.
+    @MainActor
+    func testADrawingIsWholeWhereThePreviewGoes() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let document = try await InsertFixture.document(in: directory)
+        for entrance in VideoAnnotationSegment.Animation.allCases {
+            let segment = VideoAnnotationSegment(startTime: 1, endTime: 3, canvasSize: CGSize(width: 320, height: 180), annotationData: try items(3),
+                                                 fadeIn: 0.5, entrance: entrance, stagger: 0.2)
+            document.edit([.segments, .render]) { $0.annotations = [segment] }
+            let shots = try InsertFixture.preview(document, at: [1, segment.holdTime])
+            for (shot, isThere) in zip(shots, [entrance == .none, true]) {
+                for line in 0..<3 {
+                    for x in [50, 160, 270] {
+                        XCTAssertEqual(InsertFixture.Mark(shot.color(CGFloat(x) / 320, 1 - CGFloat(20 + line * 8) / 180)), isThere ? .red : .recording,
+                                       "\(entrance), line \(line) at \(shot.time)")
+                    }
+                }
+            }
+            XCTAssertEqual(segment.isWhole(at: 1), entrance == .none)
+            XCTAssertTrue(segment.isWhole(at: segment.holdTime) && segment.isWhole(at: 2.5), "\(entrance)")
+            XCTAssertFalse(segment.isWhole(at: 0.9) || segment.isWhole(at: 2.95), "\(entrance)")
+        }
+    }
+
     /// Studio stays usable while a drawing is open in its window. What Done
     /// brought back for one deleted there meanwhile was dropped.
     func testADrawingDeletedWhileItWasOpenComesBack() throws {

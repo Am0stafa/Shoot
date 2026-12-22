@@ -68,22 +68,14 @@ final class VideoAudioCleanupTests: XCTestCase {
     }
 
     func testAMicrophoneThatStartsLateStaysLate() async throws {
-        // 1.25 seconds of nothing, then a tone, in a file whose sound starts there.
-        let composition = AVMutableComposition()
-        let sound = directory.appendingPathComponent("tone.wav")
-        try Fixture.write(Fixture.tone(440, 0.2), seconds: 1, to: sound)
-        let source = AVURLAsset(url: sound)
-        let track = try XCTUnwrap(composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid))
-        try track.insertTimeRange(CMTimeRange(start: .zero, duration: source.duration), of: source.tracks(withMediaType: .audio)[0],
-                                  at: CMTime(value: 60_000, timescale: 48_000))
-        let movie = directory.appendingPathComponent("late.m4a")
-        let session = try XCTUnwrap(AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetAppleM4A))
-        session.outputURL = movie
-        session.outputFileType = .m4a
-        await session.export()
-        XCTAssertEqual(session.status, .completed, String(describing: session.error))
-        let clean = try await cleaned(movie)
-        XCTAssertEqual(try XCTUnwrap(Fixture.start(of: 440, amplitude: 0.11, in: clean)), 1.25, accuracy: 0.005)
+        // Left to AVFoundation, the second one would come 10 ms early (see
+        // `SoundReader`).
+        for rate in [48_000.0, 44_100] {
+            let movie = directory.appendingPathComponent("late-\(Int(rate)).mov")
+            try await Fixture.write([(sound: Fixture.tone(440, 0.2), start: 8, seconds: 1)], rate: rate, to: movie)
+            let clean = try await cleaned(movie)
+            XCTAssertEqual(try XCTUnwrap(Fixture.start(of: 440, amplitude: 0.11, in: clean)), 8, accuracy: 0.003, "\(rate) Hz")
+        }
     }
 
     func testQuietAndLoudPhrasesComeOutAlikeAndPausesQuieter() async throws {

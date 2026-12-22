@@ -200,6 +200,29 @@ enum StudioAudioFixture {
         }
     }
 
+    /// Writes a `.mov` of sounds: a track for each, beginning at a moment of
+    /// its own.
+    static func write(_ tracks: [(sound: Sound, start: Double, seconds: Double)], rate: Double = StudioAudioFixture.rate, to url: URL) async throws {
+        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: true)).formatDescription
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let inputs = tracks.map { _ in
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: format)
+            input.expectsMediaDataInRealTime = true
+            writer.add(input)
+            return input
+        }
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        for (track, input) in zip(tracks, inputs) {
+            let samples = (0..<Int(track.seconds * rate)).map { track.sound(Double($0) / rate) }
+            let start = CMTime(seconds: track.start, preferredTimescale: CMTimeScale(rate))
+            XCTAssertTrue(input.append(try XCTUnwrap(AudioMixdown.buffer(of: samples, channels: 1, format: format, at: start))))
+            input.markAsFinished()
+        }
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed, String(describing: writer.error))
+    }
+
     // MARK: What comes out
 
     /// Exports an edit the way the editor does.

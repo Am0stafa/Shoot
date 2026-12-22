@@ -143,7 +143,7 @@ enum VideoTranscoder {
     /// Channels an export of `track` alone writes. A mono microphone stays
     /// mono; stereo and mixed-format sources are written as stereo instead of
     /// guessing a layout.
-    nonisolated private static func channelCount(of track: AVAssetTrack) -> Int {
+    nonisolated static func channelCount(of track: AVAssetTrack) -> Int {
         let formats = track.formatDescriptions as? [CMAudioFormatDescription] ?? []
         let counts = formats.compactMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee.mChannelsPerFrame }
         return !counts.isEmpty && counts.allSatisfy { $0 == 1 } ? 1 : 2

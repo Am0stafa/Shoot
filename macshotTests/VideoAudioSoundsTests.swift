@@ -74,6 +74,23 @@ final class VideoAudioSoundsTests: XCTestCase {
         }
     }
 
+    /// Left to itself, AVFoundation would play this one 12 ms early: it
+    /// miscounts the silence before it (see `SoundReader`).
+    func testASoundAtAnotherSampleRateStartsWhereThePictureIs() async throws {
+        let document = try await document(seconds: 10.5)
+        let name = try Fixture.write(Fixture.tone(1_000, 0.5), seconds: 0.5, rate: 44_100, as: "m4a", to: document)
+        let sound = clip(name, at: 9.5, duration: 0.5, media: 0.5)
+        // On its own, and beside the recording.
+        for isMuted in [true, false] {
+            document.edit(.all) { $0.audioClips = [sound]; $0.muted = isMuted }
+            for quality in [VideoQuality.medium, .high] {
+                let samples = try Fixture.samples(of: try await Fixture.export(document, quality: quality, in: directory))
+                let start = try XCTUnwrap(Fixture.start(of: 1_000, amplitude: 0.5, in: samples), "muted: \(isMuted), \(quality)")
+                XCTAssertEqual(start, 9.5, accuracy: 0.003, "muted: \(isMuted), \(quality)")
+            }
+        }
+    }
+
     /// The preview plays the whole recording and stops at the trim end; its
     /// sounds must sit where the export has them, whatever is cut, held or
     /// joined.
@@ -174,26 +191,9 @@ final class VideoAudioSoundsTests: XCTestCase {
         let document = try await document(seconds: 4, microphone: nil)
         let folder = try XCTUnwrap(document.projectDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let writer = try AVAssetWriter(outputURL: folder.appendingPathComponent("two.mov"), fileType: .mov)
-        let format = try XCTUnwrap(AudioMixdown.format(channels: 1))
         // 1 s of 1 kHz, and 3 kHz over its second half.
-        let tracks = [(tone: 1_000.0, start: 0.0), (tone: 3_000, start: 0.5)].map { track in
-            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: format)
-            input.expectsMediaDataInRealTime = true
-            writer.add(input)
-            return (input: input, tone: track.tone, start: track.start)
-        }
-        XCTAssertTrue(writer.startWriting())
-        writer.startSession(atSourceTime: .zero)
-        for track in tracks {
-            let samples = (0..<Int((1 - track.start) * 48_000)).map { Fixture.tone(track.tone, 0.3)(Double($0) / 48_000) }
-            let buffer = try XCTUnwrap(AudioMixdown.buffer(of: samples, channels: 1, format: format,
-                                                           at: CMTime(seconds: track.start, preferredTimescale: 48_000)))
-            XCTAssertTrue(track.input.append(buffer))
-            track.input.markAsFinished()
-        }
-        await writer.finishWriting()
-        XCTAssertEqual(writer.status, .completed, String(describing: writer.error))
+        try await Fixture.write([(sound: Fixture.tone(1_000), start: 0, seconds: 1), (sound: Fixture.tone(3_000), start: 0.5, seconds: 0.5)],
+                                to: folder.appendingPathComponent("two.mov"))
 
         document.edit(.all) { $0.audioClips = [clip("two.mov", at: 1, duration: 2.8, media: 1, loops: true)] }
         let samples = try Fixture.samples(of: try await Fixture.export(document, in: directory))

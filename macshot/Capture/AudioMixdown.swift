@@ -29,19 +29,12 @@ nonisolated final class AudioMixdown: MediaSampleSource, @unchecked Sendable {
 
     /// One track, read a little ahead of the mix.
     private struct Voice {
-        let output: AVAssetReaderOutput
-        /// Read but not completely mixed yet, in order and never overlapping.
-        var blocks: [Block] = []
+        let reader: SoundReader
+        /// Read but not completely mixed yet.
+        var blocks: [SoundReader.Block] = []
         /// The frame after the last one read.
         var reached = Int.min
         var ended = false
-    }
-
-    private struct Block {
-        let start: Int
-        let end: Int
-        /// Interleaved.
-        let samples: [Float]
     }
 
     let readerOutputs: [AVAssetReaderOutput]
@@ -64,31 +57,15 @@ nonisolated final class AudioMixdown: MediaSampleSource, @unchecked Sendable {
         guard !tracks.isEmpty, (1...2).contains(channels), timeRange.start.isNumeric, duration.isNumeric, duration.value > 0 else {
             throw MediaExportPump.ExportError.invalidSetup
         }
-        var outputs: [AVAssetReaderOutput] = []
-        for track in tracks {
-            let output = AVAssetReaderAudioMixOutput(audioTracks: [track], audioSettings: [
-                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: Self.sampleRate, AVNumberOfChannelsKey: channels,
-                AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false,
-                AVLinearPCMIsNonInterleaved: false,
-            ])
-            if let parameters = mix?.inputParameters.first(where: { $0.trackID == track.trackID }) {
-                let own = AVMutableAudioMix()
-                own.inputParameters = [parameters]
-                output.audioMix = own
-            }
-            output.alwaysCopiesSampleData = false
-            guard reader.canAdd(output) else { throw MediaExportPump.ExportError.invalidSetup }
-            reader.add(output)
-            outputs.append(output)
-        }
         guard let format = Self.format(channels: channels) else { throw MediaExportPump.ExportError.invalidSetup }
+        let start = CMTimeConvertScale(timeRange.start, timescale: CMTimeScale(Self.sampleRate), method: .roundHalfAwayFromZero)
+        voices = try tracks.map { Voice(reader: try SoundReader(track: $0, mix: mix, channels: channels, from: start, reader: reader)) }
+        readerOutputs = voices.map(\.reader.output)
         self.format = format
         self.channels = channels
         limiter = PeakLimiter(channels: channels, sampleRate: Double(Self.sampleRate))
-        start = CMTimeConvertScale(timeRange.start, timescale: CMTimeScale(Self.sampleRate), method: .roundHalfAwayFromZero)
+        self.start = start
         frameCount = Int(duration.value)
-        readerOutputs = outputs
-        voices = outputs.map { Voice(output: $0) }
     }
 
     /// The next stretch of the mix; nil after the last sound ended, and when
@@ -138,29 +115,14 @@ nonisolated final class AudioMixdown: MediaSampleSource, @unchecked Sendable {
     /// counts as completed only when they were read to the end.
     private func finish() {
         finished = true
-        for voice in voices where !voice.ended { while voice.output.copyNextSampleBuffer() != nil {} }
+        for voice in voices where !voice.ended { voice.reader.skipTheRest() }
         voices = []
     }
 
-    /// Queues one more buffer of a voice, where its timestamp puts it.
     private func read(_ index: Int) {
-        guard let sample = voices[index].output.copyNextSampleBuffer() else { voices[index].ended = true; return }
-        let offset = CMTimeConvertScale(CMTimeSubtract(sample.presentationTimeStamp, start),
-                                        timescale: CMTimeScale(Self.sampleRate), method: .roundHalfAwayFromZero)
-        guard let data = sample.dataBuffer, offset.isNumeric else { return }
-        let frames = CMBlockBufferGetDataLength(data) / (MemoryLayout<Float>.size * channels)
-        // Whatever overlaps the previous buffer has played already.
-        let first = max(Int(offset.value), voices[index].reached)
-        let skipped = first - Int(offset.value)
-        guard frames > skipped else { return }
-        var samples = [Float](repeating: 0, count: (frames - skipped) * channels)
-        let status = samples.withUnsafeMutableBytes { bytes in
-            CMBlockBufferCopyDataBytes(data, atOffset: skipped * channels * MemoryLayout<Float>.size,
-                                       dataLength: bytes.count, destination: bytes.baseAddress!)
-        }
-        guard status == kCMBlockBufferNoErr else { return }
-        voices[index].reached = first + frames - skipped
-        voices[index].blocks.append(Block(start: first, end: voices[index].reached, samples: samples))
+        guard let block = voices[index].reader.next() else { voices[index].ended = true; return }
+        voices[index].reached = block.end
+        voices[index].blocks.append(block)
     }
 
     /// Adds what a voice plays from `position` to `end`, and returns the
@@ -223,6 +185,7 @@ nonisolated final class AudioMixdown: MediaSampleSource, @unchecked Sendable {
         let asset: AVAsset
         let tracks: [AVAssetTrack]
         let mix: AVAudioMix?
+        var channels = 2
         let timeRange: CMTimeRange
     }
 
@@ -235,10 +198,11 @@ nonisolated final class AudioMixdown: MediaSampleSource, @unchecked Sendable {
                 continuation.resume(with: Result {
                     let reader = try AVAssetReader(asset: request.asset)
                     reader.timeRange = request.timeRange
-                    let mixdown = try AudioMixdown(tracks: request.tracks, mix: request.mix, timeRange: request.timeRange, reader: reader)
+                    let mixdown = try AudioMixdown(tracks: request.tracks, mix: request.mix, channels: request.channels,
+                                                   timeRange: request.timeRange, reader: reader)
                     let writer = try AVAssetWriter(outputURL: url, fileType: .caf)
                     let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
-                        AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 2,
+                        AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: request.channels,
                         AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
                         AVLinearPCMIsNonInterleaved: false,
                     ])

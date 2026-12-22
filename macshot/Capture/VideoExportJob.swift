@@ -103,11 +103,13 @@ final class VideoExportJob {
                             progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
         // An export session can hang mixing several sounds (see
         // `AudioMixdown`), and without a mix it writes a track for each. It
-        // gets them as one plain track instead.
+        // gets them as one plain track instead, and so does a sound that it
+        // would put in the wrong place.
         var audioMix = timeline.audioMix
         var mixedSound: URL?
         defer { if let mixedSound { try? FileManager.default.removeItem(at: mixedSound) } }
-        if timeline.sounds.count > 1 || (audioMix != nil && !timeline.sounds.isEmpty) {
+        if timeline.sounds.count > 1 || (audioMix != nil && !timeline.sounds.isEmpty)
+            || timeline.sounds.contains(where: SoundReader.isMisplacedByAVFoundation) {
             // Swept at launch by its name if macshot goes down meanwhile.
             let url = timeline.mixDirectory.appendingPathComponent("macshot_mix_\(UUID().uuidString).caf")
             mixedSound = url
@@ -132,7 +134,9 @@ final class VideoExportJob {
     private static func mixSounds(of timeline: Timeline, into url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
         let composition = timeline.composition
         let duration = composition.duration
-        try await AudioMixdown.write(.init(asset: composition, tracks: timeline.sounds, mix: timeline.audioMix,
+        // A single source keeps its layout.
+        let channels = timeline.sounds.count == 1 ? VideoTranscoder.channelCount(of: timeline.sounds[0]) : 2
+        try await AudioMixdown.write(.init(asset: composition, tracks: timeline.sounds, mix: timeline.audioMix, channels: channels,
                                            timeRange: CMTimeRange(start: .zero, duration: duration)), to: url, progress: progress)
         let mixed = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let source = try await mixed.loadTracks(withMediaType: .audio).first else { throw MediaExportPump.ExportError.emptyTrack }

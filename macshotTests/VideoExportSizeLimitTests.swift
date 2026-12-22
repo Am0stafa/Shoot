@@ -102,9 +102,9 @@ final class VideoExportSizeLimitTests: XCTestCase {
     /// The sound gives way last, and it is still there.
     func testTheSoundOfALongVideoInASmallFile() async throws {
         for tones in [[440.0], [440, 880]] {
-            let movie = try await ExportFixture.movie(in: directory, tones: tones)
+            // Few frames, one of them held: long, and soon rendered.
+            let movie = try await ExportFixture.movie(in: directory, fps: 10, frames: 10, tones: tones)
             let document = try await ExportFixture.document(movie, in: directory)
-            // A held frame: long, and soon rendered.
             for (hold, bitrate) in [(8.0, 96_000), (10, 64_000)] {
                 document.edit([.timing, .segments, .render]) { $0.freezes = [VideoFreezeSegment(atTime: 0.9, holdDuration: hold)] }
                 var settings = VideoExportSettings()

@@ -211,7 +211,8 @@ final class MediaExportPump: @unchecked Sendable {
                 guard track.input.append(sample) else { return .failure(writer.error ?? ExportError.writerFailed) }
                 noteActivity()
                 if sample.numSamples > 0 { states[index].hasSamples = true }
-                if index == progressTrack { reportProgress(at: sample.presentationTimeStamp) }
+                // A copied frame keeps the time it has in its own file.
+                if index == progressTrack { reportProgress(at: sample.outputPresentationTimeStamp) }
                 return .success(true)
             }
             switch step {

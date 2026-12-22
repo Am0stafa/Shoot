@@ -676,7 +676,7 @@ final class VideoStageOverlay: NSView {
                     seg.offset = CGPoint(x: seg.offset.x + deltaContent.x, y: seg.offset.y + deltaContent.y)
                 }
             }
-            document.endGesture()
+            document.endGesture(nudging: selection)
             return true
         case .overlay(let id):
             document.beginGesture()
@@ -691,7 +691,7 @@ final class VideoStageOverlay: NSView {
                     o.rect = VideoOverlaySegment.clampedRect(o.rect.offsetBy(dx: deltaContent.x, dy: deltaContent.y))
                 }
             }
-            document.endGesture()
+            document.endGesture(nudging: selection)
             return true
         default:
             return false

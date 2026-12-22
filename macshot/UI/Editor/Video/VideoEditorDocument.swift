@@ -70,6 +70,8 @@ final class VideoEditorDocument {
     private var redoStack: [Data] = []
     private var gestureBase: Data?
     private var gestureDepth = 0
+    /// The item the arrow keys moved last, and when. Nil once anything else was a step.
+    private var nudged: (item: VideoSelection, time: TimeInterval)?
     private var savedState: Data
     private var autosaveWork: DispatchWorkItem?
     private var observers: [UUID: (VideoEditChange) -> Void] = [:]
@@ -246,16 +248,24 @@ final class VideoEditorDocument {
 
     /// Ending a gesture notifies `.history`; observers that held work back
     /// while `isInGesture` was true catch up then.
-    func endGesture() {
+    /// - Parameter item: What an arrow key moves. Its repeats are one undo step, as
+    ///   in the image editor: held down it would push out every other one.
+    func endGesture(nudging item: VideoSelection? = nil) {
         guard gestureDepth > 0 else { return }
         gestureDepth -= 1
         guard gestureDepth == 0, let base = gestureBase else { return }
         gestureBase = nil
-        if project.encoded() != base { pushUndo(base) }
+        if project.encoded() != base {
+            let now = ProcessInfo.processInfo.systemUptime
+            let goesOn = nudged.map { $0.item == item && now - $0.time < 1.5 } ?? false
+            if !goesOn { pushUndo(base) }
+            nudged = item.map { ($0, now) }
+        }
         notify(.history)
     }
 
     private func pushUndo(_ state: Data) {
+        nudged = nil
         undoStack.append(state)
         if undoStack.count > 200 { undoStack.removeFirst(undoStack.count - 200) }
         redoStack.removeAll()
@@ -274,6 +284,7 @@ final class VideoEditorDocument {
     }
 
     private func replaceProject(_ restored: VideoProject) {
+        nudged = nil
         project = restored
         if let current = selection, !contains(current) { selection = nil }
         notify(.all)

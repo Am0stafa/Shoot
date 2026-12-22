@@ -4,6 +4,8 @@ import AppKit
 final class VideoDullPartsSearch {
     fileprivate(set) var kind: VideoSpeedSegment.Automatic?
     fileprivate var task: Task<Void, Never>?
+    /// What the window says about it.
+    fileprivate var status = ""
 
     func cancel() {
         task?.cancel()
@@ -23,11 +25,12 @@ extension VideoEditorWindowController {
     func speedUp(_ kind: VideoSpeedSegment.Automatic) {
         guard dullParts.kind == nil else { return }
         dullParts.kind = kind
-        showStatus(kind == .idle ? L("Looking for idle time…") : L("Looking for typing…"), persist: true)
+        dullParts.status = kind == .idle ? L("Looking for idle time…") : L("Looking for typing…")
+        showStatus(dullParts.status, persist: true)
         let parts = VideoDullParts(document: editorDocument)
         dullParts.task = Task { [weak self] in
             let result: Result<[VideoDullParts.Span], Error>
-            do { result = .success(try await parts.find(kind)) } catch { result = .failure(error) }
+            do { result = .success(try await parts.find(kind) { self?.showProgress($0, of: kind) }) } catch { result = .failure(error) }
             // Whoever cancelled it has said so, or closed the window.
             guard let self, !Task.isCancelled else { return }
             self.dullParts.cancel()
@@ -39,6 +42,15 @@ extension VideoEditorWindowController {
         }
         inspector.searchChanged()
     }
+
+    private func showProgress(_ share: Double, of kind: VideoSpeedSegment.Automatic) {
+        guard dullParts.kind == kind, saysItSearches else { return }
+        dullParts.status = String(format: L("Looking for idle time… %d%%"), Int(share * 100))
+        showStatus(dullParts.status, persist: true)
+    }
+
+    /// Something else may have been said since.
+    private var saysItSearches: Bool { topBar.statusLabel.stringValue == dullParts.status }
 
     private func place(_ spans: [VideoDullParts.Span], of kind: VideoSpeedSegment.Automatic) {
         endNudging()
@@ -53,8 +65,8 @@ extension VideoEditorWindowController {
 
     func cancelSpeedUp() {
         guard dullParts.kind != nil else { return }
+        if saysItSearches { showStatus("") }
         dullParts.cancel()
-        showStatus("")
         inspector.searchChanged()
     }
 

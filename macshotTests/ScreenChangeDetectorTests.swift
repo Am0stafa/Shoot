@@ -205,8 +205,14 @@ final class ScreenChangeDetectorTests: XCTestCase {
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let tracks = try await asset.loadTracks(withMediaType: .video)
         let track = try XCTUnwrap(tracks.first)
+        let shares = Locked<[Double]>([])
         let found = try await ScreenChangeDetector.changeTimes(.init(asset: asset, track: track,
-            spans: [(2.5, 4.0), (7.0, 9.5)], crop: CGRect(x: 0, y: 0, width: 1, height: 1), lease: nil))
+            spans: [(2.5, 4.0), (7.0, 9.5)], crop: CGRect(x: 0, y: 0, width: 1, height: 1), lease: nil)) { shares.value.append($0) }
+        // Both spans are one way to go, forward and to its end.
+        XCTAssertEqual(shares.value, shares.value.sorted())
+        XCTAssertGreaterThan(shares.value.count, 10)
+        XCTAssertGreaterThan(shares.value.last ?? 0, 0.9)
+        XCTAssertLessThanOrEqual(shares.value.last ?? 2, 1)
         // The window, once.
         let window = found.filter { (2.5...4.0).contains($0) }
         XCTAssertEqual(window.count, 1, "\(found)")

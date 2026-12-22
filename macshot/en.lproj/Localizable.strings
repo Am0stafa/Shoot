@@ -1803,6 +1803,8 @@
 "Remove Automatic Speed-Ups" = "Remove Automatic Speed-Ups";
 "Automatic speed-ups removed" = "Automatic speed-ups removed";
 "Looking for idle time…" = "Looking for idle time…";
+/* The share of the recording that was looked through so far */
+"Looking for idle time… %d%%" = "Looking for idle time… %d%%";
 "Looking for typing…" = "Looking for typing…";
 "No idle time found" = "No idle time found";
 "No typing found" = "No typing found";

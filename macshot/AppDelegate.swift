@@ -282,7 +282,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// keeps Macs awake indefinitely.
     private var appNapAssertion: NSObjectProtocol?
     /// Takes started before this are left by an earlier run of the app.
-    private let launchDate = Date()
+    let launchDate = Date()
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         // Prevent multiple instances — if already running, activate the existing one and quit
@@ -1122,6 +1122,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         openVideoItem.target = self
         openVideoItem.image = NSImage(systemSymbolName: "film", accessibilityDescription: nil)
         menu.addItem(openVideoItem)
+
+        let libraryItem = NSMenuItem(title: L("Recordings..."), action: #selector(showRecordings), keyEquivalent: "")
+        libraryItem.target = self
+        libraryItem.image = NSImage(systemSymbolName: "film.stack", accessibilityDescription: nil)
+        menu.addItem(libraryItem)
 
         let recordingsItem = NSMenuItem(title: L("Show Recordings in Finder"),
             action: #selector(showRecordingsInFinder), keyEquivalent: "")
@@ -3181,6 +3186,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             openHistoryEntryInEditor(id: newest.id)
         }
     }
+
+    @objc private func showRecordings() { RecordingsWindowController.show() }
 
     @objc private func showRecordingsInFinder() {
         let folder = RecordingSessionStore.rootURL

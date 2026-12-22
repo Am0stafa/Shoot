@@ -1229,3 +1229,94 @@
 "Some of the joined recordings already show the pointer in their picture. These settings change the others." = "Some of the joined recordings already show the pointer in their picture. These settings change the others.";
 /* Studio, Keystrokes settings of a recording that was joined from several. */
 "Some of the joined recordings already show keystrokes in their picture. These settings change the others." = "Some of the joined recordings already show keystrokes in their picture. These settings change the others.";
+/* Title of the window that lists every screen recording, and its section in Settings › Recording. */
+"Recordings" = "Recordings";
+/* Menu bar item and button in Settings › Recording: opens the window that lists every recording. */
+"Recordings..." = "Recordings...";
+/* Recordings window, search field. */
+"Search by name or date" = "Search by name or date";
+/* Button with three dots: opens a menu for the selected recordings. */
+"More actions" = "More actions";
+"Rename..." = "Rename...";
+"Rename" = "Rename";
+"Rename Recording" = "Rename Recording";
+"macshot suggests this name when you export. The recording's files keep their names. Leave it empty to go back to the file's name." = "macshot suggests this name when you export. The recording's files keep their names. Leave it empty to go back to the file's name.";
+"The recording was not renamed" = "The recording was not renamed";
+/* Button: makes one recording out of the selected ones, one after the other. */
+"Join into One..." = "Join into One...";
+"Move to Trash" = "Move to Trash";
+"1 recording" = "1 recording";
+"%d recordings" = "%d recordings";
+/* While searching: how many recordings were found, of how many. The second part is "24 recordings". */
+"%1$d of %2$@" = "%1$d of %2$@";
+/* How many recordings are selected. */
+"%d selected" = "%d selected";
+"Select several recordings to join them." = "Select several recordings to join them.";
+"No recordings yet" = "No recordings yet";
+"No recording with that name or date" = "No recording with that name or date";
+/* %@ is the reason macOS gives. */
+"The recordings folder can't be read: %@" = "The recordings folder can't be read: %@";
+/* When nobody knows when a recording was made. */
+"Unknown date" = "Unknown date";
+/* In place of a recording's picture. */
+"Being recorded now" = "Being recorded now";
+"This video can't be read." = "This video can't be read.";
+"This recording's folder can't be read." = "This recording's folder can't be read.";
+"There is no video in this recording's folder." = "There is no video in this recording's folder.";
+"macshot doesn't know whether this video plays. Open it to see." = "macshot doesn't know whether this video plays. Open it to see.";
+/* VoiceOver: the size of a video's picture. */
+"%1$d by %2$d pixels" = "%1$d by %2$d pixels";
+/* Icons on a recording's picture. Edited: it was edited in the video editor. */
+"Edited" = "Edited";
+"Has a webcam video" = "Has a webcam video";
+/* The pointer isn't part of the picture, so its look can be changed in the video editor. */
+"Editable pointer" = "Editable pointer";
+"Has marked moments" = "Has marked moments";
+/* Before a recording is opened that may be damaged. %@ is its name. */
+"Open \"%@\"?" = "Open \"%@\"?";
+"It may be damaged: its recording was cut off, or macshot quit while reading it. If macshot quits again when you open it, use another player. Show in Finder leads to the file." = "It may be damaged: its recording was cut off, or macshot quit while reading it. If macshot quits again when you open it, use another player. Show in Finder leads to the file.";
+"Open %d recordings?" = "Open %d recordings?";
+"Some of them may be damaged: their recording was cut off, or macshot quit while reading them. If macshot quits again when you open them, use another player. Show in Finder leads to the files." = "Some of them may be damaged: their recording was cut off, or macshot quit while reading them. If macshot quits again when you open them, use another player. Show in Finder leads to the files.";
+"Each one opens in a window of its own." = "Each one opens in a window of its own.";
+"Move \"%@\" to the Trash?" = "Move \"%@\" to the Trash?";
+"Move %d recordings to the Trash?" = "Move %d recordings to the Trash?";
+/* The edits made in the video editor, for one recording. */
+"Its edits go with it." = "Its edits go with it.";
+"One of them was edited. Its edits go with it." = "One of them was edited. Its edits go with it.";
+"%d of them were edited. Their edits go with them." = "%d of them were edited. Their edits go with them.";
+/* The clipboard holds only where the video is, and it moves to the Trash. */
+"The video you copied can't be pasted afterwards." = "The video you copied can't be pasted afterwards.";
+"You can put it back from the Trash." = "You can put it back from the Trash.";
+"You can put them back from the Trash." = "You can put them back from the Trash.";
+/* Followed by the names of the recordings, each with the reason. */
+"%d recordings were not moved to the Trash" = "%d recordings were not moved to the Trash";
+"\"%@\" was not moved to the Trash" = "\"%@\" was not moved to the Trash";
+/* Why a recording can't be moved to the Trash. "It" is the recording. */
+"It is still being recorded." = "It is still being recorded.";
+"It is open in the video editor. Close it there first." = "It is open in the video editor. Close it there first.";
+"It is still being exported. Try again when the export is done." = "It is still being exported. Try again when the export is done.";
+"macshot is still copying or converting it. Try again when that is done." = "macshot is still copying or converting it. Try again when that is done.";
+/* Followed by the names of the recordings, each with the reason. */
+"These recordings can't be joined" = "These recordings can't be joined";
+/* Heading of the sheet that asks for the order. */
+"Join %d recordings into one" = "Join %d recordings into one";
+"They play one after the other in this order. Drag them to change it. The recordings themselves stay as they are." = "They play one after the other in this order. Drag them to change it. The recordings themselves stay as they are.";
+/* Button: joins several recordings into one. */
+"Join" = "Join";
+/* How long the joined recording is: "Length: 2:05". */
+"Length: %@" = "Length: %@";
+/* %@ is a size in pixels: "1920 × 1080". */
+"Recordings of another size are fitted into %@, the size of the first one." = "Recordings of another size are fitted into %@, the size of the first one.";
+"Edits made in the video editor are not carried over." = "Edits made in the video editor are not carried over.";
+/* The name of the new recording. %@ is the name of the first one it was joined from. */
+"%@ (joined)" = "%@ (joined)";
+"Joining recordings..." = "Joining recordings...";
+/* %@ is "3 recordings". */
+"Joined %@ into one. It is in the list of recordings." = "Joined %@ into one. It is in the list of recordings.";
+"Joining was cancelled. The recordings are unchanged." = "Joining was cancelled. The recordings are unchanged.";
+"The recordings were not joined: \"%@\" can't be read. Nothing was changed." = "The recordings were not joined: \"%@\" can't be read. Nothing was changed.";
+/* %@ is an amount like "3.2 GB". */
+"The recordings were not joined: that needs %@ of free space on the disk. Nothing was changed." = "The recordings were not joined: that needs %@ of free space on the disk. Nothing was changed.";
+"The recordings were not joined: the result was not complete. Nothing was changed." = "The recordings were not joined: the result was not complete. Nothing was changed.";
+/* %@ is a whole sentence from macOS. */
+"The recordings were not joined: %@ Nothing was changed." = "The recordings were not joined: %@ Nothing was changed.";

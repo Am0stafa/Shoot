@@ -177,12 +177,15 @@ nonisolated final class VideoSceneSnapshot: @unchecked Sendable {
     let captionStyle: VideoCaptionStyle
     let webcam: VideoWebcamLayer?
     let overlays: [VideoOverlayLayer]
+    /// Correction of the recording itself; nothing drawn over it changes.
+    let color: VideoColorAdjustment
     let textCache = OverlayTextCache()
 
     init(layout: VideoSceneLayout, background: CIImage?, foreground: CIImage?, camera: CameraPath,
          cameraMotionBlur: CGFloat, cursor: VideoCursorLayer?, keystrokes: [KeystrokeTimeline.Label],
          keystrokeStyle: VideoKeystrokeStyle, captions: [VideoCaptionSegment], captionStyle: VideoCaptionStyle,
-         webcam: VideoWebcamLayer?, overlays: [VideoOverlayLayer] = []) {
+         webcam: VideoWebcamLayer?, overlays: [VideoOverlayLayer] = [],
+         color: VideoColorAdjustment = VideoColorAdjustment()) {
         self.layout = layout
         self.background = background
         self.foreground = foreground
@@ -195,6 +198,7 @@ nonisolated final class VideoSceneSnapshot: @unchecked Sendable {
         self.captionStyle = captionStyle
         self.webcam = webcam
         self.overlays = overlays
+        self.color = color
     }
 }
 
@@ -221,7 +225,7 @@ nonisolated enum VideoSceneRenderer {
         let cw = layout.contentSize.width, ch = layout.contentSize.height
 
         // 1. Content-anchored redaction happens before anything moves.
-        var frame = content
+        var frame = scene.color.apply(to: content)
         let contentRect = CGRect(x: 0, y: 0, width: cw, height: ch)
         for censor in censors {
             let opacity = censor.opacity(at: time)

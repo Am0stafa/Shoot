@@ -479,6 +479,8 @@ final class VideoProject: Codable {
     /// Fades of the whole edit from and to black, in output seconds.
     var fadeIn: Double = 0
     var fadeOut: Double = 0
+    /// Correction of the recording's own picture.
+    var color = VideoColorAdjustment()
 
     static let maxFade: Double = 5
 
@@ -493,6 +495,7 @@ final class VideoProject: Codable {
         case version, sourceDuration, trimStart, trimEnd, muted, crop, look
         case zooms, censors, texts, cuts, speeds, freezes, captions, annotations, overlays
         case inserts, audioClips, cameraLayouts, markers, audio, fadeIn, fadeOut
+        case color
     }
 
     required init(from decoder: Decoder) throws {
@@ -523,6 +526,7 @@ final class VideoProject: Codable {
         audio = c.decode(.audio, or: VideoAudioSettings())
         fadeIn = VideoProjectLimits.clamp(c.decode(.fadeIn, or: 0), 0...Self.maxFade, 0)
         fadeOut = VideoProjectLimits.clamp(c.decode(.fadeOut, or: 0), 0...Self.maxFade, 0)
+        color = c.decode(.color, or: VideoColorAdjustment())
         sanitizeSegments()
     }
 
@@ -551,6 +555,7 @@ final class VideoProject: Codable {
         try c.encode(audio, forKey: .audio)
         try c.encode(fadeIn, forKey: .fadeIn)
         try c.encode(fadeOut, forKey: .fadeOut)
+        try c.encode(color, forKey: .color)
     }
 
     /// One corrupt segment costs that segment, not the project.
@@ -619,5 +624,6 @@ final class VideoProject: Codable {
             || !speeds.isEmpty || !freezes.isEmpty || !captions.isEmpty || !annotations.isEmpty || !overlays.isEmpty
             || !inserts.isEmpty || !audioClips.isEmpty || !cameraLayouts.isEmpty
             || audio != VideoAudioSettings() || fadeIn > 0 || fadeOut > 0
+            || !color.isNeutral
     }
 }

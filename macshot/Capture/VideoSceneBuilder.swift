@@ -222,7 +222,7 @@ enum VideoSceneBuilder {
                                   cameraMotionBlur: CGFloat(look.zoom.motionBlur), cursor: cursorLayer,
                                   keystrokes: keystrokes, keystrokeStyle: look.keystrokes,
                                   captions: project.captions.sorted { $0.startTime < $1.startTime },
-                                  captionStyle: look.captions, webcam: webcam, overlays: overlays)
+                                  captionStyle: look.captions, webcam: webcam, overlays: overlays, color: project.color)
     }
 
     // MARK: Sprites

@@ -485,19 +485,27 @@ final class ColorSwatchButton: NSButton {
     }
 
     @objc private func open() {
+        let picker = makePicker()
+        PopoverHelper.show(picker, size: picker.frame.size, relativeTo: bounds, of: self, preferredEdge: .maxX)
+    }
+
+    /// In Studio's panel a drag through the picker is one undo step, as it is
+    /// with a slider. The picker keeps this button: the panel can be rebuilt
+    /// while it is open.
+    func makePicker() -> ColorPickerView {
         let picker = ColorPickerView()
         picker.setColor(color.withAlphaComponent(1), opacity: color.alphaComponent)
-        picker.onColorChanged = { [weak self] c in
-            guard let self else { return }
-            self.color = c.withAlphaComponent(self.color.alphaComponent)
-            self.onChange?(self.color)
+        picker.onColorChanged = { [self] c in
+            color = c.withAlphaComponent(color.alphaComponent)
+            onChange?(color)
         }
-        picker.onOpacityChanged = { [weak self] alpha in
-            guard let self else { return }
-            self.color = self.color.withAlphaComponent(alpha)
-            self.onChange?(self.color)
+        picker.onOpacityChanged = { [self] alpha in
+            color = color.withAlphaComponent(alpha)
+            onChange?(color)
         }
-        PopoverHelper.show(picker, size: picker.frame.size, relativeTo: bounds, of: self, preferredEdge: .maxX)
+        let document = sequence(first: self as NSView, next: \.superview).lazy.compactMap { ($0 as? VideoInspectorView)?.document }.first
+        picker.onDrag = { $0 ? document?.beginGesture() : document?.endGesture() }
+        return picker
     }
 }
 

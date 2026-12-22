@@ -448,6 +448,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary]
         panel.acceptsMouseMovedEvents = true
+        panel.allowsToolTipsWhenApplicationIsInactive = true
 
         let view = ThumbnailView(image: image, thumbSize: thumbSize)
         view.frame = NSRect(origin: .zero, size: thumbSize)
@@ -1016,13 +1017,23 @@ class ThumbnailView: NSView {
     private(set) var isHovering: Bool = false
     private var trackingArea: NSTrackingArea?
 
-    // Corner button hit rects (in view coords, updated in draw)
-    private var closeBtnRect:  NSRect = .zero
-    private var pinBtnRect:    NSRect = .zero
-    private(set) var editBtnRect:   NSRect = .zero
-    #if !OFFLINE
-    private var uploadBtnRect: NSRect = .zero
-    #endif
+    // AppKit holds tooltip owners weakly, so keep the localized strings with the buttons.
+    typealias CornerButton = (
+        corner: FloatingThumbnailCorner, symbol: String, title: NSString, perform: (ThumbnailView) -> Void
+    )
+    let cornerButtons: [CornerButton] = {
+        var buttons: [CornerButton] = [
+            (.topLeft, "xmark", L("Dismiss") as NSString, { $0.onClose?() }),
+            (.topRight, "pin.fill", L("Pin to Screen") as NSString, { $0.onPin?() }),
+            (.bottomLeft, "pencil", L("Open in Editor") as NSString, { $0.onEdit?() }),
+        ]
+        #if !OFFLINE
+        buttons.append((.bottomRight, "icloud.and.arrow.up", L("Upload") as NSString, { $0.onUpload?() }))
+        #endif
+        return buttons
+    }()
+
+    var editBtnRect: NSRect { buttonRect(in: .bottomLeft) }
     private(set) var copyBtnRect:   NSRect = .zero
     private(set) var saveBtnRect:   NSRect = .zero
 
@@ -1086,6 +1097,15 @@ class ThumbnailView: NSView {
         max(minimum, round(value * controlScale))
     }
 
+    func buttonRect(in corner: FloatingThumbnailCorner) -> NSRect {
+        let r = thumbnailDrawRect
+        let pad = scaled(10, minimum: 5)
+        let diameter = scaled(28, minimum: 18)
+        return NSRect(x: corner.isLeft ? r.minX + pad : r.maxX - pad - diameter,
+                      y: corner.isTop ? r.maxY - pad - diameter : r.minY + pad,
+                      width: diameter, height: diameter)
+    }
+
     init(image: NSImage, thumbSize: NSSize) {
         self.image = image
         self.thumbSize = thumbSize
@@ -1114,6 +1134,13 @@ class ThumbnailView: NSView {
         )
         addTrackingArea(area)
         trackingArea = area
+
+        removeAllToolTips()
+        // During swipe dismissal the panel widens and the thumbnail slides inside it.
+        guard bounds.size == thumbSize else { return }
+        for button in cornerButtons {
+            addToolTip(buttonRect(in: button.corner), owner: button.title, userData: nil)
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -1131,11 +1158,7 @@ class ThumbnailView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        var rects = [closeBtnRect, pinBtnRect, editBtnRect, copyBtnRect, saveBtnRect]
-        #if !OFFLINE
-        rects.insert(uploadBtnRect, at: 3)
-        #endif
-        let hit = rects.first { $0.contains(p) } ?? .zero
+        let hit = actionButtonRect(containing: p) ?? .zero
         if hit != hoveredRect {
             hoveredRect = hit
             needsDisplay = true
@@ -1188,22 +1211,9 @@ class ThumbnailView: NSView {
         NSBezierPath(roundedRect: r, xRadius: cr, yRadius: cr).fill()
 
         let pad = scaled(10, minimum: 5)
-        let cornerD = scaled(28, minimum: 18)
 
-        // Corner button definitions: (center, symbol, keyPath to write rect)
-        var cornerDefs: [(NSPoint, String)] = [
-            (NSPoint(x: r.minX + pad + cornerD/2, y: r.maxY - pad - cornerD/2), "xmark"),
-            (NSPoint(x: r.maxX - pad - cornerD/2, y: r.maxY - pad - cornerD/2), "pin.fill"),
-            (NSPoint(x: r.minX + pad + cornerD/2, y: r.minY + pad + cornerD/2), "pencil"),
-        ]
-        #if !OFFLINE
-        cornerDefs.append((NSPoint(x: r.maxX - pad - cornerD/2, y: r.minY + pad + cornerD/2), "icloud.and.arrow.up"))
-        #endif
-
-        var cornerRects: [NSRect] = []
-        for (center, symbol) in cornerDefs {
-            let circleRect = NSRect(x: center.x - cornerD/2, y: center.y - cornerD/2, width: cornerD, height: cornerD)
-            cornerRects.append(circleRect)
+        for button in cornerButtons {
+            let circleRect = buttonRect(in: button.corner)
             let isHit = circleRect == hoveredRect
 
             let circlePath = NSBezierPath(ovalIn: circleRect)
@@ -1213,24 +1223,16 @@ class ThumbnailView: NSView {
             circlePath.lineWidth = 1
             circlePath.stroke()
 
-            if let sym = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
+            if let sym = NSImage(systemSymbolName: button.symbol, accessibilityDescription: nil) {
                 let cfg = NSImage.SymbolConfiguration(pointSize: scaled(11, minimum: 8), weight: .semibold)
                 let colored = sym.withSymbolConfiguration(cfg) ?? sym
                 let tinted = tintedWhite(colored)
                 let iconSide = scaled(13, minimum: 9)
                 let iconSize = NSSize(width: iconSide, height: iconSide)
-                let iconRect = NSRect(x: center.x - iconSize.width/2, y: center.y - iconSize.height/2,
+                let iconRect = NSRect(x: circleRect.midX - iconSize.width/2, y: circleRect.midY - iconSize.height/2,
                                      width: iconSize.width, height: iconSize.height)
                 tinted.draw(in: iconRect, from: NSRect.zero, operation: .sourceOver, fraction: 1.0)
             }
-        }
-        if cornerRects.count >= 3 {
-            closeBtnRect  = cornerRects[0]
-            pinBtnRect    = cornerRects[1]
-            editBtnRect   = cornerRects[2]
-            #if !OFFLINE
-            uploadBtnRect = cornerRects[3]
-            #endif
         }
 
         // Center action buttons: Copy + Save
@@ -1345,18 +1347,17 @@ class ThumbnailView: NSView {
         defer { resetMouseDragState() }
         // Releasing off a pressed button cancels the click, including body actions.
         if let pressedButtonRect, actionButtonRect(containing: p) != pressedButtonRect { return }
+        guard isHovering else { return }
 
-        if closeBtnRect.contains(p)  { onClose?();  return }
-        if pinBtnRect.contains(p)    { onPin?();    return }
-        if editBtnRect.contains(p)   { onEdit?();   return }
-        #if !OFFLINE
-        if uploadBtnRect.contains(p) { onUpload?(); return }
-        #endif
+        if let button = cornerButtons.first(where: { buttonRect(in: $0.corner).contains(p) }) {
+            button.perform(self)
+            return
+        }
         if copyBtnRect.contains(p)   { onCopy?();   return }
         if saveBtnRect.contains(p)   { onSave?();   return }
 
         // Click anywhere else on the thumbnail: the action chosen in Settings
-        if isHovering { onBodyClick?() }
+        onBodyClick?()
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -1438,11 +1439,13 @@ class ThumbnailView: NSView {
     }
 
     private func actionButtonRect(containing point: NSPoint) -> NSRect? {
-        var rects = [closeBtnRect, pinBtnRect, editBtnRect, copyBtnRect, saveBtnRect]
-        #if !OFFLINE
-        rects.insert(uploadBtnRect, at: 3)
-        #endif
-        return rects.first { !$0.isEmpty && $0.contains(point) }
+        // They are drawn, and work, only while the pointer is over the card.
+        guard isHovering else { return nil }
+        for button in cornerButtons {
+            let rect = buttonRect(in: button.corner)
+            if rect.contains(point) { return rect }
+        }
+        return [copyBtnRect, saveBtnRect].first { $0.contains(point) }
     }
 
     private static func scrollDismissSample(from event: NSEvent) -> ScrollDismissSample {

@@ -11122,6 +11122,9 @@ class OverlayView: NSView {
         nudgeCanvasTimer?.invalidate()
         nudgeCanvasTimer = nil
         nudgeSession = nil
+        // Follows the pointer without a button, so it would go on in the next
+        // capture when this one was called off, as by a change of Space.
+        isAnchoredSelecting = false
         isKeyboardMoveSelectionActive = false
         isToolbarMoveDragActive = false
         keyboardMoveSelectionShortcut = ""

@@ -122,6 +122,20 @@ final class OverlayAutoSelectionTests: XCTestCase {
         }
     }
 
+    /// Overlays are pooled. A selection that follows the pointer must not go on
+    /// in the next capture when this one is called off, as by a change of Space.
+    func testAnchoredSelectionEndsWithItsCapture() {
+        withDefaults(snapOff) {
+            let (view, _) = makeOverlay()
+            view.rightMouseDown(with: mouseEvent(.rightMouseDown, at: NSPoint(x: 20, y: 20)))
+            view.reset()
+            view.screenshotImage = ImageProbe.quadrantImage(width: 400, height: 300)
+            view.mouseMoved(with: mouseEvent(.mouseMoved, at: NSPoint(x: 200, y: 150)))
+            XCTAssertEqual(view.state, .idle)
+            XCTAssertEqual(view.selectionRect, .zero)
+        }
+    }
+
     func testFullScreenKeyRunsOCR() {
         withDefaults(snapOn) {
             let (view, delegate) = makeOverlay()

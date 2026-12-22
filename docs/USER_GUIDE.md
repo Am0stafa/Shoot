@@ -353,6 +353,57 @@ two volumes, asks each time instead, or keeps the tracks separate. The original
 with both tracks stays in the recordings folder, and in the editor both are
 always there.
 
+### What a recording leaves out
+
+**Settings › Recording › Clean recording.** A change counts from the next
+recording on. The wallpaper, the Dock and the menu bar always stay.
+
+- **Hide desktop icons and widgets**: off at first.
+- **Hide notification banners**: on. You still see them, and a recording with
+  system audio still has their sounds. Turn on a Focus to silence those too.
+- **Hide macshot previews and pins**: on. Preview cards wait until the recording
+  ends. Pins stay on your screen but not in the video. Turn it off if a pinned
+  screenshot is part of what you show.
+- **Never record these apps**: click **Add…** and choose, for example, your
+  password manager, mail and chat. Their windows and their sound stay out of
+  every recording, also when you open one in the middle of it. What was behind
+  the window is recorded instead. Keys typed into them aren't shown either. The
+  app's icon in the Dock, and its menu bar while it is in front, can be seen.
+
+The crossed-out eye in the recording bar shows how many of these apps are open.
+Point at it to read which. If macOS doesn't let macshot leave one out, nothing
+is recorded while its window is in the area: after 3 seconds the recording
+pauses, beeps and names the app. Hide it (⌘H) or move it away, then click Resume.
+
+### Speaker notes
+
+Menu bar › **Speaker Notes**, or the note button in the recording bar, opens a
+window for your text. It stays above everything, and no recording or screenshot
+made with macshot shows it.
+
+- Click into the text to type or paste. **Esc** gives the keyboard back to the app
+  you are showing. Until you click into the text, the notes never take it.
+- The play button scrolls the text, the slider with the hare sets the speed. The
+  text waits while the pointer is over it, and for a moment after you scrolled it
+  yourself. The two letters change its size, the last slider the background.
+- Drag the strip at the top to move the window, the lower right corner to resize
+  it. ⌘W closes it. Text, size and place are remembered on this Mac and are never
+  part of exported settings.
+- **Other apps can show them.** macshot asks macOS to keep the window out of what
+  other apps capture, but recent versions don't always do that. In a video call
+  share one window instead of the whole screen, or keep the notes on another
+  display. The same goes for ⇧⌘5, QuickTime and OBS.
+
+### Smaller recordings
+
+- **Settings › Recording › Video codec › HEVC (smaller files)**: the original that
+  macshot keeps takes much less room and looks the same. Studio opens it as usual
+  and still exports H.264. Some browsers and apps can't play the original itself:
+  choose H.264 if you send that. A Mac without a hardware encoder for HEVC keeps
+  recording H.264.
+- **Record Retina displays at 1x**: half the width and height, for long recordings
+  that nobody zooms into. Leave it off for videos with zooms.
+
 ### What this fork guarantees while recording
 
 - Area recordings are pixel-exact, so text stays sharp even for odd sizes.
@@ -365,8 +416,8 @@ always there.
   key combinations and special keys are. Choose **All Keystrokes** before
   recording if you want typing shown.
 - Microphone narration has no clicks or buzzing.
-- Preview cards from earlier screenshots stay hidden until the take ends, so
-  they are never in the video.
+- Keys typed into the speaker notes or into an app you never record are not
+  stored with the take, and a press on the recording's own controls is no click.
 - Every take is kept in its own folder (menu bar › **Show Recordings in
   Finder**). A take that ends with a problem but still plays is kept and
   opened as usual. If macshot or the Mac crashes during a take, the next launch
@@ -560,15 +611,15 @@ Good to know:
 
 ## Recording a product demo, step by step
 
-1. **Prepare the screen.** Turn on a Focus mode so notifications don't
-   appear, close unrelated windows, and size the app window to the shape you
-   want (for example 1920×1080 for a 16:9 video).
+1. **Prepare the screen.** Close unrelated windows and size the app window to
+   the shape you want (for example 1920×1080 for a 16:9 video). Put chat, mail
+   and your password manager on **Never record these apps** once.
 2. **Set up once.** In Settings › Recording turn on **Editable pointer,
    clicks and keystrokes**. Set Show Keystrokes to **Shortcuts Only** unless
    the typing is part of the demo, and choose 30 or 60 fps.
 3. **Audio.** Turn on the microphone for narration and system audio if the
    app makes sounds. The meter in the recording bar shows that the microphone
-   hears you.
+   hears you. If you follow a script, put it into the **Speaker Notes**.
 4. **Record.** ⌃⇧⌘R, click the window to snap to it, start. Move the pointer
    deliberately and pause before each click. Use pause rather than stopping
    between sections, **Restart** after a false start, and **Mark Moment** where
@@ -594,6 +645,8 @@ feature being shown.
 - `macshot://` links (for Raycast, Alfred or Shortcuts) are off by default,
   because any app or a web page you allow could trigger a capture. Turn them on
   only if you use them: **Settings › General**.
+- In recordings, put apps with private content on **Never record these apps**.
+  Notification banners are left out by default.
 - Uploads go only where you configure them. macshot Offline has none.
 - Take a test screenshot after hiding notification banners and the menu bar
   extras you don't want shown.

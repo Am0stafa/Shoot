@@ -10,6 +10,7 @@ private let frame = CGRect(x: 60, y: 45, width: 80, height: 60)
 private struct Scene {
     var scale: CGFloat = 1
     var insets = WindowShadowInsets(top: 6, left: 8, bottom: 14, right: 8)
+    var radius: CGFloat = 9
     var opacity: CGFloat = 1
     /// Where the window shows something else after the click.
     var changed = frame
@@ -80,7 +81,7 @@ private struct Scene {
 
     private func outline(at origin: CGPoint) -> CGPath {
         CGPath(roundedRect: CGRect(origin: origin, size: pixels(frame).size),
-               cornerWidth: 9 * scale, cornerHeight: 9 * scale, transform: nil)
+               cornerWidth: radius * scale, cornerHeight: radius * scale, transform: nil)
     }
 
     func screen() -> CGImage {
@@ -336,6 +337,24 @@ final class FrozenWindowTests: XCTestCase {
         }
     }
 
+    /// It is a window of its own, and the page can be clear under it.
+    func testTheToolbarOfAFullScreenAppIsInThePicture() throws {
+        let toolbar = CGRect(x: 60, y: 77, width: 80, height: 28)
+        var scene = Scene(insets: .zero, radius: 0, gap: toolbar, attached: [toolbar])
+        try assertIsWhatTheScreenShowed(scene.window(), scene)
+        // When something covers the window, the page comes from its own capture.
+        for height in [30, 50] as [CGFloat] {  // up to the toolbar, and on it
+            let other = CGRect(x: 110, y: 40, width: 80, height: height)
+            scene.others = [other]
+            let pixels = try scene.pixels(of: scene.window().image)
+            func isToolbar(_ pixel: Scene.Pixel) -> Bool {
+                toolbar.contains(pixel.place) && !other.contains(pixel.place)
+            }
+            XCTAssertEqual(pixels.filter { isToolbar($0) && !$0.isFrozenScreen }.count, 0, "a hole for the toolbar, \(height)")
+            XCTAssertEqual(pixels.filter { !isToolbar($0) && !$0.isOwnCapture }.count, 0, "the page, \(height)")
+        }
+    }
+
     // MARK: - Other apps' windows
 
     /// A sheet is cut out of the frozen screen with the shadow around it, and
@@ -400,6 +419,19 @@ final class FrozenWindowTests: XCTestCase {
         XCTAssertEqual(frozen.attached, [menu, sheet, popover],
                        "not a second document, another app, a full-size helper, one elsewhere or behind")
         XCTAssertNil(FrozenWindow(99, in: list))
+    }
+
+    /// Since macOS 26 the window of an alert has a clear margin of 75 points, so it is
+    /// larger than a small window it belongs to.
+    func testAnAlertLargerThanItsWindowDoesNotCoverIt() throws {
+        let window = CGRect(x: 100, y: 100, width: 300, height: 200), alert = window.insetBy(dx: -55, dy: -33)
+        let larger = alert.offsetBy(dx: 9, dy: 9)
+        let frozen = try XCTUnwrap(FrozenWindow(7, in: [
+            listed(1, pid: 2, alert), listed(2, name: "", alert), listed(3, name: "Larger document", larger),
+            listed(7, name: "Document", window),
+        ]))
+        XCTAssertEqual(frozen.covers { _, _ in false }.map(\.frame), [alert, larger],
+                       "another app's window and another document do, its own alert doesn't")
     }
 
     /// Its window is as large as the display and lies on top of every other.

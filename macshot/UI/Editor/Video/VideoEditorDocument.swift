@@ -93,8 +93,9 @@ final class VideoEditorDocument {
 
     /// Cursor, click and keystroke rendering is available because the take
     /// recorded them separately from its pixels.
-    var cursorIsEditable: Bool { recording?.header.cursorHiddenInVideo == true && recording?.isEmpty == false }
-    var overlaysAreEditable: Bool { recording?.header.overlaysInTelemetry == true }
+    /// In a joined take that can hold for some of its takes only.
+    var cursorIsEditable: Bool { recording?.drawsPointer == true }
+    var overlaysAreEditable: Bool { recording?.drawsOverlays == true }
     var hasPointerData: Bool { recording?.isEmpty == false }
     var hasKeystrokes: Bool { !(recording?.keys.isEmpty ?? true) }
     /// A Shortcuts Only take kept typing out of its keystrokes.

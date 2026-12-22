@@ -527,6 +527,9 @@ final class VideoInspectorView: NSView {
             }
             return
         }
+        if document.recording?.showsPointerInPicture == true {
+            add(note(L("Some of the joined recordings already show the pointer in their picture. These settings change the others.")))
+        }
         add(toggle(L("Show pointer"), get: { [unowned self] in self.look.cursor.show }) { p, on in p.look.cursor.show = on })
         let appearances = VideoCursorStyle.Appearance.allCases
         add(segments(L("Style"), [L("macOS"), L("Dot"), L("Ring")],
@@ -629,6 +632,9 @@ final class VideoInspectorView: NSView {
                 ? L("Keystrokes in this recording are part of the video pixels.")
                 : L("Turn on Show Keystrokes before recording. macshot then records them separately so you can style them here.")))
             return
+        }
+        if document.recording?.showsOverlaysInPicture == true {
+            add(note(L("Some of the joined recordings already show keystrokes in their picture. These settings change the others.")))
         }
         add(toggle(L("Show keystrokes"), get: { [unowned self] in self.look.keystrokes.show }) { p, on in p.look.keystrokes.show = on })
         add(toggle(L("Shortcuts only"), subtitle: L("Hide ordinary typing, show key combinations"),

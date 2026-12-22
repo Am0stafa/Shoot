@@ -208,9 +208,10 @@ enum VideoSceneBuilder {
                                            pixelsPerPoint: recording.pixelsPerPoint, clicks: clicks,
                                            keyTimes: recording.keys.map(\.time), rippleSprite: ripple,
                                            ringSprite: ringPulse, loopRange: loop)
+            cursorLayer?.divide(into: recording)
         }
-        let keystrokes = rendersOverlays && recording != nil
-            ? KeystrokeTimeline.labels(from: recording?.keys ?? [], shortcutsOnly: look.keystrokes.shortcutsOnly) : []
+        let keystrokes = rendersOverlays
+            ? recording.map { KeystrokeTimeline.labels(of: $0, shortcutsOnly: look.keystrokes.shortcutsOnly) } ?? [] : []
         return VideoSceneSnapshot(layout: layout, background: background, foreground: foreground, camera: camera,
                                   cameraMotionBlur: CGFloat(look.zoom.motionBlur), cursor: cursorLayer,
                                   keystrokes: keystrokes, keystrokeStyle: look.keystrokes,

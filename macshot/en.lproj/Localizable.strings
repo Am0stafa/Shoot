@@ -1224,3 +1224,8 @@
 "Puts the lines of a paragraph on one line. Lists and separate paragraphs stay as they are." = "Puts the lines of a paragraph on one line. Lists and separate paragraphs stay as they are.";
 /* Settings › Capture, below "OCR & QR Capture:". */
 "Join lines of the same paragraph" = "Join lines of the same paragraph";
+/* r2-recordings-library */
+/* Studio, Pointer settings of a recording that was joined from several. "Their picture" is the video itself, which can't be changed. */
+"Some of the joined recordings already show the pointer in their picture. These settings change the others." = "Some of the joined recordings already show the pointer in their picture. These settings change the others.";
+/* Studio, Keystrokes settings of a recording that was joined from several. */
+"Some of the joined recordings already show keystrokes in their picture. These settings change the others." = "Some of the joined recordings already show keystrokes in their picture. These settings change the others.";

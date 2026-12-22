@@ -32,6 +32,11 @@ nonisolated final class VideoCursorLayer: @unchecked Sendable {
     let ringSprite: CIImage
     /// Source-time range whose end glides back to its start (loop mode).
     let loopRange: ClosedRange<Double>?
+    /// Where the loop glides to when it starts in another take.
+    var loopHome: CGPoint?
+    /// The takes of a joined recording, each drawn by a layer of its own
+    /// (`layer(at:)`); empty for an ordinary one.
+    var stretches: [Stretch] = []
 
     init(track: CursorTrack, shapeTimes: [Double], shapeIDs: [UInt32], sprites: [UInt32: CursorSprite],
          fallback: CursorSprite, style: VideoCursorStyle, pixelsPerPoint: CGFloat, clicks: [CursorRecording.Click],
@@ -61,7 +66,7 @@ nonisolated final class VideoCursorLayer: @unchecked Sendable {
     /// Pointer position (normalized content) including the loop glide.
     func position(at t: Double) -> CGPoint? {
         guard var p = track.position(at: t) else { return nil }
-        if let range = loopRange, let home = track.position(at: range.lowerBound) {
+        if let range = loopRange, let home = loopHome ?? track.position(at: range.lowerBound) {
             let glide = min(0.9, (range.upperBound - range.lowerBound) / 3)
             let from = range.upperBound - glide
             if t > from {
@@ -358,7 +363,7 @@ nonisolated enum VideoSceneRenderer {
         }
 
         // 5. Pointer and click effects.
-        if let cursor = scene.cursor, cursor.style.show {
+        if let cursor = scene.cursor?.layer(at: time), cursor.style.show {
             composed = drawCursor(on: composed, cursor: cursor, time: time, scene: scene, camera: camera)
         }
 

@@ -1551,6 +1551,30 @@
 /* Studio, Keystrokes settings of a recording that was joined from several. */
 "Some of the joined recordings already show keystrokes in their picture. These settings change the others." = "Some of the joined recordings already show keystrokes in their picture. These settings change the others.";
 
+/* r2-studio-redaction */
+/* A box drawn in Studio to hide something should follow what is under it. */
+"There is nothing in this box to follow. Make it a little larger." = "There is nothing in this box to follow. Make it a little larger.";
+/* The next lines are about a blurred, pixelated or solid box in Studio that can follow what is under it. %@ is a time in the video, like 0:12.40. */
+"Put the box over what you want to hide. It then goes along when the page scrolls or the window moves." = "Put the box over what you want to hide. It then goes along when the page scrolls or the window moves.";
+/* A button beside "Follow": the box follows for as long as what it hides can be seen. */
+"Follow While Visible" = "Follow While Visible";
+"Also sets when the box appears and disappears." = "Also sets when the box appears and disappears.";
+"Following…" = "Following…";
+"The box follows from %1$@ to %2$@." = "The box follows from %1$@ to %2$@.";
+"Couldn't follow it from %@ on. Check the box there." = "Couldn't follow it from %@ on. Check the box there.";
+"The box was changed meanwhile. Follow again." = "The box was changed meanwhile. Follow again.";
+"Check the box from %1$@ to %2$@. What it hides couldn't be followed there, so the box stays where it was." = "Check the box from %1$@ to %2$@. What it hides couldn't be followed there, so the box stays where it was.";
+/* Button: go to that moment of the video. */
+"Show Me" = "Show Me";
+/* Button: the user has looked, and the box hides what it should. */
+"The Box Is Right" = "The Box Is Right";
+"The box goes along with what it hides. Where it is wrong, pause there and drag it to the right place." = "The box goes along with what it hides. Where it is wrong, pause there and drag it to the right place.";
+"Follow Again from Here" = "Follow Again from Here";
+"Stop Following" = "Stop Following";
+/* Small label on the box in the picture. */
+"Check this place" = "Check this place";
+/* One bar on the timeline for several boxes that hide something at the same time. */
+"%d covers" = "%d covers";
 /* r2-diagnostics */
 /* Name of a Settings tab, and of what it lists. */
 "Permissions" = "Permissions";

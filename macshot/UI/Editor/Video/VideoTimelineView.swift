@@ -59,6 +59,12 @@ final class VideoTimelineView: NSView {
         /// `start` and (for overlays) output-clock keyframe times the pill's
         /// own layout already uses for its end edge.
         var keyframes: [VideoKeyframe] = []
+        /// Covers that share this bar, see `coverItems`.
+        var folded: [UUID] = []
+        /// Where nobody knows whether a cover is right.
+        var unsure: [ClosedRange<Double>] = []
+        /// Belongs to its moments of the recording: only its edges can be dragged.
+        var staysInPlace = false
     }
 
     weak var delegate: VideoTimelineDelegate?
@@ -82,7 +88,7 @@ final class VideoTimelineView: NSView {
     /// Lanes shown below the clip, top to bottom, with their row counts.
     /// Layout, hints and the gutter all read this one list.
     private(set) var visibleLanes: [(lane: Lane, rows: Int)] = [(.zoom, 1), (.edits, 1), (.overlays, 1)]
-    private lazy var thumbnails = TimelineThumbnails(asset: document.asset, lease: document.source.lease,
+    private(set) lazy var thumbnails = TimelineThumbnails(asset: document.asset, lease: document.source.lease,
                                                      duration: document.duration) { [weak self] in
         guard let self else { return }
         setNeedsDisplay(laneRect(.clip))
@@ -266,16 +272,7 @@ final class VideoTimelineView: NSView {
                  title: t.text.isEmpty ? L("Text") : t.text.replacingOccurrences(of: "\n", with: " "),
                  color: VideoEditorStyle.text, symbol: "textformat")
         }
-        overlays += p.censors.map { c in
-            let label: String
-            switch c.style {
-            case .blur: label = L("Blur")
-            case .pixelate: label = L("Pixelate")
-            case .solid: label = L("Solid")
-            }
-            return Item(selection: .censor(c.id), lane: .overlays, row: 0, start: c.startTime, end: c.endTime,
-                        title: label, color: VideoEditorStyle.censor, symbol: "eye.slash")
-        }
+        overlays += Self.coverItems(p.censors, selected: document.selection)
         overlays += p.annotations.map { a in
             Item(selection: .annotation(a.id), lane: .overlays, row: 0, start: a.startTime, end: a.endTime,
                  title: annotationSummary(for: a), color: VideoEditorStyle.annotation, symbol: "scribble.variable",
@@ -582,16 +579,18 @@ final class VideoTimelineView: NSView {
 
     private func drawThumbnails(in clip: NSRect, dirty: NSRect) {
         guard thumbnails.count > 0, let context = NSGraphicsContext.current?.cgContext else { return }
+        let covers = document.project.censors.map(VideoCensorSnapshot.init)
         context.saveGState()
         context.interpolationQuality = .medium
         for tile in thumbnailTiles(in: dirty) {
-            guard let image = thumbnails.picture(at: tile.time) else { continue }
+            guard let frame = thumbnails.frame(at: tile.time) else { continue }
             // Flipped view: draw with a local flip so images stay upright.
             context.saveGState()
             context.translateBy(x: 0, y: tile.rect.maxY + tile.rect.minY)
             context.scaleBy(x: 1, y: -1)
-            context.draw(image, in: tile.rect)
+            context.draw(frame.image, in: tile.rect)
             context.restoreGState()
+            VideoCensorSnapshot.paint(covers, over: tile.rect, shown: frame.shown, for: frame.time, in: context)
         }
         context.restoreGState()
         // Soften thumbnails so chips and handles read clearly.
@@ -668,6 +667,7 @@ final class VideoTimelineView: NSView {
         (selected ? base.withAlphaComponent(0.92) : base.withAlphaComponent(0.34)).setFill()
         path.fill()
         if case .audio(let id) = item.selection { drawSound(id, in: rect, selected: selected) }
+        drawUnsure(item, in: rect)
         if item.selection == .cut(item.selection.id), case .cut = item.selection {
             Self.hatch(rect.insetBy(dx: 2, dy: 2), color: NSColor(white: 1, alpha: 0.18))
         }
@@ -721,6 +721,7 @@ final class VideoTimelineView: NSView {
         for i in itemIndices(near: p.x) {
             let rect = itemRect(items[i])
             guard rect.insetBy(dx: -4, dy: 0).contains(p) else { continue }
+            if !items[i].folded.isEmpty { return (i, .body) }
             if items[i].isPoint { return (i, items[i].resizesEnd && abs(p.x - rect.maxX) <= 6 ? .end : .body) }
             if abs(p.x - rect.minX) <= 6 { return (i, .start) }
             if abs(p.x - rect.maxX) <= 6 { return (i, .end) }
@@ -783,7 +784,10 @@ final class VideoTimelineView: NSView {
             if abs(p.x - s) < 8 || abs(p.x - e) < 8 { NSCursor.resizeLeftRight.set(); return }
         }
         if let cursor = insertCursor(at: p) { cursor.set(); return }
-        if let (_, edge) = hitItem(at: p) { (edge == .body ? NSCursor.openHand : .resizeLeftRight).set(); return }
+        if let (index, edge) = hitItem(at: p) {
+            (edge != .body ? NSCursor.resizeLeftRight : items[index].staysInPlace ? .pointingHand : .openHand).set()
+            return
+        }
         NSCursor.arrow.set()
     }
 
@@ -825,6 +829,7 @@ final class VideoTimelineView: NSView {
         }
         if let (index, edge) = hitItem(at: p) {
             let item = items[index]
+            if item.staysInPlace, edge == .body { selectCover(in: item, at: time(for: p.x)); return }
             document.select(item.selection)
             if case .insert(let id) = item.selection {
                 guard let drag = insertDrag(id, edge: edge, at: p) else { return }
@@ -1050,7 +1055,7 @@ final class VideoTimelineView: NSView {
                 if edge == .body { seg.atTime = min(max(0, start), document.duration - 0.01) }
             case .censor(let id):
                 guard let seg = project.censors.first(where: { $0.id == id }) else { return }
-                seg.startTime = start; seg.endTime = end
+                if edge == .body { seg.place(start: start, end: end) } else { seg.startTime = start; seg.endTime = end }
             case .text(let id):
                 guard let seg = project.texts.first(where: { $0.id == id }) else { return }
                 seg.startTime = start; seg.endTime = end
@@ -1152,8 +1157,8 @@ final class VideoTimelineView: NSView {
             return keyframeMenu(selection: items[index].selection, keyframeID: keyframeID)
         }
         if let (index, _) = hitItem(at: p) {
-            document.select(items[index].selection)
-            return (window?.windowController as? VideoEditorWindowController)?.menu(for: items[index].selection)
+            if items[index].folded.isEmpty { document.select(items[index].selection) } else { selectCover(in: items[index], at: time(for: p.x)) }
+            return (window?.windowController as? VideoEditorWindowController)?.menu(for: document.selection ?? items[index].selection)
         }
         let t = clampTime(time(for: p.x))
         let menu = NSMenu()

@@ -407,7 +407,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
             let opacity = censor.opacity(at: assetTime)
             guard opacity > 0.001 else { continue }
             let censorRect = censorOutputRect(
-                normalizedRect: censor.rect,
+                normalizedRect: censor.place(at: assetTime),
                 renderSize: renderSize,
                 naturalSize: naturalSize,
                 zoomLevel: zoomLevel,

@@ -155,6 +155,8 @@ final class VideoStageView: NSView {
             (window?.windowController as? VideoEditorWindowController)?.editAnnotation(id: id)
             return
         }
+        // What is covered is taken hold of by its cover.
+        if !isCropping, let id = overlay.cover(at: overlay.convert(event.locationInWindow, from: nil)) { document.select(.censor(id)); return }
         // Clicking the empty stage clears the selection.
         guard !isCropping else { return }
         document.select(nil)
@@ -168,11 +170,13 @@ final class VideoStageOverlay: NSView {
     enum Mode { case selection, crop }
 
     weak var stage: VideoStageView?
-    private let document: VideoEditorDocument
+    let document: VideoEditorDocument
     var mode: Mode = .selection { didSet { needsDisplay = true } }
 
     private enum Handle { case body, n, s, e, w, ne, nw, se, sw, rotate }
     private var drag: (handle: Handle, startRect: CGRect, startPoint: NSPoint)?
+    /// The way of a followed cover as the drag of its box found it.
+    var draggedWay: VideoCensorPath?
     /// The current drag changed something already.
     private var hasDragged = false
     var isDragging: Bool { drag != nil }
@@ -212,10 +216,10 @@ final class VideoStageOverlay: NSView {
 
     // MARK: Geometry
 
-    private var layout: VideoSceneLayout? { stage?.layout(for: document.selection) }
+    var layout: VideoSceneLayout? { stage?.layout(for: document.selection) }
     private var canvasRect: NSRect { stage?.canvasRectInOverlay ?? bounds }
 
-    private func viewRect(normalized r: CGRect) -> NSRect {
+    func viewRect(normalized r: CGRect) -> NSRect {
         let c = canvasRect
         return NSRect(x: c.minX + r.minX * c.width, y: c.minY + r.minY * c.height,
                       width: r.width * c.width, height: r.height * c.height)
@@ -249,7 +253,7 @@ final class VideoStageOverlay: NSView {
 
     /// The current playhead, source-asset seconds — `0` only if playback
     /// isn't wired up yet (never in practice).
-    private var currentSourceTime: Double { stagePlayback?.currentSourceTime ?? 0 }
+    var currentSourceTime: Double { stagePlayback?.currentSourceTime ?? 0 }
 
     private func annotationLocalTime(_ segment: VideoAnnotationSegment) -> Double {
         VideoKeyframeEditing.drawingLocalTime(sourceTime: currentSourceTime, startTime: segment.startTime,
@@ -287,7 +291,7 @@ final class VideoStageOverlay: NSView {
                               color: VideoEditorStyle.zoom, label: label, rotation: nil)
         case .censor(let id)?:
             guard let c = p.censors.first(where: { $0.id == id }) else { return nil }
-            return EditedItem(rect: sceneRect(forContent: c.rect), color: VideoEditorStyle.censor, label: "", rotation: nil)
+            return EditedItem(rect: sceneRect(forContent: spot(of: c)), color: VideoEditorStyle.censor, label: label(of: c), rotation: nil)
         case .text(let id)?:
             guard let t = p.texts.first(where: { $0.id == id }) else { return nil }
             return EditedItem(rect: sceneRect(forContent: t.rect), color: VideoEditorStyle.text, label: "", rotation: nil)
@@ -347,6 +351,7 @@ final class VideoStageOverlay: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard !hidesForPlayback, let item = currentItem() else { return }
         let r = viewRect(normalized: item.rect)
+        drawWayOfCover()
         if mode == .crop || (document.selection.map { if case .zoom = $0 { return true }; return false } ?? false) {
             // Dim everything outside the box.
             let outside = NSBezierPath(rect: canvasRect)
@@ -425,7 +430,7 @@ final class VideoStageOverlay: NSView {
                                            (.sw, NSPoint(x: r.minX, y: r.maxY)), (.se, NSPoint(x: r.maxX, y: r.maxY))]
         if lockedAspect == nil {
             result += [(.n, NSPoint(x: r.midX, y: r.minY)), (.s, NSPoint(x: r.midX, y: r.maxY)),
-                       (.w, NSPoint(x: r.minX, y: r.midY)), (.e, NSPoint(x: r.maxX, y: r.midY))]
+                       (.w, NSPoint(x: r.minX, y: r.midY)), (.e, NSPoint(x: r.maxX, y: r.midY))].filter { hasRoom(forHandleAt: $0.1, on: r) }
         }
         return result
     }
@@ -508,6 +513,7 @@ final class VideoStageOverlay: NSView {
         }
         let handle = handles(for: r).first { hypot($0.1.x - p.x, $0.1.y - p.y) < 9 }?.0 ?? .body
         drag = (handle, item.rect, p)
+        if case .censor(let id)? = document.selection { draggedWay = document.project.censors.first { $0.id == id }?.path }
         hasDragged = false
         stage?.updateCameraSuspension()
         document.beginGesture()
@@ -546,6 +552,7 @@ final class VideoStageOverlay: NSView {
         }
         guard drag != nil else { return }
         drag = nil
+        draggedWay = nil
         hasDragged = false
         document.endGesture()
         stage?.updateCameraSuspension()
@@ -768,7 +775,7 @@ final class VideoStageOverlay: NSView {
             default: maxX = corrected.x; maxY = corrected.y
             }
         }
-        let minSize: CGFloat = 0.03
+        let minSize = smallestSide
         let limits = dragLimits
         minX = max(limits.minX, min(minX, maxX - minSize)); minY = max(limits.minY, min(minY, maxY - minSize))
         maxX = min(limits.maxX, max(maxX, minX + minSize)); maxY = min(limits.maxY, max(maxY, minY + minSize))
@@ -805,9 +812,7 @@ final class VideoStageOverlay: NSView {
                 if layout.fill != nil { z.isAutomatic = false }
             }
         case .censor(let id)?:
-            document.edit([.render]) { project in
-                project.censors.first { $0.id == id }?.rect = VideoCensorSegment.clampedRect(contentRect(rect))
-            }
+            moveCover(id, to: contentRect(rect), from: draggedWay)
         case .text(let id)?:
             document.edit([.render]) { project in
                 project.texts.first { $0.id == id }?.rect = VideoTextSegment.clampedRect(contentRect(rect))
@@ -887,7 +892,7 @@ final class VideoStageOverlay: NSView {
     }
 
     private var stageOptions: VideoRenderPlanner.Options? { stagePlayback?.options }
-    private var stagePlayback: VideoEditorPlayback? { stage?.playback }
+    var stagePlayback: VideoEditorPlayback? { stage?.playback }
     private func setStageOptions(_ options: VideoRenderPlanner.Options) { stagePlayback?.options = options }
 
     func endTextEditing(commit: Bool) {

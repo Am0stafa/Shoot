@@ -246,14 +246,18 @@ nonisolated enum VideoSceneRenderer {
         // 1. Content-anchored redaction happens before anything moves.
         var frame = scene.color.apply(to: content)
         let contentRect = CGRect(x: 0, y: 0, width: cw, height: ch)
+        var hidesFinding = false
         for censor in censors {
             let opacity = censor.opacity(at: time)
             guard opacity > 0.001 else { continue }
-            let r = censor.rect
-            let rect = CGRect(x: r.minX * cw, y: (1 - r.maxY) * ch, width: r.width * cw, height: r.height * ch)
-            frame = VideoCensorRenderer.apply(style: censor.style, opacity: opacity, rect: rect,
+            frame = VideoCensorRenderer.apply(style: censor.style, opacity: opacity, rect: censor.pixels(at: time, in: layout.contentSize),
                                               to: frame, bounds: contentRect)
+            hidesFinding = hidesFinding || censor.isExact
         }
+        // Core Image does in one step what it can, and a smaller picture then
+        // mixes some of what is under the edge of a cover into it. What was
+        // found is painted over for good before anything is resampled.
+        if hidesFinding { frame = frame.insertingIntermediate(cache: false) }
 
         let moment = webcamFrame == nil ? nil : scene.cameraMoment(at: time)
         let camera = moment?.camera ?? scene.camera.state(at: time)

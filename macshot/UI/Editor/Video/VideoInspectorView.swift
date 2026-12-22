@@ -781,6 +781,7 @@ final class VideoInspectorView: NSView {
                          get: { [unowned self] in styles.firstIndex(of: self.document.project.censors.first { $0.id == id }?.style ?? .blur) ?? 0 },
                          change: [.render, .segments]) { p, i in p.censors.first { $0.id == id }?.style = styles[i] })
             add(note(L("Use Solid to hide sensitive information: blur and pixelation can sometimes be reversed.")))
+            buildFollowingRows(id: id)
         case .text(let id):
             titleLabel.stringValue = L("Text")
             buildTextPanel(id: id)

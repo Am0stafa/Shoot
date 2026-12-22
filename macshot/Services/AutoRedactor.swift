@@ -115,8 +115,12 @@ enum AutoRedactor {
     }
 
     nonisolated static let recognizeText: TextReader = { image, emptyIsPlausible, completion in
-        VisionOCR.performTextRecognition(cgImage: image, includeCharacterBoxes: true,
-                                         emptyIsPlausible: emptyIsPlausible, completionHandler: completion)
+        VisionOCR.readText(in: image, includeCharacterBoxes: true, emptyIsPlausible: emptyIsPlausible) { result in
+            switch result {
+            case .success(let reading): completion(reading.lines, nil)
+            case .failure(let error): completion([], error)
+            }
+        }
     }
 
     /// The places to cover, or nil when part of the region could not be searched.

@@ -815,8 +815,9 @@ class ScreenCaptureManager {
     static let windowShadowCanvasPadding: CGFloat = 128
 
     /// Captures one window by its CGWindowID. A shadowed capture whose window
-    /// can't be located in the pixels falls back to the window alone. May never
-    /// return: wait for it with `windowCaptureDeadline`.
+    /// can't be located in the pixels falls back to the window alone, and one with
+    /// a hole in it (`isFilled`) to the next way to get it. May never return: wait
+    /// for it with `windowCaptureDeadline`.
     static func captureWindow(
         windowID: CGWindowID, scale: CGFloat, includeShadow: Bool
     ) async -> WindowCaptureResult {
@@ -827,6 +828,10 @@ class ScreenCaptureManager {
                     false, onScreenWindowsOnly: true)
                 if let window = content.windows.first(where: { CGWindowID($0.windowID) == windowID }) {
                     let filter = SCContentFilter(desktopIndependentWindow: window)
+                    // One that lies on two displays can have the pixels of the other.
+                    let isOnTwoDisplays = content.displays.filter { $0.frame.intersects(window.frame) }.count > 1
+                    let own = CGFloat(filter.pointPixelScale)
+                    let scale = isOnTwoDisplays && own > 0 ? own : scale
                     for shadow in attempts {
                         if let capture = try await captureIndependentWindow(
                             filter: filter, frame: window.frame, scale: scale, includeShadow: shadow) {
@@ -852,7 +857,8 @@ class ScreenCaptureManager {
         return .failed
     }
 
-    /// Nil when a shadowed window can't be located in its pixels.
+    /// Nil when a shadowed window can't be located in its pixels, or when one
+    /// without its shadow has a hole.
     @available(macOS 14.2, *)
     private static func captureIndependentWindow(
         filter: SCContentFilter, frame: CGRect, scale: CGFloat, includeShadow: Bool
@@ -867,6 +873,7 @@ class ScreenCaptureManager {
         config.captureResolution = .best
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         guard includeShadow else {
+            guard isFilled(image) else { return nil }
             return WindowCapture(image: image, frame: frame, shadowInsets: .zero, scale: scale)
         }
         return await isolatedWindowCapture(image, frame: frame, scale: scale)
@@ -886,11 +893,24 @@ class ScreenCaptureManager {
                 includeShadow ? [.bestResolution] : [.boundsIgnoreFraming, .bestResolution])
         else { return nil }
         guard includeShadow else {
+            guard isFilled(image) else { return nil }
             // Its own resolution: the window may be on a display of another scale.
             return WindowCapture(image: image, frame: frame, shadowInsets: .zero,
                                  scale: frame.width > 0 ? CGFloat(image.width) / frame.width : scale)
         }
         return await isolatedWindowCapture(image, frame: frame, scale: scale)
+    }
+
+    /// Whether a window's capture without its shadow shows anything past the first
+    /// three quarters of its width or height. ScreenCaptureKit never scales up: a
+    /// window it has at 1x fills the top left quarter of a 2x picture. And of a
+    /// clear helper window, or one that keeps itself out of captures, there is
+    /// nothing at all.
+    nonisolated static func isFilled(_ image: CGImage) -> Bool {
+        [CGRect(x: image.width * 3 / 4, y: 0, width: 1, height: image.height),
+         CGRect(x: 0, y: image.height * 3 / 4, width: image.width, height: 1)].contains {
+            image.cropping(to: $0).flatMap(WindowShadowGeometry.alphaBounds) != nil
+        }
     }
 
     /// Off the main actor: it reads every pixel of the capture.

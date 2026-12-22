@@ -255,7 +255,9 @@ final class LocalizationTests: XCTestCase {
         case "pl": validPlainWords = ["linie", "edycje", "aplikacje"]
         // "esta" (this) and "está" (is) are different words.
         case "es": validPlainWords = ["video", "esta"]
-        case "pt", "pt-BR": validPlainWords = ["esta"]
+        case "pt": validPlainWords = ["esta"]
+        // "adiciona" (adds) vs "adicioná-lo" (to add it).
+        case "pt-BR": validPlainWords = ["esta", "adiciona"]
         // "copia" (copy, verb) vs "còpia" (a copy).
         case "ca": validPlainWords = ["copia"]
         // "enregistre" (records) vs "enregistré" (recorded); "change"

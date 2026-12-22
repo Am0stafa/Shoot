@@ -2971,6 +2971,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// external tools re-open a specific capture for editing — `macshot://edit?id=<id>` —
     /// without flattening it, which `open?file=` cannot do.
     private func openHistoryEntryInEditor(id: String) {
+        if DetachedEditorWindowController.focusEditor(forHistoryEntryID: id) { return }
         guard let entry = ScreenshotHistory.shared.entries.first(where: { $0.id == id }) else { return }
 
         if entry.hasAnnotations,

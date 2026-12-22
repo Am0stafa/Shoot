@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// What an open image editor shows. Asking for something that is already open
 /// brings that window forward instead of opening another one: two editors on
@@ -22,5 +22,21 @@ struct OpenEditorIdentity {
         let captured = editors.enumerated().compactMap { index, editor in editor.capturedAt.map { (index, $0) } }
         if let latest = captured.max(by: { $0.1 < $1.1 }), latest.1 > since { return latest.0 }
         return newest.flatMap { index(forHistoryEntryID: $0.id, in: editors) }
+    }
+}
+
+extension URL {
+    /// One spelling per file, to recognize a file that is already open when
+    /// it is opened again through a symbolic link or another path.
+    var openFileIdentity: URL { standardizedFileURL.resolvingSymlinksInPath() }
+}
+
+extension NSWindow {
+    /// Shows an editor that is already open: in front, out of the Dock if it
+    /// was minimized, and with the keyboard.
+    func bringOpenEditorForward() {
+        NSApp.activate(ignoringOtherApps: true)
+        if isMiniaturized { deminiaturize(nil) }
+        makeKeyAndOrderFront(nil)
     }
 }

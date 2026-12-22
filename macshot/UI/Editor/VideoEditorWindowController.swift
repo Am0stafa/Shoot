@@ -8,6 +8,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     private static var activeControllers: [VideoEditorWindowController] = []
     private var preparationJob: MediaExportCoordinator.Job?
+    /// The file this editor was opened for (`openFileIdentity`).
+    private var openedFile: URL?
 
     private(set) var editorDocument: VideoEditorDocument!
     private(set) var playback: VideoEditorPlayback!
@@ -39,14 +41,23 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// (after an undo or a new trim) doesn't transcribe again.
     private var transcript: VideoCaptionTranscriber.Transcript?
 
-    /// Opens a video in the editor.
+    /// Opens a video in the editor, or brings its editor forward if it is
+    /// already open.
     /// - Parameter deleteOnClose: Temporary input is removed after the editor
     ///   and its readers release it. Durable recordings are always retained.
     /// - Parameter exportFormat: Preselects the export format for this window
     ///   only (Record GIF opens its take ready to export a GIF). The user's
     ///   remembered format changes only if they pick one in the export panel.
     static func open(url: URL, deleteOnClose: Bool = true, exportFormat: VideoExportSettings.Format? = nil) {
+        // Two editors on one video save the same project file, each over the
+        // other's edits. One still preparing shows its window when it's ready.
+        let file = url.openFileIdentity
+        if let editor = activeControllers.first(where: { $0.openedFile == file }) {
+            editor.window?.bringOpenEditorForward()
+            return
+        }
         let controller = VideoEditorWindowController(window: nil)
+        controller.openedFile = file
         if let exportFormat { controller.exportSettings.format = exportFormat }
         activeControllers.append(controller)
         // Every time, not only for the first editor (DockPresence).

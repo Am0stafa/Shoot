@@ -3103,7 +3103,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         case "scroll-capture":      scrollCapture()
         case "history":             showHistoryOverlay()
         case "settings":            openSettings()
-        case "stop-recording":      stopRecording()
         case "capture-last":        captureLastArea()
         // `open?file=` never gets here: OpenRoute turns it into a file to open.
         case "edit":
@@ -3111,7 +3110,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                let id = components.queryItems?.first(where: { $0.name == "id" })?.value {
                 openHistoryEntryInEditor(id: id)
             }
-        default: break
+        default:
+            // stop-recording, pause-recording and the rest of what can be done to a take.
+            if let takeAction = TakeAction(urlAction: action) { performTakeAction(takeAction) }
         }
     }
 
@@ -3484,6 +3485,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
         recordingEngine = engine
         updateToastVisibility()
+        HotkeyManager.shared.holdTakeHotkeys { [weak self] in self?.performTakeAction($0) }
 
         // Always show the selection border so the user knows what area is
         // being recorded. The one put up when the take was requested is
@@ -3929,6 +3931,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         webcamOverlay?.stopPreview()
         webcamOverlay?.close()
         webcamOverlay = nil
+        HotkeyManager.shared.releaseTakeHotkeys()
         currentTake = nil
         takeDisposition = .deliver
         recordingEngine = nil

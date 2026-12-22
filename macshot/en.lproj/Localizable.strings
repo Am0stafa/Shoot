@@ -984,3 +984,11 @@
 "Click again to move this recording to the Trash." = "Click again to move this recording to the Trash.";
 "The recording was moved to the Trash." = "The recording was moved to the Trash.";
 "The recording could not be moved to the Trash: %@" = "The recording could not be moved to the Trash: %@";
+/* Name of a shortcut in Settings › Shortcuts. */
+"Pause/Resume Recording" = "Pause/Resume Recording";
+/* The next five describe macshot:// links in Settings. */
+"Pause the current recording" = "Pause the current recording";
+"Resume the paused recording" = "Resume the paused recording";
+"Pause the recording, or resume it" = "Pause the recording, or resume it";
+"Move the current recording to the Trash and start over" = "Move the current recording to the Trash and start over";
+"Stop the current recording and move it to the Trash" = "Stop the current recording and move it to the Trash";

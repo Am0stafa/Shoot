@@ -17,6 +17,23 @@ nonisolated enum TakeAction: CaseIterable, Equatable, Sendable {
         case .resume: return hasStarted && isPaused
         }
     }
+
+    /// The macshot:// link that asks for the action.
+    var urlAction: String {
+        switch self {
+        case .stop: return "stop-recording"
+        case .pause: return "pause-recording"
+        case .resume: return "resume-recording"
+        case .togglePause: return "toggle-pause-recording"
+        case .restart: return "restart-recording"
+        case .discard: return "discard-recording"
+        }
+    }
+
+    init?(urlAction: String) {
+        guard let action = Self.allCases.first(where: { $0.urlAction == urlAction }) else { return nil }
+        self = action
+    }
 }
 
 /// What becomes of a take once its movie is finalized. The latest request

@@ -42,6 +42,18 @@ final class RecordingTakeDispositionTests: XCTestCase {
         }
     }
 
+    /// Raycast, Alfred and Shortcuts commands use these names.
+    func testEveryTakeActionHasItsLink() {
+        let links: [String: TakeAction] = [
+            "stop-recording": .stop, "pause-recording": .pause, "resume-recording": .resume,
+            "toggle-pause-recording": .togglePause, "restart-recording": .restart, "discard-recording": .discard,
+        ]
+        for (link, action) in links { XCTAssertEqual(TakeAction(urlAction: link), action, link) }
+        XCTAssertEqual(links.count, TakeAction.allCases.count)
+        XCTAssertNil(TakeAction(urlAction: "record"))
+        XCTAssertNil(TakeAction(urlAction: ""))
+    }
+
     // MARK: - The Trash
 
     private var root: URL!

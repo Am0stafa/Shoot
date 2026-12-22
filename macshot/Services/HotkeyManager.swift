@@ -23,6 +23,10 @@ class HotkeyManager {
         case pinFromClipboard = 11
         case clearHistory = 12
         case recordGIF = 13
+        // Held only while a take runs (HotkeyManager+Take.swift).
+        case pauseResumeRecording = 16
+        case restartRecording = 17
+        case discardRecording = 18
 
         var keyCodeKey: String {
             switch self {
@@ -39,6 +43,9 @@ class HotkeyManager {
             case .pinFromClipboard: return "hotkeyPinClipboardKeyCode"
             case .clearHistory: return "hotkeyClearHistoryKeyCode"
             case .recordGIF: return "hotkeyRecordGIFKeyCode"
+            case .pauseResumeRecording: return "hotkeyPauseResumeRecordingKeyCode"
+            case .restartRecording: return "hotkeyRestartRecordingKeyCode"
+            case .discardRecording: return "hotkeyDiscardRecordingKeyCode"
             }
         }
 
@@ -57,6 +64,9 @@ class HotkeyManager {
             case .pinFromClipboard: return "hotkeyPinClipboardModifiers"
             case .clearHistory: return "hotkeyClearHistoryModifiers"
             case .recordGIF: return "hotkeyRecordGIFModifiers"
+            case .pauseResumeRecording: return "hotkeyPauseResumeRecordingModifiers"
+            case .restartRecording: return "hotkeyRestartRecordingModifiers"
+            case .discardRecording: return "hotkeyDiscardRecordingModifiers"
             }
         }
 
@@ -79,6 +89,9 @@ class HotkeyManager {
             case .pinFromClipboard: return L("Pin from Clipboard")
             case .clearHistory: return L("Clear History")
             case .recordGIF: return "\(L("Record")) \(L("GIF"))"
+            case .pauseResumeRecording: return L("Pause/Resume Recording")
+            case .restartRecording: return L("Restart Recording")
+            case .discardRecording: return L("Discard Recording")
             }
         }
 
@@ -97,6 +110,7 @@ class HotkeyManager {
             case .pinFromClipboard: return 0    // no default hotkey
             case .clearHistory: return 0        // no default hotkey
             case .recordGIF: return 0           // no default hotkey
+            case .pauseResumeRecording, .restartRecording, .discardRecording: return 0
             }
         }
 
@@ -129,7 +143,7 @@ class HotkeyManager {
     }
 
     private var hotKeyRefs: [HotkeySlot: EventHotKeyRef] = [:]
-    private var callbacks: [HotkeySlot: () -> Void] = [:]
+    private(set) var callbacks: [HotkeySlot: () -> Void] = [:]
     /// While Settings records a shortcut, re-registration (menu reorder,
     /// settings import) only stores callbacks; `resume()` arms them.
     private(set) var isSuspended = false
@@ -192,6 +206,13 @@ class HotkeyManager {
         }
     }
 
+    /// Gives the slot's chord back and forgets its callback. A refusal stays on
+    /// record: Settings still marks the chord.
+    func unregister(slot: HotkeySlot) {
+        callbacks[slot] = nil
+        if let ref = hotKeyRefs.removeValue(forKey: slot) { UnregisterEventHotKey(ref) }
+    }
+
     /// Register all hotkeys with their callbacks.
     func registerAll(captureArea: @escaping () -> Void, captureFullScreen: @escaping () -> Void, recordArea: @escaping () -> Void, recordScreen: @escaping () -> Void, historyOverlay: @escaping () -> Void, captureOCR: @escaping () -> Void, quickCapture: @escaping () -> Void, scrollCapture: @escaping () -> Void, openFromClipboard: @escaping () -> Void, captureLastArea: @escaping () -> Void, pinFromClipboard: @escaping () -> Void, clearHistory: @escaping () -> Void, recordGIF: @escaping () -> Void) {
         unregisterAll()
@@ -210,6 +231,7 @@ class HotkeyManager {
         register(slot: .pinFromClipboard, callback: pinFromClipboard)
         register(slot: .clearHistory, callback: clearHistory)
         register(slot: .recordGIF, callback: recordGIF)
+        refreshTakeHotkeys()
     }
 
     func installEventHandler() {
@@ -293,6 +315,7 @@ class HotkeyManager {
         for (slot, callback) in callbacks {
             register(slot: slot, callback: callback)
         }
+        refreshTakeHotkeys()
         resumeTransients()
         didRegister()
     }

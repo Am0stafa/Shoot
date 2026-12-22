@@ -346,6 +346,35 @@ final class EditorRotationTests: XCTestCase {
         XCTAssertTrue(censor.bakedBlurNSImage === bake)
     }
 
+    /// Their covers turn with everything else, those that leave each other out
+    /// and those at the edge too, and nothing they hide comes back.
+    func testRedactionsTurnWithThePicture() throws {
+        typealias Secrecy = CensorSecrecyTests
+        let places = [NSRect(x: 20, y: 20, width: 30, height: 10), NSRect(x: 20, y: 30, width: 30, height: 12.5),
+                      NSRect(x: 75, y: 40, width: 40, height: 20)]
+        try withDefaults(Secrecy.settings) {
+            for mode in CensorMode.allCases {
+                for turn in QuarterTurn.allCases {
+                    let label = "\(mode.label), \(turn)"
+                    let pictures = try [UInt64(7), 8].map { seed -> PixelGrid in
+                        let view = Secrecy.canvas(EditorView(), Secrecy.capture(scale: 2, seed: seed, underAnyOf: places))
+                        for place in places { PixelateToolHandler().commitAnnotation(Secrecy.censor(mode, place), canvas: view) }
+                        let before = try XCTUnwrap(view.captureSelectedRegion())
+                        view.rotateImage(turn)
+                        let after = try PixelGrid(try XCTUnwrap(view.captureSelectedRegion()))
+                        XCTAssertEqual(after.differences(from: try PixelGrid(try XCTUnwrap(before.turned(turn)))), 0, label)
+                        view.undo()
+                        let undone = try PixelGrid(try XCTUnwrap(view.captureSelectedRegion()))
+                        XCTAssertEqual(undone.differences(from: try PixelGrid(before)), 0, "\(label), undone")
+                        return after
+                    }
+                    guard Secrecy.secretive.contains(mode) else { continue }
+                    XCTAssertEqual(pictures[0].differences(from: pictures[1]), 0, "\(label): two pictures that differ only under them")
+                }
+            }
+        }
+    }
+
     func testMovedCensorsAndLoupesReadTheTurnedPicture() {
         let editor = makeEditor(width: 300, height: 200)
         let censor = Annotation(tool: .pixelate, startPoint: NSPoint(x: 20, y: 20), endPoint: NSPoint(x: 120, y: 80),

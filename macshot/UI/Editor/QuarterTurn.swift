@@ -86,6 +86,9 @@ extension Annotation {
         // which one from history or a project may not have, and it would drop
         // to its see-through preview.
         if let bake = bakedBlurNSImage { bakedBlurNSImage = bake.turned(turn) ?? bake }
+        // What the cover leaves out is still beside it.
+        coverSurroundings.hidden = coverSurroundings.hidden.map { $0.applying(transform) }
+        coverSurroundings.visible = coverSurroundings.visible?.applying(transform)
     }
 
     /// Text and emoji are drawn upright in their box, whatever its shape: they

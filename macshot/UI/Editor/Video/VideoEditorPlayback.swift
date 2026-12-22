@@ -151,7 +151,7 @@ final class VideoEditorPlayback {
         // Inserts and sounds land elsewhere when the kept range moves.
         let range = inserts.isEmpty && sounds.isEmpty ? [] : ["t\(p.trimStart.bitPattern)-\(p.trimEnd.bitPattern)"]
         return (cuts + speeds + freezes + overlays + inserts + sounds + range).joined(separator: "|")
-            + (planner.hasCamera ? "|cam" : "")
+            + (planner.hasCamera ? planner.holdsCameraEnds(p) ? "|cam+" : "|cam" : "")
     }
 
     /// Whether `project` has edits the untouched source can't play, so the

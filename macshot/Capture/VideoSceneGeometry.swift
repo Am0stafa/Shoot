@@ -135,10 +135,13 @@ nonisolated enum VideoSceneGeometry {
 nonisolated struct CameraState: Equatable, Sendable {
     var zoom: CGFloat
     var focus: CGPoint
+    /// Set while a camera layout moves the recording: used as it is instead of
+    /// what `zoom` and `focus` would give. `zoom` is then its scale.
+    var placement: CGAffineTransform? = nil
 
     static let identity = CameraState(zoom: 1, focus: CGPoint(x: 0.5, y: 0.5))
 
-    var isIdentity: Bool { zoom <= 1.0001 }
+    var isIdentity: Bool { placement.map { $0.isIdentity } ?? (zoom <= 1.0001) }
 
     /// Focus limited so the visible window stays inside the canvas.
     static func clampedFocus(_ f: CGPoint, zoom: CGFloat) -> CGPoint {
@@ -149,6 +152,7 @@ nonisolated struct CameraState: Equatable, Sendable {
     /// Canvas-pixel (top-left) transform applying this camera.
     func transform(canvasSize: CGSize) -> CGAffineTransform {
         guard !isIdentity else { return .identity }
+        if let placement { return placement }
         let f = CameraState.clampedFocus(focus, zoom: zoom)
         let fx = f.x * canvasSize.width, fy = f.y * canvasSize.height
         // p' = (p - f) * z + center

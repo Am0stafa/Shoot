@@ -112,7 +112,7 @@ extension VideoEditorWindowController {
         return "ok \(command) \(args.joined(separator: " "))"
     }
 
-    private func probePicture(of view: NSView, named name: String) -> String {
+    func probePicture(of view: NSView, named name: String) -> String {
         view.layoutSubtreeIfNeeded()
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return "no picture" }
         view.cacheDisplay(in: view.bounds, to: rep)

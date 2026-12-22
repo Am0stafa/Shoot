@@ -63,7 +63,8 @@ final class VideoInspectorView: NSView {
         observerID = document.observe { [weak self] change in
             guard let self else { return }
             if change.contains(.selection) {
-                self.rebuild()
+                // Undo changes everything but what is selected: stay where the user is.
+                if self.document.selection == self.shownSelection { self.rebuildInPlace() } else { self.rebuild() }
             } else {
                 self.refreshers.forEach { $0() }
             }
@@ -187,6 +188,16 @@ final class VideoInspectorView: NSView {
         }
         content.layoutSubtreeIfNeeded()
         scroll.contentView.scroll(to: .zero)
+    }
+
+    /// Rebuilds the panel where it is scrolled to, for a control that changes
+    /// which others there are.
+    func rebuildInPlace() {
+        let offset = scroll.contentView.bounds.minY
+        rebuild()
+        let end = max(0, content.frame.height - scroll.contentView.bounds.height)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: min(offset, end)))
+        scroll.reflectScrolledClipView(scroll.contentView)
     }
 
     #if VIDEO_EDITOR_PROBE
@@ -352,6 +363,7 @@ final class VideoInspectorView: NSView {
     // MARK: Background
 
     private func buildBackgroundPanel() {
+        add(lookCard())
         add(toggle(L("Frame the recording"), subtitle: L("Background, padding, rounded corners and shadow"),
                    get: { [unowned self] in self.look.frame.enabled }) { p, on in p.look.frame.enabled = on })
         add(InspectorSectionHeader(L("Background")))
@@ -363,10 +375,12 @@ final class VideoInspectorView: NSView {
             if kinds[i] == .wallpaper, p.look.frame.background.imageName?.hasPrefix("/") != true {
                 p.look.frame.background.imageName = VideoWallpapers.all.first?.path
             }
-            DispatchQueue.main.async { self.rebuild() }
+            self.rebuildSoon()
         })
         switch look.frame.background.kind {
-        case .gradient: add(gradientGrid())
+        case .gradient:
+            add(gradientGrid())
+            customGradientRows().forEach { add($0) }
         case .wallpaper: add(wallpaperGrid())
         case .color: add(colorGrid())
         case .image:
@@ -375,20 +389,27 @@ final class VideoInspectorView: NSView {
         add(slider(L("Background blur"), 0...1, get: { [unowned self] in self.look.frame.background.blur },
                    format: { "\(Int(($0 * 100).rounded()))%" }) { p, v in p.look.frame.background.blur = v })
         add(InspectorSectionHeader(L("Frame")))
-        add(InspectorCard([
-            slider(L("Padding"), VideoFrameStyle.paddingRange, get: { [unowned self] in self.look.frame.padding },
-                   format: { "\(Int(($0 * 100).rounded()))%" }) { p, v in p.look.frame.padding = v; p.look.frame.enabled = true },
+        add(InspectorCard(paddingRows() + [
             slider(L("Corner radius"), VideoFrameStyle.radiusRange, get: { [unowned self] in self.look.frame.cornerRadius },
                    format: { "\(Int($0.rounded())) pt" }) { p, v in p.look.frame.cornerRadius = v; p.look.frame.enabled = true },
             slider(L("Shadow"), 0...1, get: { [unowned self] in self.look.frame.shadow },
                    format: { "\(Int(($0 * 100).rounded()))%" }) { p, v in p.look.frame.shadow = v; p.look.frame.enabled = true },
-            toggle(L("Edge highlight"), get: { [unowned self] in self.look.frame.border }) { p, on in p.look.frame.border = on },
-        ]))
+            shadowSizeRow(),
+            toggle(L("Edge highlight"), get: { [unowned self] in self.look.frame.border }) { [unowned self] p, on in
+                p.look.frame.border = on
+                self.rebuildSoon()
+            },
+        ] + borderRows()))
+        add(InspectorSectionHeader(L("Recording colors"), actionTitle: L("Reset"), target: self, action: #selector(resetRecordingColor)))
+        add(recordingColorCard())
+        add(InspectorSectionHeader(L("Fade")))
+        add(fadeCard())
     }
 
     private func gradientGrid() -> NSView {
         let styles = BeautifyRenderer.styles
-        let selected = look.frame.background.kind == .gradient
+        let custom = look.frame.background.shownCustomGradient != nil
+        let selected = look.frame.background.kind == .gradient && !custom
             ? VideoGradientCatalog.styleIndex(for: look.frame.background.gradientID) : -1
         let tiles: [VideoSwatchGrid.Tile] = styles.enumerated().map { index, style in
             .init(id: VideoGradientCatalog.id(forStyleIndex: index), draw: { rect in
@@ -412,6 +433,8 @@ final class VideoInspectorView: NSView {
                 p.look.frame.enabled = true
             }
             self?.document.rememberLook()
+            // The controls of the user's own gradient leave with it.
+            if custom { self?.rebuildSoon() }
         }
     }
 
@@ -513,6 +536,7 @@ final class VideoInspectorView: NSView {
                 p.look.frame.background.imageName = name
                 p.look.frame.enabled = true
             }
+            self.document.rememberLook()
         }
     }
 
@@ -536,6 +560,8 @@ final class VideoInspectorView: NSView {
         add(InspectorCard([
             slider(L("Size"), VideoCursorStyle.sizeRange, get: { [unowned self] in self.look.cursor.size },
                    format: { String(format: "%.1f×", $0) }) { p, v in p.look.cursor.size = v },
+            toggle(L("Keep size when zooming"), get: { [unowned self] in self.look.cursor.keepsSizeWhenZooming }) { p, on in
+                p.look.cursor.keepsSizeWhenZooming = on },
             slider(L("Smoothing"), 0...1, get: { [unowned self] in self.look.cursor.smoothing },
                    format: { $0 < 0.01 ? L("Off") : "\(Int(($0 * 100).rounded()))%" }) { p, v in p.look.cursor.smoothing = v },
             slider(L("Motion blur"), 0...1, get: { [unowned self] in self.look.cursor.motionBlur },
@@ -545,19 +571,12 @@ final class VideoInspectorView: NSView {
         ]))
         add(InspectorSectionHeader(L("Clicks")))
         let effects = VideoCursorStyle.ClickEffect.allCases
-        let clickRow = segments(nil, [L("None"), L("Ripple"), L("Spotlight"), L("Ring")],
-                                get: { [unowned self] in effects.firstIndex(of: self.look.cursor.clickEffect) ?? 0 }) { p, i in
+        let clickRow = popup(L("Style"), [L("None"), L("Ripple"), L("Spotlight"), L("Ring"), L("Pulse")],
+                             get: { [unowned self] in effects.firstIndex(of: self.look.cursor.clickEffect) ?? 0 }) { [unowned self] p, i in
             p.look.cursor.clickEffect = effects[i]
+            self.rebuildSoon()
         }
-        let colorRow = NSStackView()
-        colorRow.orientation = .horizontal
-        colorRow.addArrangedSubview(VideoEditorStyle.label(L("Click color"), size: 12))
-        colorRow.addArrangedSubview(NSView())
-        colorRow.addArrangedSubview(ColorSwatchButton(color: NSColor(look.cursor.clickColor)) { [weak self] color in
-            self?.document.edit([.render]) { $0.look.cursor.clickColor = color.videoRGBA }
-            self?.document.rememberLook()
-        })
-        add(InspectorCard([clickRow, colorRow,
+        add(InspectorCard([clickRow] + clickRows() + [
                            toggle(L("Press animation"), get: { [unowned self] in self.look.cursor.pressBounce }) { p, on in
                                p.look.cursor.pressBounce = on }]))
         add(InspectorSectionHeader(L("Visibility")))

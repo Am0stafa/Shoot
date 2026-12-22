@@ -1116,3 +1116,57 @@
 "Mark this moment for the editor" = "Mark this moment for the editor";
 /* Next to the recording bar for a second, after Mark Moment. */
 "Moment marked" = "Moment marked";
+/* r2-studio-looks */
+/* A saved look that was changed since it was chosen. %@ is its name. */
+"%@ (changed)" = "%@ (changed)";
+"Add a color" = "Add a color";
+"Angle" = "Angle";
+"Another color for right clicks" = "Another color for right clicks";
+"Another look has this name." = "Another look has this name.";
+"Auto Zoom new recordings" = "Auto Zoom new recordings";
+"Below 0% the recording runs off that edge." = "Below 0% the recording runs off that edge.";
+"Bottom" = "Bottom";
+"Custom gradient" = "Custom gradient";
+"Delete “%@”?" = "Delete “%@”?";
+"Edge color" = "Edge color";
+"Edge width" = "Edge width";
+"Enter a name." = "Enter a name.";
+"Import Look…" = "Import Look…";
+"Imported “%@”. Choose it from the Look menu." = "Imported “%@”. Choose it from the Look menu.";
+/* The pointer in a video, while the picture is zoomed in. */
+"Keep size when zooming" = "Keep size when zooming";
+"Keeps the background, frame, pointer, zoom, keystroke, camera and caption settings for other videos." = "Keeps the background, frame, pointer, zoom, keystroke, camera and caption settings for other videos.";
+"Last used look" = "Last used look";
+/* The style of a video: its background, frame, pointer, captions and so on. A noun. */
+"Look" = "Look";
+"Look of new recordings" = "Look of new recordings";
+"Look of new recordings:" = "Look of new recordings:";
+/* Which look new recordings start with. */
+"New recordings" = "New recordings";
+"No saved looks" = "No saved looks";
+"Padding for each side" = "Padding for each side";
+"Place zooms automatically the first time a recording opens." = "Place zooms automatically the first time a recording opens.";
+/* A soft circle that shows a click in a video. */
+"Pulse" = "Pulse";
+/* A gradient that spreads from its center. */
+"Radial" = "Radial";
+/* Brightness, contrast and saturation of the recording. */
+"Recording colors" = "Recording colors";
+"Remove this color" = "Remove this color";
+"Rename" = "Rename";
+"Rename “%@”" = "Rename “%@”";
+"Replace" = "Replace";
+"Replace “%@”?" = "Replace “%@”?";
+"Reverse the colors" = "Reverse the colors";
+"Right-click color" = "Right-click color";
+"Save Look" = "Save Look";
+"Save and manage looks" = "Save and manage looks";
+"Save as New Look…" = "Save as New Look…";
+"Shadow size" = "Shadow size";
+"The saved look with this name gets the settings of this video." = "The saved look with this name gets the settings of this video.";
+"This file isn't a saved look, or it is damaged." = "This file isn't a saved look, or it is damaged.";
+"This look was deleted." = "This look was deleted.";
+"Top" = "Top";
+/* Saves the settings of the open video as the look named %@. */
+"Update “%@”" = "Update “%@”";
+"Videos that use this look keep it." = "Videos that use this look keep it.";

@@ -30,12 +30,14 @@ nonisolated final class VideoCursorLayer: @unchecked Sendable {
     let keyTimes: [Double]
     let rippleSprite: CIImage
     let ringSprite: CIImage
+    let pulseSprite: CIImage
     /// Source-time range whose end glides back to its start (loop mode).
     let loopRange: ClosedRange<Double>?
 
     init(track: CursorTrack, shapeTimes: [Double], shapeIDs: [UInt32], sprites: [UInt32: CursorSprite],
          fallback: CursorSprite, style: VideoCursorStyle, pixelsPerPoint: CGFloat, clicks: [CursorRecording.Click],
-         keyTimes: [Double], rippleSprite: CIImage, ringSprite: CIImage, loopRange: ClosedRange<Double>?) {
+         keyTimes: [Double], rippleSprite: CIImage, ringSprite: CIImage, pulseSprite: CIImage = .empty(),
+         loopRange: ClosedRange<Double>?) {
         self.track = track
         self.shapeTimes = shapeTimes
         self.shapeIDs = shapeIDs
@@ -47,6 +49,7 @@ nonisolated final class VideoCursorLayer: @unchecked Sendable {
         self.keyTimes = keyTimes
         self.rippleSprite = rippleSprite
         self.ringSprite = ringSprite
+        self.pulseSprite = pulseSprite
         self.loopRange = loopRange
     }
 
@@ -174,12 +177,15 @@ nonisolated final class VideoSceneSnapshot: @unchecked Sendable {
     let captionStyle: VideoCaptionStyle
     let webcam: VideoWebcamLayer?
     let overlays: [VideoOverlayLayer]
+    /// Correction of the recording itself; nothing drawn over it changes.
+    let color: VideoColorAdjustment
     let textCache = OverlayTextCache()
 
     init(layout: VideoSceneLayout, background: CIImage?, foreground: CIImage?, camera: CameraPath,
          cameraMotionBlur: CGFloat, cursor: VideoCursorLayer?, keystrokes: [KeystrokeTimeline.Label],
          keystrokeStyle: VideoKeystrokeStyle, captions: [VideoCaptionSegment], captionStyle: VideoCaptionStyle,
-         webcam: VideoWebcamLayer?, overlays: [VideoOverlayLayer] = []) {
+         webcam: VideoWebcamLayer?, overlays: [VideoOverlayLayer] = [],
+         color: VideoColorAdjustment = VideoColorAdjustment()) {
         self.layout = layout
         self.background = background
         self.foreground = foreground
@@ -192,6 +198,7 @@ nonisolated final class VideoSceneSnapshot: @unchecked Sendable {
         self.captionStyle = captionStyle
         self.webcam = webcam
         self.overlays = overlays
+        self.color = color
     }
 }
 
@@ -218,7 +225,7 @@ nonisolated enum VideoSceneRenderer {
         let cw = layout.contentSize.width, ch = layout.contentSize.height
 
         // 1. Content-anchored redaction happens before anything moves.
-        var frame = content
+        var frame = scene.color.apply(to: content)
         let contentRect = CGRect(x: 0, y: 0, width: cw, height: ch)
         for censor in censors {
             let opacity = censor.opacity(at: time)
@@ -238,7 +245,9 @@ nonisolated enum VideoSceneRenderer {
             .concatenating(CGAffineTransform(scaleX: videoRect.width / max(cropRect.width, 1),
                                              y: videoRect.height / max(cropRect.height, 1)))
             .concatenating(CGAffineTransform(translationX: videoRect.minX, y: videoRect.minY))
-        var video = frame.cropped(to: cropRect).transformed(by: place).cropped(to: videoRect)
+        // Scaling blends an image's border with whatever lies outside it.
+        let source = layout.fillsEdges ? frame.clampedToExtent() : frame.cropped(to: cropRect)
+        var video = source.transformed(by: place).cropped(to: videoRect)
         if layout.cornerRadius > 0.5 {
             let mask = CIFilter.roundedRectangleGenerator()
             mask.extent = videoRect
@@ -588,15 +597,20 @@ nonisolated enum VideoSceneRenderer {
         let alpha = cursor.opacity(at: time)
         let style = cursor.style
         var output = image
-        let pointScale = cursor.pixelsPerPoint * layout.contentScale * camera.zoom * CGFloat(style.size)
+        // Only what a zoom adds is left out: a recording made smaller takes its pointer along.
+        let zoom = style.keepsSizeWhenZooming ? min(1, camera.zoom) : camera.zoom
+        let pointScale = cursor.pixelsPerPoint * layout.contentScale * zoom * CGFloat(style.size)
 
         // Click effect, under the pointer.
-        if style.clickEffect != .none, let (click, progress) = CursorClickEffect.activeClick(at: time, clicks: cursor.clicks),
+        if style.clickEffect != .none,
+           let (click, progress) = CursorClickEffect.activeClick(at: time, clicks: cursor.clicks, duration: style.clickDuration),
            let clickPoint = cursor.position(at: click.time) {
             let o = outputPoint(clickPoint, layout: layout, camera: camera)
             let center = CGPoint(x: o.x, y: H - o.y)
-            output = drawClickEffect(style.clickEffect, progress: progress, center: center, pointScale: pointScale,
-                                     color: style.clickColor, cursor: cursor, on: output, canvas: layout.canvasSize)
+            let color = click.button == .right ? style.rightClickColor ?? style.clickColor : style.clickColor
+            output = drawClickEffect(style.clickEffect, progress: progress, center: center,
+                                     pointScale: pointScale * CGFloat(style.clickSize), color: color,
+                                     amount: CGFloat(style.clickOpacity), cursor: cursor, on: output, canvas: layout.canvasSize)
         }
         guard alpha > 0.01 else { return output }
 
@@ -653,24 +667,31 @@ nonisolated enum VideoSceneRenderer {
     }
 
     private static func drawClickEffect(_ effect: VideoCursorStyle.ClickEffect, progress: Double, center: CGPoint,
-                                        pointScale: CGFloat, color: VideoRGBA, cursor: VideoCursorLayer,
-                                        on image: CIImage, canvas: CGSize) -> CIImage {
+                                        pointScale: CGFloat, color: VideoRGBA, amount: CGFloat,
+                                        cursor: VideoCursorLayer, on image: CIImage, canvas: CGSize) -> CIImage {
         let eased = 1 - pow(1 - progress, 3)
         switch effect {
         case .none:
             return image
         case .ripple:
             let diameter = (14 + 46 * CGFloat(eased)) * pointScale
-            let opacity = CGFloat(pow(1 - progress, 1.6)) * 0.85
+            let opacity = CGFloat(pow(1 - progress, 1.6)) * 0.85 * amount
             return placedSprite(cursor.rippleSprite, center: center, diameter: diameter,
                                 color: color, opacity: opacity).composited(over: image)
         case .ring:
             let diameter = (52 - 30 * CGFloat(eased)) * pointScale
-            let opacity = CGFloat(sin(progress * .pi)) * 0.95
+            let opacity = CGFloat(sin(progress * .pi)) * 0.95 * amount
             return placedSprite(cursor.ringSprite, center: center, diameter: diameter,
                                 color: color, opacity: opacity).composited(over: image)
+        case .pulse:
+            // Full strength on the press, so it reads at a glance, then it
+            // spreads and melts away.
+            let diameter = (22 + 46 * CGFloat(eased)) * pointScale
+            let opacity = CGFloat(pow(1 - progress, 1.3)) * 0.9 * amount
+            return filledSprite(cursor.pulseSprite, center: center, diameter: diameter,
+                                color: color, opacity: opacity).composited(over: image)
         case .spotlight:
-            let strength = CGFloat(sin(min(1, progress * 1.3) * .pi)) * 0.42
+            let strength = CGFloat(sin(min(1, progress * 1.3) * .pi)) * 0.42 * amount
             guard strength > 0.005 else { return image }
             let radius = 60 * pointScale
             let gradient = CIFilter.radialGradient()
@@ -692,6 +713,17 @@ nonisolated enum VideoSceneRenderer {
         let transform = CGAffineTransform(scaleX: k, y: k)
             .concatenating(CGAffineTransform(translationX: center.x - diameter / 2, y: center.y - diameter / 2))
         return tinted(sprite.transformed(by: transform), color, opacity: opacity)
+    }
+
+    /// Like `placedSprite`, in exactly the color that was picked. `tinted`
+    /// darkens a color with its opacity; the older effects keep that look.
+    private static func filledSprite(_ sprite: CIImage, center: CGPoint, diameter: CGFloat,
+                                     color: VideoRGBA, opacity: CGFloat) -> CIImage {
+        let shape = placedSprite(sprite, center: center, diameter: diameter, color: .white, opacity: 1)
+        guard !shape.extent.isEmpty, !shape.extent.isInfinite else { return CIImage.empty() }
+        let fill = CIImage(color: CIColor(red: color.r, green: color.g, blue: color.b, alpha: color.a * Double(opacity)))
+        return fill.applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: shape])
+            .cropped(to: shape.extent)
     }
 
     // MARK: Webcam

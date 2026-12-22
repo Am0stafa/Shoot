@@ -58,6 +58,7 @@ nonisolated struct VideoBackgroundStyle: Codable, Equatable, Sendable {
     var kind: Kind = .gradient
     /// Stable gradient identity ("mesh-3" or "linear-7") so a project written
     /// on macOS 15 (with mesh styles) still resolves sensibly on macOS 14.
+    /// `VideoCustomGradient.id` stands for `customGradient`.
     var gradientID: String = "linear-0"
     var color: VideoRGBA = VideoRGBA(0.11, 0.11, 0.13)
     /// Custom image copied into the project folder (file name only), or an
@@ -65,10 +66,12 @@ nonisolated struct VideoBackgroundStyle: Codable, Equatable, Sendable {
     var imageName: String?
     /// 0…1, scaled to a radius relative to the canvas.
     var blur: Double = 0
+    /// The user's own gradient; kept while another background is shown.
+    var customGradient: VideoCustomGradient?
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case kind, gradientID, color, imageName, blur }
+    private enum CodingKeys: String, CodingKey { case kind, gradientID, color, imageName, blur, customGradient }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         kind = c.decode(.kind, or: .gradient)
@@ -76,6 +79,12 @@ nonisolated struct VideoBackgroundStyle: Codable, Equatable, Sendable {
         color = c.decode(.color, or: VideoRGBA(0.11, 0.11, 0.13))
         imageName = c.decodeOptional(.imageName)
         blur = VideoProjectLimits.unit(c.decode(.blur, or: 0))
+        customGradient = c.decodeOptional(.customGradient)
+    }
+
+    /// The custom gradient when it is the background being shown.
+    var shownCustomGradient: VideoCustomGradient? {
+        kind == .gradient && gradientID == VideoCustomGradient.id ? customGradient : nil
     }
 }
 
@@ -92,9 +101,19 @@ nonisolated struct VideoFrameStyle: Codable, Equatable, Sendable {
     var shadow: Double = 0.6
     /// Hairline light border that gives dark recordings an edge.
     var border = false
+    /// Space on each side when the four differ; nil gives every side `padding`.
+    var paddingSides: VideoFramePadding?
+    /// Reach of the shadow; 1 is the standard one.
+    var shadowSize: Double = 1
+    /// Width of `border` in points at a 1080-pixel reference height.
+    var borderWidth: Double = 1.5
+    var borderColor: VideoRGBA = VideoFrameStyle.standardBorderColor
 
     static let paddingRange: ClosedRange<Double> = 0...0.35
     static let radiusRange: ClosedRange<Double> = 0...64
+    static let shadowSizeRange: ClosedRange<Double> = 0.2...2.5
+    static let borderWidthRange: ClosedRange<Double> = 0.5...16
+    static let standardBorderColor = VideoRGBA(1, 1, 1, 0.22)
 
     init() {}
 
@@ -102,7 +121,13 @@ nonisolated struct VideoFrameStyle: Codable, Equatable, Sendable {
     /// fixed aspect ratio adds space around the recording.
     var drawsBackground: Bool { enabled || aspect != .auto }
 
-    private enum CodingKeys: String, CodingKey { case enabled, background, aspect, padding, cornerRadius, shadow, border }
+    /// Like `padding`, the sides count only while the frame is on.
+    var activePaddingSides: VideoFramePadding? { enabled ? paddingSides : nil }
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled, background, aspect, padding, cornerRadius, shadow, border
+        case paddingSides, shadowSize, borderWidth, borderColor
+    }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         enabled = c.decode(.enabled, or: false)
@@ -112,12 +137,16 @@ nonisolated struct VideoFrameStyle: Codable, Equatable, Sendable {
         cornerRadius = VideoProjectLimits.clamp(c.decode(.cornerRadius, or: 14), Self.radiusRange, 14)
         shadow = VideoProjectLimits.unit(c.decode(.shadow, or: 0.6))
         border = c.decode(.border, or: false)
+        paddingSides = c.decodeOptional(.paddingSides)
+        shadowSize = VideoProjectLimits.clamp(c.decode(.shadowSize, or: 1), Self.shadowSizeRange, 1)
+        borderWidth = VideoProjectLimits.clamp(c.decode(.borderWidth, or: 1.5), Self.borderWidthRange, 1.5)
+        borderColor = c.decode(.borderColor, or: Self.standardBorderColor)
     }
 }
 
 nonisolated struct VideoCursorStyle: Codable, Equatable, Sendable {
     enum Appearance: String, Codable, CaseIterable, Sendable { case system, dot, ring }
-    enum ClickEffect: String, Codable, CaseIterable, Sendable { case none, ripple, spotlight, ring }
+    enum ClickEffect: String, Codable, CaseIterable, Sendable { case none, ripple, spotlight, ring, pulse }
 
     var show = true
     var appearance: Appearance = .system
@@ -137,14 +166,27 @@ nonisolated struct VideoCursorStyle: Codable, Equatable, Sendable {
     var loopToStart = false
     /// 0…1: the pointer tilts in the direction it moves, like a real hand.
     var sway: Double = 0
+    /// Click effect: diameter multiplier, strength and seconds.
+    var clickSize: Double = 1
+    var clickOpacity: Double = 1
+    var clickDuration: Double = CursorClickEffect.duration
+    /// Color of right clicks; nil shows them like left clicks.
+    var rightClickColor: VideoRGBA?
+    /// The pointer and its clicks keep their size on screen while the camera
+    /// zooms in, instead of growing with the recording.
+    var keepsSizeWhenZooming = false
 
     static let sizeRange: ClosedRange<Double> = 0.5...4
+    static let clickSizeRange: ClosedRange<Double> = 0.4...2.5
+    static let clickOpacityRange: ClosedRange<Double> = 0.1...1
+    static let clickDurationRange: ClosedRange<Double> = 0.2...1.5
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case show, appearance, size, smoothing, hideWhenIdle, idleDelay, hideWhileTyping
         case clickEffect, clickColor, pressBounce, motionBlur, loopToStart, sway
+        case clickSize, clickOpacity, clickDuration, rightClickColor, keepsSizeWhenZooming
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -161,6 +203,12 @@ nonisolated struct VideoCursorStyle: Codable, Equatable, Sendable {
         motionBlur = VideoProjectLimits.unit(c.decode(.motionBlur, or: 0.35))
         loopToStart = c.decode(.loopToStart, or: false)
         sway = VideoProjectLimits.unit(c.decode(.sway, or: 0))
+        clickSize = VideoProjectLimits.clamp(c.decode(.clickSize, or: 1), Self.clickSizeRange, 1)
+        clickOpacity = VideoProjectLimits.clamp(c.decode(.clickOpacity, or: 1), Self.clickOpacityRange, 1)
+        clickDuration = VideoProjectLimits.clamp(c.decode(.clickDuration, or: CursorClickEffect.duration),
+                                                 Self.clickDurationRange, CursorClickEffect.duration)
+        rightClickColor = c.decodeOptional(.rightClickColor)
+        keepsSizeWhenZooming = c.decode(.keepsSizeWhenZooming, or: false)
     }
 }
 
@@ -431,6 +479,14 @@ final class VideoProject: Codable {
     /// Fades of the whole edit from and to black, in output seconds.
     var fadeIn: Double = 0
     var fadeOut: Double = 0
+    /// Correction of the recording's own picture.
+    var color = VideoColorAdjustment()
+    /// The look preset this project was given last, by hand or as the
+    /// default for new recordings.
+    var lookPresetID: UUID?
+    /// Zooms were placed automatically when the take first opened. Stays
+    /// true when they are undone or deleted, so it happens only once.
+    var placedZoomsOnOpen = false
 
     static let maxFade: Double = 5
 
@@ -445,6 +501,7 @@ final class VideoProject: Codable {
         case version, sourceDuration, trimStart, trimEnd, muted, crop, look
         case zooms, censors, texts, cuts, speeds, freezes, captions, annotations, overlays
         case inserts, audioClips, cameraLayouts, markers, audio, fadeIn, fadeOut
+        case color, lookPresetID, placedZoomsOnOpen
     }
 
     required init(from decoder: Decoder) throws {
@@ -475,6 +532,9 @@ final class VideoProject: Codable {
         audio = c.decode(.audio, or: VideoAudioSettings())
         fadeIn = VideoProjectLimits.clamp(c.decode(.fadeIn, or: 0), 0...Self.maxFade, 0)
         fadeOut = VideoProjectLimits.clamp(c.decode(.fadeOut, or: 0), 0...Self.maxFade, 0)
+        color = c.decode(.color, or: VideoColorAdjustment())
+        lookPresetID = c.decodeOptional(.lookPresetID)
+        placedZoomsOnOpen = c.decode(.placedZoomsOnOpen, or: false)
         sanitizeSegments()
     }
 
@@ -503,6 +563,9 @@ final class VideoProject: Codable {
         try c.encode(audio, forKey: .audio)
         try c.encode(fadeIn, forKey: .fadeIn)
         try c.encode(fadeOut, forKey: .fadeOut)
+        try c.encode(color, forKey: .color)
+        try c.encodeIfPresent(lookPresetID, forKey: .lookPresetID)
+        try c.encode(placedZoomsOnOpen, forKey: .placedZoomsOnOpen)
     }
 
     /// One corrupt segment costs that segment, not the project.
@@ -571,5 +634,6 @@ final class VideoProject: Codable {
             || !speeds.isEmpty || !freezes.isEmpty || !captions.isEmpty || !annotations.isEmpty || !overlays.isEmpty
             || !inserts.isEmpty || !audioClips.isEmpty || !cameraLayouts.isEmpty
             || audio != VideoAudioSettings() || fadeIn > 0 || fadeOut > 0
+            || !color.isNeutral
     }
 }

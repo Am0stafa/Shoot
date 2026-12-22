@@ -70,7 +70,7 @@ final class VideoSceneArtCache {
         let radius = layout.cornerRadius
         let path = CGPath(roundedRect: video, cornerWidth: radius, cornerHeight: radius, transform: nil)
         if frame.enabled, frame.shadow > 0.001 {
-            let unit = short / 1080
+            let unit = short / 1080 * CGFloat(frame.shadowSize)
             let strength = CGFloat(frame.shadow)
             let ambient = 18 + 70 * strength
             ctx.saveGState()
@@ -90,11 +90,12 @@ final class VideoSceneArtCache {
         if frame.enabled, frame.border,
            let fg = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
-            let width = max(1, short / 1080 * 1.5)
+            let width = max(1, short / 1080 * CGFloat(frame.borderWidth))
             let inset = video.insetBy(dx: width / 2, dy: width / 2)
             fg.addPath(CGPath(roundedRect: inset, cornerWidth: max(0, radius - width / 2),
                               cornerHeight: max(0, radius - width / 2), transform: nil))
-            fg.setStrokeColor(CGColor(gray: 1, alpha: 0.22))
+            let line = frame.borderColor
+            fg.setStrokeColor(CGColor(srgbRed: line.r, green: line.g, blue: line.b, alpha: line.a))
             fg.setLineWidth(width)
             fg.strokePath()
             foreground = fg.makeImage().map { CIImage(cgImage: $0) }
@@ -119,7 +120,11 @@ final class VideoSceneArtCache {
                 drawGradient("linear-0", in: bounds, context: context)
             }
         case .gradient:
-            drawGradient(style.gradientID, in: bounds, context: context)
+            if let custom = style.shownCustomGradient {
+                custom.draw(in: bounds, context: context)
+            } else {
+                drawGradient(style.gradientID, in: bounds, context: context)
+            }
         }
     }
 
@@ -157,6 +162,7 @@ enum VideoSceneBuilder {
         var ring: CursorSprite?
         var ripple: CIImage?
         var ringPulse: CIImage?
+        var softPulse: CIImage?
     }
 
     /// Decodes recorded cursor images and generates effect sprites once.
@@ -174,6 +180,7 @@ enum VideoSceneBuilder {
         assets.ring = generatedSprite(ring: true)
         assets.ripple = circleSprite(fillAlpha: 0.32, strokeAlpha: 0.95, strokeWidth: 10)
         assets.ringPulse = circleSprite(fillAlpha: 0, strokeAlpha: 1, strokeWidth: 16)
+        assets.softPulse = softCircleSprite()
         return assets
     }
 
@@ -207,7 +214,7 @@ enum VideoSceneBuilder {
                                            sprites: assets.sprites, fallback: fallback, style: look.cursor,
                                            pixelsPerPoint: recording.pixelsPerPoint, clicks: clicks,
                                            keyTimes: recording.keys.map(\.time), rippleSprite: ripple,
-                                           ringSprite: ringPulse, loopRange: loop)
+                                           ringSprite: ringPulse, pulseSprite: assets.softPulse ?? .empty(), loopRange: loop)
         }
         let keystrokes = rendersOverlays && recording != nil
             ? KeystrokeTimeline.labels(from: recording?.keys ?? [], shortcutsOnly: look.keystrokes.shortcutsOnly) : []
@@ -215,7 +222,7 @@ enum VideoSceneBuilder {
                                   cameraMotionBlur: CGFloat(look.zoom.motionBlur), cursor: cursorLayer,
                                   keystrokes: keystrokes, keystrokeStyle: look.keystrokes,
                                   captions: project.captions.sorted { $0.startTime < $1.startTime },
-                                  captionStyle: look.captions, webcam: webcam, overlays: overlays)
+                                  captionStyle: look.captions, webcam: webcam, overlays: overlays, color: project.color)
     }
 
     // MARK: Sprites
@@ -271,6 +278,21 @@ enum VideoSceneBuilder {
         ctx.setStrokeColor(CGColor(gray: 1, alpha: strokeAlpha))
         ctx.setLineWidth(strokeWidth)
         ctx.strokeEllipse(in: rect)
+        return ctx.makeImage().map { CIImage(cgImage: $0) }
+    }
+
+    /// White disc, solid in the middle and melting away towards its edge.
+    private static func softCircleSprite() -> CIImage? {
+        let px = 256
+        let alphas: [CGFloat] = [0.85, 0.72, 0.3, 0]
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let gradient = CGGradient(colorsSpace: space, colors: alphas.map { CGColor(srgbRed: 1, green: 1, blue: 1, alpha: $0) } as CFArray,
+                                        locations: [0, 0.5, 0.78, 1]) else { return nil }
+        let center = CGPoint(x: px / 2, y: px / 2)
+        ctx.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center,
+                               endRadius: CGFloat(px) / 2, options: [])
         return ctx.makeImage().map { CIImage(cgImage: $0) }
     }
 }

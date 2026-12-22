@@ -244,6 +244,10 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         refreshChrome()
         timeChanged(0)
         DispatchQueue.main.async { [weak self] in self?.layoutTimeline() }
+        // Like Screen Studio: a fresh recording opens with zooms already placed.
+        if editorDocument.takesFirstAutoZoom() {
+            DispatchQueue.main.async { [weak self] in self?.autoZoom(quiet: true) }
+        }
     }
 
     private func layoutTimeline() {
@@ -558,10 +562,17 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         editorDocument.select(.freeze(freeze.id))
     }
 
+    /// Where something new starts: where it shows, in a recording that runs
+    /// off the canvas too.
+    private func startingRect(_ usual: (CGSize) -> CGRect) -> CGRect {
+        playback.planner.layout(for: editorDocument.project)?.startingRect(usual) ?? usual(editorDocument.contentSize)
+    }
+
     private func addText(at t: Double) {
         let start = min(max(0, t), max(0, editorDocument.duration - 3))
         let text = VideoTextSegment.withLastUsedStyle(startTime: start, endTime: min(editorDocument.duration, start + 3))
         text.text = L("Title")
+        text.rect = VideoTextSegment.clampedRect(startingRect { _ in text.rect })
         editorDocument.edit([.segments, .render]) { $0.texts.append(text) }
         editorDocument.select(.text(text.id))
         playback.pause()
@@ -571,6 +582,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     private func addCensor(at t: Double) {
         let start = min(max(0, t), max(0, editorDocument.duration - 3))
         let censor = VideoCensorSegment(startTime: start, endTime: min(editorDocument.duration, start + 3), style: .blur)
+        censor.rect = VideoCensorSegment.clampedRect(startingRect { _ in censor.rect })
         editorDocument.edit([.segments, .render]) { $0.censors.append(censor) }
         editorDocument.select(.censor(censor.id))
         playback.pause()
@@ -756,7 +768,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
             let start = min(max(0, time), max(0, trimEnd - VideoOverlaySegment.minDuration))
             let duration = kind == .image ? VideoOverlaySegment.defaultImageDuration
                 : max(VideoOverlaySegment.minDuration, min(info.duration, trimEnd - start))
-            let rect = VideoOverlaySegment.defaultRect(mediaSize: info.size, contentSize: editorDocument.contentSize)
+            let rect = startingRect { VideoOverlaySegment.defaultRect(mediaSize: info.size, contentSize: $0) }
             let segment = VideoOverlaySegment(kind: kind, fileName: media.fileName, displayName: media.displayName,
                                               startTime: start, duration: duration, mediaDuration: info.duration,
                                               mediaSize: info.size, rect: rect)
@@ -768,7 +780,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    func autoZoom() {
+    func autoZoom(quiet: Bool = false) {
         guard let recording = editorDocument.recording else { return }
         let p = editorDocument.project
         let manual = p.zooms.filter { !$0.isAutomatic }.map { $0.startTime...$0.endTime }
@@ -776,7 +788,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         let suggestions = AutoZoomPlanner.suggestions(recording: recording, track: track, range: p.trimStart...p.trimEnd,
                                                       level: CGFloat(p.look.zoom.defaultLevel), avoiding: manual)
         guard !suggestions.isEmpty else {
-            showStatus(L("No clicks or typing found to zoom into"), isError: true)
+            if !quiet { showStatus(L("No clicks or typing found to zoom into"), isError: true) }
             return
         }
         let transition = p.look.zoom.transition.duration
@@ -1445,7 +1457,7 @@ extension VideoEditorWindowController {
             let labels = content.subviews.compactMap { $0 as? NSTextField }.map { "\($0.frame)" }
             return "result-toast \(url.path) size=\(content.bounds.size) buttons=\(buttons) labels=\(labels)"
         case "quit": window?.close(); NSApp.terminate(nil)
-        default: return "unknown \(command)"
+        default: return probeLooks(command, args) ?? "unknown \(command)"
         }
         return "ok \(line)"
     }

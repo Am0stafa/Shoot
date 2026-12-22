@@ -82,6 +82,8 @@ final class VideoEditorDocument {
     private static let saveQueue = DispatchQueue(label: "macshot.video-project-save", qos: .utility)
     /// Revision bumps on every change; exports and caches key off it.
     private(set) var revision: UInt64 = 0
+    /// True when no saved project existed: this is the first time the take is opened.
+    private(set) var isNewProject = false
 
     /// Video pixels per screen point while recording (2 on Retina); 1 when
     /// the take didn't record it, such as a file from elsewhere.
@@ -153,7 +155,11 @@ final class VideoEditorDocument {
                                         remembered: sessionOwned ? VideoLook.remembered() : nil,
                                         keystrokeMode: recording?.header.keystrokeMode,
                                         hasCameraPlacement: cameraPlacement != nil)
-            project = VideoProject(sourceDuration: prepared.duration, look: look)
+            let start = sessionOwned ? Self.startingLook(over: look, directory: directory, hasCameraPlacement: cameraPlacement != nil)
+                : (look: look, preset: nil)
+            project = VideoProject(sourceDuration: prepared.duration, look: start.look)
+            project.lookPresetID = start.preset
+            isNewProject = true
         }
         savedState = project.encoded()
         initialState = savedState
@@ -328,6 +334,7 @@ final class VideoEditorDocument {
                             keepsRememberedShortcutsOnly: recording?.header.keystrokeMode == .shortcutsOnly
                                 && !choseShortcutsOnly,
                             remembered: VideoLook.remembered()).remember()
+        VideoLookPresets.standard.keepLast(backgroundPictureURL)
     }
 
     /// The look to remember from a project. "Shortcuts only" turned on by a

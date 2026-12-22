@@ -10,6 +10,9 @@ class ColorPickerView: NSView, NSTextFieldDelegate {
     var onColorChanged: ((NSColor) -> Void)?
     /// Called whenever opacity changes.
     var onOpacityChanged: ((CGFloat) -> Void)?
+    /// Called when a drag through the colors or the opacity begins (true) and
+    /// ends (false): it reports every one it passes, and they are one choice.
+    var onDrag: ((Bool) -> Void)?
 
     private(set) var selectedColor: NSColor = .systemRed
     private(set) var opacity: CGFloat = 1.0
@@ -132,6 +135,7 @@ class ColorPickerView: NSView, NSTextFieldDelegate {
         // keep a complete code the user typed instead of discarding it with the window.
         if let window, newWindow !== window {
             commitTypedHexIfEditing()
+            endDrag()
             NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window)
         }
         super.viewWillMove(toWindow: newWindow)
@@ -435,6 +439,7 @@ class ColorPickerView: NSView, NSTextFieldDelegate {
         // Opacity
         if opacitySliderRect.contains(point) {
             isDraggingOpacity = true
+            onDrag?(true)
             updateOpacity(at: point)
             return
         }
@@ -442,6 +447,7 @@ class ColorPickerView: NSView, NSTextFieldDelegate {
         // Gradient
         if gradientRect.contains(point) {
             isDraggingGradient = true
+            onDrag?(true)
             updateGradient(at: point)
             return
         }
@@ -449,6 +455,7 @@ class ColorPickerView: NSView, NSTextFieldDelegate {
         // Brightness
         if brightnessSliderRect.contains(point) {
             isDraggingBrightness = true
+            onDrag?(true)
             updateBrightness(at: point)
             return
         }
@@ -461,10 +468,14 @@ class ColorPickerView: NSView, NSTextFieldDelegate {
         if isDraggingBrightness { updateBrightness(at: point) }
     }
 
-    override func mouseUp(with event: NSEvent) {
+    override func mouseUp(with event: NSEvent) { endDrag() }
+
+    private func endDrag() {
+        guard isDraggingOpacity || isDraggingGradient || isDraggingBrightness else { return }
         isDraggingOpacity = false
         isDraggingGradient = false
         isDraggingBrightness = false
+        onDrag?(false)
     }
 
     // MARK: - Update helpers

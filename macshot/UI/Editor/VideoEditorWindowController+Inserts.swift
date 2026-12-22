@@ -25,18 +25,19 @@ extension VideoEditorWindowController {
     func importInserts(from urls: [URL], at time: Double) {
         importFiles(urls, prefix: "insert", fallbackExtension: "mov", status: L("Importing clip..."),
                     refusal: { Self.pictureRefusal($0) }) { [weak self] media in
-            self?.addInserts(media.map { VideoInsertSegment($0, atTime: time) })
+            guard let self else { return }
+            self.addInserts(media.map { VideoInsertSegment($0, atTime: time) }, areShown: !self.inspector.isInUse)
         }
     }
 
     /// One edit, so one Undo takes all of them out again.
-    func addInserts(_ inserts: [VideoInsertSegment]) {
+    func addInserts(_ inserts: [VideoInsertSegment], areShown: Bool = true) {
         guard let first = inserts.first else { return }
         let project = editorDocument.project
         // Outside the trim it would never play.
         for insert in inserts { insert.atTime = min(max(project.trimStart, insert.atTime), project.trimEnd) }
         editorDocument.edit([.segments, .render, .timing]) { $0.inserts += inserts }
-        show(first)
+        if areShown { show(first) }
     }
 
     private func show(_ insert: VideoInsertSegment) {
@@ -63,7 +64,8 @@ extension VideoEditorWindowController {
             guard let self, self.editorDocument.project.inserts.contains(where: { $0.id == id }) else { return }
             self.editorDocument.edit([.segments, .render, .timing]) { p in p.inserts.first { $0.id == id }?.replaceMedia(with: media) }
             // The panel shows other rows for a picture than for a clip.
-            self.inspector.rebuild()
+            self.inspector.rebuildWhenFree()
+            guard !self.inspector.isInUse else { return }
             if let insert = self.editorDocument.project.inserts.first(where: { $0.id == id }) { self.show(insert) }
         }
     }

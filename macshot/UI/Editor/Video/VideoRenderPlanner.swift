@@ -34,6 +34,9 @@ final class VideoRenderPlanner {
         /// Leaves the canvas clear where the background would be, for a file
         /// with transparency.
         var transparentBackground = false
+        /// Of the drawings, only what hides something. For a picture to draw on
+        /// (`VideoEditorExporter.recordingPicture`).
+        var coversOnly = false
     }
 
     private let document: VideoEditorDocument
@@ -215,6 +218,7 @@ final class VideoRenderPlanner {
             .map(VideoCensorSnapshot.init)
         let texts = textSnapshots(project: project, layout: layout, hidden: options.hiddenTextID, camera: scene.camera)
         let annotations = annotationLayers(project: project, layout: layout, hidden: options.hiddenAnnotationID, camera: scene.camera)
+            .filter { $0.isCover || !options.coversOnly }
         return try VideoCompositionRendering.sceneComposition(asset: processed.composition, track: processed.videoTrack,
             frameDuration: frameDuration ?? document.frameDuration, timeMap: processed.timeMap, scene: scene,
             censorSegments: censors, textSnapshots: texts, annotationLayers: annotations,
@@ -238,6 +242,7 @@ final class VideoRenderPlanner {
             .map(VideoCensorSnapshot.init)
         let texts = textSnapshots(project: project, layout: layout, hidden: options.hiddenTextID, camera: scene.camera)
         let annotations = annotationLayers(project: project, layout: layout, hidden: options.hiddenAnnotationID, camera: scene.camera)
+            .filter { $0.isCover || !options.coversOnly }
         return try VideoCompositionRendering.sceneComposition(asset: document.asset, track: track,
             frameDuration: document.frameDuration, timeMap: timeMap, scene: scene,
             censorSegments: censors, textSnapshots: texts, annotationLayers: annotations,

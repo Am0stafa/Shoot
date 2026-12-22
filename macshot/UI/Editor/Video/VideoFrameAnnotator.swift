@@ -39,12 +39,13 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
     /// `completion` receives the finished (possibly empty) annotation list,
     /// or nil if the user cancelled.
     static func open(frame: CGImage, canvasSize: CGSize, annotations: [Annotation], title: String,
-                      completion: @escaping ([Annotation]?) -> Void) {
+                      completion: @escaping ([Annotation]?) -> Void) -> VideoFrameAnnotator {
         let controller = VideoFrameAnnotator()
         controller.completion = completion
         controller.show(frame: frame, canvasSize: canvasSize, annotations: annotations, title: title)
         activeControllers.append(controller)
         if activeControllers.count == 1 { NSApp.setActivationPolicy(.regular) }
+        return controller
     }
 
     private func show(frame: CGImage, canvasSize: CGSize, annotations: [Annotation], title: String) {
@@ -137,12 +138,16 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
 
         self.window = win
         self.overlayView = view
+        NotificationCenter.default.addObserver(self, selector: #selector(macshotWillQuit),
+                                               name: NSApplication.willTerminateNotification, object: nil)
     }
 
-    /// Whether closing without Done throws something away: what was drawn, or
-    /// what a redaction that is still searching is about to cover.
-    var closeNeedsConfirmation: Bool {
+    /// Whether closing without Done throws something away: what was drawn, what
+    /// is still being typed, or what a redaction that is still searching is
+    /// about to cover.
+    func closeNeedsConfirmation() -> Bool {
         guard !resolved, let view = overlayView else { return false }
+        view.commitTextFieldIfNeeded()
         return view.undoStateIdentity != baselineUndoState || view.redactions.isBusy
     }
 
@@ -157,35 +162,86 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
     private func complete() {
         guard let view = overlayView else { return }
         if view.holdForRedactions({ [weak self] in self?.complete() }) { return }
-        // Done is outside the canvas, so a text box still being typed hasn't
-        // been committed yet.
-        view.commitTextFieldIfNeeded()
-        view.sealCensors()
-        let result = view.annotations.filter { $0.isMovable }.map { $0.clone() }
-        resolved = true
-        completion?(result)
-        completion = nil
+        handOver(finishedDrawing(on: view))
         // The question whether to discard it may be open by now.
         if let sheet = window?.attachedSheet { window?.endSheet(sheet) }
         window?.close()
     }
 
+    /// Done is outside the canvas, so a text box still being typed hasn't been
+    /// committed yet.
+    private func finishedDrawing(on view: VideoFrameCanvas) -> [Annotation] {
+        view.commitTextFieldIfNeeded()
+        view.sealCensors()
+        return view.annotations.filter { $0.isMovable }.map { finished($0, on: view) }
+    }
+
+    private func handOver(_ drawing: [Annotation]?) {
+        resolved = true
+        completion?(drawing)
+        completion = nil
+    }
+
+    /// A copy that needs neither the canvas nor its frame any more. A loupe
+    /// keeps what its lens shows, with every redaction drawn here on it.
+    private func finished(_ annotation: Annotation, on view: VideoFrameCanvas) -> Annotation {
+        let copy = annotation.clone()
+        if copy.tool == .loupe {
+            let pixelsPerPoint = view.screenshotImage?.backingCGImage.map { CGFloat($0.width) / max(1, view.captureDrawRect.width) } ?? 1
+            copy.bakedBlurNSImage = view.annotations.asDrawn(annotation).loupePicture(pixelsPerPoint: pixelsPerPoint)
+        }
+        return copy
+    }
+
+    // MARK: The editor and Quit
+
+    /// Whether the editor this drawing is for may close now. Done would have
+    /// nothing left to add it to, so one that was begun is asked about as when
+    /// this window is closed. `closeEditor` runs once it may go.
+    func editorMayClose(_ closeEditor: @escaping () -> Void) -> Bool {
+        guard closeNeedsConfirmation() else {
+            handOver(nil)
+            window?.close()
+            return true
+        }
+        window?.bringEditorForward()
+        askToDiscard(then: closeEditor)
+        return false
+    }
+
+    /// Quit asks nothing. What was drawn goes into the video, as Done does it,
+    /// and can be deleted there. Not while a redaction still searches: it would
+    /// come without its covers.
+    @objc func macshotWillQuit() {
+        guard closeNeedsConfirmation(), let view = overlayView, !view.redactions.isBusy else { return }
+        let drawing = finishedDrawing(on: view)
+        // An emptied one deletes the drawing it was; that takes a Done.
+        if !drawing.isEmpty { handOver(drawing) }
+    }
+
     // MARK: - NSWindowDelegate
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard closeNeedsConfirmation else { return true }
+        guard closeNeedsConfirmation() else { return true }
+        askToDiscard()
+        return false
+    }
+
+    private func askToDiscard(then done: @escaping () -> Void = {}) {
+        // One question at a time.
+        guard let window, window.attachedSheet == nil else { return }
         let alert = NSAlert()
         alert.messageText = L("Discard Drawing?")
         alert.informativeText = L("Your drawing will be lost if you close without adding it.")
         alert.addButton(withTitle: L("Discard"))
         alert.addButton(withTitle: L("Cancel"))
         alert.alertStyle = .warning
-        alert.beginSheetModal(for: sender) { [weak self] response in
+        alert.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn else { return }
             self.resolved = true
-            sender.close()
+            self.window?.close()
+            done()
         }
-        return false
     }
 
     func windowWillClose(_ notification: Notification) {

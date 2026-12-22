@@ -187,6 +187,21 @@ final class VideoOverlayTimelineTests: XCTestCase {
         }
     }
 
+    /// A picture added in the last seconds reaches past the end of the
+    /// recording. It jumped back as soon as it was touched.
+    func testAnItemThatReachesPastTheEndIsDraggedFromWhereItIs() throws {
+        for kind in ["picture", "movie"] {
+            let (selection, now) = try item(kind)
+            document.edit([.segments, .render]) { $0.overlays[0].startTime = 3.4 }
+            // Also back again, and never off the timeline.
+            for (time, wanted) in [(3.4, 3.4), (3.3, 3.3), (3.6, 3.6), (2.7, 2.7), (3.2, 3.2), (3.95, 3.8), (0.6, 0.6), (2, 2)] {
+                try drag(selection, by: .middle, to: [time])
+                XCTAssertEqual(now().start, wanted, accuracy: 0.03, "\(kind) to \(time)")
+                XCTAssertEqual(now().duration, 3, accuracy: 1e-6, kind)
+            }
+        }
+    }
+
     // MARK: Keyframes
 
     /// During a freeze an overlay moves on while the recording stands still, so

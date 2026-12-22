@@ -150,6 +150,8 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     // Recording tab controls
     private var recordingFPSPopup: NSPopUpButton!
     private var recordingOnStopPopup: NSPopUpButton!
+    private var startingLookPopup: VideoLookStartPopup?
+    private var autoZoomCheckbox: NSButton?
     private var recSavePathField: NSTextField!
     // Webcam controls
     private var webcamPositionPopup: NSPopUpButton!
@@ -2023,6 +2025,22 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(indented(editableNote))
         stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
 
+        // The same two choices are in the video editor's Background panel.
+        let startingLook = VideoLookStartPopup()
+        startingLookPopup = startingLook
+        stack.addArrangedSubview(labeledRow(L("Look of new recordings:"), controls: [startingLook]))
+        stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
+        let autoZoom = NSButton(checkboxWithTitle: L("Auto Zoom new recordings"),
+                                target: self, action: #selector(autoZoomNewRecordingsChanged(_:)))
+        autoZoomCheckbox = autoZoom
+        stack.addArrangedSubview(indented(autoZoom))
+        let autoZoomNote = NSTextField(labelWithString: L("Place zooms automatically the first time a recording opens"))
+        autoZoomNote.font = NSFont.systemFont(ofSize: 10)
+        autoZoomNote.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(indented(autoZoomNote))
+        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
+        refreshVideoLookRows()
+
         let hideHUDCheckbox = NSButton(checkboxWithTitle: L("Hide recording controls"), target: self, action: #selector(hideRecordingHUDChanged(_:)))
         hideHUDCheckbox.state = UserDefaults.standard.bool(forKey: "hideRecordingHUD") ? .on : .off
         stack.addArrangedSubview(indented(hideHUDCheckbox))
@@ -3217,6 +3235,16 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         UserDefaults.standard.set(sender.state == .on, forKey: AppDelegate.editablePointerDefaultsKey)
     }
 
+    @objc private func autoZoomNewRecordingsChanged(_ sender: NSButton) {
+        VideoEditorDocument.autoZoomsNewRecordings = sender.state == .on
+    }
+
+    /// Looks and their default also change in the video editor.
+    private func refreshVideoLookRows() {
+        startingLookPopup?.reload()
+        autoZoomCheckbox?.state = VideoEditorDocument.autoZoomsNewRecordings ? .on : .off
+    }
+
     @objc private func recordingOnStopChanged(_ sender: NSPopUpButton) {
         let values = ["editor", "finder", "clipboard", "save"]
         UserDefaults.standard.set(values[sender.indexOfSelectedItem], forKey: "recordingOnStop")
@@ -3871,6 +3899,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     /// removing) macshot: show the login item as it is now.
     func windowDidBecomeKey(_ notification: Notification) {
         refreshLaunchAtLoginStatus()
+        refreshVideoLookRows()
     }
 }
 

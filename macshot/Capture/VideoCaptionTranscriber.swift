@@ -5,6 +5,9 @@ import Speech
 /// recognizer. Audio never leaves the device: recognition is refused when
 /// on-device support is unavailable for the current language.
 enum VideoCaptionTranscriber {
+    /// The rest is a UUID. `ScratchDirectoryCleaner` looks for what a crash left.
+    nonisolated static let folderPrefix = "macshot-captions-"
+
     enum TranscriptionError: LocalizedError {
         case notAuthorized, unavailable, noAudio, exportFailed
         var errorDescription: String? {
@@ -69,10 +72,12 @@ enum VideoCaptionTranscriber {
             throw TranscriptionError.noAudio
         }
         let duration = try await asset.load(.duration).seconds
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("macshot-captions-\(UUID().uuidString)",
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(folderPrefix + UUID().uuidString,
                                                                                    isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
+        let hold = ScratchHold(folder: folder)
+        defer { withExtendedLifetime(hold) {} }
         var transcript = Transcript(words: [], language: recognizer.locale.identifier)
         var start = 0.0
         var index = 0

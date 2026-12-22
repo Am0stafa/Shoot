@@ -275,6 +275,7 @@ enum VideoExportClipboard {
         } else {
             pasteboard.writeObjects([url as NSURL])
         }
+        ClipboardFile.keep(url, on: pasteboard)
         return true
     }
 }

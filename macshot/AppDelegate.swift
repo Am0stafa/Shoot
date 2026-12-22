@@ -335,10 +335,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
         migrateFilenameTemplateIfNeeded()
 
+        // Keep the sandbox container's Caches/tmp footprint minimal so macOS
+        // CacheDeleteAppContainerCaches (0xBADDD15C) has less reason to target
+        // macshot while idle under disk pressure.
+        LaunchCleanup.configureZeroDiskURLCache()
+
         // Reclaim disk from stale tmp leftovers (cancelled recordings,
         // legacy clipboard PNGs, share-sheet scratch). Runs off the main
-        // thread so it can't delay launch.
+        // thread so it can't delay launch, then repeats periodically so
+        // drag/share scratch files don't accumulate across long sessions.
         LaunchCleanup.runAll()
+        LaunchCleanup.schedulePeriodicSweep()
 
         // Force-init the history singleton so its launch-time orphan
         // prune runs even if the user doesn't take a screenshot this
@@ -771,6 +778,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // go (a backstop: Quit already called it off in applicationShouldTerminate).
         countdowns.cancelForQuit()
         overlayPool.tearDown()
+        LaunchCleanup.stopPeriodicSweep()
         HotkeyManager.shared.unregister()
         // A login item removed in System Settings while this copy ran stays
         // removed, even if the next copy is signed differently.
@@ -4074,7 +4082,10 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         panel.prompt = L("Save")
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
+        // The panel can wait for its answer longer than the cleanup waits.
+        let hold = ScratchHold(tmpURL)
         panel.begin { [weak self] response in
+            defer { withExtendedLifetime(hold) {} }
             guard response == .OK, let destination = panel.url else { return }
             self?.saveRecordingCopy(source: tmpURL, destination: destination, avoidCollisions: false,
                                    revealInFinder: revealInFinder, onSuccess: onSuccess) { [weak self] error in
@@ -4147,6 +4158,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             // MP4: write file URL (apps like Slack/Discord accept file drops)
             pasteboard.writeObjects([pasteURL as NSURL])
         }
+        ClipboardFile.keep(pasteURL)
         playCopySound()
     }
 

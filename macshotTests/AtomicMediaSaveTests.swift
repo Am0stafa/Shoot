@@ -41,6 +41,10 @@ final class AtomicMediaSaveTests: XCTestCase {
         try save.commit()
         XCTAssertEqual(try Data(contentsOf: destination), data)
         XCTAssertEqual(try Data(contentsOf: source), data)
+        func permissions(_ url: URL) throws -> Int? {
+            try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+        }
+        XCTAssertEqual(try permissions(destination), try permissions(source), "others can open a copy on a shared disk")
     }
 
     func testCancellationInterruptsFallbackCopyBeforePublishing() throws {

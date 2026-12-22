@@ -58,7 +58,9 @@ final class GIFEncoder: @unchecked Sendable {
         guard url.isFileURL else { throw CocoaError(.fileWriteInvalidFileName) }
         let descriptor = try url.withUnsafeFileSystemRepresentation {
             guard let path = $0 else { throw CocoaError(.fileWriteInvalidFileName) }
-            return Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR)
+            // The usual permissions, as a movie gets them (the umask applies):
+            // a GIF saved in a shared folder has to open for others.
+            return Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o666)
         }
         guard descriptor >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
         ownsFile = true

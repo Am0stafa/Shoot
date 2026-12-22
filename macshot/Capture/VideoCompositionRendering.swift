@@ -53,7 +53,6 @@ enum VideoCompositionRendering {
         composition.instructions = [instruction]
         composition.renderSize = scene.layout.canvasSize
         composition.frameDuration = frameDuration
-        composition.keepWideColors(of: track)
         return composition
     }
 

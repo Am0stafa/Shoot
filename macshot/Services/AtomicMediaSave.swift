@@ -55,7 +55,9 @@ final class AtomicMediaSave: @unchecked Sendable {
         }
         let descriptor = try stagingURL.withUnsafeFileSystemRepresentation { path in
             guard let path else { throw CocoaError(.fileWriteInvalidFileName) }
-            return Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR)
+            // The usual permissions (the umask applies): a recording saved to
+            // a shared disk has to open for others, as a cloned one does.
+            return Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o666)
         }
         guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let output = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)

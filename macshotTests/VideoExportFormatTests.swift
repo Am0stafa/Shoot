@@ -101,13 +101,16 @@ final class VideoExportFormatTests: XCTestCase {
         try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
     }
 
-    /// An export looks like its source. AVFoundation made the grays of a
-    /// movie with a Mac screen's wide colors ten steps lighter, and a GIF
-    /// said its values are sRGB's, which made it as much darker.
+    /// An export looks like its source. AVFoundation converts a movie with
+    /// other colors than Rec. 709 before the scene is drawn; taken for sRGB,
+    /// the grays of those frames came out ten steps lighter. A GIF said its
+    /// values are sRGB's, which made it as much darker.
     func testAMovieKeepsItsColors() async throws {
-        var wide = VideoEncodingSettings.colorProperties
+        var wide = VideoEncodingSettings.colorProperties, television = wide
         wide[AVVideoColorPrimariesKey] = AVVideoColorPrimaries_P3_D65
-        for (name, colors) in [("Rec. 709", VideoEncodingSettings.colorProperties), ("P3", wide)] {
+        television[AVVideoColorPrimariesKey] = AVVideoColorPrimaries_ITU_R_2020
+        television[AVVideoYCbCrMatrixKey] = AVVideoYCbCrMatrix_ITU_R_2020
+        for (name, colors) in [("Rec. 709", VideoEncodingSettings.colorProperties), ("P3", wide), ("Rec. 2020", television)] {
             for (red, green, blue) in [(0.5, 0.5, 0.5), (0.78, 0.39, 0.31)] {
                 let movie = try await ExportFixture.movie(in: directory, frames: 3, colors: colors) { _, context in
                     context.setFillColor(CGColor(srgbRed: red, green: green, blue: blue, alpha: 1))

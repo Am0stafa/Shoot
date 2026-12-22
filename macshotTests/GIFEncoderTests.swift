@@ -146,6 +146,18 @@ final class GIFEncoderTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: output), original)
     }
 
+    func testOthersCanOpenAGIFInASharedFolder() throws {
+        let encoder = try GIFEncoder(url: output)
+        try encoder.addFrame(GIFTestMedia.pixels(color: 0), at: .zero)
+        try encoder.finish(at: time(1))
+        let usual = directory.appendingPathComponent("usual")
+        try Data([1]).write(to: usual)
+        func permissions(_ url: URL) throws -> Int? {
+            try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+        }
+        XCTAssertEqual(try permissions(output), try permissions(usual))
+    }
+
     func testQueuedWriteFailureDuringFinishRemovesPartialOutput() throws {
         let encoder = try GIFEncoder(url: output, writeData: { file, data in
             guard data.starts(with: "GIF89a".utf8) else { throw CocoaError(.fileWriteOutOfSpace) }

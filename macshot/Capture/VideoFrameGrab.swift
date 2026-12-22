@@ -8,7 +8,7 @@ nonisolated enum VideoFrameGrab {
     struct Request: @unchecked Sendable {
         nonisolated(unsafe) let asset: AVAsset
         nonisolated(unsafe) let videoTracks: [AVAssetTrack]
-        nonisolated(unsafe) let composition: AVVideoComposition
+        let composition: AVVideoComposition
         /// The frame's place in the export, on its clock.
         let time: CMTime
         /// Size on screen, which decides the picture's resolution.

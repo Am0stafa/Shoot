@@ -165,6 +165,47 @@ final class VideoAudioSoundsTests: XCTestCase {
         }
     }
 
+    /// Another recording as a sound: its tracks don't start together.
+    func testTracksOfAFileKeepTheirPlacesWhenItLoops() async throws {
+        let document = try await document(seconds: 4, microphone: nil)
+        let folder = try XCTUnwrap(document.projectDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let writer = try AVAssetWriter(outputURL: folder.appendingPathComponent("two.mov"), fileType: .mov)
+        let format = try XCTUnwrap(AudioMixdown.format(channels: 1))
+        // 1 s of 1 kHz, and 3 kHz over its second half.
+        let tracks = [(tone: 1_000.0, start: 0.0), (tone: 3_000, start: 0.5)].map { track in
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: format)
+            input.expectsMediaDataInRealTime = true
+            writer.add(input)
+            return (input: input, tone: track.tone, start: track.start)
+        }
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        for track in tracks {
+            let samples = (0..<Int((1 - track.start) * 48_000)).map { Fixture.tone(track.tone, 0.3)(Double($0) / 48_000) }
+            let buffer = try XCTUnwrap(AudioMixdown.buffer(of: samples, channels: 1, format: format,
+                                                           at: CMTime(seconds: track.start, preferredTimescale: 48_000)))
+            XCTAssertTrue(track.input.append(buffer))
+            track.input.markAsFinished()
+        }
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed, String(describing: writer.error))
+
+        document.edit(.all) { $0.audioClips = [clip("two.mov", at: 1, duration: 2.8, media: 1, loops: true)] }
+        let samples = try Fixture.samples(of: try await Fixture.export(document, in: directory))
+        for (time, second) in [(1.25, false), (1.75, true), (2.25, false), (2.75, true), (3.25, false), (3.7, true)] {
+            XCTAssertEqual(Fixture.level(of: 1_000, in: samples, at: time), 0.3, accuracy: 0.02, "\(time)")
+            XCTAssertEqual(Fixture.level(of: 3_000, in: samples, at: time), second ? 0.3 : 0, accuracy: 0.02, "\(time)")
+        }
+        XCTAssertEqual(try XCTUnwrap(Fixture.start(of: 3_000, amplitude: 0.3, in: samples)), 1.5, accuracy: 0.005)
+        XCTAssertLessThan(Fixture.peak(samples, 3.85, 4), 0.01)
+        // Skipping into the file skips both tracks alike.
+        document.edit(.all) { $0.audioClips = [clip("two.mov", at: 1, duration: 0.8, media: 1)]; $0.audioClips[0].mediaStart = 0.2 }
+        let skipped = try Fixture.samples(of: try await Fixture.export(document, in: directory))
+        XCTAssertEqual(try XCTUnwrap(Fixture.start(of: 1_000, amplitude: 0.3, in: skipped)), 1, accuracy: 0.005)
+        XCTAssertEqual(try XCTUnwrap(Fixture.start(of: 3_000, amplitude: 0.3, in: skipped)), 1.3, accuracy: 0.005)
+    }
+
     func testTheEditEndsASoundAndNotTheOtherWayRound() async throws {
         let document = try await document(seconds: 2, microphone: nil)
         let name = try Fixture.write(Fixture.tone(1_000, 0.5), seconds: 5, to: document)

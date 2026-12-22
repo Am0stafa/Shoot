@@ -976,6 +976,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
         let app = NSApp.delegate as? AppDelegate
         app?.addCaptureStarts()
 
+        let frozenWindows = FrozenWindow.windowsOnScreen()
         ScreenCaptureManager.captureAllScreens { [weak self] captures in
             // The overlays are up by then, and hide the pins that come back.
             defer { app?.addCaptureEnded() }
@@ -1001,6 +1002,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
             NSApp.activate(ignoringOtherApps: true)
             for capture in captures {
                 let controller = OverlayWindowController(capture: capture)
+                controller.frozenWindows = frozenWindows
                 controller.overlayDelegate = handler
                 controller.setAutoConfirmMode()  // no toolbars, auto-confirm on selection
                 controller.showOverlay()

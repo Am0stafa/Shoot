@@ -2,10 +2,9 @@ import CoreGraphics
 import XCTest
 
 /// `VideoKeyframeEditing` is the pure logic behind the video editor's
-/// keyframing UI: local-time mapping (drawing/overlay, and the overlay's
-/// inverse used to seek), auto-keying (folding a partial edit into whatever's
-/// already sampled) and the keyframe navigator (prev/next/toggle). No AppKit,
-/// no `VideoEditorDocument`.
+/// keyframing UI: a drawing's local time, auto-keying (folding a partial edit
+/// into whatever's already sampled) and the keyframe navigator
+/// (prev/next/toggle). No AppKit, no `VideoEditorDocument`.
 final class VideoKeyframeEditingTests: XCTestCase {
 
     private func kf(_ time: Double, offset: CGPoint = .zero, scale: Double = 1, rotation: Double = 0,
@@ -37,39 +36,6 @@ final class VideoKeyframeEditingTests: XCTestCase {
     func testDrawingLocalTimeIsZeroForNonFiniteOrZeroDuration() {
         XCTAssertEqual(VideoKeyframeEditing.drawingLocalTime(sourceTime: .nan, startTime: 0, duration: 5), 0)
         XCTAssertEqual(VideoKeyframeEditing.drawingLocalTime(sourceTime: 3, startTime: 0, duration: 0), 0)
-    }
-
-    // MARK: - Overlay local time (output/composition clock) and its inverse
-
-    func testOverlayLocalTimeUsesCompositionTimeDifference() {
-        // A 2x speed-up between the overlay's start and the playhead: 4
-        // composition seconds elapse for every 2 source seconds.
-        let compositionTime: (Double) -> Double = { source in source * 2 }
-        let local = VideoKeyframeEditing.overlayLocalTime(sourceTime: 13, overlayStartTime: 10, duration: 20,
-                                                          compositionTime: compositionTime)
-        XCTAssertEqual(local, 6, accuracy: 1e-9)
-    }
-
-    func testOverlayLocalTimeClampsToDuration() {
-        let identity: (Double) -> Double = { $0 }
-        XCTAssertEqual(VideoKeyframeEditing.overlayLocalTime(sourceTime: 9, overlayStartTime: 10, duration: 5,
-                                                             compositionTime: identity), 0, "before it appears clamps to 0")
-        XCTAssertEqual(VideoKeyframeEditing.overlayLocalTime(sourceTime: 1000, overlayStartTime: 10, duration: 5,
-                                                             compositionTime: identity), 5, "past its play time clamps to duration")
-    }
-
-    func testOverlaySourceTimeInvertsOverlayLocalTime() {
-        // An affine (speed-ramped) source↔composition mapping — exact
-        // inverses of each other — round-trips through both directions.
-        func compositionTime(_ source: Double) -> Double { source * 1.5 + 2 }
-        func sourceTime(_ composition: Double) -> Double { (composition - 2) / 1.5 }
-        let overlayStart = 4.0
-        let local = 3.0
-        let seekTarget = VideoKeyframeEditing.overlaySourceTime(forLocal: local, overlayStartTime: overlayStart,
-                                                                compositionTime: compositionTime, sourceTime: sourceTime)
-        let roundTrip = VideoKeyframeEditing.overlayLocalTime(sourceTime: seekTarget, overlayStartTime: overlayStart,
-                                                              duration: 100, compositionTime: compositionTime)
-        XCTAssertEqual(roundTrip, local, accuracy: 1e-9)
     }
 
     // MARK: - Timeline diamond position (mixes source `start` with the

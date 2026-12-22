@@ -349,9 +349,7 @@ final class VideoInspectorView: NSView {
     }
 
     private func overlayLocalTime(_ segment: VideoOverlaySegment) -> Double {
-        guard let playback = controller?.playback else { return 0 }
-        return VideoKeyframeEditing.overlayLocalTime(sourceTime: currentSourceTime, overlayStartTime: segment.startTime,
-                                                     duration: segment.duration, compositionTime: playback.compositionTime(forSource:))
+        controller?.playback.localTime(of: segment) ?? 0
     }
 
     /// "Stop Animating?" confirmation, shared by the Animate toggle's OFF
@@ -1185,7 +1183,7 @@ final class VideoInspectorView: NSView {
                     s.keyframes = VideoKeyframeEditing.autoKeyed(s.keyframes, at: t) { $0.scale = newScale }
                 } else {
                     let factor = CGFloat(v) / max(0.0001, s.rect.height)
-                    s.rect = VideoProjectLimits.normalizedRect(VideoOverlayEditing.scaledRect(s.rect, by: factor))
+                    s.rect = VideoOverlaySegment.clampedRect(VideoOverlayEditing.scaledRect(s.rect, by: factor))
                 }
             },
             slider(L("Rotation"), -180...180, get: { [unowned self] in
@@ -1215,10 +1213,7 @@ final class VideoInspectorView: NSView {
                 keyframes: { [unowned self] in segment(self.document.project)?.keyframes ?? [] },
                 localTime: { [unowned self] in segment(self.document.project).map(self.overlayLocalTime) ?? 0 },
                 seek: { [unowned self] local in
-                    guard let s = segment(self.document.project), let playback = self.controller?.playback else { return }
-                    let source = VideoKeyframeEditing.overlaySourceTime(forLocal: local, overlayStartTime: s.startTime,
-                        compositionTime: playback.compositionTime(forSource:), sourceTime: playback.sourceTime(forComposition:))
-                    playback.seek(toSource: source)
+                    if let s = segment(self.document.project) { self.controller?.playback.seek(to: local, of: s) }
                 },
                 toggle: { [unowned self] in
                     guard let s = segment(self.document.project) else { return }
@@ -1273,7 +1268,7 @@ final class VideoInspectorView: NSView {
             let sampled = seg.transform(atLocal: self.overlayLocalTime(seg))
             self.document.edit([.render]) { project in
                 guard let seg = project.overlays.first(where: { $0.id == id }) else { return }
-                seg.rect = VideoProjectLimits.normalizedRect(VideoOverlayEditing.transformedRect(seg.rect, offset: sampled.offset, scale: sampled.scale))
+                seg.rect = VideoOverlaySegment.clampedRect(VideoOverlayEditing.transformedRect(seg.rect, offset: sampled.offset, scale: sampled.scale))
                 seg.rotation = sampled.rotation
                 seg.keyframes = []
             }

@@ -13,7 +13,7 @@ import Cocoa
 final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
 
     private var window: NSWindow?
-    private var overlayView: EditorView?
+    private var overlayView: VideoFrameCanvas?
     private var completion: (([Annotation]?) -> Void)?
     /// Undo identity captured right after the starting annotations were
     /// applied, so a close can tell whether the user changed anything.
@@ -25,7 +25,7 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
     private static var activeControllers: [VideoFrameAnnotator] = []
 
     /// Without its window, for tests.
-    convenience init(windowlessFor view: EditorView, completion: @escaping ([Annotation]?) -> Void) {
+    convenience init(windowlessFor view: VideoFrameCanvas, completion: @escaping ([Annotation]?) -> Void) {
         self.init()
         self.completion = completion
         view.overlayDelegate = self
@@ -54,9 +54,8 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
         let minH: CGFloat = 400
         let maxW = screenFrame.width * 0.9
         let maxH = screenFrame.height * 0.9
-        // Space for the top bar plus the same toolbar chrome allowance the
-        // detached editor reserves (right tool strip, bottom strip, options row).
-        let chromeW: CGFloat = 46 + 60
+        // Space for the top bar and the tool strip with its options row.
+        let chromeW: CGFloat = 60
         let chromeH: CGFloat = 36 + 44 + 40 + 40
         let winW = min(maxW, max(minW, canvasSize.width + chromeW))
         let winH = min(maxH, max(minH, canvasSize.height + chromeH))
@@ -74,26 +73,13 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
         win.delegate = self
         win.collectionBehavior = [.fullScreenAuxiliary]
 
-        // EditorView as the document view inside an NSScrollView, exactly like
+        // The canvas as the document view inside an NSScrollView, exactly like
         // the detached editor — canvas points equal view points, no manual
         // coordinate math.
-        let view = EditorView()
-        view.frame = NSRect(origin: .zero, size: canvasSize)
+        let view = VideoFrameCanvas(frame: NSRect(origin: .zero, size: canvasSize))
         view.autoresizingMask = []
         view.screenshotImage = NSImage(cgImage: frame, size: canvasSize)
         view.overlayDelegate = self
-        // A paused video frame is the whole picture; it never gets beautify's
-        // gradient background like a screenshot capture would.
-        view.beautifyEnabled = false
-        // Deliberately not touching currentTool/currentColor/currentStrokeWidth
-        // otherwise: those already loaded the user's last-used choices from
-        // UserDefaults. Crop is the one exception — there's no crop button
-        // here to turn it off again, and cropping this view would resize the
-        // canvas out from under `VideoAnnotationSegment`'s fixed coordinate
-        // mapping. If the user's last tool (anywhere in the app) was crop,
-        // fall back to the ordinary initial tool instead.
-        if view.currentTool == .crop { view.currentTool = .arrow }
-        view.offersMoveArea = false
 
         let topBarHeight: CGFloat = 36
         let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: winW, height: winH - topBarHeight))
@@ -112,8 +98,8 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
         scrollView.verticalScrollElasticity = .none
         scrollView.usesPredominantAxisScrolling = false
         scrollView.automaticallyAdjustsContentInsets = false
-        scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 84, right: 50)
-        scrollView.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: -84, right: -50)
+        scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 84, right: 0)
+        scrollView.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: -84, right: 0)
 
         let clipView = CenteringClipView(frame: scrollView.contentView.frame)
         clipView.drawsBackground = false
@@ -134,7 +120,6 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
         view.chromeParentView = container
         view.applySelection(NSRect(origin: .zero, size: canvasSize))
         if !annotations.isEmpty { view.setAnnotations(annotations) }
-        view.ensureCustomBeautifyBackgroundLoaded()
 
         // Baseline for the close-confirmation dirty check, captured after the
         // starting annotations are in place (editing them counts as a change,
@@ -220,10 +205,10 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
 
 extension VideoFrameAnnotator: OverlayViewDelegate {
     func overlayViewDidCancel() { window?.performClose(nil) }
-    /// Return, and the double-click "confirm" gesture some tools use, both
-    /// finish annotating exactly like the Done button.
-    func overlayViewDidConfirm() { complete() }
+    /// Return finishes annotating, like the Done button.
     func overlayViewDidRequestQuickSave() { complete() }
+    /// ⌘C with nothing selected. It used to finish as well, and copied nothing.
+    func overlayViewDidConfirm() {}
 
     func overlayViewDidFinishSelection(_ rect: NSRect) {}
     func overlayViewSelectionDidChange(_ rect: NSRect) {}

@@ -18,6 +18,16 @@ protocol VideoTimelineDelegate: AnyObject {
     /// Whether an insert's file is there and can be read.
     func timeline(_ timeline: VideoTimelineView, canShow insert: VideoInsertSegment) -> Bool
     func timeline(_ timeline: VideoTimelineView, drop files: VideoDroppedFiles, at time: Double)
+    /// An overlay `time` seconds after it appeared, also where that is during a
+    /// freeze, when the recording stands still.
+    func timeline(_ timeline: VideoTimelineView, show overlay: VideoOverlaySegment, at time: Double)
+}
+
+extension VideoTimelineDelegate {
+    /// For one without a preview.
+    func timeline(_ timeline: VideoTimelineView, show overlay: VideoOverlaySegment, at time: Double) {
+        self.timeline(timeline, seekTo: overlay.startTime + time)
+    }
 }
 
 /// Multi-lane editing timeline. Lanes: clip (thumbnails, waveform, trim,
@@ -801,7 +811,7 @@ final class VideoTimelineView: NSView {
             let item = items[index]
             document.select(item.selection)
             if let kf = item.keyframes.first(where: { $0.id == keyframeID }) {
-                delegate?.timeline(self, seekTo: clampTime(VideoKeyframeEditing.timelinePosition(itemStart: item.start, keyframeTime: kf.time)))
+                show(keyframeAt: kf.time, of: item.selection, startingAt: item.start)
             }
             beginDrag(.keyframe(selection: item.selection, keyframeID: keyframeID, itemStart: item.start))
             return
@@ -902,11 +912,19 @@ final class VideoTimelineView: NSView {
         case let .keyframe(selection, keyframeID, itemStart):
             let local = VideoKeyframeEditing.keyframeTime(forTimelinePosition: t, itemStart: itemStart)
             applyKeyframeRetime(selection: selection, keyframeID: keyframeID, to: local)
-            delegate?.timeline(self, seekTo: t)
+            show(keyframeAt: local, of: selection, startingAt: itemStart)
         case .insert(var insert):
             dragInsert(&insert, to: p)
             self.drag = .insert(insert)
         }
+    }
+
+    private func show(keyframeAt time: Double, of selection: VideoSelection, startingAt start: Double) {
+        guard case .overlay(let id) = selection, let overlay = document.project.overlays.first(where: { $0.id == id }) else {
+            delegate?.timeline(self, seekTo: clampTime(VideoKeyframeEditing.timelinePosition(itemStart: start, keyframeTime: time)))
+            return
+        }
+        delegate?.timeline(self, show: overlay, at: min(max(0, time), overlay.duration))
     }
 
     /// Drags a keyframe diamond to a new local time, clamped to the

@@ -13,6 +13,8 @@ final class VideoOverlayTimelineTests: XCTestCase {
     /// Stands in for the editor window.
     private final class Editor: VideoTimelineDelegate {
         var time = 0.0
+        /// Where an overlay is shown, on its own clock.
+        var overlayTime: Double?
 
         func timeline(_ timeline: VideoTimelineView, seekTo sourceTime: Double) { time = sourceTime }
         func timelineDidBeginScrub(_ timeline: VideoTimelineView) {}
@@ -26,6 +28,7 @@ final class VideoOverlayTimelineTests: XCTestCase {
         func timeline(_ timeline: VideoTimelineView, showRecordingAt time: Double) { self.time = time }
         func timeline(_ timeline: VideoTimelineView, canShow insert: VideoInsertSegment) -> Bool { true }
         func timeline(_ timeline: VideoTimelineView, drop files: VideoDroppedFiles, at time: Double) {}
+        func timeline(_ timeline: VideoTimelineView, show overlay: VideoOverlaySegment, at time: Double) { overlayTime = time }
     }
 
     /// Four seconds of recording at 100 points a second.
@@ -181,6 +184,40 @@ final class VideoOverlayTimelineTests: XCTestCase {
             let before = now().keyframes
             try drag(selection, by: .middle, to: [0.4])
             XCTAssertEqual(now().keyframes, before)
+        }
+    }
+
+    // MARK: Keyframes
+
+    /// During a freeze an overlay moves on while the recording stands still, so
+    /// a click on one of its keyframes can't go by the recording's time.
+    func testAKeyframeIsShownOnTheClockItRunsOn() throws {
+        let keys = keyframes(.linear)
+        func place(_ time: Double) throws -> NSPoint {
+            NSPoint(x: timeline.x(for: 0.5 + time), y: timeline.itemRect(try XCTUnwrap(timeline.items.first { !$0.keyframes.isEmpty })).midY)
+        }
+        for kind in ["picture", "drawing"] {
+            let (_, now) = try item(kind), isOverlay = kind == "picture"
+            document.edit([.segments, .render]) { project in
+                project.overlays.first?.keyframes = keys
+                project.annotations.first?.keyframes = keys
+            }
+            for key in keys {
+                editor.time = 0
+                editor.overlayTime = nil
+                try mouse(.leftMouseDown, place(key.time))
+                try mouse(.leftMouseUp, place(key.time))
+                XCTAssertEqual(editor.time, isOverlay ? 0 : 0.5 + key.time, accuracy: 1e-6, kind)
+                XCTAssertEqual(editor.overlayTime ?? -1, isOverlay ? key.time : -1, accuracy: 1e-6, kind)
+            }
+            // Taken past the end it stays at the end, and so does the preview.
+            try mouse(.leftMouseDown, place(2.4))
+            try mouse(.leftMouseDragged, place(2.9))
+            XCTAssertEqual(now().keyframes.last?.time ?? 0, 2.9, accuracy: 1e-6, kind)
+            try mouse(.leftMouseDragged, place(3.3))
+            try mouse(.leftMouseUp, place(3.3))
+            XCTAssertEqual(now().keyframes.last?.time ?? 0, 3, accuracy: 1e-6, kind)
+            if isOverlay { XCTAssertEqual(editor.overlayTime ?? -1, 3, accuracy: 1e-6) }
         }
     }
 }

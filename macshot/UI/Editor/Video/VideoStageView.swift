@@ -257,9 +257,7 @@ final class VideoStageOverlay: NSView {
     }
 
     private func overlayLocalTime(_ segment: VideoOverlaySegment) -> Double {
-        guard let playback = stagePlayback else { return 0 }
-        return VideoKeyframeEditing.overlayLocalTime(sourceTime: currentSourceTime, overlayStartTime: segment.startTime,
-                                                     duration: segment.duration, compositionTime: playback.compositionTime(forSource:))
+        stagePlayback?.localTime(of: segment) ?? 0
     }
 
     private func currentItem() -> EditedItem? {
@@ -608,7 +606,7 @@ final class VideoStageOverlay: NSView {
                     let t = overlayLocalTime(seg)
                     seg.keyframes = VideoKeyframeEditing.autoKeyed(seg.keyframes, at: t) { $0.offset = newOffset }
                 } else {
-                    seg.rect = VideoProjectLimits.normalizedRect(newContentRect)
+                    seg.rect = VideoOverlaySegment.clampedRect(newContentRect)
                 }
             }
         case .annotation(let id)?:
@@ -639,7 +637,7 @@ final class VideoStageOverlay: NSView {
                     let t = overlayLocalTime(seg)
                     seg.keyframes = VideoKeyframeEditing.autoKeyed(seg.keyframes, at: t) { $0.scale = newScale }
                 } else {
-                    seg.rect = VideoProjectLimits.normalizedRect(VideoOverlayEditing.scaledRect(rd.overlayStartRect, by: CGFloat(factor)))
+                    seg.rect = VideoOverlaySegment.clampedRect(VideoOverlayEditing.scaledRect(rd.overlayStartRect, by: CGFloat(factor)))
                 }
             }
         case .annotation(let id)?:
@@ -728,7 +726,7 @@ final class VideoStageOverlay: NSView {
                         $0.offset = CGPoint(x: $0.offset.x + deltaContent.x, y: $0.offset.y + deltaContent.y)
                     }
                 } else {
-                    o.rect = VideoProjectLimits.normalizedRect(o.rect.offsetBy(dx: deltaContent.x, dy: deltaContent.y))
+                    o.rect = VideoOverlaySegment.clampedRect(o.rect.offsetBy(dx: deltaContent.x, dy: deltaContent.y))
                 }
             }
             document.endGesture()
@@ -784,7 +782,8 @@ final class VideoStageOverlay: NSView {
         func contentRect(_ r: CGRect) -> CGRect {
             let a = layout.contentNormalized(forScene: CGPoint(x: r.minX, y: r.minY))
             let b = layout.contentNormalized(forScene: CGPoint(x: r.maxX, y: r.maxY))
-            return CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
+            let content = CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
+            return moved ? VideoProjectLimits.movedInside(content) : content
         }
         _ = canvas
         if mode == .crop {

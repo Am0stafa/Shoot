@@ -455,7 +455,9 @@ final class VideoProject: Codable {
         let start = c.decode(.trimStart, or: 0.0), end = c.decode(.trimEnd, or: sourceDuration)
         trimStart = start.isFinite ? min(max(0, start), sourceDuration) : 0
         trimEnd = end.isFinite ? min(max(trimStart, end), sourceDuration) : sourceDuration
-        if trimEnd - trimStart < 0.1 { trimStart = 0; trimEnd = sourceDuration }
+        // The timeline keeps a tenth of a second at the least, and 0.4 + 0.1
+        // - 0.4 is a hair less. Every export starts from such a copy.
+        if trimEnd - trimStart < 0.0999 { trimStart = 0; trimEnd = sourceDuration }
         muted = c.decode(.muted, or: false)
         crop = VideoProjectLimits.normalizedRect(c.decode(.crop, or: CGRect(x: 0, y: 0, width: 1, height: 1)))
         look = c.decode(.look, or: VideoLook())

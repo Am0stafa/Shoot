@@ -83,8 +83,7 @@ final class VideoInsertLibrary {
         let canvas = CGRect(origin: .zero, size: layout.canvasSize)
         func placement(for size: CGSize) -> VideoInsertLayer.Placement {
             guard insert.fit == .fit else { return .init(rect: VideoInsertRenderer.rect(for: size, fit: .fill, in: canvas)) }
-            let area = VideoInsertRenderer.area(in: layout, aspect: frame.aspect)
-            return .init(rect: VideoInsertRenderer.rect(for: size, fit: .fit, in: area), radius: layout.cornerRadius,
+            return .init(rect: VideoInsertRenderer.fittedRect(for: size, in: layout, frame: frame), radius: layout.cornerRadius,
                          shadow: frame.enabled ? frame.shadow : 0, border: frame.enabled && frame.border)
         }
         if insert.kind == .card {

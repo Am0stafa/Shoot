@@ -257,6 +257,35 @@ final class VideoInsertMediaTests: XCTestCase {
         return style
     }
 
+    /// Joined recordings of one size line up. A picture of another shape uses
+    /// what room there is, and all of it shows.
+    func testAFittedPictureIsShownWhole() throws {
+        var frame = VideoFrameStyle()
+        frame.enabled = true
+        frame.padding = 0.1
+        // A recording that runs off the bottom of its canvas. Layouts count
+        // from the top, places on the canvas from the bottom.
+        let low = VideoSceneLayout(contentSize: CGSize(width: 1600, height: 1000), crop: CGRect(x: 0, y: 0, width: 1, height: 1),
+                                   canvasSize: CGSize(width: 1800, height: 1000), videoRect: CGRect(x: 100, y: 100, width: 1600, height: 1000),
+                                   cornerRadius: 14, drawsBackground: true)
+        func place(_ width: CGFloat, _ height: CGFloat, _ layout: VideoSceneLayout) -> CGRect {
+            VideoInsertRenderer.fittedRect(for: CGSize(width: width, height: height), in: layout, frame: frame)
+        }
+        XCTAssertEqual(place(800, 500, low), CGRect(x: 100, y: -100, width: 1600, height: 1000), "where the recording is")
+        XCTAssertEqual(place(500, 900, low), CGRect(x: 650, y: 0, width: 500, height: 900), "whole, on the edge")
+
+        // On a wide canvas a portrait recording is a column in the middle. A
+        // wide clip isn't squeezed into it.
+        frame.aspect = .wide16x9
+        let column = try XCTUnwrap(VideoSceneGeometry.layout(contentSize: CGSize(width: 900, height: 1600),
+                                                             crop: CGRect(x: 0, y: 0, width: 1, height: 1), frame: frame))
+        let wide = place(1920, 1080, column), canvas = column.canvasSize
+        XCTAssertEqual(wide.midX, canvas.width / 2, accuracy: 0.01)
+        XCTAssertEqual(wide.minY, 90, accuracy: 0.5, "a tenth of the recording's 900")
+        XCTAssertEqual(wide.height, canvas.height - 180, accuracy: 1)
+        XCTAssertEqual(wide.width / wide.height, 16.0 / 9, accuracy: 0.001)
+    }
+
     /// A fitted insert sits where the recording sits, with its corners and
     /// shadow; a filled one leaves nothing of the background.
     func testAFittedInsertGetsTheProjectsFrame() async throws {

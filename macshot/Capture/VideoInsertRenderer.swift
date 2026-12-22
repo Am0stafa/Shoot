@@ -94,17 +94,27 @@ nonisolated enum VideoInsertRenderer {
         return CGRect(x: area.midX - width / 2, y: area.midY - height / 2, width: width, height: height)
     }
 
+    /// Where a fitted picture goes, bottom-left origin. One of the recording's
+    /// shape takes its place exactly, so joined recordings line up. Any other
+    /// is shown whole, also where the recording runs off the canvas.
+    static func fittedRect(for size: CGSize, in layout: VideoSceneLayout, frame: VideoFrameStyle) -> CGRect {
+        let area = Self.area(in: layout, frame: frame), place = rect(for: size, fit: .fit, in: area)
+        let visible = area.intersection(CGRect(origin: .zero, size: layout.canvasSize))
+        return place == area || visible.isEmpty ? place : rect(for: size, fit: .fit, in: visible)
+    }
+
     /// The part of the canvas a fitted picture may use, bottom-left origin:
     /// the recording's own place, so clips of one size line up with it. On a
     /// canvas of another shape the recording is only a column in the middle;
     /// there it is everything inside the frame's margin.
-    static func area(in layout: VideoSceneLayout, aspect: VideoAspectRatio) -> CGRect {
+    static func area(in layout: VideoSceneLayout, frame: VideoFrameStyle) -> CGRect {
         let video = layout.videoRect, canvas = layout.canvasSize
-        guard aspect.ratio != nil else {
+        guard frame.aspect.ratio != nil else {
             return CGRect(x: video.minX, y: canvas.height - video.maxY, width: video.width, height: video.height)
         }
-        // The canvas only grew along one axis, so the margin is the smaller one.
-        let margin = max(0, min(video.minX, canvas.width - video.maxX, video.minY, canvas.height - video.maxY))
+        // The padding alone. What the canvas gained along one axis to get its
+        // shape isn't part of the margin.
+        let margin = CGFloat(frame.enabled ? frame.padding : 0) * min(video.width, video.height)
         return CGRect(origin: .zero, size: canvas).insetBy(dx: margin, dy: margin)
     }
 

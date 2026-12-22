@@ -1,0 +1,187 @@
+import AVFoundation
+import XCTest
+
+/// Every format Studio exports, read back from the file it wrote.
+@MainActor
+final class VideoExportFormatTests: XCTestCase {
+    private var directory: URL!
+
+    override func setUpWithError() throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+    override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
+
+    private func settings(_ format: VideoExportFormat) throws -> VideoExportSettings {
+        try XCTSkipUnless(VideoExportFormat.available.contains(format), "this Mac can't encode \(format)")
+        var settings = VideoExportSettings()
+        settings.format = format
+        return settings
+    }
+
+    private func export(_ document: VideoEditorDocument, _ settings: VideoExportSettings) async throws -> URL {
+        let output = directory.appendingPathComponent(UUID().uuidString + "." + settings.format.fileExtension)
+        try await VideoEditorExporter(document: document).mp4Job(settings, outputURL: output).export(to: output)
+        return output
+    }
+
+    /// The file's own word for what it is.
+    private func brand(_ url: URL) throws -> String {
+        let head = try XCTUnwrap(try FileHandle(forReadingFrom: url).read(upToCount: 12))
+        XCTAssertEqual(String(decoding: head[4..<8], as: UTF8.self), "ftyp")
+        return String(decoding: head[8..<12], as: UTF8.self)
+    }
+
+    func testMoviesAreWhatTheirFormatSays() async throws {
+        let movie = try await ExportFixture.movie(in: directory, tones: [440, 880])
+        let document = try await ExportFixture.document(movie, in: directory)
+        let expected: [(VideoExportFormat, codec: String, extension: String, brands: [String], sound: ExportedMovie.Sound)] = [
+            (.mp4, "avc1", "mp4", ["mp42", "isom"], .init(codec: "aac ", channels: 2, rate: 48_000)),
+            (.hevc, "hvc1", "mp4", ["mp42", "isom"], .init(codec: "aac ", channels: 2, rate: 48_000)),
+            (.prores422, "apcn", "mov", ["qt  "], .init(codec: "lpcm", channels: 2, rate: 48_000)),
+            (.prores4444, "ap4h", "mov", ["qt  "], .init(codec: "lpcm", channels: 2, rate: 48_000)),
+        ]
+        for (format, codec, ext, brands, sound) in expected where VideoExportFormat.available.contains(format) {
+            let url = try await export(document, try settings(format))
+            let file = try ExportedMovie.read(url)
+            XCTAssertEqual(url.pathExtension, ext)
+            let written = try brand(url)
+            XCTAssertTrue(brands.contains(written), "\(format) is \(written)")
+            XCTAssertEqual(file.codec, codec)
+            XCTAssertEqual(file.audio, [sound], "\(format)")
+            XCTAssertEqual(file.size, CGSize(width: 320, height: 180))
+            XCTAssertEqual(file.duration, 1, accuracy: 0.0001, "\(format)")
+            XCTAssertEqual(file.frameTimes.count, 30, "\(format)")
+            for (index, time) in file.frameTimes.enumerated() { XCTAssertEqual(time, Double(index) / 30, accuracy: 0.0005) }
+            XCTAssertEqual(try file.frames().map(ExportedMovie.number), (0..<30).map { $0 % 16 }, "\(format)")
+            for channel in try AudioTones.levels(in: AVURLAsset(url: url), frequencies: [440, 880]) {
+                XCTAssertEqual(channel.filter { $0 > 0.05 }.count, 2, "\(format) lost a sound")
+            }
+        }
+    }
+
+    /// An editor app gets the picture as it is, not a copy that lost detail.
+    func testProResKeepsTheRecordingsPictures() async throws {
+        let movie = try await ExportFixture.movie(in: directory, size: CGSize(width: 640, height: 360), frames: 6) {
+            ExportFixture.text($0, in: $1, speed: 5)
+        }
+        let document = try await ExportFixture.document(movie, in: directory)
+        let source = try ExportedMovie.read(movie).frames()
+        for format in [VideoExportFormat.prores422, .prores4444] where VideoExportFormat.available.contains(format) {
+            let exported = try ExportedMovie.read(try await export(document, try settings(format))).frames()
+            XCTAssertEqual(exported.count, source.count)
+            for (a, b) in zip(source, exported) { XCTAssertGreaterThan(try ExportedMovie.similarity(a, b), 45, "\(format)") }
+        }
+    }
+
+    // MARK: Sound alone
+
+    func testASoundAloneIsAsLongAsTheEdit() async throws {
+        let movie = try await ExportFixture.movie(in: directory, frames: 60, tones: [440])
+        let document = try await ExportFixture.document(movie, in: directory)
+        document.edit([.timing, .render]) {
+            $0.trimStart = 0.5
+            $0.freezes = [VideoFreezeSegment(atTime: 1.9, holdDuration: 1)]
+        }
+        let duration = VideoRenderPlanner.outputDuration(project: document.project)
+        XCTAssertEqual(duration, 2.5, accuracy: 0.001)
+        let url = try await export(document, try settings(.audio))
+        XCTAssertEqual(url.pathExtension, "m4a")
+        XCTAssertEqual(try brand(url), "M4A ")
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        XCTAssertTrue(asset.tracks(withMediaType: .video).isEmpty)
+        XCTAssertEqual(asset.tracks(withMediaType: .audio).count, 1)
+        XCTAssertEqual(asset.duration.seconds, duration, accuracy: 0.001, "the held frame at the end is silent, not missing")
+        XCTAssertGreaterThan(try XCTUnwrap(AudioTones.levels(in: asset, frequencies: [440]).first?.first), 0.05)
+    }
+
+    func testAVideoWithoutSoundHasNoSoundToExport() async throws {
+        let document = try await ExportFixture.document(try await ExportFixture.movie(in: directory), in: directory)
+        let settings = try settings(.audio)
+        let exporter = VideoEditorExporter(document: document)
+        XCTAssertThrowsError(try exporter.mp4Job(settings, outputURL: directory.appendingPathComponent("none.m4a"))) {
+            XCTAssertEqual($0.localizedDescription, L("This video has no sound to export."))
+        }
+        XCTAssertEqual(exporter.forecast(settings).problem, L("This video has no sound to export."))
+        document.edit([.timing, .render]) { $0.muted = true }
+        XCTAssertThrowsError(try exporter.mp4Job(settings, outputURL: directory.appendingPathComponent("none.m4a")))
+    }
+
+    // MARK: Transparency
+
+    /// The recording with rounded corners and padding over nothing: what an
+    /// editing app puts over its own picture.
+    func testProRes4444KeepsTheCanvasAroundTheRecordingTransparent() async throws {
+        var settings = try settings(.prores4444)
+        let movie = try await ExportFixture.movie(in: directory, frames: 3) { _, context in
+            context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))
+        }
+        let document = try await ExportFixture.document(movie, in: directory)
+        document.edit([.timing, .render]) {
+            $0.look.frame.enabled = true
+            $0.look.frame.padding = 0.2
+            $0.look.frame.cornerRadius = 64
+            $0.look.frame.shadow = 0
+        }
+        func pixel(_ frame: CVPixelBuffer, _ x: Int, _ y: Int) throws -> [Int] {
+            CVPixelBufferLockBaseAddress(frame, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
+            let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(frame)) + y * CVPixelBufferGetBytesPerRow(frame) + x * 4
+            return (0..<4).map { Int(base.load(fromByteOffset: $0, as: UInt8.self)) }
+        }
+        settings.transparentBackground = true
+        let transparent = try await export(document, settings)
+        let clear = try XCTUnwrap(ExportedMovie.read(transparent).frames(limit: 1).first)
+        let width = CVPixelBufferGetWidth(clear), height = CVPixelBufferGetHeight(clear)
+        XCTAssertGreaterThan(width, 320)
+        for (x, y) in [(2, 2), (width - 3, 2), (2, height - 3), (width - 3, height - 3), (width / 2, 4)] {
+            XCTAssertLessThanOrEqual(try pixel(clear, x, y)[3], 1, "the canvas at \(x), \(y) is not transparent")
+        }
+        // The corner the rounding cut off is clear too, the picture is not.
+        let left = (width - 320) / 2, top = (height - 180) / 2
+        XCTAssertLessThanOrEqual(try pixel(clear, left + 1, top + 1)[3], 1)
+        let middle = try pixel(clear, width / 2, height / 2)
+        XCTAssertGreaterThanOrEqual(middle[3], 254)
+        XCTAssertGreaterThan(middle[2], 200)
+
+        settings.transparentBackground = false
+        let opaque = try await export(document, settings)
+        let filled = try XCTUnwrap(ExportedMovie.read(opaque).frames(limit: 1).first)
+        XCTAssertGreaterThanOrEqual(try pixel(filled, 2, 2)[3], 254, "the background is drawn unless it is asked not to be")
+    }
+
+    // MARK: Large screens
+
+    /// H.264 encoders stop at 4096 pixels. The others don't have to shrink a
+    /// 5K screen.
+    func testOnlyH264ShrinksA5KScreen() async throws {
+        let movie = try await ExportFixture.movie(in: directory, size: CGSize(width: 5120, height: 2880), frames: 2)
+        let document = try await ExportFixture.document(movie, in: directory)
+        let exporter = VideoEditorExporter(document: document)
+        XCTAssertEqual(exporter.outputSize(VideoExportSettings()), CGSize(width: 4096, height: 2304))
+        XCTAssertTrue(exporter.needsRender(VideoExportSettings()), "a copy would be larger than the menu says")
+        for format in [VideoExportFormat.hevc, .prores422] where VideoExportFormat.available.contains(format) {
+            let settings = try settings(format)
+            XCTAssertEqual(exporter.outputSize(settings), CGSize(width: 5120, height: 2880))
+            XCTAssertEqual(exporter.resolutionChoices(for: format).first?.size, CGSize(width: 5120, height: 2880))
+            let file = try ExportedMovie.read(try await export(document, settings))
+            XCTAssertEqual(file.size, CGSize(width: 5120, height: 2880))
+            XCTAssertEqual(file.frameTimes.count, 2)
+        }
+    }
+
+    // MARK: One value decides
+
+    func testExtensionsAndTypesBelongTogether() {
+        for format in VideoExportFormat.allCases {
+            XCTAssertTrue(format.contentType.tags[.filenameExtension]?.contains(format.fileExtension) == true, "\(format)")
+            XCTAssertEqual(format.fileType == nil, format == .gif)
+            XCTAssertEqual(format.keepsTransparency, format == .prores4444)
+        }
+        #if !OFFLINE
+        XCTAssertEqual(VideoExportFormat.allCases.map { UploadPayload.mediaType(of: URL(fileURLWithPath: "/take." + $0.fileExtension)) },
+                       ["video/mp4", "video/mp4", "video/quicktime", "video/quicktime", "image/gif", "audio/mp4"])
+        #endif
+    }
+}

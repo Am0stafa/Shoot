@@ -215,11 +215,11 @@ final class VideoExportReportingTests: XCTestCase {
         let requested = pasteboard.changeCount
         pasteboard.clearContents()
         pasteboard.setString("copied meanwhile", forType: .string)
-        XCTAssertFalse(VideoExportClipboard.copy(file, isGIF: false, to: pasteboard, ifUnchangedSince: requested))
+        XCTAssertFalse(VideoExportClipboard.copy(file, to: pasteboard, ifUnchangedSince: requested))
         XCTAssertEqual(pasteboard.string(forType: .string), "copied meanwhile")
 
         let unchanged = pasteboard.changeCount
-        XCTAssertTrue(VideoExportClipboard.copy(file, isGIF: false, to: pasteboard, ifUnchangedSince: unchanged))
+        XCTAssertTrue(VideoExportClipboard.copy(file, to: pasteboard, ifUnchangedSince: unchanged))
         XCTAssertEqual(pasteboard.data(forType: NSPasteboard.PasteboardType(UTType.mpeg4Movie.identifier)),
                        Data("movie".utf8))
     }

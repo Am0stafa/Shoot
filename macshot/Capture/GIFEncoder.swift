@@ -30,6 +30,7 @@ final class GIFEncoder: @unchecked Sendable {
     private let url: URL
     private let lock = NSLock()
     private let writeData: @Sendable (FileHandle, Data) throws -> Void
+    private let loop: GIFLoop
     nonisolated(unsafe) private var file: FileHandle?
     nonisolated(unsafe) private var ownsFile = false
     nonisolated(unsafe) private var complete = false
@@ -42,11 +43,13 @@ final class GIFEncoder: @unchecked Sendable {
 
     /// `maximumConcurrentFrames` 1 quantizes one frame at a time; the output
     /// bytes are the same at any setting (tests compare them).
-    nonisolated init(url: URL, maximumConcurrentFrames: Int = GIFEncoder.defaultConcurrentFrames,
+    nonisolated init(url: URL, loop: GIFLoop = .forever,
+                     maximumConcurrentFrames: Int = GIFEncoder.defaultConcurrentFrames,
                      writeData: @escaping @Sendable (FileHandle, Data) throws -> Void = {
         try $0.write(contentsOf: $1)
     }) throws {
         self.maximumConcurrentFrames = max(1, maximumConcurrentFrames)
+        self.loop = loop
         self.url = url
         self.writeData = writeData
         guard url.isFileURL else { throw CocoaError(.fileWriteInvalidFileName) }
@@ -90,9 +93,11 @@ final class GIFEncoder: @unchecked Sendable {
                 // No global palette; each frame carries the palette generated
                 // for its own pixels. Full opaque frames use disposal method 1.
                 header.append(contentsOf: [0x70, 0, 0])
-                header.append(contentsOf: [0x21, 0xff, 11])
-                header.append(Data("NETSCAPE2.0".utf8))
-                header.append(contentsOf: [3, 1, 0, 0, 0]) // Infinite loop.
+                if let repeats = loop.repeats {
+                    header.append(contentsOf: [0x21, 0xff, 11])
+                    header.append(Data("NETSCAPE2.0".utf8))
+                    header.append(contentsOf: [3, 1] + Self.littleEndian(repeats) + [0])
+                }
                 try writeData(file, header)
             }
             let job = GIFEncodingJob(queue: encodingQueue) { [jobsCancelled] in

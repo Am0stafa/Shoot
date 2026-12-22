@@ -25,16 +25,6 @@ extension VideoEditorWindowController {
         savedURL = nil
     }
 
-    /// Estimated file size and output size text for the export panel.
-    func exportSummary(_ settings: VideoExportSettings) -> String {
-        var parts: [String] = []
-        if let size = exporter.outputSize(settings) { parts.append("\(Int(size.width))×\(Int(size.height))") }
-        parts.append(VideoTransportBar.format(VideoRenderPlanner.outputDuration(project: editorDocument.project)))
-        if let bytes = exporter.estimatedBytes(settings) {
-            parts.append("~" + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
-        }
-        return parts.joined(separator: "  ·  ")
-    }
 
     // MARK: Save
 
@@ -48,7 +38,7 @@ extension VideoEditorWindowController {
             saveVideoAs()
             return
         }
-        let ext = exportSettings.format == .gif ? "gif" : "mp4"
+        let ext = exportSettings.format.fileExtension
         let base = editorDocument.source.originalURL.deletingPathExtension().lastPathComponent
         var destination = directory.appendingPathComponent(base + "." + ext)
         // Never replace an unrelated file silently: pick a free name.
@@ -63,9 +53,10 @@ extension VideoEditorWindowController {
     func saveVideoAs() {
         guard !isExporting, let window else { return }
         let panel = NSSavePanel()
-        let gif = exportSettings.format == .gif
-        panel.allowedContentTypes = gif ? [.gif] : [.mpeg4Movie]
-        panel.nameFieldStringValue = editorDocument.source.originalURL.deletingPathExtension().lastPathComponent + (gif ? ".gif" : ".mp4")
+        let format = exportSettings.format
+        panel.allowedContentTypes = [format.contentType]
+        panel.nameFieldStringValue = editorDocument.source.originalURL.deletingPathExtension().lastPathComponent
+            + "." + format.fileExtension
         panel.directoryURL = SaveDirectoryAccess.recordingDirectoryHint()
         panel.canCreateDirectories = true
         panel.beginSheetModal(for: window) { [weak self] response in
@@ -136,8 +127,8 @@ extension VideoEditorWindowController {
         let settings = exportSettings
         let reporter = VideoExportReporter(owner: self)
         if let savedURL, savedRevision == editorDocument.revision,
-           savedURL.pathExtension.lowercased() == (settings.format == .gif ? "gif" : "mp4") {
-            VideoExportClipboard.copy(savedURL, isGIF: settings.format == .gif)
+           savedURL.pathExtension.lowercased() == settings.format.fileExtension {
+            VideoExportClipboard.copy(savedURL, type: settings.format.contentType)
             reporter.succeeded(L("Copied to clipboard!"))
             return
         }
@@ -145,7 +136,7 @@ extension VideoEditorWindowController {
         // user copies meanwhile is newer than this request and stays.
         let clipboard = NSPasteboard.general.changeCount
         renderTemporary(settings, reporter: reporter) { url, folder in
-            guard VideoExportClipboard.copy(url, isGIF: settings.format == .gif, ifUnchangedSince: clipboard) else {
+            guard VideoExportClipboard.copy(url, type: settings.format.contentType, ifUnchangedSince: clipboard) else {
                 try? FileManager.default.removeItem(at: folder)
                 reporter.failed(L("Not copied: the clipboard changed during the export."))
                 return
@@ -159,11 +150,10 @@ extension VideoEditorWindowController {
     /// has closed; a failure removes the folder and is reported.
     private func renderTemporary(_ settings: VideoExportSettings, reporter: VideoExportReporter,
                                  then: @escaping @MainActor (_ file: URL, _ folder: URL) -> Void) {
-        let ext = settings.format == .gif ? "gif" : "mp4"
         let base = editorDocument.source.originalURL.deletingPathExtension().lastPathComponent
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("macshot-share/\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let output = folder.appendingPathComponent(FilenameSanitizer.sanitize(base) + "." + ext)
+        let output = folder.appendingPathComponent(FilenameSanitizer.sanitize(base) + "." + settings.format.fileExtension)
         let sourceURL = editorDocument.source.mediaURL
         let sourceLease = editorDocument.source.lease
         do {
@@ -450,7 +440,7 @@ final class VideoExportPanel: NSView {
     private func updateVisibility() {
         qualityRow?.isHidden = settings.format == .gif
         fpsRow?.isHidden = settings.format != .gif
-        summary.stringValue = controller?.exportSummary(settings) ?? ""
+        summary.stringValue = controller?.exporter.forecast(settings).summary ?? ""
     }
 }
 

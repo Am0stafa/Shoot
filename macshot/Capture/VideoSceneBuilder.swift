@@ -32,21 +32,25 @@ final class VideoSceneArtCache {
         var layout: VideoSceneLayout
         var frame: VideoFrameStyle
         var directory: URL?
+        var transparent: Bool
     }
     private var key: Key?
     private var value: (background: CIImage?, foreground: CIImage?)?
     private var imageCache: (path: String, maxPixel: Int, image: CGImage)?
 
-    func art(layout: VideoSceneLayout, frame: VideoFrameStyle, directory: URL?) -> (background: CIImage?, foreground: CIImage?) {
-        let newKey = Key(layout: layout, frame: frame, directory: directory)
+    /// `transparent` leaves the background out and keeps the shadow.
+    func art(layout: VideoSceneLayout, frame: VideoFrameStyle, directory: URL?,
+             transparent: Bool = false) -> (background: CIImage?, foreground: CIImage?) {
+        let newKey = Key(layout: layout, frame: frame, directory: directory, transparent: transparent)
         if newKey == key, let value { return value }
-        let rendered = render(layout: layout, frame: frame, directory: directory)
+        let rendered = render(layout: layout, frame: frame, directory: directory, transparent: transparent)
         key = newKey
         value = rendered
         return rendered
     }
 
-    private func render(layout: VideoSceneLayout, frame: VideoFrameStyle, directory: URL?) -> (background: CIImage?, foreground: CIImage?) {
+    private func render(layout: VideoSceneLayout, frame: VideoFrameStyle, directory: URL?,
+                        transparent: Bool) -> (background: CIImage?, foreground: CIImage?) {
         guard layout.drawsBackground else { return (nil, nil) }
         let W = Int(layout.canvasSize.width), H = Int(layout.canvasSize.height)
         guard W > 0, H > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -54,8 +58,8 @@ final class VideoSceneArtCache {
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return (nil, nil) }
         let bounds = CGRect(x: 0, y: 0, width: W, height: H)
         let short = CGFloat(min(W, H))
-        drawBackground(frame.background, in: bounds, context: ctx, directory: directory)
-        if frame.background.blur > 0.001, let plain = ctx.makeImage() {
+        if !transparent { drawBackground(frame.background, in: bounds, context: ctx, directory: directory) }
+        if !transparent, frame.background.blur > 0.001, let plain = ctx.makeImage() {
             let radius = frame.background.blur * Double(short) * 0.045
             let blurred = CIImage(cgImage: plain).clampedToExtent().applyingGaussianBlur(sigma: radius).cropped(to: bounds)
             if let cg = CIContext(options: [.cacheIntermediates: false]).createCGImage(blurred, from: bounds) {
@@ -180,9 +184,11 @@ enum VideoSceneBuilder {
     static func snapshot(project: VideoProject, layout: VideoSceneLayout, recording: CursorRecording?,
                          track: CursorTrack?, assets: Assets, art: VideoSceneArtCache, directory: URL?,
                          drawsCursor: Bool, rendersOverlays: Bool, suspendCamera: Bool,
-                         webcam: VideoWebcamLayer?, overlays: [VideoOverlayLayer] = []) -> VideoSceneSnapshot {
+                         webcam: VideoWebcamLayer?, overlays: [VideoOverlayLayer] = [],
+                         transparentBackground: Bool = false) -> VideoSceneSnapshot {
         let look = project.look
-        let (background, foreground) = art.art(layout: layout, frame: look.frame, directory: directory)
+        let (background, foreground) = art.art(layout: layout, frame: look.frame, directory: directory,
+                                               transparent: transparentBackground)
         let camera: CameraPath
         if suspendCamera {
             camera = .empty

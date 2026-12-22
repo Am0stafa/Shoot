@@ -21,6 +21,13 @@ final class VideoRenderPlanner {
         /// Exports wait for the exact pointer track instead of showing the
         /// previous one while a long take recomputes.
         var exactPointer = false
+        /// An exact output size the scene is fitted into, instead of `scale`.
+        var canvas: CGSize?
+        /// Longest side the file's encoder takes.
+        var maxDimension = VideoSceneGeometry.maxDimension
+        /// Leaves the canvas clear where the background would be, for a file
+        /// with transparency.
+        var transparentBackground = false
     }
 
     private let document: VideoEditorDocument
@@ -61,21 +68,32 @@ final class VideoRenderPlanner {
     var hasCamera: Bool { cameraAsset != nil }
 
     /// Scene layout of `project` at an output scale.
-    func layout(for project: VideoProject, scale: CGFloat = 1, showUncropped: Bool = false) -> VideoSceneLayout? {
+    func layout(for project: VideoProject, scale: CGFloat = 1, showUncropped: Bool = false,
+                maxDimension: CGFloat = VideoSceneGeometry.maxDimension) -> VideoSceneLayout? {
         var frame = project.look.frame
         var crop = project.crop
         if showUncropped {
             frame = VideoFrameStyle()
             crop = CGRect(x: 0, y: 0, width: 1, height: 1)
         }
-        return VideoSceneGeometry.layout(contentSize: document.contentSize, crop: crop, frame: frame, scale: scale)
+        return VideoSceneGeometry.layout(contentSize: document.contentSize, crop: crop, frame: frame, scale: scale,
+                                         maxDimension: maxDimension)
+    }
+
+    /// Scene layout an export with `options` renders.
+    func layout(for project: VideoProject, options: Options) -> VideoSceneLayout? {
+        guard let canvas = options.canvas else {
+            return layout(for: project, scale: options.scale, showUncropped: options.showUncropped,
+                          maxDimension: options.maxDimension)
+        }
+        return layout(for: project, showUncropped: options.showUncropped, maxDimension: options.maxDimension)?.fitted(into: canvas)
     }
 
     /// Exact canvas of `project` at scale 1, before rounding: export scales
     /// are relative to it.
-    func nativeCanvasSize(for project: VideoProject) -> CGSize? {
+    func nativeCanvasSize(for project: VideoProject, maxDimension: CGFloat = VideoSceneGeometry.maxDimension) -> CGSize? {
         VideoSceneGeometry.nativeCanvasSize(contentSize: document.contentSize, crop: project.crop,
-                                            frame: project.look.frame)
+                                            frame: project.look.frame, maxDimension: maxDimension)
     }
 
     /// Kept source ranges → timeline pieces for a trim range.
@@ -120,7 +138,7 @@ final class VideoRenderPlanner {
     func videoComposition(project: VideoProject, processed: VideoCompositionBuilder.Result,
                           options: Options, frameDuration: CMTime? = nil,
                           onTrackReady: @escaping () -> Void = {}) throws -> AVMutableVideoComposition {
-        guard let layout = layout(for: project, scale: options.scale, showUncropped: options.showUncropped) else {
+        guard let layout = layout(for: project, options: options) else {
             throw VideoCompositionRendering.RenderError.invalidGeometry
         }
         let scene = snapshot(project: project, layout: layout, options: options,
@@ -177,7 +195,8 @@ final class VideoRenderPlanner {
                                           drawsCursor: document.cursorIsEditable && !options.showUncropped,
                                           rendersOverlays: document.overlaysAreEditable,
                                           suspendCamera: options.suspendCamera || options.showUncropped,
-                                          webcam: webcam, overlays: overlays)
+                                          webcam: webcam, overlays: overlays,
+                                          transparentBackground: options.transparentBackground)
     }
 
     /// Media overlays placed and timed like text boxes, but on the
@@ -293,7 +312,7 @@ final class VideoRenderPlanner {
         // (`VideoSceneGeometry.maxDimension`) instead of attempting a
         // multi-gigabyte CGContext; only that extreme-crop edge case loses
         // sharpness.
-        let cap = VideoSceneGeometry.maxDimension
+        let cap = max(VideoSceneGeometry.maxDimension, layout.canvasSize.width, layout.canvasSize.height)
         for segment in project.annotations
             where segment.endTime > segment.startTime && segment.id != hidden && !segment.annotationData.isEmpty {
             live.insert(segment.id)

@@ -1050,3 +1050,29 @@
 "Title Card" = "Title Card";
 "Voiceover…" = "Voiceover…";
 "Volume" = "Volume";
+
+/* r2-studio-export */
+/* Export format: a file with the sound of the video and no picture */
+"Audio only" = "Audio only";
+"This video has no sound to export." = "This video has no sound to export.";
+/* Frames per second, %@ is a number */
+"%@ fps" = "%@ fps";
+/* File size, %@ is like "25 MB" */
+"Up to %@" = "Up to %@";
+/* File size, %@ is like "25 MB" */
+"Under %@" = "Under %@";
+"Small text may be hard to read. Shorten the video or allow a larger file." = "Small text may be hard to read. Shorten the video or allow a larger file.";
+/* %@ is a file size like "25 MB" */
+"This video is too long for %@. Shorten it or allow a larger file." = "This video is too long for %@. Shorten it or allow a larger file.";
+/* Both are file sizes: "31 MB, more than 25 MB" */
+"The video still takes %@, more than %@. Shorten it or allow a larger file." = "The video still takes %@, more than %@. Shorten it or allow a larger file.";
+/* Why an export failed: the written file was compared with what was planned */
+"The finished file can't be read." = "The finished file can't be read.";
+"The end of the finished file is missing." = "The end of the finished file is missing.";
+/* Both are durations: "8.20 s instead of 12.00 s" */
+"The finished file lasts %@ instead of %@." = "The finished file lasts %@ instead of %@.";
+"The finished file has %d frames instead of %d." = "The finished file has %d frames instead of %d.";
+/* Both are sizes in pixels: "1920 × 1080 instead of 3840 × 2160" */
+"The finished file is %@ instead of %@." = "The finished file is %@ instead of %@.";
+"The finished file has the wrong format." = "The finished file has the wrong format.";
+"The sound of the finished file is missing or wrong." = "The sound of the finished file is missing or wrong.";

@@ -20,6 +20,16 @@ nonisolated struct VideoExportEncodingPlan: Sendable {
     let quality: VideoQuality
     let codec: VideoCodec
     let supportsSizeEstimate: Bool
+    /// The bitrate is what a size limit leaves, whatever the encoder.
+    var isLimited = false
+
+    /// A plan that spends exactly `bitrate`, for a movie that has to fit
+    /// under a size (`VideoExportSizePlan`).
+    static func limited(width: Int, height: Int, frameDuration: CMTime, bitrate: Int, codec: VideoCodec) -> VideoExportEncodingPlan {
+        VideoExportEncodingPlan(width: width, height: height,
+                                fps: SafeNumerics.frameRate(Float(1 / frameDuration.seconds)), videoBitrate: bitrate,
+                                quality: .high, codec: codec, supportsSizeEstimate: false, isLimited: true)
+    }
 
     static func make(source: Source, scale: Double, quality: VideoQuality,
                      sourceDuration: Double, outputDuration: Double,
@@ -45,7 +55,7 @@ nonisolated struct VideoExportEncodingPlan: Sendable {
         case .high: floor = 256_000; sourceRatio = 1
         }
         // No multi-megabit live-capture minimum for an already compressed clip.
-        var target = quality == .high ? highBitrate(width: width, height: height, fps: fps)
+        var target = quality == .high ? highBitrate(width: width, height: height, fps: Double(fps))
             : Double(width) * Double(height) * Double(fps) * quality.bitsPerPixelPerFrame
         // An average across long idle gaps is not a useful active-frame budget.
         // Only cap against comparable H.264 sources with a near-uniform cadence.
@@ -60,7 +70,9 @@ nonisolated struct VideoExportEncodingPlan: Sendable {
         if comparableSource, quality != .high {
             let areaRatio = Double(width) * Double(height) / (source.size.width * source.size.height)
             let speedAllowance = min(10, max(1, sourceDuration / outputDuration))
-            target = min(target, source.averageBitrate * sourceRatio * pow(areaRatio, 0.75) * speedAllowance)
+            // Fewer frames than the source has take fewer bits.
+            let kept = min(1, 1 / (cadence.seconds * source.nominalFPS))
+            target = min(target, source.averageBitrate * sourceRatio * pow(areaRatio, 0.75) * speedAllowance * pow(kept, 0.8))
         }
         if codec == .hevc { target *= hevcShare }
         let bitrate = Int(min(Double(quality.maxBitrate), max(floor, target)).rounded())
@@ -78,8 +90,14 @@ nonisolated struct VideoExportEncodingPlan: Sendable {
     /// on moving photos from 1080p30 to 4K60: there the color is as good as
     /// the preset's and the picture 3 to 6 dB better. More pixels or frames
     /// need fewer bits each, hence the powers.
-    private static func highBitrate(width: Int, height: Int, fps: Int) -> Double {
-        13_400_000 * pow(Double(width) * Double(height) / (1920 * 1080), 0.7) * pow(Double(fps) / 30, 0.8)
+    private static func highBitrate(width: Int, height: Int, fps: Double) -> Double {
+        13_400_000 * pow(Double(width) * Double(height) / (1920 * 1080), 0.7) * pow(fps / 30, 0.8)
+    }
+
+    /// What High spends on a picture: more is never of use.
+    static func bestBitrate(width: Int, height: Int, fps: Double, codec: VideoCodec) -> Double {
+        min(Double(VideoQuality.high.maxBitrate),
+            highBitrate(width: width, height: height, fps: fps) * (codec == .hevc ? hevcShare : 1))
     }
 
     /// HEVC's share of the H.264 bitrate for about the same quality. Apple's
@@ -135,7 +153,7 @@ nonisolated struct VideoExportEncodingPlan: Sendable {
         if #available(macOS 15.0, *) {
             looksAhead = adopt(kVTCompressionPropertyKey_SuggestedLookAheadFrameCount, Self.lookAheadFrames)
         }
-        if !looksAhead, quality == .high {
+        if !looksAhead, quality == .high, !isLimited {
             let bitrate = min(Double(quality.maxBitrate), Double(videoBitrate) * Self.withoutLookAhead)
             _ = adopt(AVVideoAverageBitRateKey as CFString, Int(bitrate.rounded()))
         }

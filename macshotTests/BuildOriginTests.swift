@@ -127,6 +127,16 @@ final class BuildOriginTests: XCTestCase {
         XCTAssertEqual(BuildOrigin.buildDescription(of: bare), "?")
     }
 
+    /// What goes into a log or a report has the commit but not the branch,
+    /// which can be named after a person or a customer.
+    func testTheVersionTextNamesTheCommitAndNotTheBranch() throws {
+        let built = try makeBundle(["CFBundleShortVersionString": "5.2.0", "CFBundleVersion": "1058",
+                                    BuildOrigin.sourceRevisionKey: "anna/offer-for-acme@19fd309b2e-dirty"])
+        XCTAssertEqual(BuildOrigin.versionText(of: built), "5.2.0 (1058, 19fd309b2e-dirty)")
+        let release = try makeBundle(["CFBundleShortVersionString": "5.2.0", "CFBundleVersion": "121"])
+        XCTAssertEqual(BuildOrigin.versionText(of: release), "5.2.0 (121)")
+    }
+
     // MARK: - About panel
 
     /// AppKit shows "Version <.applicationVersion> (<.version>)". The marketing

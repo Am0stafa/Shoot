@@ -270,6 +270,44 @@ final class RecordingsWindowTests: XCTestCase {
         XCTAssertEqual(trashed, [folder.lastPathComponent])
     }
 
+    /// While a disk is full macshot can't note which movie it opens, so it
+    /// opens none. The takes are the same afterwards: only the window can ask.
+    func testMoviesThatWereNotOpenedAreTriedAgainWhenTheWindowComesForward() async throws {
+        final class Disk: @unchecked Sendable {
+            private let lock = NSLock()
+            private var full = true, count = 0
+            var looks: Int { lock.withLock { count } }
+            func clear() { lock.withLock { full = false } }
+            func isFull() -> Bool { lock.withLock { count += 1; return full } }
+        }
+        let disk = Disk(), facts = TakeFacts(duration: 90, size: CGSize(width: 1920, height: 1080), picture: nil)
+        controller = RecordingsWindowController(library: library, loader: TakeFactsLoader { _ in
+            if disk.isFull() { throw TakeFactsLoader.NotOpened() }
+            return facts
+        })
+        controller.window.contentView?.layoutSubtreeIfNeeded()
+        try take("Take", day: 1)
+        await library.refreshed()
+        controller.window.contentView?.layoutSubtreeIfNeeded()
+        let card = try XCTUnwrap(controller.view.grid.visibleItems().first as? RecordingCardItem).card
+        func shows(_ facts: TakeFacts?) async throws -> Bool {
+            let text = RecordingTexts.description(of: library.takes[0], facts: facts, movieFailed: false)
+            let deadline = ProcessInfo.processInfo.systemUptime + 20
+            while card.toolTip != text, ProcessInfo.processInfo.systemUptime < deadline { try await Task.sleep(nanoseconds: 5_000_000) }
+            return card.toolTip == text
+        }
+        let deadline = ProcessInfo.processInfo.systemUptime + 20
+        while disk.looks == 0, ProcessInfo.processInfo.systemUptime < deadline { try await Task.sleep(nanoseconds: 5_000_000) }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        let isPlain = try await shows(nil)
+        XCTAssertTrue(isPlain, "nothing is said about the movie")
+        XCTAssertEqual(disk.looks, 1, "and nobody asks over and over")
+        disk.clear()
+        controller.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+        let isRead = try await shows(facts)
+        XCTAssertTrue(isRead)
+    }
+
     func testSeveralWithOneThatWasCutOffAskOnce() async throws {
         let ids = try [take("Fine", day: 1), take("Cut off", day: 2, status: RecordingSessionStore.Status.interrupted)]
         await library.refreshed()

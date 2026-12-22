@@ -98,7 +98,11 @@ final class RecordingsWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
         update()
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { library.refresh() }
+    func windowDidBecomeKey(_ notification: Notification) {
+        library.refresh()
+        // Asks again for pictures that could not be made, such as on a full disk.
+        view.redraw()
+    }
 
     func windowWillClose(_ notification: Notification) {
         library.stop()

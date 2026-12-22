@@ -11,6 +11,8 @@ final class TakeFactsLoaderTests: XCTestCase {
         private var gates: [String: DispatchSemaphore] = [:]
         var picture: CGImage?
         var fails: Set<String> = []
+        /// Those whose movie isn't even opened.
+        var refuses: Set<String> = []
 
         var names: [String] { lock.withLock { started } }
 
@@ -25,6 +27,7 @@ final class TakeFactsLoaderTests: XCTestCase {
         func read(_ take: RecordedTake) throws -> TakeFacts {
             lock.withLock { started.append(take.name) }
             gate(take.name).wait()
+            if refuses.contains(take.name) { throw TakeFactsLoader.NotOpened() }
             if fails.contains(take.name) { throw CocoaError(.fileReadCorruptFile) }
             return TakeFacts(duration: 5, size: CGSize(width: 64, height: 40), picture: picture)
         }
@@ -94,6 +97,23 @@ final class TakeFactsLoaderTests: XCTestCase {
         await wait("one more") { delivered.last == "after" }
     }
 
+    /// Whenever the window comes forward it asks for everything it misses.
+    func testAMovieIsNotReadTwiceAtATime() async {
+        let reader = Reader()
+        let loader = TakeFactsLoader(limit: 1, patience: 0.05, read: reader.read)
+        var delivered: [String] = []
+        let first = loader.load(take("stuck")) { _ in delivered.append("asked first") }
+        for name in ["next", "stuck", "next"] { loader.load(take(name)) { _ in delivered.append(name) } }
+        await wait("the next one") { reader.names == ["stuck", "next"] }
+        loader.cancel(first)
+        reader.letGo("next")
+        await wait("its facts") { delivered == ["next", "next"] }
+        loader.load(take("stuck")) { _ in delivered.append("asked last") }
+        reader.letGo("stuck")
+        await wait("the late facts") { delivered == ["next", "next", "stuck", "asked last"] }
+        XCTAssertEqual(reader.names, ["stuck", "next"])
+    }
+
     func testAMovieThatDoesntOpenIsTriedAgainOnlyWhenItChanges() async {
         let reader = Reader()
         reader.fails = ["a"]
@@ -113,6 +133,60 @@ final class TakeFactsLoaderTests: XCTestCase {
         XCTAssertFalse(loader.hasFailed(changed))
         loader.load(changed) { XCTAssertNotNil($0); answers += 1 }
         await wait("the changed movie") { answers == 3 }
+    }
+
+    /// Nothing is known about a movie that wasn't opened, such as when a full
+    /// disk doesn't take the note that comes first.
+    func testAMovieThatWasntOpenedIsTriedAgainWhenItIsAskedForAgain() async {
+        let reader = Reader()
+        reader.refuses = ["a"]
+        reader.letGo("a")
+        let loader = TakeFactsLoader(read: reader.read)
+        var answers: [TakeFacts?] = []
+        loader.load(take("a")) { answers.append($0) }
+        await wait("no facts") { answers.count == 1 }
+        XCTAssertNil(answers[0])
+        XCTAssertFalse(loader.hasFailed(take("a")))
+        XCTAssertNil(RecordingTexts.problem(of: take("a"), movieFailed: loader.hasFailed(take("a"))))
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(reader.names, ["a"], "nobody asked again")
+
+        reader.refuses = []
+        reader.letGo("a")
+        loader.load(take("a")) { answers.append($0) }
+        await wait("the facts") { answers.count == 2 }
+        XCTAssertEqual(answers[1]?.duration, 5)
+        XCTAssertEqual(reader.names, ["a", "a"])
+    }
+
+    /// The same with a real movie and a journal that can't write.
+    func testWithoutAJournalNoMovieIsCalledUnreadable() async throws {
+        let root = try LibraryFixture.root(for: self), place = root.deletingLastPathComponent().appendingPathComponent("Full disk")
+        let take = RecordingLibraryScan.take(in: try await TakeFixture(frames: 15, microphone: false, systemAudio: false).write(into: root))
+        let broken = RecordingLibraryScan.take(in: try LibraryFixture.take(in: root))
+        let notifications = NotificationCenter()
+        let journal = TakeReadingJournal(folder: place, root: root, copies: RunningCopies { [] }, notifications: notifications)
+        let loader = TakeFactsLoader { try TakeFactsLoader.readNoted($0, journal: journal) }
+        func facts(_ take: RecordedTake) async -> TakeFacts? {
+            await withCheckedContinuation { continuation in loader.load(take) { continuation.resume(returning: $0) } }
+        }
+        for take in [take, broken] {
+            let nothing = await facts(take)
+            XCTAssertNil(nothing)
+            XCTAssertFalse(loader.hasFailed(take))
+        }
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        let found = await facts(take), none = await facts(broken)
+        XCTAssertEqual(try XCTUnwrap(found).duration, 0.5, accuracy: 0.05)
+        XCTAssertNil(none)
+        XCTAssertTrue(loader.hasFailed(broken), "this one was opened")
+
+        // Quitting closes the journal, and says nothing about a movie either.
+        notifications.post(name: NSApplication.willTerminateNotification, object: nil)
+        let late = RecordingLibraryScan.take(in: try LibraryFixture.take(in: root))
+        let nothing = await facts(late)
+        XCTAssertNil(nothing)
+        XCTAssertFalse(loader.hasFailed(late))
     }
 
     /// Hundreds of takes must not mean hundreds of pictures in memory. Their

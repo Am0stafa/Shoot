@@ -387,7 +387,7 @@ final class VideoTimelineView: NSView {
         return title
     }
 
-    static func speedLabel(_ factor: Double) -> String {
+    nonisolated static func speedLabel(_ factor: Double) -> String {
         factor >= 1 ? String(format: factor.rounded() == factor ? "%.0f×" : "%.1f×", factor)
             : String(format: "%.2g×", factor)
     }

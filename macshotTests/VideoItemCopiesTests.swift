@@ -226,6 +226,15 @@ final class VideoItemCopiesTests: XCTestCase {
         XCTAssertEqual(project.encoded(), before)
     }
 
+    func testANudgedCaptionStopsAtTheNextOne() {
+        let first = VideoCaptionSegment(startTime: 1, endTime: 1.5, text: "One"), second = VideoCaptionSegment(startTime: 1.6, endTime: 2.5, text: "Two")
+        edit { $0.captions = [first, second] }
+        timeline.nudge(.caption(first.id), by: 10 * frame)
+        XCTAssertEqual(project.captions[0].startTime, 1.1, accuracy: 0.0001)
+        XCTAssertEqual(project.captions[0].endTime, 1.6, accuracy: 0.0001)
+        XCTAssertEqual(project.captions[1].startTime, 1.6, accuracy: 0.0001)
+    }
+
     func testMomentsOverlaysAndSoundsMoveByWhereTheyStart() {
         let freeze = VideoFreezeSegment(atTime: 3.9, holdDuration: 5), marker = VideoMarker(time: 1), sound = sound(at: 3, for: 20)
         let overlay = overlay(at: 3, for: 20), card = InsertFixture.card(.red, at: 3.4, for: 9)

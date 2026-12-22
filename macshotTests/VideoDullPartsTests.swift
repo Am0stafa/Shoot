@@ -80,7 +80,7 @@ final class VideoDullPartsTests: XCTestCase {
         do {
             _ = try await VideoDullParts(document: document).find(.idle)
             XCTFail("nobody knows what is heard")
-        } catch VideoDullParts.Failure.unreadableSound {}
+        } catch is VideoDullParts.UnreadableSound {}
         XCTAssertFalse(document.canUndo)
     }
 

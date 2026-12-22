@@ -53,7 +53,6 @@ extension VideoEditorWindowController {
     private var saysItSearches: Bool { topBar.statusLabel.stringValue == dullParts.status }
 
     private func place(_ spans: [VideoDullParts.Span], of kind: VideoSpeedSegment.Automatic) {
-        endNudging()
         let (count, saved) = VideoDullParts(document: editorDocument).apply(spans, as: kind)
         let time = VideoChapters.timestamp(Int(saved.rounded()), showsHours: saved >= 3600)
         switch count {

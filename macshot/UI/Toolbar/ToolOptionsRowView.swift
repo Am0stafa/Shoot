@@ -548,6 +548,7 @@ class ToolOptionsRowView: NSView {
         (seg.cell as? NSSegmentedCell)?.segmentStyle = .roundRect
         for (i, mode) in CensorMode.allCases.enumerated() {
             seg.setLabel(mode.label, forSegment: i)
+            seg.setToolTip(mode.explanation, forSegment: i)
             seg.setWidth(0, forSegment: i)
         }
         let currentMode: CensorMode

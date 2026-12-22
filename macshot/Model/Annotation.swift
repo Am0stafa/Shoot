@@ -134,6 +134,16 @@ enum CensorMode: Int, CaseIterable {
         case .scramble: return L("Scramble")
         }
     }
+
+    /// What is left of the original, for the tooltips of the styles.
+    var explanation: String {
+        switch self {
+        case .pixelate, .blur: return L("Text under it can sometimes be read back")
+        case .solid: return L("Covers everything with one color")
+        case .erase: return L("Continues the colors around it")
+        case .scramble: return L("Random tiles in the colors around it")
+        }
+    }
 }
 
 enum ArrowStyle: Int, CaseIterable {

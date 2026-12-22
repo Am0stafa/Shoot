@@ -125,7 +125,8 @@ final class ProjectRedactionsTests: XCTestCase {
     func testAFlattenedProjectSaysNothingAboutWhatIsCovered() throws {
         try withDefaults(settings) {
             let covers: [(String, () -> [Annotation])] = [
-                ("censor", { [self.censor(.solid)] }),
+                ("solid", { [self.censor(.solid)] }), ("erase", { [self.censor(.erase)] }),
+                ("scramble", { [self.censor(.scramble)] }),
                 ("filled rectangle", { [self.shape(.filledRectangle)] }),
                 ("rectangle", { [self.shape(.rectangle)] }), ("ellipse", { [self.shape(.ellipse)] }),
                 ("under a loupe", { [self.censor(.solid), self.loupe()] }),

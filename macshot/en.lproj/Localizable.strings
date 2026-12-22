@@ -1032,3 +1032,11 @@
 "Saves the image with its redactions built in. Open the file in macshot to keep editing." = "Saves the image with its redactions built in. Open the file in macshot to keep editing.";
 /* A censor style, next to Pixelate, Blur, Solid and Erase: random tiles in the colors around the censor */
 "Scramble" = "Scramble";
+/* Tooltip of the censor styles Pixelate and Blur; "it" is the censor */
+"Text under it can sometimes be read back" = "Text under it can sometimes be read back";
+/* Tooltip of the censor style Solid */
+"Covers everything with one color" = "Covers everything with one color";
+/* Tooltip of the censor style Erase; "it" is the censor */
+"Continues the colors around it" = "Continues the colors around it";
+/* Tooltip of the censor style Scramble; "it" is the censor */
+"Random tiles in the colors around it" = "Random tiles in the colors around it";

@@ -88,15 +88,21 @@ extension VideoEditorExporter {
     }
 
     private func sizeGoal(_ settings: VideoExportSettings, limit: Int64) -> VideoExportSizePlan.Goal? {
-        guard let codec = settings.format.compression, let size = outputSize(settings) else { return nil }
         let project = document.project
+        guard let codec = settings.format.compression,
+              let layout = VideoRenderPlanner(document: document).layout(for: project, options: options(for: settings)) else { return nil }
         var share = VideoExportSizePlan.readableShare(source: document.encodingSource, isTake: document.recording != nil)
         // A still take is not still any more once the camera moves over it.
         if !project.zooms.isEmpty || !project.inserts.isEmpty || !project.overlays.isEmpty { share = max(share, 0.1) }
-        return VideoExportSizePlan.Goal(limit: limit, size: size, frameDuration: frameDuration(for: settings),
+        // A file from elsewhere doesn't say how large its text is: it counts
+        // as a screen 1440 points wide.
+        let pixelsPerPoint = document.recording == nil ? max(document.contentSize.width, document.contentSize.height) / 1440
+            : document.pixelsPerPoint
+        return VideoExportSizePlan.Goal(limit: limit, size: layout.canvasSize, frameDuration: frameDuration(for: settings),
                                         duration: VideoRenderPlanner.outputDuration(project: project),
                                         audioBitrate: VideoTranscoder.outputAudioBitrate(trackCount: keptAudioTracks),
-                                        codec: codec, readableShare: share)
+                                        codec: codec, readableShare: share,
+                                        readableScale: VideoExportSizePlan.readableScale(pixelsPerPoint: Double(pixelsPerPoint * layout.contentScale)))
     }
 
     /// Sounds the export mixes into its one track.

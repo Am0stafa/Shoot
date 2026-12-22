@@ -4,9 +4,9 @@ import XCTest
 /// What "Fit under" gives up, and that its arithmetic adds up.
 final class VideoExportSizePlanTests: XCTestCase {
     private func goal(_ megabytes: Double, seconds: Double, size: CGSize = CGSize(width: 1920, height: 1080), fps: Int32 = 60,
-                      audio: Int = 128_000, codec: VideoCodec = .h264, share: Double = 0.2) -> VideoExportSizePlan.Goal {
+                      audio: Int = 128_000, codec: VideoCodec = .h264, share: Double = 0.2, readableScale: Double = 0.35) -> VideoExportSizePlan.Goal {
         VideoExportSizePlan.Goal(limit: Int64(megabytes * 1_000_000), size: size, frameDuration: CMTime(value: 1, timescale: fps),
-                                 duration: seconds, audioBitrate: audio, codec: codec, readableShare: share)
+                                 duration: seconds, audioBitrate: audio, codec: codec, readableShare: share, readableScale: readableScale)
     }
     private func pixelsPerSecond(_ plan: VideoExportSizePlan) -> Double { plan.scale * plan.scale / plan.frameDuration.seconds }
 
@@ -22,20 +22,50 @@ final class VideoExportSizePlanTests: XCTestCase {
 
     /// Bitrate goes first, then frames, then pixels, then sharpness.
     func testTheTighterTheLimitTheMoreGoes() throws {
-        let plans = [200.0, 100, 50, 40, 30, 25, 20, 15, 10, 8, 6, 5, 4, 3].compactMap { VideoExportSizePlan.make(goal($0, seconds: 60)) }
-        XCTAssertGreaterThan(plans.count, 10)
-        for (looser, tighter) in zip(plans, plans.dropFirst()) {
-            XCTAssertLessThanOrEqual(pixelsPerSecond(tighter), pixelsPerSecond(looser))
-            if tighter.scale == looser.scale, tighter.frameDuration == looser.frameDuration {
-                XCTAssertLessThanOrEqual(tighter.videoBitrate, looser.videoBitrate)
+        // A Retina screen, one with a pixel to the point, and a size that is
+        // too small to lose any.
+        for readableScale in [0.35, 0.7, 1] {
+            let plans = [200.0, 100, 50, 40, 30, 25, 20, 15, 10, 8, 6, 5, 4, 3].compactMap {
+                VideoExportSizePlan.make(goal($0, seconds: 60, readableScale: readableScale))
             }
-            // Never small and at 60 fps: half the frames are missed less than
-            // a third of the pixels.
-            if tighter.scale < 1 { XCTAssertGreaterThanOrEqual(tighter.frameDuration.seconds, 1.0 / 30) }
-            if !looser.isReadable { XCTAssertFalse(tighter.isReadable) }
+            XCTAssertGreaterThan(plans.count, 10)
+            for (looser, tighter) in zip(plans, plans.dropFirst()) {
+                XCTAssertLessThanOrEqual(pixelsPerSecond(tighter), pixelsPerSecond(looser))
+                if tighter.scale == looser.scale, tighter.frameDuration == looser.frameDuration {
+                    XCTAssertLessThanOrEqual(tighter.videoBitrate, looser.videoBitrate)
+                }
+                // Never small and at 60 fps: half the frames are missed less
+                // than a third of the pixels.
+                if tighter.scale < 1 { XCTAssertGreaterThanOrEqual(tighter.frameDuration.seconds, 1.0 / 30) }
+                if !looser.isReadable { XCTAssertFalse(tighter.isReadable) }
+            }
+            XCTAssertEqual(try XCTUnwrap(plans.first).scale, 1)
+            XCTAssertLessThan(try XCTUnwrap(plans.last).scale, 0.5)
         }
-        XCTAssertEqual(try XCTUnwrap(plans.first).scale, 1)
-        XCTAssertLessThan(try XCTUnwrap(plans.last).scale, 0.5)
+    }
+
+    /// Two minutes of a quiet screen, 1920 pixels wide, under 10 MB. Retina
+    /// text can do with two thirds of its pixels. With one pixel to the point
+    /// it can't, and half the frames go instead. Below that the plan says so.
+    func testFramesGoBeforePixelsThatTextNeeds() throws {
+        func plan(_ megabytes: Double, pixelsPerPoint: Double) throws -> VideoExportSizePlan {
+            try XCTUnwrap(VideoExportSizePlan.make(goal(megabytes, seconds: 120, fps: 30, share: 0.0625,
+                                                        readableScale: VideoExportSizePlan.readableScale(pixelsPerPoint: pixelsPerPoint))))
+        }
+        let retina = try plan(10, pixelsPerPoint: 2), plain = try plan(10, pixelsPerPoint: 1)
+        XCTAssertEqual(retina.scale * 1920, 1280, accuracy: 1)
+        XCTAssertEqual(retina.frameDuration.seconds, 1.0 / 30, accuracy: 0.0001)
+        XCTAssertEqual(plain.scale, 1)
+        XCTAssertEqual(plain.frameDuration.seconds, 1.0 / 15, accuracy: 0.0001)
+        XCTAssertTrue(retina.isReadable && plain.isReadable)
+        for pixelsPerPoint in [1.0, 2] {
+            let tiny = try plan(3, pixelsPerPoint: pixelsPerPoint)
+            XCTAssertLessThan(tiny.scale * pixelsPerPoint, 0.7)
+            XCTAssertFalse(tiny.isReadable, "sharp enough, but too small")
+        }
+        // A size the user picked is not the limit's fault.
+        XCTAssertTrue(try plan(100, pixelsPerPoint: 0.3).isReadable)
+        for odd in [0, -1, .nan, .infinity] { XCTAssertEqual(VideoExportSizePlan.readableScale(pixelsPerPoint: odd), 1) }
     }
 
     func testEveryPlanFitsItsLimit() throws {

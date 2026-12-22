@@ -18,6 +18,9 @@ nonisolated struct VideoExportSizePlan: Equatable, Sendable {
         /// The part of High's bitrate that keeps this picture readable
         /// (`readableShare`).
         let readableShare: Double
+        /// How small the picture may get with its small text still readable
+        /// (`readableScale`).
+        let readableScale: Double
     }
 
     /// Size of the picture relative to the goal's.
@@ -25,7 +28,8 @@ nonisolated struct VideoExportSizePlan: Equatable, Sendable {
     let frameDuration: CMTime
     let videoBitrate: Int
     let audioBitrate: Int
-    /// False when there was nothing left to give up but sharpness.
+    /// False when small text may be lost: it gets too few pixels, or there
+    /// was nothing left to give up but sharpness.
     let isReadable: Bool
 
     /// Part of the limit the plan aims at. Encoders miss an average bitrate
@@ -35,17 +39,28 @@ nonisolated struct VideoExportSizePlan: Equatable, Sendable {
     /// encoder is at its coarsest and the file comes out larger.
     static let lowestShare = 0.05
 
-    /// In the order they are given up. Frames go by whole multiples, so the
-    /// ones that stay are frames the recording has.
+    /// In the order they are given up, while text stays large enough. Frames
+    /// go by whole multiples, so the ones that stay are frames the recording
+    /// has.
     private static let steps: [(longEdge: Double, rate: Double)] = [
-        (.infinity, .infinity), (.infinity, 30), (1920, 30), (1280, 30), (1280, 15), (960, 15), (640, 15),
+        (.infinity, .infinity), (.infinity, 30), (1920, 30), (1280, 30),
+        (.infinity, 15), (1920, 15), (1280, 15), (960, 15), (640, 15),
     ]
+
+    /// The steps for a goal, from what is missed least. Pixels that small
+    /// text needs go after the frames: 1920 pixels at 15 fps cost what 1280
+    /// cost at 30, and on a screen with one pixel to the point only the first
+    /// can be read.
+    private static func ladder(for goal: Goal) -> [VideoExportSizePlan] {
+        let all = steps.compactMap { step(longEdge: $0.longEdge, rate: $0.rate, for: goal) }
+        return all.filter(\.isReadable) + all.filter { !$0.isReadable }
+    }
 
     /// Nil when the movie is too long for the limit.
     static func make(_ goal: Goal) -> VideoExportSizePlan? {
-        let candidates = steps.compactMap { step(longEdge: $0.longEdge, rate: $0.rate, for: goal) }
-        if let readable = candidates.first(where: { Double($0.videoBitrate) >= $0.best(for: goal) * goal.readableShare }) {
-            return readable.with(bitrate: min(Double(readable.videoBitrate), readable.best(for: goal)))
+        let candidates = ladder(for: goal)
+        if let sharp = candidates.first(where: { Double($0.videoBitrate) >= $0.best(for: goal) * goal.readableShare }) {
+            return sharp.with(bitrate: min(Double(sharp.videoBitrate), sharp.best(for: goal)))
         }
         guard let last = candidates.last, Double(last.videoBitrate) >= last.best(for: goal) * lowestShare else { return nil }
         return VideoExportSizePlan(scale: last.scale, frameDuration: last.frameDuration, videoBitrate: last.videoBitrate,
@@ -68,8 +83,7 @@ nonisolated struct VideoExportSizePlan: Equatable, Sendable {
         // noise took from half to all of the bytes) and there is no third
         // try, so this one keeps its distance. When even the fewest pixels
         // seem too many, they get their chance.
-        let smaller = Self.steps.compactMap { Self.step(longEdge: $0.longEdge, rate: $0.rate, for: goal) }
-            .filter { $0.best(for: goal) < best(for: goal) * 0.99 }
+        let smaller = Self.ladder(for: goal).filter { $0.best(for: goal) < best(for: goal) * 0.99 }
         let fitting = smaller.first { candidate in
             let room = Self.videoBudget(goal, frameDuration: candidate.frameDuration, audioBitrate: candidate.audioBitrate)
             return spent * candidate.best(for: goal) / best(for: goal) <= Double(room) * 0.6
@@ -104,9 +118,10 @@ nonisolated struct VideoExportSizePlan: Equatable, Sendable {
             : [goal.audioBitrate, 128_000, 96_000, 64_000].filter { $0 <= goal.audioBitrate && Double($0) <= total / 8 }.max()
                 ?? min(goal.audioBitrate, 64_000)
         let bytes = videoBudget(goal, frameDuration: frameDuration, audioBitrate: audio)
-        return VideoExportSizePlan(scale: min(1, longEdge / long), frameDuration: frameDuration,
+        let scale = min(1, longEdge / long)
+        return VideoExportSizePlan(scale: scale, frameDuration: frameDuration,
                                    videoBitrate: Int(max(0, min(Double(bytes) * 8 / goal.duration, 1e9))),
-                                   audioBitrate: audio, isReadable: true)
+                                   audioBitrate: audio, isReadable: scale >= goal.readableScale)
     }
 
     /// How the encoder keeps to the plan.
@@ -131,6 +146,16 @@ nonisolated struct VideoExportSizePlan: Equatable, Sendable {
     }
 
     // MARK: How much a picture needs
+
+    /// How small a picture may get with its small text still readable. That
+    /// is 11 to 13 points on a Mac and needs about nine pixels, so 0.7 to
+    /// each point. A picture that starts with less can't lose any.
+    /// - Parameter pixelsPerPoint: Pixels the goal's picture has for a point
+    ///   of the recorded screen.
+    static func readableScale(pixelsPerPoint: Double) -> Double {
+        guard pixelsPerPoint.isFinite, pixelsPerPoint > 0 else { return 1 }
+        return min(1, 0.7 / pixelsPerPoint)
+    }
 
     /// The part of High's bitrate that keeps a source readable, from how much
     /// of its own encoder's bitrate it used.

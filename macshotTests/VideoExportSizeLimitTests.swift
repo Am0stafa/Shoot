@@ -99,6 +99,28 @@ final class VideoExportSizeLimitTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(file.size.width, 1280)
     }
 
+    /// The panel says before the export that text gets small. This quiet
+    /// minute stays sharp at a third of its size, and is still too small.
+    func testALimitThatMakesTextTooSmallSaysSo() async throws {
+        let movie = try await ExportFixture.movie(in: directory, size: CGSize(width: 1920, height: 1080), frames: 4)
+        let document = try await ExportFixture.document(movie, in: directory)
+        document.edit([.timing, .segments, .render]) { project in
+            project.freezes = [0.04, 0.08].map { VideoFreezeSegment(atTime: $0, holdDuration: VideoFreezeSegment.maxHoldDuration) }
+        }
+        var settings = VideoExportSettings()
+        settings.sizeLimit = 1
+        let exporter = VideoEditorExporter(document: document)
+        let small = exporter.forecast(settings)
+        XCTAssertLessThan(try XCTUnwrap(small.size).width, 1000)
+        XCTAssertGreaterThan(small.duration, 60)
+        XCTAssertNil(small.problem)
+        XCTAssertNotNil(small.warning)
+        settings.sizeLimit = 10
+        let large = exporter.forecast(settings)
+        XCTAssertEqual(large.size, CGSize(width: 1920, height: 1080))
+        XCTAssertNil(large.warning)
+    }
+
     /// The sound gives way last, and it is still there.
     func testTheSoundOfALongVideoInASmallFile() async throws {
         for tones in [[440.0], [440, 880]] {

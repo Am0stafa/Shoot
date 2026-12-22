@@ -20,7 +20,7 @@ final class VideoLookDocumentTests: XCTestCase {
         suite = scratch.name
         usual = VideoLookPresets.standard
         VideoLookPresets.standard = VideoLookPresets(defaults: scratch.defaults, folder: directory.appendingPathComponent("VideoLooks"))
-        // Restored after the run by TestHygiene.
+        // The test process has preferences of its own (TestHygiene); no other test's look counts.
         UserDefaults.standard.removeObject(forKey: VideoLook.defaultsKey)
     }
 

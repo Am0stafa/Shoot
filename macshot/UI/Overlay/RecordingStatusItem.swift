@@ -26,6 +26,8 @@ protocol RecordingTakeDisplay: AnyObject {
 final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
     private let button: NSButton
     private let onAction: (TakeAction, TakeActionSource) -> Void
+    /// Rows for the end of the menu that aren't about the take.
+    var extraItems: () -> [NSMenuItem] = { [] }
     /// How the button looked and listened before the take.
     private let normal: (font: NSFont?, imagePosition: NSControl.ImagePosition, toolTip: String?, eventMask: Int)
     private let font = UIFonts.monospacedDigit(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
@@ -193,6 +195,9 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
             confirmation: L("Move This Recording to the Trash and Start Over"))
         add(L("Discard Recording"), .discard, shortcut: .discardRecording,
             confirmation: L("Move This Recording to the Trash"))
+        let extraItems = extraItems()
+        if !extraItems.isEmpty { menu.addItem(.separator()) }
+        extraItems.forEach(menu.addItem)
         return menu
     }
 

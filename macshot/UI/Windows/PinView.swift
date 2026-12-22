@@ -21,6 +21,10 @@ final class PinView: NSView {
         didSet { if visiblePart != oldValue { needsLayout = true } }
     }
 
+    var opacity: CGFloat = 1 {
+        didSet { if opacity != oldValue { needsDisplay = true } }
+    }
+
     /// The controls appear when the pointer is over the pin.
     private(set) var isHovering = false {
         didSet { if isHovering != oldValue { needsLayout = true } }
@@ -60,16 +64,16 @@ final class PinView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard !isWindowCapture else {
-            image.draw(in: imageRect)
+            image.draw(in: imageRect, from: .zero, operation: .sourceOver, fraction: opacity)
             return
         }
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(roundedRect: imageRect, xRadius: 6, yRadius: 6).addClip()
-        image.draw(in: imageRect)
+        image.draw(in: imageRect, from: .zero, operation: .sourceOver, fraction: opacity)
         NSGraphicsContext.restoreGraphicsState()
 
         // Subtle border
-        NSColor.white.withAlphaComponent(0.3).setStroke()
+        NSColor.white.withAlphaComponent(0.3 * opacity).setStroke()
         NSBezierPath(roundedRect: imageRect.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6).stroke()
     }
 

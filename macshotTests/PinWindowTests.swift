@@ -63,6 +63,7 @@ final class PinWindowTests: XCTestCase {
             let start = pin.geometry
             try drag(pin, from: middle(of: pin), by: NSPoint(x: 120, y: -33))
             XCTAssertEqual(pin.window?.frame, start.windowFrame.offsetBy(dx: 120, dy: -33))
+            XCTAssertEqual(pin.home, pin.geometry)
         }
     }
 
@@ -251,6 +252,58 @@ final class PinWindowTests: XCTestCase {
         }
     }
 
+    // MARK: - Options
+
+    private func picture(of pin: PinWindowController) throws -> NSBitmapImageRep {
+        let view = pin.view
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep
+    }
+
+    func testOpacityFadesThePinAndNotItsPicture() throws {
+        let image = ImageProbe.solidImage(width: 400, height: 200)
+        try Self.withPin(image) { pin in
+            for opacity in PinOptions.opacities {
+                var options = pin.options
+                options.opacity = opacity
+                pin.setOptions(options)
+                let rep = try picture(of: pin)
+                XCTAssertEqual(try XCTUnwrap(rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 2)).alphaComponent, opacity, accuracy: 0.01)
+            }
+            XCTAssertTrue(pin.image === image, "Copy, Save and Edit use this")
+            XCTAssertEqual(pin.window?.alphaValue, 1, "its controls can always be seen")
+        }
+    }
+
+    func testALockedPinLetsClicksThrough() throws {
+        try Self.withPin { pin in
+            XCTAssertEqual(pin.window?.ignoresMouseEvents, false)
+            pin.setOptions(PinOptions(isLocked: true))
+            XCTAssertEqual(pin.window?.ignoresMouseEvents, true)
+            pin.setOptions(PinOptions())
+            XCTAssertEqual(pin.window?.ignoresMouseEvents, false)
+        }
+    }
+
+    /// The window server decides, whatever AppKit says: on macOS 27 a window
+    /// that was hidden and shown again can't be hidden a second time.
+    func testAPinCanBeHiddenFromOtherAppsMoreThanOnce() throws {
+        try Self.withPin { pin in
+            let place = pin.geometry
+            for hidden in [true, false, true, false, true] {
+                pin.setOptions(PinOptions(opacity: 0.8, isLocked: true, isHiddenFromCaptures: hidden))
+                pin.show()
+                CATransaction.flush()
+                let isShared = try XCTUnwrap(WindowServerProbe.isShared(pin.windowID))
+                XCTAssertEqual(isShared, !hidden)
+                XCTAssertEqual(pin.window?.ignoresMouseEvents, true)
+                XCTAssertEqual(pin.window?.frame, place.windowFrame)
+                XCTAssertTrue(pin.view.window === pin.window)
+            }
+        }
+    }
+
     // MARK: - Menu
 
     private func choose(_ title: String, in menu: NSMenu) throws {
@@ -262,14 +315,44 @@ final class PinWindowTests: XCTestCase {
     func testTheMenu() throws {
         try Self.withPin { pin in
             var menu = pin.makeMenu()
-            XCTAssertEqual(menu.items.map(\.title), ["Copy", "Save", "Save As...", "Open in Editor", "", "Actual Size", "", "Close"])
+            XCTAssertEqual(menu.items.map(\.title), [
+                "Copy", "Save", "Save As...", "Open in Editor", "", "Actual Size", "Opacity", "Lock (click-through)",
+                "Hide from Screenshots and Recordings", "", "Close",
+            ])
+            let levels = try XCTUnwrap(menu.items[6].submenu)
+            XCTAssertEqual(levels.items.map(\.title), ["100%", "80%", "60%", "40%"])
+            XCTAssertEqual(levels.items.map(\.state), [.on, .off, .off, .off])
             XCTAssertFalse(menu.items[5].isEnabled, "it has its actual size")
+
+            try choose("60%", in: levels)
+            XCTAssertEqual(pin.view.opacity, 0.6)
+            try choose("Hide from Screenshots and Recordings", in: menu)
             pin.zoom(by: 1.3, around: middle(of: pin))
             menu = pin.makeMenu()
+            XCTAssertEqual(menu.items[6].submenu?.items.map(\.state), [.off, .off, .on, .off])
+            XCTAssertEqual(menu.items[8].state, .on)
             try choose("Actual Size", in: menu)
             XCTAssertEqual(pin.geometry.scale, 1)
+            try choose("Hide from Screenshots and Recordings", in: menu)
+            XCTAssertFalse(pin.options.isHiddenFromCaptures)
             try choose("Close", in: menu)
             XCTAssertNil(pin.window)
+        }
+    }
+
+    func testLockingAPinSaysHowToFreeIt() throws {
+        for (hidden, words) in [(false, "the macshot menu"), (true, "open macshot again")] {
+            try withDefaults(["hideMenuBarIcon": hidden]) {
+                try Self.withPin { pin in
+                    pin.view.mouseEntered(with: try mouse(.mouseMoved, middle(of: pin), on: pin))
+                    try choose("Lock (click-through)", in: pin.makeMenu())
+                    XCTAssertTrue(pin.options.isLocked)
+                    XCTAssertFalse(pin.view.isHovering, "nothing tells the pin when the pointer leaves it now")
+                    let text = try XCTUnwrap(pin.hint.shownText)
+                    XCTAssertTrue(text.contains("Unlock All Pins") && text.contains(words), text)
+                    XCTAssertTrue(pin.hint.ignoresMouseEvents)
+                }
+            }
         }
     }
 }

@@ -41,6 +41,10 @@ struct PinSource: Equatable {
 @MainActor
 protocol PinWindowControllerDelegate: AnyObject {
     func pinWindowDidClose(_ controller: PinWindowController)
+    /// The user moved or resized it.
+    func pinWindowDidMove(_ controller: PinWindowController)
+    /// It may have a new window, which isn't on the screen yet.
+    func pinWindowDidChangeOptions(_ controller: PinWindowController)
 }
 
 /// One pinned picture: its window, where that is, and its menu.
@@ -57,8 +61,14 @@ final class PinWindowController: NSObject {
     /// False for a window capture that brings a shadow of its own.
     private let hasShadow: Bool
     private(set) var geometry: PinGeometry
+    /// Where the user put it. While that place can't be reached, because its
+    /// display is gone, `geometry` is somewhere else.
+    private(set) var home: PinGeometry
+    private(set) var options = PinOptions()
+    /// Put away with Hide All.
+    var isHidden = false
 
-    let hint = FloatingHintPanel()
+    private(set) var hint = FloatingHintPanel()
     private var dragging: (edges: PinEdges, start: PinGeometry, pointer: NSPoint)?
     /// A new pin never covers more than this much of its screen.
     private nonisolated static let maxScreenFraction: CGFloat = 0.8
@@ -87,14 +97,16 @@ final class PinWindowController: NSObject {
         let shape = WindowShadowGeometry.shape(of: image)
         let picture = NSRect(origin: .zero, size: size)
         hasShadow = shape?.shadowInsets == nil
-        geometry = PinGeometry(imageSize: size, content: shape?.shadowInsets?.inset(picture), frame: frame)
+        home = PinGeometry(imageSize: size, content: shape?.shadowInsets?.inset(picture), frame: frame)
+        geometry = home
         view = PinView(image: image, isWindowCapture: shape != nil)
         super.init()
 
         view.pin = self
         window = makeWindow()
         // A capture of the menu bar would open under the menu bar.
-        place(geometry)
+        place(home)
+        home = geometry
     }
 
     private func makeWindow() -> NSPanel {
@@ -114,6 +126,7 @@ final class PinWindowController: NSObject {
         // A window that fades out is still in a capture that starts right away.
         panel.animationBehavior = .none
         panel.contentView = view
+        applyOptions(to: panel)
         return panel
     }
 
@@ -193,6 +206,9 @@ final class PinWindowController: NSObject {
 
     // MARK: - On and off the screen
 
+    var windowID: CGWindowID { CGWindowID(window?.windowNumber ?? 0) }
+    var isOnScreen: Bool { window?.isVisible == true }
+
     /// - Parameter present: Puts the window on screen. A pin that opens during
     ///   a take may have to be left out of it first.
     func show(_ present: (NSWindow) -> Void = { $0.orderFrontRegardless() }) {
@@ -230,6 +246,19 @@ final class PinWindowController: NSObject {
         window?.setFrame(geometry.windowFrame, display: true)
     }
 
+    private func userPlaced(_ new: PinGeometry) {
+        place(new)
+        home = geometry
+        delegate?.pinWindowDidMove(self)
+    }
+
+    /// A pin whose display is gone comes to one that is left, and goes back
+    /// when its own returns.
+    func displaysDidChange() {
+        let displays = Self.displays()
+        place(home.withinReach(on: displays) == home ? home : home.inside(displays))
+    }
+
     /// macOS moves windows too. The next step starts where the pin is now.
     private func syncWithWindow() {
         guard let origin = window?.frame.origin else { return }
@@ -262,19 +291,21 @@ final class PinWindowController: NSObject {
     func endDrag() {
         guard let dragging else { return }
         self.dragging = nil
-        if geometry != dragging.start, !dragging.edges.isEmpty { showSize() }
+        guard geometry != dragging.start else { return }
+        userPlaced(geometry)
+        if !dragging.edges.isEmpty { showSize() }
     }
 
     func zoom(by factor: CGFloat, around pointer: NSPoint) {
         guard !isDragging else { return }
         syncWithWindow()
-        place(geometry.scaled(to: geometry.scale * factor, around: pointer))
+        userPlaced(geometry.scaled(to: geometry.scale * factor, around: pointer))
         showSize()
     }
 
     @objc func showActualSize() {
         syncWithWindow()
-        place(geometry.atActualSize(on: Self.displays()))
+        userPlaced(geometry.atActualSize(on: Self.displays()))
         showSize()
     }
 
@@ -295,13 +326,45 @@ final class PinWindowController: NSObject {
             visible: geometry.display(among: displays) ?? part), over: window, for: seconds)
     }
 
+    // MARK: - Options
+
+    func setOptions(_ new: PinOptions) {
+        guard let window, new != options else { return }
+        let old = options
+        options = new
+        hint.hide()
+        if new.isHiddenFromCaptures != old.isHiddenFromCaptures {
+            // A new window, because `sharingType` works only once: on macOS 27
+            // a window that was hidden, then shown, can't be hidden again.
+            // Whoever shows the pin next shows this one.
+            hint = FloatingHintPanel()
+            view.pointerIsGone()
+            self.window = makeWindow()
+            window.close()
+        } else {
+            applyOptions(to: window)
+        }
+        delegate?.pinWindowDidChangeOptions(self)
+    }
+
+    /// The one place where the options reach the window.
+    private func applyOptions(to window: NSWindow) {
+        window.ignoresMouseEvents = options.isLocked
+        window.sharingType = options.isHiddenFromCaptures ? .none : .readOnly
+        view.opacity = options.opacity
+        // The shadow is as dark as the picture is opaque.
+        view.displayIfNeeded()
+        window.invalidateShadow()
+    }
+
     // MARK: - Menu
 
     func makeMenu() -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        func add(_ title: String, _ symbol: String, _ action: Selector) -> NSMenuItem {
+        func add(_ title: String, _ symbol: String, _ action: Selector, isOn: Bool = false) -> NSMenuItem {
             let item = ImageContextMenu.item(title: title, symbolName: symbol, action: action, target: self)
+            item.state = isOn ? .on : .off
             menu.addItem(item)
             return item
         }
@@ -311,6 +374,21 @@ final class PinWindowController: NSObject {
         _ = add(L("Open in Editor"), "pencil", #selector(edit))
         menu.addItem(.separator())
         add(L("Actual Size"), "1.magnifyingglass", #selector(showActualSize)).isEnabled = geometry.scale != 1
+        let opacity = ImageContextMenu.item(title: L("Opacity"), symbolName: "circle.lefthalf.filled", action: nil, target: nil)
+        let levels = NSMenu()
+        for value in PinOptions.opacities {
+            let item = NSMenuItem(title: "\(Int((value * 100).rounded()))%", action: #selector(chooseOpacity), keyEquivalent: "")
+            item.target = self
+            item.representedObject = value
+            item.state = value == options.opacity ? .on : .off
+            levels.addItem(item)
+        }
+        opacity.submenu = levels
+        menu.addItem(opacity)
+        _ = add(L("Lock (click-through)"), "lock", #selector(lock))
+        add(L("Hide from Screenshots and Recordings"), "eye.slash", #selector(toggleHiddenFromCaptures),
+            isOn: options.isHiddenFromCaptures)
+            .toolTip = L("macshot never captures this pin. Other apps are asked to leave it out, but some can still show it on recent versions of macOS.")
         menu.addItem(.separator())
         _ = add(L("Close"), "xmark", #selector(close))
         return menu
@@ -337,6 +415,29 @@ final class PinWindowController: NSObject {
         // The picture has its frame and its effects already.
         DetachedEditorWindowController.open(image: image, disableBeautify: true)
         close()
+    }
+
+    @objc private func chooseOpacity(_ item: NSMenuItem) {
+        guard let opacity = item.representedObject as? Double else { return }
+        var new = options
+        new.opacity = opacity
+        setOptions(new)
+    }
+
+    @objc private func lock() {
+        var new = options
+        new.isLocked = true
+        setOptions(new)
+        view.pointerIsGone()
+        say(UserDefaults.standard.bool(forKey: "hideMenuBarIcon")
+            ? L("To unlock it, open macshot again and choose Pins › Unlock All Pins in the menu bar")
+            : L("To unlock it, choose Pins › Unlock All Pins in the macshot menu"), for: 4)
+    }
+
+    @objc private func toggleHiddenFromCaptures() {
+        var new = options
+        new.isHiddenFromCaptures.toggle()
+        setOptions(new)
     }
 }
 

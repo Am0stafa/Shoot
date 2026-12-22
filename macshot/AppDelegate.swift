@@ -211,7 +211,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var onboardingController: PermissionOnboardingController?
     // Snapshot before Sparkle starts and can mark this as a previous launch.
     private let hasUsedMacshotBefore = PermissionOnboardingController.isReturningUser()
-    private var pinControllers: [PinWindowController] = []
+    private let pinBoard = PinBoard()
     private var thumbnailControllers: [FloatingThumbnailController] = []
     private var ocrController: OCRResultController?
     private var historyMenu: NSMenu?
@@ -1138,6 +1138,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         pinClipboardItem.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: pinClipboardTitle)
         HotkeyManager.applyMenuShortcut(for: .pinFromClipboard, to: pinClipboardItem)
         menu.addItem(pinClipboardItem)
+        menu.addItem(pinBoard.makeMenuItem())
 
         menu.addItem(NSMenuItem.separator())
 
@@ -1403,7 +1404,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     /// True when floating thumbnails or pin windows are visible.
     var hasVisibleFloatingPanels: Bool {
-        !thumbnailControllers.isEmpty || !pinControllers.isEmpty
+        !thumbnailControllers.isEmpty || !pinBoard.pins.isEmpty
     }
 
     /// Call when a macshot window closes. If no titled windows remain,
@@ -1767,6 +1768,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         measureCaptureTiming("hide thumbnails before capture") {
             for tc in thumbnailControllers { tc.hideWindow() }
+            pinBoard.captureStarts()
         }
         updateToastVisibility()
         // Otherwise they leave the screen at the end of this turn, and the
@@ -2365,6 +2367,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 for tc in thumbnailControllers { tc.showWindow() }
             }
         }
+        pinBoard.captureEnded()
         // Stays hidden when the capture continues as a recording.
         updateToastVisibility()
         if refocusPreviousApp {
@@ -2925,10 +2928,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     func showPin(image: NSImage) {
-        let pin = PinWindowController(image: image)
-        pin.delegate = self
-        pin.show()
-        pinControllers.append(pin)
+        pinBoard.add(PinWindowController(image: image))
     }
 
     #if !OFFLINE
@@ -3431,10 +3431,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         )
         let appToRefocus = previousApp
         dismissOverlays(refocusPreviousApp: false)
-        let pin = PinWindowController(image: image, source: source)
-        pin.delegate = self
-        pin.show()
-        pinControllers.append(pin)
+        pinBoard.add(PinWindowController(image: image, source: source))
         // Return focus to previous app — pin stays visible (hidesOnDeactivate=false, orderFrontRegardless)
         if let app = appToRefocus, !app.isTerminated, app.bundleIdentifier != Bundle.main.bundleIdentifier {
             DispatchQueue.main.async { AppDelegate.activateApp(app) }
@@ -3826,6 +3823,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                 }
             }
         }
+        excludeIDs += pinBoard.takeStarts()
         let cameraWindowID = engine.cameraRecorder != nil ? webcamOverlay.map { CGWindowID($0.windowNumber) } : nil
         engine.onTelemetryStarted = { [weak self] telemetry in
             guard editable else { return }
@@ -3974,6 +3972,12 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         statusItem.menu = nil
         recordingStatusItem = statusItem.button.map { button in
             RecordingStatusItem(button: button) { [weak self] in self?.performTakeAction($0, from: $1) }
+        }
+        // The status menu is gone until the take ends, and a locked pin can
+        // be in the way of what is being recorded.
+        recordingStatusItem?.extraItems = { [weak self] in
+            guard let self, !self.pinBoard.pins.isEmpty else { return [] }
+            return [self.pinBoard.makeMenuItem()]
         }
     }
 
@@ -4219,6 +4223,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         exitRecordingMenuBarMode()
         // The floating previews held off screen for the take come back.
         for tc in thumbnailControllers { tc.releaseOffScreenHold() }
+        pinBoard.takeEnded()
         updateToastVisibility()
     }
 
@@ -4517,14 +4522,6 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
     }
 
-}
-
-// MARK: - PinWindowControllerDelegate
-
-extension AppDelegate: PinWindowControllerDelegate {
-    func pinWindowDidClose(_ controller: PinWindowController) {
-        pinControllers.removeAll { $0 === controller }
-    }
 }
 
 // MARK: - Menu validation

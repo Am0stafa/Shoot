@@ -82,7 +82,7 @@ final class PinGeometryTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(small.contentFrame.width, PinGeometry.reach)
         XCTAssertGreaterThanOrEqual(small.contentFrame.height, 10)
         XCTAssertEqual(large.scale, 5)
-        // Four times the memory of a 6K display at most.
+        // A large picture isn't enlarged much.
         XCTAssertLessThanOrEqual(pin(NSSize(width: 3000, height: 500), scale: 0.4).scaled(to: 9, around: .zero).size.width, 6000)
         // A long scroll capture opens small, and can be had at its own size
         // as long as a window can be that large.

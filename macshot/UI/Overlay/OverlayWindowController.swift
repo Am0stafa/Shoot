@@ -558,8 +558,28 @@ class OverlayWindowController {
         // Every output path renders through here; typing still in the text
         // box belongs in the result.
         overlayView?.commitTextFieldIfNeeded()
-        return overlayDelegate?.overlayCrossScreenImage(self)
-            ?? overlayView?.captureSelectedRegion()
+        guard let view = overlayView else { return nil }
+        // Finished here too: the snapped window's own image is composited from
+        // these annotations after the overlay is gone.
+        view.sealCensors()
+        guard let stitched = overlayDelegate?.overlayCrossScreenImage(self) else {
+            return view.captureSelectedRegion()
+        }
+        return Self.annotated(stitched, from: view)
+    }
+
+    /// A selection stitched from several displays, with the annotations the
+    /// displays' screenshots don't have: without them the output would show
+    /// what a censor hides.
+    static func annotated(_ stitched: NSImage, from view: OverlayView) -> NSImage? {
+        guard let handoff = editorHandoff(from: view, crossScreenImage: stitched) else { return nil }
+        let annotations = AnnotationCompositor.remade(handoff.annotations, from: stitched)
+        return AnnotationCompositor.render(annotations, over: stitched)
+    }
+
+    /// The same region without annotations: what editable history keeps.
+    private func rawRegion() -> NSImage? {
+        overlayDelegate?.overlayCrossScreenImage(self) ?? overlayView?.captureSelectedRegionRaw()
     }
 
     /// Snapshot editable history data, using a pre-captured raw image.
@@ -592,7 +612,7 @@ class OverlayWindowController {
         let hasAnnotations = view.annotations.contains(where: { $0.isMovable })
         guard hasAnnotations || editState.hasEditableState else { return nil }
         let rawImage: NSImage? = (editState.beautifyIsWindowSnap && snapWindowImg != nil)
-            ? snapWindowImg : view.captureSelectedRegionRaw()
+            ? snapWindowImg : rawRegion()
         guard let rawImage else { return nil }
         return snapshotAnnotationData(rawImage: rawImage)
     }
@@ -705,7 +725,7 @@ extension OverlayWindowController: OverlayViewDelegate {
         let annotationData: CaptureAnnotationData?
         if hasAnnotations || hasEffects || hasBeautify {
             let rawImage: NSImage? = (beautifyCfg.isWindowSnap && snapWindowImg != nil)
-                ? snapWindowImg : overlayView?.captureSelectedRegionRaw()
+                ? snapWindowImg : rawRegion()
             if let raw = rawImage {
                 annotationData = snapshotAnnotationData(rawImage: raw)
             } else {
@@ -1070,7 +1090,7 @@ extension OverlayWindowController: OverlayViewDelegate {
         let annotationData: CaptureAnnotationData?
         if hasAnnotations || hasEffects || hasBeautify {
             let rawImage: NSImage? = (beautifyCfg.isWindowSnap && snapWindowImg != nil)
-                ? snapWindowImg : overlayView?.captureSelectedRegionRaw()
+                ? snapWindowImg : rawRegion()
             if let raw = rawImage {
                 annotationData = snapshotAnnotationData(rawImage: raw)
             } else {

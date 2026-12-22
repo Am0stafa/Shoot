@@ -185,6 +185,7 @@ final class VideoAudioVoiceoverTests: XCTestCase {
         XCTAssertEqual(result.ending, .discarded)
         XCTAssertNil(result.clip)
         XCTAssertEqual(files(document), [])
+        XCTAssertEqual(playback.currentSourceTime, 0.5, accuracy: 0.001, "the next try starts where this one did")
     }
 
     func testCallingItOffDuringTheCountdown() async throws {

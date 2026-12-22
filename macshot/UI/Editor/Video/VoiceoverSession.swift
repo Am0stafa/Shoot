@@ -286,6 +286,8 @@ final class VoiceoverSession {
         if !isKept {
             writer.discard()
             note.remove()
+            // Back to where it began: whoever tries again starts there.
+            playback.seek(toSource: place.source)
         }
         onEnd?(ending, isKept ? clip(length: length, fileLength: status.length) : nil)
         onEnd = nil

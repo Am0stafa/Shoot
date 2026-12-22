@@ -348,6 +348,12 @@ final class RecordingEngine: NSObject {
         await exclusions?.leaveOut(windows) ?? true
     }
 
+    /// Whether what was typed at that time (since startup) went into an app that
+    /// the take never shows.
+    func hidesTyping(at time: TimeInterval) -> Bool {
+        exclusions?.hidesTyping(at: time) ?? false
+    }
+
     /// No frame has got through for a while, because one of these apps would
     /// have been in it.
     private func takeIsBlocked(by apps: [String]) {

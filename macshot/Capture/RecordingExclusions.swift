@@ -34,6 +34,7 @@ final class RecordingExclusions {
     private let options: CleanRecordingOptions
     private let neverRecorded: NeverRecordedApps
     private let runningProcesses: () -> [NeverRecordedApps.Process]
+    private let frontProcess: () -> NeverRecordedApps.Process?
     private let hiddenWindows: () -> Set<CGWindowID>
     private let keptWindows: Set<CGWindowID>
     private let cameraWindow: CGWindowID?
@@ -52,6 +53,8 @@ final class RecordingExclusions {
     private var audibleApps: [String] = []
     /// All of them since the take began. The movie keeps what was heard.
     private(set) var appsEverAudible: Set<String> = []
+    private var isHiddenAppInFront = false
+    private var hiddenAppLeftFront = -TimeInterval.infinity
     private var showsNotifications = false
     private var withholdsWindow = false
 
@@ -62,6 +65,7 @@ final class RecordingExclusions {
     private var looksOnceRunning = false
     private var waitingForStart: [CheckedContinuation<Void, Never>] = []
     private var launches: NSKeyValueObservation?
+    private var switches: NSKeyValueObservation?
     private var lastRefresh: Task<Void, Never>?
     private var looks: Task<Void, Never>?
     private var patience: Task<Void, Never>?
@@ -79,11 +83,13 @@ final class RecordingExclusions {
          hiddenWindows: @escaping () -> Set<CGWindowID> = { [] }, keptWindows: Set<CGWindowID> = [],
          cameraWindow: CGWindowID? = nil, neverRecorded: NeverRecordedApps? = nil,
          runningProcesses: @escaping () -> [NeverRecordedApps.Process] = NeverRecordedApps.runningProcesses,
+         frontProcess: @escaping () -> NeverRecordedApps.Process? = NeverRecordedApps.frontProcess,
          windowList: @escaping () -> NSArray = RecordingFrameGate.windowsOnScreen, timing: Timing = Timing()) {
         self.source = source
         self.options = options
         self.neverRecorded = neverRecorded ?? NeverRecordedApps(bundleIDs: options.neverRecordedApps)
         self.runningProcesses = runningProcesses
+        self.frontProcess = frontProcess
         self.hiddenWindows = hiddenWindows
         self.keptWindows = keptWindows
         self.cameraWindow = cameraWindow
@@ -102,6 +108,9 @@ final class RecordingExclusions {
         // From before the first look on: no launch may slip by.
         launches = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.runningAppsChanged() }
+        }
+        switches = NSWorkspace.shared.observe(\.frontmostApplication) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.frontAppChanged() }
         }
         try await loadFirstContent()
         let plan = RecordingContentFilterPlan(content: content, rules: rules())
@@ -137,6 +146,7 @@ final class RecordingExclusions {
     func end() {
         hasEnded = true
         launches = nil
+        switches = nil
         looks?.cancel()
         patience?.cancel()
         letWaitersGo()
@@ -330,6 +340,26 @@ final class RecordingExclusions {
         let waiting = waitingForStart
         waitingForStart = []
         waiting.forEach { $0.resume() }
+    }
+
+    // MARK: - Typing
+
+    /// Whether what was typed at that time (since startup) went into a
+    /// never-recorded app. Its window is left out, so the take must not tell in
+    /// another way what was typed into it.
+    func hidesTyping(at time: TimeInterval) -> Bool {
+        frontAppChanged()
+        return isHiddenAppInFront || time <= hiddenAppLeftFront
+    }
+
+    /// A key is heard of after it was typed. The app it went to can be gone by
+    /// then, so this keeps when it went.
+    func frontAppChanged() {
+        let isHidden = frontProcess().map { front in
+            matches.contains { $0.pid == front.pid } || !neverRecorded.matches(in: [front]).isEmpty
+        } ?? false
+        if isHiddenAppInFront, !isHidden { hiddenAppLeftFront = ProcessInfo.processInfo.systemUptime }
+        isHiddenAppInFront = isHidden
     }
 
     // MARK: - Log

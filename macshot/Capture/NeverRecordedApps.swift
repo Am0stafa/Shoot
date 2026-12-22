@@ -73,11 +73,17 @@ nonisolated struct NeverRecordedApps: Equatable, Sendable {
     }
 
     @MainActor
-    static func runningProcesses() -> [Process] {
-        NSWorkspace.shared.runningApplications.map {
-            Process(pid: $0.processIdentifier, bundleID: $0.bundleIdentifier,
-                    name: $0.localizedName ?? $0.bundleIdentifier ?? "", path: $0.bundleURL?.path,
-                    isAccessory: $0.activationPolicy == .accessory)
-        }
+    static func runningProcesses() -> [Process] { NSWorkspace.shared.runningApplications.map(Process.init(_:)) }
+
+    /// The app in front. What is typed goes there.
+    @MainActor
+    static func frontProcess() -> Process? { NSWorkspace.shared.frontmostApplication.map(Process.init(_:)) }
+}
+
+extension NeverRecordedApps.Process {
+    nonisolated init(_ app: NSRunningApplication) {
+        self.init(pid: app.processIdentifier, bundleID: app.bundleIdentifier,
+                  name: app.localizedName ?? app.bundleIdentifier ?? "", path: app.bundleURL?.path,
+                  isAccessory: app.activationPolicy == .accessory)
     }
 }

@@ -127,15 +127,16 @@ class KeystrokeOverlay: NSPanel {
 
     nonisolated func handleCGEvent(type: CGEventType, event: CGEvent, mode: CursorTelemetry.KeystrokeMode,
                                    ownChords: Set<[UInt32]>) {
-        // The tap's source is on the main run loop.
         // An event that another app made can come without a time.
         let time = event.timestamp > 0 ? TimeInterval(event.timestamp) / TimeInterval(NSEC_PER_SEC) : ProcessInfo.processInfo.systemUptime
+        // The tap's source is on the main run loop.
         let isPrivate = Thread.isMainThread && MainActor.assumeIsolated { self.isPrivate?(time) ?? false }
         // The pill follows the current setting; the record follows the take's mode.
         let showAll = UserDefaults.standard.bool(forKey: "keystrokeShowAll")
         if type == .flagsChanged {
             guard showAll else { return }
-            // One held down when the notes were clicked must not stay on screen.
+            // One held down when such a window took the keyboard must not stay on
+            // screen.
             let mods = isPrivate ? "" : Self.modifierSymbols(for: NSEvent.ModifierFlags(rawValue: UInt(event.flags.rawValue)))
             DispatchQueue.main.async { [weak self] in
                 self?.keystrokeView.updateModifiers(mods)

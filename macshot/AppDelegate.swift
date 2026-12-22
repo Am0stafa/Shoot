@@ -3654,7 +3654,9 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         if UserDefaults.standard.bool(forKey: "recordKeystroke") && KeystrokeOverlay.hasInputMonitoringPermission {
             let overlay = keystrokeOverlay ?? KeystrokeOverlay(screen: screen)
             overlay.setRecordingRect(rect)
-            overlay.isPrivate = { [weak self] in self?.speakerNotes.hadKeyboard(at: $0) ?? false }
+            overlay.isPrivate = { [weak self, weak engine] in
+                self?.speakerNotes.hadKeyboard(at: $0) == true || engine?.hidesTyping(at: $0) == true
+            }
             overlay.orderFrontRegardless()
             // Monitoring keeps the mode it started with, so every take starts
             // its own: its data never holds more than the mode it states.

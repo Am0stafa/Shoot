@@ -78,6 +78,7 @@ final class RecordingExclusionsTests: XCTestCase {
     private var hidden: Set<CGWindowID> = [Desktop.bar.id]
     private var states: [TakeExclusionState] = []
     private var blockedBy: [[String]] = []
+    private var front: App?
 
     private func exclusions(never: Set<String> = [], notifications: Bool = true, camera: CGWindowID? = nil,
                             patience: TimeInterval = 0.1) -> RecordingExclusions {
@@ -86,7 +87,9 @@ final class RecordingExclusionsTests: XCTestCase {
             source: desktop, options: CleanRecordingOptions(hidesNotifications: notifications, neverRecordedApps: never),
             hiddenWindows: { [unowned self] in self.hidden }, cameraWindow: camera,
             neverRecorded: NeverRecordedApps(bundleIDs: never, installed: [:]),
-            runningProcesses: { desktop.processes }, windowList: { MainActor.assumeIsolated { desktop.windowList } },
+            runningProcesses: { desktop.processes },
+            frontProcess: { [unowned self] in desktop.processes.first { $0.pid == self.front?.pid } },
+            windowList: { MainActor.assumeIsolated { desktop.windowList } },
             timing: .init(looks: [0, 0.01, 0.01, 0.02, 0.02], patience: patience, answer: 2))
         exclusions.onChange = { [unowned self] in self.states.append($0) }
         exclusions.onBlocked = { [unowned self] in self.blockedBy.append($0) }
@@ -127,7 +130,7 @@ final class RecordingExclusionsTests: XCTestCase {
         _ = try await exclusions.start(recordsSystemAudio: false)
         exclusions.takeIsRunning()
         exclusions.cameraFailed()
-        await waitUntil("the new filter") { !desktop.applied.isEmpty }
+        await waitUntil("the camera is back") { recorded(by: exclusions).contains(Desktop.camera.id) }
         XCTAssertEqual(recorded(by: exclusions), [Desktop.editor.id, Desktop.camera.id])
         exclusions.end()
     }
@@ -141,8 +144,7 @@ final class RecordingExclusionsTests: XCTestCase {
         try await Task.sleep(nanoseconds: 50_000_000)
         XCTAssertTrue(desktop.applied.isEmpty)
         exclusions.takeIsRunning()
-        await waitUntil("the new filter") { !desktop.applied.isEmpty }
-        XCTAssertTrue(recorded(by: exclusions).contains(Desktop.camera.id))
+        await waitUntil("the camera is back") { recorded(by: exclusions).contains(Desktop.camera.id) }
         exclusions.end()
     }
 
@@ -396,6 +398,31 @@ final class RecordingExclusionsTests: XCTestCase {
         let blocked = TakeExclusionState.Warning.blocked(["Mail"])
         XCTAssertTrue(blocked.menuBarText.contains("“Mail”"), "the take is paused, and the user has to know which")
         XCTAssertTrue(blocked.isPending)
+    }
+
+    // MARK: - Typing
+
+    /// A password typed into a never-recorded app must not come back as
+    /// keystrokes.
+    func testWhatIsTypedIntoANeverRecordedAppStaysPrivate() async throws {
+        let exclusions = exclusions(never: [Desktop.chat.bundleID])
+        _ = try await exclusions.start(recordsSystemAudio: false)
+        func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+        front = Desktop.browser
+        XCTAssertFalse(exclusions.hidesTyping(at: now()))
+
+        // Launched a moment ago, it is in front before anything else is known of it.
+        desktop.launch(Desktop.chat)
+        front = Desktop.chat
+        XCTAssertTrue(exclusions.hidesTyping(at: now()))
+
+        // The take hears of the last key after the app is gone.
+        let last = now()
+        front = Desktop.browser
+        exclusions.frontAppChanged()
+        XCTAssertTrue(exclusions.hidesTyping(at: last))
+        XCTAssertFalse(exclusions.hidesTyping(at: now() + 0.001))
+        exclusions.end()
     }
 
     // MARK: - What the engine does about a blocked take

@@ -1545,3 +1545,7 @@
 "Some of the joined recordings already show the pointer in their picture. These settings change the others." = "Some of the joined recordings already show the pointer in their picture. These settings change the others.";
 /* Studio, Keystrokes settings of a recording that was joined from several. */
 "Some of the joined recordings already show keystrokes in their picture. These settings change the others." = "Some of the joined recordings already show keystrokes in their picture. These settings change the others.";
+
+/* r2-studio-redaction */
+/* A box drawn in Studio to hide something should follow what is under it. */
+"There is nothing in this box to follow. Make it a little larger." = "There is nothing in this box to follow. Make it a little larger.";

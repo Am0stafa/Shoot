@@ -597,7 +597,8 @@ nonisolated enum VideoSceneRenderer {
         let alpha = cursor.opacity(at: time)
         let style = cursor.style
         var output = image
-        let zoom = style.keepsSizeWhenZooming ? 1 : camera.zoom
+        // Only what a zoom adds is left out: a recording made smaller takes its pointer along.
+        let zoom = style.keepsSizeWhenZooming ? min(1, camera.zoom) : camera.zoom
         let pointScale = cursor.pixelsPerPoint * layout.contentScale * zoom * CGFloat(style.size)
 
         // Click effect, under the pointer.

@@ -32,7 +32,7 @@ final class ResolutionBoxView: NSView, NSTextFieldDelegate {
     private let pad: CGFloat = 6
     private let btnW: CGFloat = 30
     private var suppressNextEndEditingCommit = false
-    private var presetIsActive = false
+    private var presetLabel: String?
 
     init() {
         super.init(frame: .zero)
@@ -51,6 +51,7 @@ final class ResolutionBoxView: NSView, NSTextFieldDelegate {
         presetsButton.bezelStyle = .regularSquare
         presetsButton.isBordered = false
         presetsButton.imagePosition = .imageOnly
+        presetsButton.imageHugsTitle = true
         presetsButton.image = NSImage(systemSymbolName: "aspectratio", accessibilityDescription: L("Aspect ratio & resolution presets"))
             ?? NSImage(systemSymbolName: "rectangle.ratio.16.to.9", accessibilityDescription: nil)
         presetsButton.contentTintColor = ToolbarLayout.iconColor
@@ -78,7 +79,8 @@ final class ResolutionBoxView: NSView, NSTextFieldDelegate {
         layer?.backgroundColor = ToolbarLayout.bgColor.cgColor
         appearance = ToolbarLayout.appearance
         timesLabel.color = ToolbarLayout.iconColor.withAlphaComponent(0.55)
-        presetsButton.contentTintColor = presetIsActive ? ToolbarLayout.accentColor : ToolbarLayout.iconColor
+        presetsButton.contentTintColor = presetLabel != nil ? ToolbarLayout.accentColor : ToolbarLayout.iconColor
+        presetsButton.attributedTitle = presetTitle
         for field in [widthField, heightField] {
             field.textColor = ToolbarLayout.iconColor
             field.layer?.backgroundColor = ToolbarLayout.iconColor.withAlphaComponent(0.12).cgColor
@@ -121,7 +123,7 @@ final class ResolutionBoxView: NSView, NSTextFieldDelegate {
 
     /// Natural size of the control.
     var preferredSize: NSSize {
-        NSSize(width: pad + fieldW + gap + timesWidth + gap + fieldW + gap + btnW + pad,
+        NSSize(width: pad + fieldW + gap + timesWidth + gap + fieldW + gap + presetsButtonWidth + pad,
                height: fieldH + pad * 2)
     }
 
@@ -145,8 +147,8 @@ final class ResolutionBoxView: NSView, NSTextFieldDelegate {
         x += timesWidth + gap
         heightField.frame = NSRect(x: x, y: y, width: fieldW, height: fieldH)
         x += fieldW + gap
-        presetsButton.frame = NSRect(x: x, y: y, width: btnW, height: fieldH)
-        x += btnW + pad
+        presetsButton.frame = NSRect(x: x, y: y, width: presetsButtonWidth, height: fieldH)
+        x += presetsButtonWidth + pad
         frame.size = NSSize(width: x, height: h)
     }
 
@@ -177,11 +179,24 @@ final class ResolutionBoxView: NSView, NSTextFieldDelegate {
         isEditing(widthField) || isEditing(heightField)
     }
 
-    /// Reflect the active ratio/resolution preset in the presets button.
+    /// Name the active ratio or size beside the numbers it holds to. nil means freeform.
     func setActivePresetLabel(_ label: String?) {
-        presetIsActive = label != nil
+        guard label != presetLabel else { return }
+        presetLabel = label
         presetsButton.toolTip = label.map { "\(L("Presets")) — \($0)" } ?? L("Aspect ratio & resolution presets")
-        presetsButton.contentTintColor = presetIsActive ? ToolbarLayout.accentColor : ToolbarLayout.iconColor
+        presetsButton.imagePosition = label == nil ? .imageOnly : .imageLeading
+        applyHUDColors()
+        layoutPieces()
+    }
+
+    private var presetTitle: NSAttributedString {
+        NSAttributedString(string: presetLabel.map { " \($0)" } ?? "", attributes: [
+            .font: UIFonts.monospacedDigit(ofSize: 12, weight: .medium), .foregroundColor: ToolbarLayout.iconColor,
+        ])
+    }
+
+    private var presetsButtonWidth: CGFloat {
+        btnW + (presetLabel == nil ? 0 : ceil(presetTitle.size().width) + 4)
     }
 
     @objc private func presetsClicked() {

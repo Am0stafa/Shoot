@@ -53,9 +53,20 @@ jobs:
             .github/workflows/fork-ci.yml
 
   tests:
+    name: tests (${{ matrix.variant }})
     if: github.repository_id == '1483779303'  # Am0stafa/Shoot
     runs-on: xcode-27
-    timeout-minutes: 60
+    # The video tests write, read back and compare real files. Each variant has
+    # a job of its own, so that both fit into their time.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: normal
+            arguments: ""
+          - variant: offline
+            arguments: "--offline"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -78,18 +89,14 @@ jobs:
 
       # run-tests.sh keeps the log and result bundle of a failed run in
       # $TMPDIR/macshot-tests.*, which the last step uploads.
-      - name: Unit tests
-        run: TMPDIR="$RUNNER_TEMP" scripts/run-tests.sh
-
-      - name: Unit tests (offline variant)
-        if: success() || failure()
-        run: TMPDIR="$RUNNER_TEMP" scripts/run-tests.sh --offline
+      - name: Unit tests (${{ matrix.variant }} variant)
+        run: TMPDIR="$RUNNER_TEMP" scripts/run-tests.sh ${{ matrix.arguments }}
 
       - name: Keep failed test results
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: fork-test-results
+          name: fork-test-results-${{ matrix.variant }}
           path: ${{ runner.temp }}/macshot-tests.*
           retention-days: 7
 

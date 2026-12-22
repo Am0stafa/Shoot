@@ -8,8 +8,15 @@ struct CaptionPanelFixture {
     let window: NSWindow
     let panel: VideoInspectorView
 
-    static func open(_ captions: [VideoCaptionSegment], in directory: URL, for test: XCTestCase) async throws -> CaptionPanelFixture {
-        let document = try await InsertFixture.document(in: directory, frames: 180)
+    /// - Parameter given: A document instead of one that has no sound.
+    static func open(_ captions: [VideoCaptionSegment], of given: VideoEditorDocument? = nil, in directory: URL,
+                     for test: XCTestCase) async throws -> CaptionPanelFixture {
+        var document = given
+        if document == nil { document = try await InsertFixture.document(in: directory, frames: 180) }
+        return try open(captions, of: XCTUnwrap(document), for: test)
+    }
+
+    private static func open(_ captions: [VideoCaptionSegment], of document: VideoEditorDocument, for test: XCTestCase) throws -> CaptionPanelFixture {
         document.edit([.render, .segments]) { $0.captions = captions }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 700), styleMask: .titled, backing: .buffered, defer: true)
         let panel = VideoInspectorView(document: document)

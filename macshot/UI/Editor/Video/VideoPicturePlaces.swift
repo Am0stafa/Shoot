@@ -60,9 +60,7 @@ struct VideoPicturePlaces: Equatable {
     private func media(_ rect: CGRect, from old: VideoPicturePlaces) -> CGRect {
         guard rect.width > 0, rect.height > 0 else { return rect }
         let taken = max(rect.width / old.shown.width, rect.height / old.shown.height)
-        var scale = min(taken, fills ? 1 : .infinity) / max(rect.width / shown.width, rect.height / shown.height)
-        // What a file can't hold would come back in another shape.
-        scale = max(scale, Self.smallestSide / min(rect.width, rect.height))
+        let scale = min(taken, fills ? 1 : .infinity) / max(rect.width / shown.width, rect.height / shown.height)
         let size = CGSize(width: rect.width * scale, height: rect.height * scale)
         func start(_ start: CGFloat, _ length: CGFloat, _ origin: CGFloat, _ room: CGFloat,
                    to newLength: CGFloat, _ newOrigin: CGFloat, _ newRoom: CGFloat) -> CGFloat {
@@ -70,14 +68,11 @@ struct VideoPicturePlaces: Equatable {
             let share = abs(free) > 0.000_1 ? min(max((start - origin) / free, 0), 1) : 0.5
             return newOrigin + (newRoom - newLength) * share
         }
-        return VideoProjectLimits.normalizedRect(CGRect(
+        return VideoOverlaySegment.clampedRect(CGRect(
             x: start(rect.minX, rect.width, old.shown.minX, old.shown.width, to: size.width, shown.minX, shown.width),
             y: start(rect.minY, rect.height, old.shown.minY, old.shown.height, to: size.height, shown.minY, shown.height),
             width: size.width, height: size.height))
     }
-
-    /// `VideoProjectLimits.normalizedRect`'s limit.
-    private static let smallestSide: CGFloat = 0.05
 }
 
 extension VideoEditorDocument {
@@ -85,6 +80,6 @@ extension VideoEditorDocument {
     func usualRect(ofMedia size: CGSize) -> CGRect {
         func usual(_ content: CGSize) -> CGRect { VideoOverlaySegment.defaultRect(mediaSize: size, contentSize: content) }
         let filled = fillWindow?.layout(scale: 1, maxDimension: VideoSceneGeometry.maxDimension)
-        return VideoProjectLimits.normalizedRect(filled?.startingRect(usual) ?? usual(contentSize))
+        return VideoOverlaySegment.clampedRect(filled?.startingRect(usual) ?? usual(contentSize))
     }
 }

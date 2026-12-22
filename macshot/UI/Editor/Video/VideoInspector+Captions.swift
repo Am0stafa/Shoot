@@ -4,21 +4,46 @@ import AppKit
 extension VideoInspectorView {
 
     func buildCaptionsPanel() {
-        let hasCaptions = !document.project.captions.isEmpty
-        if hasCaptions {
-            captionList.refresh()
+        followTranscription()
+        let rows = captionRows
+        if rows.isRunning { addTranscriptionProgress() }
+        if rows.hasList {
+            showCaptions()
             add(captionList)
+        }
+        if rows.hasCaptions {
             addCaptionStyle()
             addCaptionFiles()
         }
-        addCaptionSources(again: hasCaptions)
+        if !rows.isRunning { addCaptionSources(again: rows.hasCaptions) }
         if document.audioTrackCount > 0 { addPauses() }
+        var isUpToDate = true
         refreshers.append { [weak self] in
             guard let self else { return }
+            if rows.hasList { self.showCaptions() }
             // The first caption brings the list and the style, the last one takes them along.
-            if self.document.project.captions.isEmpty == hasCaptions { self.rebuildSoon() }
-            if hasCaptions { self.captionList.refresh() }
+            guard isUpToDate, self.captionRows != rows else { return }
+            isUpToDate = false
+            // How far it is stands at the top.
+            let starts = self.captionRows.isRunning && !rows.isRunning
+            DispatchQueue.main.async { [weak self] in
+                if starts { self?.rebuildFromTop() } else { self?.rebuildWhenFree() }
+            }
         }
+    }
+
+    /// Shows the panel from its top, where the captions are, unless it is in use.
+    func rebuildFromTop() {
+        if isInUse { rebuildWhenFree() } else { rebuild() }
+    }
+
+    /// Has the list show the project's captions, or what was heard so far.
+    private func showCaptions() {
+        let heard = heardSoFar
+        // What is typed now would be replaced in a moment.
+        if heard != nil, captionList.partial == nil { endTyping() }
+        captionList.refresh()
+        captionList.show(partial: heard)
     }
 
     func captionListHost() -> CaptionListView.Host {
@@ -31,9 +56,10 @@ extension VideoInspectorView {
 
     /// Where captions come from.
     private func addCaptionSources(again: Bool) {
-        if document.audioTrackCount == 0 {
+        if document.audioTrackCount == 0, !hasVoiceover {
             add(note(L("This recording has no audio to transcribe.")))
         } else {
+            addSpeechLanguage()
             add(actionButton(again ? L("Regenerate Captions") : L("Generate Captions"), symbol: "waveform", primary: !again) { [weak self] in
                 self?.controller?.generateCaptions()
             })

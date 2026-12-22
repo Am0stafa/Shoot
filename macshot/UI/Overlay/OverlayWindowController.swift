@@ -299,6 +299,12 @@ class OverlayWindowController {
         overlayView?.prepareForSession()
     }
 
+    /// The windows on the screen when it was frozen. Set them before the overlay shows.
+    var frozenWindows: [WindowSelectionCandidate] {
+        get { overlayView?.frozenWindows ?? [] }
+        set { overlayView?.frozenWindows = newValue }
+    }
+
     /// Whether the user has started or finished a selection on this display.
     var hasSelection: Bool {
         guard let state = overlayView?.state else { return false }
@@ -658,6 +664,7 @@ class OverlayWindowController {
         let shifted = annotations.map { ann -> Annotation in
             let c = ann.clone()
             c.moveWithImage(dx: -origin.x, dy: -origin.y)
+            c.trimMovedArea(to: NSRect(origin: .zero, size: rawImage.size))
             return c
         }
         return CaptureAnnotationData(
@@ -993,9 +1000,10 @@ extension OverlayWindowController: OverlayViewDelegate {
         let stitched = view.exportsSnappedWindow ? nil : crossScreenImage
         guard let image = stitched ?? view.captureSelectedRegionRaw() else { return nil }
         let origin = view.capturedRegionRect.origin
-        let annotations = view.annotations.map { annotation -> Annotation in
+        let annotations = view.annotations.filter { !$0.isUncutArea }.map { annotation -> Annotation in
             let copy = annotation.clone()
             copy.moveWithImage(dx: -origin.x, dy: -origin.y)
+            copy.trimMovedArea(to: NSRect(origin: .zero, size: image.size))
             return copy
         }
         return (image, annotations)

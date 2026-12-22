@@ -1869,6 +1869,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         let captureContext = measureCaptureTiming("makeImmediateCaptureContext") {
             ScreenCaptureManager.makeImmediateCaptureContext()
         }
+        // What lies where, before popovers and menus close: an overlay takes the
+        // keyboard as soon as it shows.
+        let frozenWindows = measureCaptureTiming("window list") {
+            FrozenWindow.windowsOnScreen()
+        }
         let trace = captureTimingTrace
         let sessionID = captureSessionID
 
@@ -1897,6 +1902,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 pooledController(for: screen)
             }
             controller.beginSession(presets: presetSession)
+            controller.frozenWindows = frozenWindows
             controller.overlayDelegate = self
             if let trace = captureTimingTrace {
                 controller.timingMark = { label in trace.mark(label) }
@@ -2052,7 +2058,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 return
             }
             // Sheets and popovers are cut out of the screen.
-            if !target.attached.isEmpty { hideOwnWindowsForCapture() }
+            if target.hasAttachedWindows { hideOwnWindowsForCapture() }
             Task { [weak self] in
                 let outcome = await InstantCapture.picture(of: target)
                 self?.finishInstantCapture(

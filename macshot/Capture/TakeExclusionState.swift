@@ -50,9 +50,10 @@ nonisolated struct TakeExclusionState: Equatable, Sendable {
     /// The most urgent one, if there is any.
     var warning: Warning?
 
-    /// “Mail”, “Messages”
+    /// “Mail”, “Messages”, in the quotation marks of the app's language.
+    @MainActor
     static func quoted(_ apps: [String]) -> String {
-        apps.map { "“\($0)”" }.joined(separator: ", ")
+        apps.map { String(format: L("“%@”"), $0) }.joined(separator: ", ")
     }
 }
 

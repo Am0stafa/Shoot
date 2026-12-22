@@ -80,6 +80,7 @@ extension Annotation {
         points = points?.map { $0.applying(transform) }
         anchorPoints = anchorPoints?.map { $0.applying(transform) }
         loupeSourceRect = loupeSourceRect?.applying(transform)
+        moveSourceRect = moveSourceRect?.applying(transform)
         if tool == .number { numberRotation = turn.angle(from: numberRotation) }
         if let picture = stampImage { stampImage = picture.turned(turn) ?? picture }
         // A censor's pixels turn too. Baking it again would need a source,
@@ -114,28 +115,23 @@ extension Annotation {
     }
 }
 
-// MARK: - The view
-
-extension OverlayView {
-    /// Keep a picture that fits the window fitting once it is turned: its long
-    /// side may not fit where its short side did. Zooms out only.
-    func keepImageInView(afterTurnFrom oldSize: NSSize) {
-        guard let scrollView = enclosingScrollView else { return }
-        let window = scrollView.contentView.frame.size
-        let toolbars = scrollView.contentInsets
-        let free = NSSize(width: window.width - toolbars.left - toolbars.right,
-                          height: window.height - toolbars.top - toolbars.bottom)
-        let zoom = scrollView.magnification
-        func fits(_ size: NSSize) -> Bool {
-            size.width * zoom <= free.width && size.height * zoom <= free.height
+extension Array where Element == Annotation {
+    /// Turns everything on a canvas. A cover knows the moved pixels beside it by their
+    /// image, and that is another one after the turn.
+    func turn(_ turn: QuarterTurn, on canvas: NSSize) {
+        let areas = filter(\.isMovedArea)
+        let before = areas.map { (pixels: $0.stampImage, fill: $0.bakedBlurNSImage) }
+        forEach { $0.turn(turn, on: canvas) }
+        guard !areas.isEmpty else { return }
+        let transform = turn.transform(from: canvas)
+        for annotation in self {
+            annotation.coverSurroundings.moved = annotation.coverSurroundings.moved.map { moved in
+                guard let index = before.firstIndex(where: { $0.pixels === moved.pixels }), let pixels = areas[index].stampImage
+                else { return moved }
+                return CensorFill.Moved(place: moved.place.applying(transform), pixels: pixels,
+                                        hole: moved.hole?.applying(transform),
+                                        fill: moved.fill === before[index].fill ? areas[index].bakedBlurNSImage : moved.fill)
+            }
         }
-        let newSize = selectionRect.size
-        guard fits(oldSize), !fits(newSize) else { return }
-        let margins = 2 * Self.editorDocumentMargin
-        scrollView.magnification = max(scrollView.minMagnification,
-                                       min(free.width / (newSize.width + margins),
-                                           free.height / (newSize.height + margins)))
-        chromeParentView?.subviews.compactMap { $0 as? EditorTopBarView }.first?
-            .updateZoom(scrollView.magnification)
     }
 }

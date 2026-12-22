@@ -349,9 +349,7 @@ final class VideoInspectorView: NSView {
     }
 
     private func overlayLocalTime(_ segment: VideoOverlaySegment) -> Double {
-        guard let playback = controller?.playback else { return 0 }
-        return VideoKeyframeEditing.overlayLocalTime(sourceTime: currentSourceTime, overlayStartTime: segment.startTime,
-                                                     duration: segment.duration, compositionTime: playback.compositionTime(forSource:))
+        controller?.playback.localTime(of: segment) ?? 0
     }
 
     /// "Stop Animating?" confirmation, shared by the Animate toggle's OFF
@@ -365,8 +363,9 @@ final class VideoInspectorView: NSView {
         alert.addButton(withTitle: L("Stop Animating"))
         alert.addButton(withTitle: L("Cancel"))
         alert.alertStyle = .warning
-        alert.beginSheetModal(for: window) { response in
-            guard response == .alertFirstButtonReturn else { return }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            // The switch that asked shows off, and nothing has changed.
+            guard response == .alertFirstButtonReturn else { self?.refreshLiveValues(); return }
             commit()
         }
     }
@@ -783,6 +782,7 @@ final class VideoInspectorView: NSView {
                          get: { [unowned self] in styles.firstIndex(of: self.document.project.censors.first { $0.id == id }?.style ?? .blur) ?? 0 },
                          change: [.render, .segments]) { p, i in p.censors.first { $0.id == id }?.style = styles[i] })
             add(note(L("Use Solid to hide sensitive information: blur and pixelation can sometimes be reversed.")))
+            buildFollowingRows(id: id)
         case .text(let id):
             titleLabel.stringValue = L("Text")
             buildTextPanel(id: id)
@@ -933,9 +933,9 @@ final class VideoInspectorView: NSView {
         let entranceLabels = [L("None"), L("Fade"), L("Pop"), L("Draw In"), L("Slide Up"), L("Wipe")]
         let exitLabels = [L("None"), L("Fade"), L("Pop"), L("Draw Out"), L("Slide"), L("Wipe")]
 
-        /// Entrance-affecting edits (animation, its duration, stagger) can
+        /// Edits of the entrance, the stagger and the exit can
         /// move `holdTime`; keep an attached freeze with it in the same
-        /// undo step. Exit doesn't feed `holdTime`, so its edits skip this.
+        /// undo step.
         func withHoldFollow(_ p: VideoProject, _ change: (VideoAnnotationSegment) -> Void) {
             guard let s = segment(p) else { return }
             let oldHold = s.holdTime
@@ -962,14 +962,15 @@ final class VideoInspectorView: NSView {
         add(InspectorSectionHeader(L("Exit")))
         add(InspectorCard([
             popup(L("Animation"), exitLabels,
-                  get: { [unowned self] in animations.firstIndex(of: segment(self.document.project)?.exit ?? .fade) ?? 0 }) { p, i in
-                segment(p)?.exit = animations[i]
+                  get: { [unowned self] in animations.firstIndex(of: segment(self.document.project)?.exit ?? .fade) ?? 0 },
+                  change: [.render, .segments, .timing]) { p, i in
+                withHoldFollow(p) { $0.exit = animations[i] }
                 segment(p)?.rememberAnimationStyle()
             },
             slider(L("Duration"), 0.1...2,
                    get: { [unowned self] in segment(self.document.project)?.fadeOut ?? VideoAnnotationSegment.defaultFade },
-                   format: { String(format: "%.2fs", $0) }) { p, v in
-                segment(p)?.fadeOut = v
+                   format: { String(format: "%.2fs", $0) }, change: [.render, .segments, .timing]) { p, v in
+                withHoldFollow(p) { $0.fadeOut = v }
                 segment(p)?.rememberAnimationStyle()
             },
         ]))
@@ -988,6 +989,9 @@ final class VideoInspectorView: NSView {
             add(note(L("Stagger only applies when the drawing has more than one item.")))
         }
         add(note(L("Draw In traces lines, arrows, freehand strokes and shape outlines as they enter; other items pop in.")))
+        if seg.annotations.contains(where: \.isRedaction) {
+            add(note(L("Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit."), symbol: "eye.slash"))
+        }
 
         let holdRow = InspectorSwitchRow(title: L("Hold video while shown"), isOn: existingFreeze(atHoldOf: seg) != nil) { [weak self] on in
             self?.setFreeze(forAnnotationID: id, on: on)
@@ -997,8 +1001,7 @@ final class VideoInspectorView: NSView {
 
         add(InspectorSectionHeader(L("Transform")))
         let isAnimated = VideoKeyframeEditing.isAnimated(seg.keyframes)
-        add(InspectorSwitchRow(title: L("Animate"), subtitle: L("Keyframe the transform and opacity over time."),
-                               isOn: isAnimated) { [weak self] on in
+        add(animateRow(keyframes: { [unowned self] in segment(self.document.project)?.keyframes ?? [] }) { [weak self] on in
             self?.setAnnotationAnimated(id: id, on: on)
         })
         var transformRows: [NSView] = []
@@ -1182,7 +1185,7 @@ final class VideoInspectorView: NSView {
                     s.keyframes = VideoKeyframeEditing.autoKeyed(s.keyframes, at: t) { $0.scale = newScale }
                 } else {
                     let factor = CGFloat(v) / max(0.0001, s.rect.height)
-                    s.rect = VideoProjectLimits.normalizedRect(VideoOverlayEditing.scaledRect(s.rect, by: factor))
+                    s.rect = VideoOverlaySegment.clampedRect(VideoOverlayEditing.scaledRect(s.rect, by: factor))
                 }
             },
             slider(L("Rotation"), -180...180, get: { [unowned self] in
@@ -1203,8 +1206,7 @@ final class VideoInspectorView: NSView {
 
         add(InspectorSectionHeader(L("Transform")))
         let isAnimated = VideoKeyframeEditing.isAnimated(seg.keyframes)
-        add(InspectorSwitchRow(title: L("Animate"), subtitle: L("Keyframe the transform and opacity over time."),
-                               isOn: isAnimated) { [weak self] on in
+        add(animateRow(keyframes: { [unowned self] in segment(self.document.project)?.keyframes ?? [] }) { [weak self] on in
             self?.setOverlayAnimated(id: id, on: on)
         })
         if isAnimated {
@@ -1212,10 +1214,7 @@ final class VideoInspectorView: NSView {
                 keyframes: { [unowned self] in segment(self.document.project)?.keyframes ?? [] },
                 localTime: { [unowned self] in segment(self.document.project).map(self.overlayLocalTime) ?? 0 },
                 seek: { [unowned self] local in
-                    guard let s = segment(self.document.project), let playback = self.controller?.playback else { return }
-                    let source = VideoKeyframeEditing.overlaySourceTime(forLocal: local, overlayStartTime: s.startTime,
-                        compositionTime: playback.compositionTime(forSource:), sourceTime: playback.sourceTime(forComposition:))
-                    playback.seek(toSource: source)
+                    if let s = segment(self.document.project) { self.controller?.playback.seek(to: local, of: s) }
                 },
                 toggle: { [unowned self] in
                     guard let s = segment(self.document.project) else { return }
@@ -1270,7 +1269,7 @@ final class VideoInspectorView: NSView {
             let sampled = seg.transform(atLocal: self.overlayLocalTime(seg))
             self.document.edit([.render]) { project in
                 guard let seg = project.overlays.first(where: { $0.id == id }) else { return }
-                seg.rect = VideoProjectLimits.normalizedRect(VideoOverlayEditing.transformedRect(seg.rect, offset: sampled.offset, scale: sampled.scale))
+                seg.rect = VideoOverlaySegment.clampedRect(VideoOverlayEditing.transformedRect(seg.rect, offset: sampled.offset, scale: sampled.scale))
                 seg.rotation = sampled.rotation
                 seg.keyframes = []
             }

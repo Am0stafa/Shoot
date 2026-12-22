@@ -165,16 +165,29 @@ final class VideoAnnotationSegment: Codable {
     /// Decoded drawing. Fresh instances on every call; callers own them.
     var annotations: [Annotation] { AnnotationSerializer.decode(annotationData) ?? [] }
 
+    /// `annotations` as a drawing stores them. It has no image of its own, so a
+    /// loupe brings along what its lens shows.
+    static func data(for annotations: [Annotation]) -> Data? { AnnotationSerializer.encode(annotations, loupePictures: true) }
+
     func opacity(at t: Double) -> CGFloat {
         VideoEffectTiming.opacity(at: t, start: startTime, end: endTime, fadeIn: fadeIn, fadeOut: fadeOut)
     }
 
-    /// Source time at which every annotation has finished entering. A
+    /// How long before its end it begins to leave.
+    private var leaving: Double { exit == .none ? 0 : VideoEffectTiming.effectiveFade(fadeOut, duration: duration) }
+
+    /// Source time at which every annotation has finished entering, or, when
+    /// they take longer than that to come one by one, just before all leave. A
     /// freeze placed here holds the video while the whole drawing is shown.
     var holdTime: Double {
         let count = max(1, annotations.count)
         let entering = entrance == .none ? 0 : VideoEffectTiming.effectiveFade(fadeIn, duration: duration)
-        return min(endTime, startTime + stagger * Double(count - 1) + entering)
+        return max(startTime, min(endTime - max(leaving, 0.001), startTime + stagger * Double(count - 1) + entering))
+    }
+
+    /// Whether all of it is on screen at source time `t`.
+    func isWhole(at t: Double) -> Bool {
+        t >= (entrance == .none ? startTime : holdTime) - 0.001 && t <= endTime - leaving
     }
 
     /// Canvas rect (points, bottom-left origin) → normalized content rect
@@ -218,6 +231,7 @@ final class VideoAnnotationSegment: Codable {
         case .measure: return L("Measure")
         case .loupe: return L("Loupe")
         case .highlight: return L("Highlight")
+        case .moveArea: return L("Move Area")
         case .select, .translateOverlay, .crop, .colorSampler: return L("Annotation")
         }
     }

@@ -11,6 +11,9 @@ bug that is hard to see.
 - [Pooled overlays and displays](#pooled-overlays-and-displays)
 - [Redaction](#redaction)
 - [Automatic redaction](#automatic-redaction)
+- [Moved areas](#moved-areas)
+- [Pins and previews](#pins-and-previews)
+- [The toolbars](#the-toolbars)
 - [Editors and history](#editors-and-history)
 - [Text recognition: Join lines](#text-recognition-join-lines)
 - [Temporary files](#temporary-files)
@@ -94,17 +97,23 @@ Overlays are made once per display and reused (`OverlayPool`).
 
 - **A redaction gives nothing back.** Two captures that differ only in what Solid, Erase or
   Scramble covers give the same output, bit for bit (`CensorSecrecyTests`,
-  `RedactedLoupeTests`, `RedactedWindowSnapTests`, `ProjectRedactionsTests`). A new style either
-  keeps that promise or says in its tooltip (`CensorMode.explanation`) that something can be read
-  from it. Covers are made only from pixels outside every pixel the censor touches
-  (`CensorFill`), drawn on whole pixels without smoothing, and replace what is under them.
+  `CensorNeighborTests`, `RedactedLoupeTests`, `RedactedWindowSnapTests`,
+  `ProjectRedactionsTests`), and so do two screens that differ only outside the selection, with
+  any style (`CensorSelectionEdgeTests`). A new style either keeps that promise or says in its
+  tooltip (`CensorMode.explanation`) that something can be read from it. Covers are made only
+  from selected pixels that no redaction touches (`CensorFill`, `Annotation.coverSurroundings`),
+  drawn on whole pixels without smoothing, and replace what is under them.
 - **One drawing order.** Whatever renders annotations calls `sealCensors()` first, then draws
   `annotations.underDim`, the spotlight dim and `annotations.overDim`. A single annotation is
   drawn through `annotations.asDrawn(_:)`. Loupes magnify the original image, and these are what
-  puts the redactions into their lenses.
+  puts the redactions into their lenses. `sealCensors` needs all annotations of the canvas, because
+  a cover depends on the redactions beside it and on where the selection ends.
+- **What changes the canvas image calls `remakeCovers()`** (a crop, a flip, an inversion). A quarter
+  turn turns the covers instead.
 - **`Annotation.isRedaction` decides what history and projects may keep.** A new tool that can
-  hide something belongs there: censors, the old blur tool, opaque filled shapes. History stores
-  such a capture flattened (`RedactedCapturePolicy`), a project asks (`ProjectRedactions`).
+  hide something belongs there: censors, the old blur tool, opaque filled shapes, and the hole of an
+  area that was moved out from under one. History stores such a capture flattened
+  (`RedactedCapturePolicy`), a project asks (`ProjectRedactions`).
 - **Outputs wait for redactions.** Everything that lets the image leave the overlay or the editor
   starts with `waitsForRedactions`. A held output runs only if every search has covered
   something. Nothing found, a failed search or a changed selection drops it with a notice, because
@@ -123,6 +132,71 @@ Overlays are made once per display and reused (`OverlayPool`).
   or push protection blocks the push.
 - Read large captures in pieces. Vision shrinks an image before it reads it: 11-point text is lost
   in a 3456-pixel-wide capture. `AutoRedactor.Region.pieces` cuts the original pixels.
+
+## Moved areas
+
+Move Area (`Services/MovedAreas.swift`, `OverlayView+MoveArea.swift`) cuts pixels out of the
+screenshot and draws them somewhere else. It is ported from pull request `#535`; the rules about
+redactions are this fork's.
+
+- **A frame is not an annotation yet.** It is there only while it is selected
+  (`dropFrames(except:)`) and nothing is cut until it moves (`liftAreas`). Undoing the first move
+  takes it away.
+- **Moved pixels belong to the picture.** They lie under every other annotation, only Select and
+  Move Area pick them, and whatever reads the picture (covers, loupes, OCR, translation, the
+  marker, automatic redaction) reads it with them moved: `pictureToRead`,
+  `AnnotationCompositor.part(_:of:in:with:)`, never `screenshotImage`.
+- **What was hidden stays hidden.** Pixels are cut as they look, with the covers over them
+  (`cut(from:in:limit:under:)`), and take along what has covered them since (`keepCovered(by:)`).
+  The image still has the original under the hole, so `isCutFromRedaction` makes the area a
+  redaction for history and projects, and deleting it leaves an Erase censor there.
+- **They stay sharp.** Places are rounded to whole pixels of the image (`movedPixelsRect`), a drag
+  goes from pixel to pixel (`areaDragStep`), and drawing at their own size doesn't smooth.
+- The pixels are `stampImage`, the filled hole is `bakedBlurNSImage`, the place they came from is
+  `moveSourceRect`. An area that comes back from a file without its pixels or its hole is dropped,
+  and the flattened picture is used, like for any annotation that can't be restored.
+
+## Pins and previews
+
+- **`PinBoard` alone puts a pin on the screen or takes it off.** `settle(_:)` decides from what the
+  user chose (Hide All, Hide from Screenshots and Recordings) and from what macshot is doing
+  (`captureStarts`/`captureEnded`). The two closures it is made with do it: a pin that appears
+  during a take waits until the take's filter names it.
+- **What a take leaves out is on the window.** `PinWindowController.applyOptions(to:)` sets
+  `takeRole`: `.never` for a pin that is hidden from captures, `.previewOrPin` for the others. It is
+  the one place where options reach a window.
+- **A pin is never key** (`PinPanel.canBecomeKey`), so a click on it leaves the keyboard where it is,
+  and Esc and ⌘Q never reach it. macOS sends pinches to the key window only, so pinching over a pin
+  does nothing.
+- **"Hide from Screenshots and Recordings" doesn't rely on macOS.** For a screenshot of macshot's the
+  pin leaves the screen, also for the editor's Add Capture (`addCaptureStarts`). `sharingType = .none`
+  is only for other apps, which can show such a window anyway since macOS 15.4. It works once per
+  window (measured on macOS 27.2), so changing the option makes a new window.
+- **A pin's options never change its picture.** Copy, Save and Open in Editor use `image`. Opacity is
+  drawn by `PinView`.
+- **100 % is the picture's own size, on whole points.** `PinGeometry` keeps place and scale apart from
+  the window's frame, which is always in whole points: a zoom has many small steps, and rounding each
+  one moves the pin. 40 points of a pin always stay on a display (`reach`). `home` is where the user
+  put it, `geometry` where it is while that display is gone.
+- **A kept pin is its visible picture and nothing else** (`PinStore`): no annotations and no original
+  pixels, so nothing a redaction covers. The picture is written first and removed last, and what isn't
+  a complete pin is cleared away at launch. A picture counts only when its PNG has an end (`IEND`),
+  because ImageIO makes a picture of half a file without complaint. A second instance (Restart) reads
+  the pins only after the first has exited.
+- **A panel that must not be in a capture sets `animationBehavior = .none`,** and the caller flushes
+  with `CATransaction.flush()`. With the usual animation a preview card stayed on the screen for about
+  250 ms after `orderOut`. Their tooltips are windows of their own (`FloatingHintPanel`), because
+  macOS's can't be taken off the screen.
+- A preview card closes after a swipe of 15 % of its width, 24 to 48 points
+  (`ThumbnailDismissMetrics`). While a take holds it off the screen its countdown doesn't run.
+- A save panel that a preview or a pin opens borrows the keyboard: `AppDelegate.borrowFocus()` returns
+  what gives it back.
+
+## The toolbars
+
+- **A moved toolbar is never saved.** `ToolbarMover` holds the corner with the grip for one capture or
+  one editor window. Automatic placement stays in `OverlayView`, and is used for every strip that wasn't
+  moved. Everything about edges, the notch and the side of the options row is in `ToolbarPlacement`.
 
 ## Editors and history
 
@@ -149,6 +223,9 @@ Overlays are made once per display and reused (`OverlayPool`).
   and the tests compare every tool with the turned flattened picture. Number badges keep their points
   and turn only their digits (`numberRotation`), because their handles drag the points directly. Use
   `boxOnCanvas`, not `boundingRect`, for the area an annotation covers.
+- **One fit.** ⌘1, the zoom menu, opening, turning and cropping a picture, and undoing those all go
+  through `fitEditorCanvasToWindow` (`EditorFit.swift`). The scroll view's insets (what the toolbars
+  cover) are screen points, the clip view's bounds count the document's: divide by the magnification.
 - The double-click action runs only through `performDoubleClickAction()`, in the overlay and while
   `isDoubleClickToCopyEnabled`.
 - The screenshot mark (`ScreenCaptureMetadata`) goes only on images the user saves or drags out, on

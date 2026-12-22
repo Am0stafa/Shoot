@@ -168,6 +168,10 @@ nonisolated final class ScrollStitcher {
         let stripRows = (frame.height - bottomRows - newRows)..<(frame.height - bottomRows)
         let fill = handlesPinnedContent ? sideFill(for: match, width: frame.width, frameHeight: frame.height)
             : (judged: [], carried: [])
+        let pixels = fill.judged.isEmpty && fill.carried.isEmpty ? nil
+            : ScrollFrameAnalyzer.frame(for: frame).flatMap { current in
+                ScrollFrameAnalyzer.frame(for: previousFrame).map { (current, $0) }
+            }
         let sides = handlesPinnedContent ? (fill.judged
             // Under a tall pinned panel sides are misjudged more easily; there,
             // fill only what stayed put. A side moving at its own rate (x.com's
@@ -189,6 +193,10 @@ nonisolated final class ScrollStitcher {
                 let still = Self.staticColumns(columns, rows: stripRows, frame: frame, previous: previousFrame)
                 return still.reduce(0) { $0 + $1.count } * 10 >= columns.count * 9
             })
+            .compactMap { columns in
+                pixels.map { Self.withoutScrolledContent(columns, beside: match.bandPixels, frame: $0.0, previous: $0.1,
+                                                         shift: match.shift, rows: match.followingRows) } ?? columns
+            }
             .compactMap { columns in
                 Self.backgroundColor(of: frame, columns: columns, rows: 0..<(frame.height - bottomRows)).map { (columns, $0) }
             } : []
@@ -504,6 +512,89 @@ nonisolated final class ScrollStitcher {
             }
         }
         return ranges.filter { $0.count >= 2 }
+    }
+
+    /// `columns` without the pixel columns at its end facing `band` (the
+    /// columns that scroll) that hold page content: detail that followed the
+    /// scroll from `previous` to `frame` over `rows` (frame rows that follow
+    /// it). A side is measured on sampled columns, and one moving at its own
+    /// rate on coarse groups of the columns with detail; those skip a blank
+    /// gutter, so the side's group can take in the first columns of the
+    /// content beside it. Filled, every line of the strip lost its first
+    /// letters (Wikipedia's contents scrolling itself beside the article,
+    /// with the selection cutting into the contents). Blank columns stay in
+    /// the fill, and the walk in from that end stops at the side itself:
+    /// detail that doesn't follow the scroll, whether it stayed put or moved
+    /// at its own rate. Nil when nothing but content and blank columns remains.
+    ///
+    /// Columns are judged only on the rows where the content beside the side
+    /// lines up with the scroll as a whole. The matcher's following rows can
+    /// take in rows that came out from under a bar pinned to the bottom,
+    /// which line up in no column; counted, they made the content look like
+    /// a side, and the fill wiped up to 400 pixels of every line (a selection
+    /// reaching past the screen's bottom edge, whose missing rows stay put
+    /// like a bar).
+    static func withoutScrolledContent(_ columns: Range<Int>, beside band: Range<Int>, frame: ScrollFrameAnalyzer.Frame,
+                                       previous: ScrollFrameAnalyzer.Frame, shift: Int, rows: Range<Int>) -> Range<Int>? {
+        let first = max(0, rows.lowerBound), last = min(rows.upperBound, frame.height - shift, previous.height - shift)
+        guard shift > 0, last - first >= 8, frame.width == previous.width, !columns.isEmpty, !band.isEmpty
+        else { return columns }
+        var low = max(0, columns.lowerBound), high = min(frame.width, columns.upperBound)
+        let middle = (band.lowerBound + band.upperBound) / 2
+        // The content beside the side: the band's columns on that side of it.
+        let beside = high <= middle ? high..<max(high, band.upperBound)
+            : low >= middle ? band.lowerBound..<max(band.lowerBound, min(low, band.upperBound)) : 0..<0
+        let probes = Array(stride(from: beside.lowerBound, to: beside.upperBound, by: max(1, beside.count / 96)))
+        guard !probes.isEmpty else { return columns }
+        let rows = (first..<last).filter { y in
+            var missed = 0, compared = 0
+            for x in probes {
+                guard let value = frame.luma(x: x, y: y), let scrolled = previous.luma(x: x, y: y + shift) else { continue }
+                if abs(value - scrolled) > 24 { missed += 1 }
+                compared += 1
+            }
+            return compared > 0 && missed * 20 <= compared
+        }
+        guard rows.count >= 8 else { return columns }
+        enum Kind { case blank, content, side }
+        func kind(_ x: Int) -> Kind {
+            // Rows that differ clearly, moved with the scroll and in place.
+            var low = 255, high = 0, missedScrolled = 0, missedUnmoved = 0, compared = 0
+            for y in rows {
+                guard let value = frame.luma(x: x, y: y), let scrolled = previous.luma(x: x, y: y + shift),
+                      let unmoved = previous.luma(x: x, y: y) else { continue }
+                low = min(low, value); high = max(high, value)
+                if abs(value - scrolled) > 24 { missedScrolled += 1 }
+                if abs(value - unmoved) > 24 { missedUnmoved += 1 }
+                compared += 1
+            }
+            guard high - low >= 24 else { return .blank }
+            // Content lines up with the scroll all but exactly. A side moving
+            // at its own rate lines up with neither (Reddit's right column
+            // sliding up to stick, beside a banner that scrolled away).
+            return missedScrolled * 100 <= compared && missedUnmoved >= max(3, missedScrolled * 8) ? .content : .side
+        }
+        // Only the end facing the content can reach into it. The far end
+        // can't, and it may hold content that repeats at the very offset the
+        // side moved by (evenly spaced rows), which would line up by chance.
+        if high <= middle {
+            var x = high - 1
+            while x >= low {
+                let found = kind(x)
+                if found == .side { break }
+                if found == .content { high = x }
+                x -= 1
+            }
+        } else if low >= middle {
+            var x = low
+            while x < high {
+                let found = kind(x)
+                if found == .side { break }
+                if found == .content { low = x + 1 }
+                x += 1
+            }
+        }
+        return high > low ? low..<high : nil
     }
 
     /// The most common colour in `columns` of `image`: a sidebar's background.

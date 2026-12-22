@@ -16,17 +16,6 @@ nonisolated struct CaptionCue: Equatable, Sendable {
 /// timestamps) is ignored, which is also what makes this robust to whatever a
 /// given tool actually emits. A cue that makes no sense costs only itself.
 nonisolated enum CaptionImport {
-    enum Failure: LocalizedError {
-        case tooLarge, noCues
-
-        var errorDescription: String? {
-            switch self {
-            case .tooLarge: return L("This file is too large to be a subtitle file.")
-            case .noCues: return L("No subtitles were found in this file.")
-            }
-        }
-    }
-
     /// A day of talking takes about half of this.
     static let largestFile = 5 * 1024 * 1024
 
@@ -34,9 +23,9 @@ nonisolated enum CaptionImport {
     static func read(_ url: URL) throws -> [CaptionCue] {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        if let size = FileManager.default.currentSize(ofFileAt: url.resolvingSymlinksInPath()), size > largestFile { throw Failure.tooLarge }
+        if let size = FileManager.default.currentSize(ofFileAt: url.resolvingSymlinksInPath()), size > largestFile { throw SubtitleFileError.tooLarge }
         let cues = parse(data: try Data(contentsOf: url))
-        guard !cues.isEmpty else { throw Failure.noCues }
+        guard !cues.isEmpty else { throw SubtitleFileError.noCues }
         return cues
     }
 
@@ -179,5 +168,17 @@ nonisolated enum CaptionImport {
             captions.append(VideoCaptionSegment(startTime: cue.start, endTime: cue.end, text: cue.text))
         }
         return captions
+    }
+}
+
+/// Why a subtitle file could not be used.
+enum SubtitleFileError: LocalizedError {
+    case tooLarge, noCues
+
+    var errorDescription: String? {
+        switch self {
+        case .tooLarge: return L("This file is too large to be a subtitle file.")
+        case .noCues: return L("No subtitles were found in this file.")
+        }
     }
 }

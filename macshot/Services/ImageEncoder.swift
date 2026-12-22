@@ -101,6 +101,8 @@ enum ImageEncoder {
         let format: Format
         let quality: CGFloat
         let downscaleRetina: Bool
+        /// The size picked for this one file in the save panel.
+        var outputSize: PictureSize?
 
         @MainActor init(_ source: NSImage) throws {
             image = try HistoryImageSnapshot.Image(source)
@@ -109,15 +111,24 @@ enum ImageEncoder {
             downscaleRetina = ImageEncoder.downscaleRetina
         }
 
-        nonisolated func pixelsForEncoding() throws -> CGImage {
+        /// What is written, in pixels.
+        nonisolated var size: PictureSize {
+            if let outputSize { return outputSize }
             let pixels = image.pixels
             guard downscaleRetina, Double(pixels.width) > image.pointSize.width,
-                  Double(pixels.height) > image.pointSize.height else { return pixels }
+                  Double(pixels.height) > image.pointSize.height else {
+                return PictureSize(width: pixels.width, height: pixels.height)
+            }
             // Clamp before converting to Int; malformed point sizes must not
             // trap, overflow a row stride or allocate an enormous bitmap.
-            let width = max(1, Int(min(Double(pixels.width), image.pointSize.width)))
-            let height = max(1, Int(min(Double(pixels.height), image.pointSize.height)))
-            return try HistoryImageSnapshot.Image.render(pixels, width: width, height: height)
+            return PictureSize(width: max(1, Int(min(Double(pixels.width), image.pointSize.width))),
+                               height: max(1, Int(min(Double(pixels.height), image.pointSize.height))))
+        }
+
+        nonisolated func pixelsForEncoding() throws -> CGImage {
+            let pixels = image.pixels, size = size
+            if size == PictureSize(width: pixels.width, height: pixels.height) { return pixels }
+            return try HistoryImageSnapshot.Image.render(pixels, width: size.width, height: size.height)
         }
 
         nonisolated func encode() -> Data? {

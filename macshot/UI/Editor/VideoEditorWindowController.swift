@@ -15,6 +15,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     private(set) var editorDocument: VideoEditorDocument!
     private(set) var playback: VideoEditorPlayback!
     var exporter: VideoEditorExporter!
+    private(set) var coverFollower: VideoCoverFollower?
     var inspector: VideoInspectorView!
     var stage: VideoStageView!
     private var stageToolbar: VideoStageToolbar!
@@ -39,12 +40,11 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// The Remove Pauses run in progress; one at a time.
     private var pauseTask: Task<Void, Never>?
     private var pauseRun: UUID?
-    /// The take's transcript, kept for this window so removing pauses again
-    /// (after an undo or a new trim) doesn't transcribe again.
-    private var transcript: VideoCaptionTranscriber.Transcript?
     /// True while a frame grab or the annotator window is up, so a second
     /// "Annotate" press (menu, shortcut, or edit) can't open a second window.
     private var isAnnotatorOpen = false
+    /// Its window, once the frame is read.
+    weak var annotator: VideoFrameAnnotator?
     /// Files on their way into the project, one at a time.
     let imports = VideoImportQueue()
     /// What J, K and L did last.
@@ -136,6 +136,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         self.editorDocument = editorDocument
         playback = VideoEditorPlayback(document: editorDocument)
         exporter = VideoEditorExporter(document: editorDocument)
+        coverFollower = makeCoverFollower()
 
         let visible = screen.visibleFrame
         let width = min(visible.width * 0.9, max(1100, visible.width * 0.84))
@@ -268,6 +269,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         playback.onError = { [weak self] message in self?.showStatus(message, isError: true) }
         observerID = editorDocument.observe { [weak self] change in self?.documentChanged(change) }
         observeCleanup()
+        NotificationCenter.default.addObserver(self, selector: #selector(macshotWillQuit), name: NSApplication.willTerminateNotification, object: nil)
+        if editorDocument.hasUnusedProject { showStatus(L("The saved edits couldn't be used. A copy is kept."), isError: true, persist: true) }
         restoreVoiceovers()
         topBar.titleLabel.stringValue = window.title
         refreshChrome()
@@ -365,10 +368,11 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         captionTask?.cancel()
         dullParts.cancel()
         cancelPauseRun()
-        // Commit text that is being typed before the final save.
-        inspector?.endTyping()
+        coverFollower?.tearDown()
+        // Commit what is still being typed before the final save.
         stage?.tearDown()
-        editorDocument?.saveNow(synchronously: true)
+        inspector?.endTyping()
+        let isSaved = editorDocument?.saveNow(synchronously: true) == true
         inspector?.tearDown()
         timeline?.tearDown()
         playback?.tearDown()
@@ -376,7 +380,16 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if let observerID { editorDocument?.removeObserver(observerID) }
         NotificationCenter.default.removeObserver(self)
         Self.activeControllers.removeAll { $0 === self }
+        if isSaved, let editorDocument { Self.removeUnusedImports(of: editorDocument) }
         if Self.activeControllers.isEmpty { (NSApp.delegate as? AppDelegate)?.returnFocusIfNeeded() }
+    }
+
+    /// Quit closes no window. The document saves itself, but only what has
+    /// reached it.
+    @objc private func macshotWillQuit() {
+        stage.overlay.endTextEditing(commit: true)
+        inspector.endTyping()
+        editorDocument.saveNow(synchronously: true)
     }
 
     // MARK: Actions
@@ -649,7 +662,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                 self.showStatus(L("Couldn't capture this frame"), isError: true)
                 return
             }
-            VideoFrameAnnotator.open(frame: cgImage, canvasSize: canvasSize, annotations: [], title: L("Annotate Frame")) { [weak self] result in
+            self.annotator = VideoFrameAnnotator.open(frame: cgImage, canvasSize: canvasSize, annotations: [], title: L("Annotate Frame")) { [weak self] result in
                 guard let self else { return }
                 self.isAnnotatorOpen = false
                 guard let result, !result.isEmpty else { return }
@@ -658,20 +671,21 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func appendAnnotationSegment(_ annotations: [Annotation], canvasSize: CGSize, at t: Double) {
+    func appendAnnotationSegment(_ annotations: [Annotation], canvasSize: CGSize, at t: Double) {
         let trimEnd = editorDocument.project.trimEnd
         var start = t
         let end = min(start + VideoAnnotationSegment.defaultDuration, trimEnd)
         if end - start < VideoAnnotationSegment.minDuration {
             start = max(0, end - VideoAnnotationSegment.minDuration)
         }
-        guard end > start, let data = AnnotationSerializer.encode(annotations) else { return }
+        guard end > start, let data = VideoAnnotationSegment.data(for: annotations) else { return }
         let defaults = VideoAnnotationSegment.lastUsedAnimationDefaults()
         let segment = VideoAnnotationSegment(startTime: start, endTime: end, canvasSize: canvasSize, annotationData: data,
                                              fadeIn: defaults.fadeIn, fadeOut: defaults.fadeOut,
                                              entrance: defaults.entrance, exit: defaults.exit, stagger: defaults.stagger)
         editorDocument.edit([.segments, .render]) { $0.annotations.append(segment) }
         editorDocument.select(.annotation(segment.id))
+        showFinished(segment)
     }
 
     /// Re-opens an existing drawing for editing. Grabs the frame at the
@@ -705,23 +719,23 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
             let delta = VideoAnnotationSegment.canvasDelta(forContentOffset: bakedOffset, canvasSize: canvasSize)
             for annotation in startingAnnotations { annotation.move(dx: delta.x, dy: delta.y) }
         }
-        grabFrame(at: segment.startTime) { [weak self] cgImage in
+        grabFrame(at: segment.startTime, reopening: id) { [weak self] cgImage in
             guard let self else { return }
             guard let cgImage else {
                 self.isAnnotatorOpen = false
                 self.showStatus(L("Couldn't capture this frame"), isError: true)
                 return
             }
-            VideoFrameAnnotator.open(frame: cgImage, canvasSize: canvasSize, annotations: startingAnnotations,
-                                     title: L("Annotate Frame")) { [weak self] result in
+            self.annotator = VideoFrameAnnotator.open(frame: cgImage, canvasSize: canvasSize, annotations: startingAnnotations,
+                                                      title: L("Annotate Frame")) { [weak self] result in
                 guard let self else { return }
                 self.isAnnotatorOpen = false
                 guard let result else { return }
                 self.editorDocument.edit([.segments, .render, .timing]) { project in
                     if result.isEmpty {
                         project.annotations.removeAll { $0.id == id }
-                    } else if let data = AnnotationSerializer.encode(result),
-                              let seg = project.annotations.first(where: { $0.id == id }) {
+                    } else if let data = VideoAnnotationSegment.data(for: result) {
+                        let seg = project.drawing(segment)
                         seg.offset = .zero
                         // The annotation count feeds into `holdTime` (stagger
                         // multiplies by count - 1), so adding or removing
@@ -733,37 +747,21 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                     }
                 }
                 if result.isEmpty, self.editorDocument.selection == .annotation(id) { self.editorDocument.select(nil) }
+                if let drawing = self.editorDocument.project.annotations.first(where: { $0.id == id }) { self.showFinished(drawing) }
             }
         }
     }
 
-    /// The asset is only read off the main actor by the frame-grab task,
-    /// exactly like the timeline's thumbnail and waveform generators.
-    private struct FrameGrabInput: @unchecked Sendable {
-        nonisolated(unsafe) let asset: AVAsset
-    }
-
-    /// Grabs the exact upright, uncropped frame at `time` from the untouched
-    /// source asset — not the (possibly cropped/zoomed) preview composition —
-    /// so canvas points drawn here map directly via `VideoAnnotationSegment`.
+    /// The picture a drawing that starts at `time` is drawn on: the upright,
+    /// uncropped recording — not the (possibly cropped/zoomed) preview — so
+    /// canvas points drawn here map directly via `VideoAnnotationSegment`.
     /// Where the webcam fills the picture, a drawing lies on the webcam.
-    private func grabFrame(at time: Double, completion: @escaping (CGImage?) -> Void) {
-        guard !playback.planner.liesOnWebcam(startingAt: time) else {
-            Task { completion(try? await exporter.webcamPicture(at: time)) }
-            return
-        }
-        let input = FrameGrabInput(asset: editorDocument.asset)
-        let lease = editorDocument.source.lease
-        Task {
-            let image = await Task.detached(priority: .userInitiated) { () -> CGImage? in
-                let generator = AVAssetImageGenerator(asset: input.asset)
-                generator.appliesPreferredTrackTransform = true
-                generator.requestedTimeToleranceBefore = .zero
-                generator.requestedTimeToleranceAfter = .zero
-                defer { withExtendedLifetime(lease) {} }
-                return try? generator.copyCGImage(at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil)
-            }.value
-            completion(image)
+    private func grabFrame(at time: Double, reopening drawing: UUID? = nil, completion: @escaping (CGImage?) -> Void) {
+        let onWebcam = playback.planner.liesOnWebcam(startingAt: time)
+        // Not `self`: an editor closed meanwhile opens no Annotate window any more.
+        Task { [exporter] in
+            completion(try? await (onWebcam ? exporter?.webcamPicture(at: time, reopening: drawing)
+                                            : exporter?.recordingPicture(at: time, reopening: drawing)))
         }
     }
 
@@ -798,18 +796,12 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         let info = media.info
         let kind: VideoOverlaySegment.Kind = info.kind == .image ? .image : .video
         if let existingID {
+            let contentSize = editorDocument.contentSize
             editorDocument.edit([.segments, .render, .timing]) { project in
                 guard let seg = project.overlays.first(where: { $0.id == existingID }) else { return }
-                seg.fileName = media.fileName
-                seg.displayName = media.displayName
-                seg.kind = kind
-                seg.mediaDuration = info.duration
-                seg.mediaSize = info.size
-                seg.mediaStart = 0
-                let cap = kind == .image ? .greatestFiniteMagnitude : max(VideoOverlaySegment.minDuration, info.duration)
-                seg.duration = min(max(VideoOverlaySegment.minDuration, seg.duration), cap)
+                seg.replaceMedia(with: info, fileName: media.fileName, displayName: media.displayName, contentSize: contentSize)
             }
-            editorDocument.select(.overlay(existingID))
+            selectImported(.overlay(existingID))
         } else {
             let trimEnd = editorDocument.project.trimEnd
             let start = min(max(0, time), max(0, trimEnd - VideoOverlaySegment.minDuration))
@@ -825,7 +817,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                                               startTime: start, duration: duration, mediaDuration: info.duration,
                                               mediaSize: info.size, rect: rect)
             editorDocument.edit([.segments, .render]) { $0.overlays.append(segment) }
-            editorDocument.select(.overlay(segment.id))
+            selectImported(.overlay(segment.id))
         }
         if kind == .video, !info.hasAlpha {
             showStatus(L("This video has no transparency — it will cover the picture"))
@@ -905,6 +897,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                     self?.editorDocument.edit([.render, .segments]) { $0.censors.first { $0.id == id }?.style = style }
                 }
             }
+            addCoverMenuItems(id: id, to: menu, add: add)
         case .text(let id):
             add(L("Edit Text"), "character.cursor.ibeam") { [weak self] in self?.editText(id: id) }
         case .annotation(let id):
@@ -1052,35 +1045,6 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    // MARK: Captions
-
-    func generateCaptions() {
-        captionTask?.cancel()
-        showStatus(L("Transcribing…"), persist: true)
-        captionTask = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let transcript = try await VideoCaptionTranscriber.transcribe(asset: self.editorDocument.asset,
-                                                                             lease: self.editorDocument.source.lease)
-                guard !Task.isCancelled else { return }
-                self.transcript = transcript
-                let captions = CaptionSegmenter.captions(from: transcript.words, end: self.editorDocument.duration)
-                guard !captions.isEmpty else {
-                    self.showStatus(L("No speech was recognized"), isError: true)
-                    return
-                }
-                self.editorDocument.edit([.render, .segments]) { $0.captions = captions; $0.look.captions.show = true }
-                // The panel's buttons and caption settings depend on the result.
-                self.inspector.rebuild()
-                self.showStatus(String(format: L("Added %d captions"), captions.count))
-            } catch {
-                // A cancelled recognition can fail with Speech's own error.
-                guard !Task.isCancelled, !(error is CancellationError) else { return }
-                self.showStatus(error.localizedDescription, isError: true)
-            }
-        }
-    }
-
     // MARK: Pauses
 
     /// A Remove Pauses run is transcribing or reading frames.
@@ -1103,15 +1067,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             defer { self.finishPauseRun(run) }
             do {
-                let transcript: VideoCaptionTranscriber.Transcript
-                if let cached = self.transcript {
-                    transcript = cached
-                } else {
-                    transcript = try await VideoCaptionTranscriber.transcribe(asset: self.editorDocument.asset,
-                                                                             lease: self.editorDocument.source.lease)
-                }
+                let transcript = try await self.editorDocument.transcription.recording()
                 guard !Task.isCancelled else { return }
-                self.transcript = transcript
                 let fillers = PauseTrimmer.fillers(forLanguage: transcript.language)
                 guard transcript.words.contains(where: { !PauseTrimmer.isFiller($0.text, fillers: fillers) }) else {
                     self.showStatus(L("No speech was recognized"), isError: true)
@@ -1145,7 +1102,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         guard pauseRun == run else { return }
         pauseRun = nil
         pauseTask = nil
-        inspector.rebuild()
+        inspector.rebuildWhenFree()
     }
 
     /// Stops a run in progress without applying anything.
@@ -1208,7 +1165,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         }
         // A replaced automatic cut can't stay selected.
         editorDocument.select(editorDocument.selection)
-        inspector.rebuild()
+        inspector.rebuildWhenFree()
         var message = added == 0 ? L("No pauses to remove")
             : String(format: L("Removed %d pauses (%d s shorter)"), added, Int(saved.rounded()))
         if kept > 0 { message += " · " + String(format: L("%d kept for on-screen activity or your edits"), kept) }
@@ -1283,7 +1240,7 @@ extension VideoEditorWindowController {
         let args = Array(parts.dropFirst())
         let doc = editorDocument!
         func number(_ i: Int) -> Double { i < args.count ? Double(args[i]) ?? 0 : 0 }
-        if let answer = probeCamera(command, args) ?? probeQuickEditing(command, args) { return answer }
+        if let answer = probeCamera(command, args) ?? probeQuickEditing(command, args) ?? probeOverlays(command, args) { return answer }
         switch command {
         case "snapshot":
             let name = args.first ?? "snapshot"
@@ -1300,6 +1257,7 @@ extension VideoEditorWindowController {
             if let s = map[args.first ?? ""] { inspector.show(section: s) }
         case "audio": return probeAudio(args)
         case "voiceover": return probeVoiceover(args)
+        case "captions": return probeCaptions(args)
         case "autozoom": autoZoom()
         case "deselect": doc.select(nil)
         case "select":
@@ -1541,7 +1499,7 @@ extension VideoEditorWindowController {
             let labels = content.subviews.compactMap { $0 as? NSTextField }.map { "\($0.frame)" }
             return "result-toast \(url.path) size=\(content.bounds.size) buttons=\(buttons) labels=\(labels)"
         case "quit": window?.close(); NSApp.terminate(nil)
-        default: return probeLooks(command, args) ?? "unknown \(command)"
+        default: return probeLooks(command, args) ?? probeFill(command, args) ?? "unknown \(command)"
         }
         return "ok \(line)"
     }

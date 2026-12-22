@@ -1516,6 +1516,8 @@
 "%@ can't be left out of recordings." = "%@ can't be left out of recordings.";
 /* Next to the recording bar. %@ is the names of the open apps that this recording leaves out. */
 "Not recorded: %@" = "Not recorded: %@";
+/* The name of an app in a list of apps, in your language's quotation marks. */
+"“%@”" = "“%@”";
 "None of the apps you never record is open." = "None of the apps you never record is open.";
 /* In the menu bar while recording, where apps aren't named. A hidden app is one that is never recorded. */
 "The sound of a hidden app can be in this recording." = "The sound of a hidden app can be in this recording.";
@@ -1551,6 +1553,30 @@
 /* Studio, Keystrokes settings of a recording that was joined from several. */
 "Some of the joined recordings already show keystrokes in their picture. These settings change the others." = "Some of the joined recordings already show keystrokes in their picture. These settings change the others.";
 
+/* r2-studio-redaction */
+/* A box drawn in Studio to hide something should follow what is under it. */
+"There is nothing in this box to follow. Make it a little larger." = "There is nothing in this box to follow. Make it a little larger.";
+/* The next lines are about a blurred, pixelated or solid box in Studio that can follow what is under it. %@ is a time in the video, like 0:12.40. */
+"Put the box over what you want to hide. It then goes along when the page scrolls or the window moves." = "Put the box over what you want to hide. It then goes along when the page scrolls or the window moves.";
+/* A button beside "Follow": the box follows for as long as what it hides can be seen. */
+"Follow While Visible" = "Follow While Visible";
+"Also sets when the box appears and disappears." = "Also sets when the box appears and disappears.";
+"Following…" = "Following…";
+"The box follows from %1$@ to %2$@." = "The box follows from %1$@ to %2$@.";
+"Couldn't follow it from %@ on. Check the box there." = "Couldn't follow it from %@ on. Check the box there.";
+"The box was changed meanwhile. Follow again." = "The box was changed meanwhile. Follow again.";
+"Check the box from %1$@ to %2$@. What it hides couldn't be followed there, so the box stays where it was." = "Check the box from %1$@ to %2$@. What it hides couldn't be followed there, so the box stays where it was.";
+/* Button: go to that moment of the video. */
+"Show Me" = "Show Me";
+/* Button: the user has looked, and the box hides what it should. */
+"The Box Is Right" = "The Box Is Right";
+"The box goes along with what it hides. Where it is wrong, pause there and drag it to the right place." = "The box goes along with what it hides. Where it is wrong, pause there and drag it to the right place.";
+"Follow Again from Here" = "Follow Again from Here";
+"Stop Following" = "Stop Following";
+/* Small label on the box in the picture. */
+"Check this place" = "Check this place";
+/* One bar on the timeline for several boxes that hide something at the same time. */
+"%d covers" = "%d covers";
 /* r2-diagnostics */
 /* Name of a Settings tab, and of what it lists. */
 "Permissions" = "Permissions";
@@ -1562,6 +1588,8 @@
 /* Name of the permission in System Settings › Privacy & Security, as macOS translates it. */
 "Accessibility" = "Accessibility";
 "Scrolls other apps for scroll capture, and finds the buttons and other parts of a window to snap to." = "Scrolls other apps for scroll capture, and finds the buttons and other parts of a window to snap to.";
+/* About the Accessibility permission. %@ is the name of its page in System Settings, which macOS 27 calls “Device Control and Data Access”. */
+"System Settings calls it “%@”." = "System Settings calls it “%@”.";
 /* Name of the permission in System Settings › Privacy & Security, as macOS translates it. */
 "Input Monitoring" = "Input Monitoring";
 "Shows mouse clicks and pressed keys in recordings." = "Shows mouse clicks and pressed keys in recordings.";
@@ -1886,3 +1914,31 @@
 "Replaced %d" = "Replaced %d";
 /* Tooltip of a caption whose moment is cut out of the video. */
 "This edit never shows this caption." = "This edit never shows this caption.";
+/* First choice of the captions' language; then come the languages themselves. %@ is a language: English (United States). */
+"System: %@" = "System: %@";
+/* The recognizer's model for a language, a download by macOS. %@ is a language. */
+"macOS first downloads the speech model for %@ from Apple." = "macOS first downloads the speech model for %@ from Apple.";
+"Downloading the speech model…" = "Downloading the speech model…";
+/* What went wrong follows. */
+"The speech model could not be downloaded." = "The speech model could not be downloaded.";
+/* When Remove Pauses is used for a language macOS has no model for yet. %@ is a language. */
+"Generate captions first. macOS then downloads the speech model for %@." = "Generate captions first. macOS then downloads the speech model for %@.";
+
+/* r2-editor-extras */
+/* Drawing tool: drag a frame around a part of the screenshot, then drag what is in it somewhere else. */
+"Move Area" = "Move Area";
+/* r2-studio-fixes */
+/* Beside the entrance and exit of a drawing in the video editor. Censors are its blurs and pixelated areas. */
+"Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit." = "Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit.";
+/* A video opens in the video editor without the edits it had: their file is damaged, or the video has another length now. */
+"The saved edits couldn't be used. A copy is kept." = "The saved edits couldn't be used. A copy is kept.";
+/* Title of the editor's popover for a new width, height or percentage. */
+"Resize Image" = "Resize Image";
+/* Button in that popover. */
+"Resize" = "Resize";
+/* Menu of common sizes for the longer side of the image, like 1920 px. */
+"Long side" = "Long side";
+"Choose…" = "Choose…";
+"That is too large." = "That is too large.";
+"Enter a number." = "Enter a number.";
+"There isn't enough memory for an image of this size." = "There isn't enough memory for an image of this size.";

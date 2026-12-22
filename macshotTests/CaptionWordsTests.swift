@@ -226,10 +226,10 @@ final class CaptionWordsTests: XCTestCase {
 
     func testMovingTakesTheWordsAlongAndTrimmingDoesNot() {
         var caption = caption([("one", 1), ("two", 1)])
-        caption.place(start: 20, end: 22)
+        caption.move(to: 20)
         XCTAssertEqual(timed(caption), ["one 20-21", "two 21-22"])
-        caption.place(start: 20.5, end: 22)
-        caption.place(start: 20.5, end: 23)
+        caption.trim(start: 20.5, end: 22)
+        caption.trim(start: 20.5, end: 23)
         XCTAssertEqual([caption.startTime, caption.endTime], [20.5, 23])
         XCTAssertEqual(timed(caption), ["one 20-21", "two 21-22"])
     }

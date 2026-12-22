@@ -38,7 +38,8 @@ extension VideoEditorWindowController {
     /// One edit, so one Undo takes all of them away again.
     private func addOverlays(_ media: [ImportedMedia], at time: Double, center: CGPoint) {
         guard !media.isEmpty else { return }
-        playback.pause()
+        let isShown = !inspector.isInUse
+        if isShown { playback.pause() }
         editorDocument.beginGesture()
         var next = time
         for file in media {
@@ -46,7 +47,7 @@ extension VideoEditorWindowController {
             next = editorDocument.project.overlays.last.map { sourceTime($0.duration, after: $0.startTime) } ?? next
         }
         editorDocument.endGesture()
-        playback.seek(toRecordingAt: time)
+        if isShown { playback.seek(toRecordingAt: time) }
     }
 
     /// Each sound starts where the one before it ends.

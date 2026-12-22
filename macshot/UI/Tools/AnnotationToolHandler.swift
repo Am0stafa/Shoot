@@ -60,6 +60,11 @@ protocol AnnotationCanvas: AnyObject {
 
     /// The original screenshot image.
     var screenshotImage: NSImage? { get }
+    /// The same with the moved areas where they are now, for tools that read text from it.
+    var pictureToRead: NSImage? { get }
+    var movedPixels: [CensorFill.Moved] { get }
+    /// Adds the frame of an area to move and selects it.
+    func selectFramedArea(_ area: Annotation)
 
     /// Covers the text in `rect`, once it has been read.
     func censorText(in rect: NSRect, mode: CensorMode, color: NSColor)

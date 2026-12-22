@@ -238,9 +238,27 @@ extension AppPermission {
         }
     }
 
+    /// What System Settings calls its list, where nobody would look for `title`:
+    /// macOS 27 made "Device Control and Data Access" out of Accessibility.
+    /// System Settings is asked itself, so the name is right on every macOS and
+    /// in the language it shows.
+    func nameInSettings(from page: Bundle? = AppPermission.settingsPage) -> String? {
+        let key = "ACCESSIBILITY"
+        guard self == .accessibility, let name = page?.localizedString(forKey: key, value: nil, table: nil),
+              name != key, name != title else { return nil }
+        return name
+    }
+
+    /// The page of System Settings › Privacy & Security.
+    static var settingsPage: Bundle? { Bundle(path: "/System/Library/ExtensionKit/Extensions/SecurityPrivacyExtension.appex") }
+
+    /// A sentence for whoever looks for it there.
+    var whereInSettings: String? { nameInSettings().map { String(format: L("System Settings calls it “%@”."), $0) } }
+
     /// The purpose, unless something more useful can be said.
     func note(for state: State) -> String {
-        state == .refused ? L("Enable Screen Recording, then quit and reopen macshot") : purpose
+        if state == .refused { return L("Enable Screen Recording, then quit and reopen macshot") }
+        return [purpose, whereInSettings].compactMap { $0 }.joined(separator: "\n")
     }
 
     func look(for state: State) -> (text: String, symbolName: String, color: NSColor) {

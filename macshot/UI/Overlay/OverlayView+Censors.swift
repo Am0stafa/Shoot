@@ -9,8 +9,8 @@ import Cocoa
 /// they are aiming at.
 extension OverlayView {
 
-    /// The image a censor or loupe on this canvas is made from.
-    private var effectSource: NSImage? { captureSourceImage ?? screenshotImage }
+    /// The image a censor or loupe on this canvas is made from, and moved pixels are cut from.
+    var effectSource: NSImage? { captureSourceImage ?? screenshotImage }
 
     /// Makes a censor's cover, or a loupe's magnified picture, again for the
     /// place, size and mode it has now. Copies, and censors that started out
@@ -30,15 +30,17 @@ extension OverlayView {
     /// one that shows what it cut away, and one from before a flip or an inversion
     /// doesn't fit the picture any more.
     func remakeCovers() {
-        for annotation in annotations where annotation.isCensor { annotation.bakedBlurNSImage = nil }
+        for annotation in annotations where annotation.isCensor || annotation.hole != nil {
+            annotation.bakedBlurNSImage = nil
+        }
         sealCensors()
     }
 
-    /// Gives every censor the cover it has among the others. Every output calls
-    /// this before it renders, whatever left a censor unfinished, and so does
-    /// the canvas, so that it looks the same.
+    /// Gives every censor, and every hole that moved pixels left, the cover it has among
+    /// the others. Every output calls this before it renders, whatever left a censor
+    /// unfinished, and so does the canvas, so that it looks the same.
     func sealCensors() {
-        guard annotations.contains(where: \.isCensor) else { return }
+        guard annotations.contains(where: { $0.isCensor || $0.hole != nil }) else { return }
         // What isn't selected is no part of the picture. The editor's image all is.
         let selected = isEditorMode ? .zero : pixelSnappedSelectionRect
         guard annotations.sealCensors(from: effectSource, bounds: captureDrawRect,

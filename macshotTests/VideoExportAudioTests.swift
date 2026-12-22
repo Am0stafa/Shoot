@@ -181,7 +181,7 @@ final class VideoExportAudioTests: XCTestCase {
             VideoSpeeds.Piece(kind: .normal, srcStart: start, srcEnd: end, compositionDuration: end - start)
         }
         func kept(_ ranges: [CMTimeRange], _ pieces: [VideoSpeeds.Piece], muted: Bool = false) -> Int {
-            VideoEditorExporter.keptAudioTrackCount(audioTimeRanges: ranges, pieces: pieces, muted: muted)
+            VideoEditorExporter.keptAudioTrackCount(audioTimeRanges: ranges, pieces: pieces, muted: muted, addedSounds: 0)
         }
         let speed = VideoSpeeds.Piece(kind: .speed, srcStart: 1, srcEnd: 3, compositionDuration: 1)
         let freeze = VideoSpeeds.Piece(kind: .freeze, srcStart: 1, srcEnd: 1, compositionDuration: 2)
@@ -226,7 +226,7 @@ final class VideoExportAudioTests: XCTestCase {
             let built = try VideoCompositionBuilder.build(asset: asset, pieces: timeline.pieces, includeAudio: true)
             XCTAssertEqual(built.audioTracks.count, timeline.tracks, "timeline \(index)")
             XCTAssertEqual(VideoEditorExporter.keptAudioTrackCount(audioTimeRanges: metadata.audioTimeRanges,
-                                                                   pieces: timeline.pieces, muted: false),
+                                                                   pieces: timeline.pieces, muted: false, addedSounds: 0),
                            built.audioTracks.count, "timeline \(index)")
         }
     }

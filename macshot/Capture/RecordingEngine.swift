@@ -55,8 +55,9 @@ final class RecordingEngine: NSObject {
     var deliveryAwaitsConfirmation = false
     /// The take waiting for `confirmDelivery()`, and the problem it ended with.
     private var takeAwaitingConfirmation: (store: RecordingSessionStore, error: Error?)?
-    /// The take that just ended, for `trashFinishedTake`.
-    private var finishedTake: RecordingSessionStore?
+    /// The take that just ended, for `trashFinishedTake`. Not private so the
+    /// recovery probe can hand it a fixture and move that one in the sandbox.
+    var finishedTake: RecordingSessionStore?
 
     // MARK: - Mic capture
 
@@ -584,12 +585,13 @@ final class RecordingEngine: NSObject {
     /// Moves the take that just ended to the Trash, because the user
     /// discarded or restarted it. Runs on the recording queue, after the
     /// engine's own close of the take, which may have left no folder to move:
-    /// `completion` gets false then. A take that can't be moved stays in the
-    /// library, and `completion` gets the reason.
-    func trashFinishedTake(_ completion: @escaping @MainActor (Result<Bool, Error>) -> Void) {
+    /// `completion` gets nil then, else where the take is in the Trash. A take
+    /// that can't be moved stays in the library, and `completion` gets the
+    /// reason.
+    func trashFinishedTake(_ completion: @escaping @MainActor (Result<URL?, Error>) -> Void) {
         // The user has answered for this take: no launch offers it again.
         confirmDelivery()
-        guard let folder = finishedTake?.directoryURL else { completion(.success(false)); return }
+        guard let folder = finishedTake?.directoryURL else { completion(.success(nil)); return }
         finishedTake = nil
         recordingQueue.async {
             let result = Result { try RecordingTrash.moveTake(at: folder) }

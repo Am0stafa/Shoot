@@ -995,7 +995,7 @@
 /* Note in Settings › Shortcuts. */
 "Pause, restart and discard act on a running recording. Once it is longer than %d seconds, press restart or discard twice." = "Pause, restart and discard act on a running recording. Once it is longer than %d seconds, press restart or discard twice.";
 "The recording was moved to the Trash." = "The recording was moved to the Trash.";
-"The recording could not be moved to the Trash: %@" = "The recording could not be moved to the Trash: %@";
+"The recording could not be moved to the Trash. It is still in the recordings folder." = "The recording could not be moved to the Trash. It is still in the recordings folder.";
 /* Name of a shortcut in Settings › Shortcuts. */
 "Pause/Resume Recording" = "Pause/Resume Recording";
 /* Tooltip of the menu bar icon while recording. */
@@ -1011,7 +1011,6 @@
 /* Shown while the microphone and system audio of a finished recording are mixed into one track. */
 "Merging audio…" = "Merging audio…";
 "The audio was not merged. The microphone and system audio are on separate tracks." = "The audio was not merged. The microphone and system audio are on separate tracks.";
-/* %@ is the reason macOS gives. */
 "The audio could not be merged. The microphone and system audio are on separate tracks: %@" = "The audio could not be merged. The microphone and system audio are on separate tracks: %@";
 /* Label in Settings › Recording. The next three are its choices. */
 "Audio tracks:" = "Audio tracks:";

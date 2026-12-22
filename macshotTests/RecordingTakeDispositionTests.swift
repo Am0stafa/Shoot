@@ -89,11 +89,13 @@ final class RecordingTakeDispositionTests: XCTestCase {
     }
 
     /// Stands in for the user's Trash.
-    private func trash(_ url: URL) throws {
-        try FileManager.default.moveItem(at: url, to: trashCan.appendingPathComponent(url.lastPathComponent))
+    private func trash(_ url: URL) throws -> URL? {
+        let place = trashCan.appendingPathComponent(url.lastPathComponent)
+        try FileManager.default.moveItem(at: url, to: place)
+        return place
     }
 
-    private func moveTake(at folder: URL) throws -> Bool {
+    private func moveTake(at folder: URL) throws -> URL? {
         try RecordingTrash.moveTake(at: folder, root: root, trash: trash)
     }
 
@@ -105,10 +107,9 @@ final class RecordingTakeDispositionTests: XCTestCase {
         let other = try RecordingSessionStore(filename: "Other", root: root)
         let recorded = try Set(FileManager.default.contentsOfDirectory(atPath: session.directoryURL.path))
 
-        XCTAssertTrue(try moveTake(at: session.directoryURL))
+        let trashed = try XCTUnwrap(try moveTake(at: session.directoryURL))
 
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [other.directoryURL.lastPathComponent])
-        let trashed = trashCan.appendingPathComponent(session.directoryURL.lastPathComponent)
         XCTAssertEqual(try Set(FileManager.default.contentsOfDirectory(atPath: trashed.path)), recorded,
                        "everything the take recorded can be put back")
         XCTAssertEqual(try Data(contentsOf: trashed.appendingPathComponent("Take.mp4")), Data("Take.mp4".utf8))
@@ -119,7 +120,7 @@ final class RecordingTakeDispositionTests: XCTestCase {
         let session = try RecordingSessionStore(filename: "Take", root: root)
         session.close(status: RecordingSessionStore.Status.interrupted, error: nil)
         XCTAssertFalse(FileManager.default.fileExists(atPath: session.directoryURL.path))
-        XCTAssertFalse(try moveTake(at: session.directoryURL))
+        XCTAssertNil(try moveTake(at: session.directoryURL))
     }
 
     func testNothingButATakeIsEverMoved() throws {
@@ -172,7 +173,11 @@ final class RecordingTakeDispositionTests: XCTestCase {
 
         let answered = expectation(description: "nothing to move")
         engine.trashFinishedTake { result in
-            XCTAssertEqual(try? result.get(), false)
+            if case .success(let trashed) = result {
+                XCTAssertNil(trashed)
+            } else {
+                XCTFail("\(result)")
+            }
             answered.fulfill()
         }
         await fulfillment(of: [answered], timeout: 5)

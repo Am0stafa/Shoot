@@ -97,16 +97,20 @@ nonisolated enum RecordingTrash {
         var errorDescription: String? { "It is not a take in the recordings folder." }
     }
 
-    /// Moves the take in `folder` to the Trash. False when there is no folder
-    /// to move: a take that recorded nothing leaves none.
+    /// Moves the take in `folder` to the Trash and returns where it is there.
+    /// Nil when there is no folder to move: a take that recorded nothing
+    /// leaves none. When it throws, the take is where it was.
     static func moveTake(at folder: URL, root: URL = RecordingSessionStore.rootURL,
-                         trash: (URL) throws -> Void = {
-                             try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
-                         }) throws -> Bool {
+                         trash: (URL) throws -> URL? = moveToTrash) throws -> URL? {
         guard isTake(folder, root: root) else { throw TrashError.notATake }
-        guard FileManager.default.fileExists(atPath: folder.path) else { return false }
-        try trash(folder)
-        return true
+        guard FileManager.default.fileExists(atPath: folder.path) else { return nil }
+        return try trash(folder)
+    }
+
+    private static func moveToTrash(_ folder: URL) throws -> URL? {
+        var trashed: NSURL?
+        try FileManager.default.trashItem(at: folder, resultingItemURL: &trashed)
+        return trashed as URL?
     }
 
     /// A take's folder sits directly in the recording library and is named by

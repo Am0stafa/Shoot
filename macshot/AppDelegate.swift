@@ -3716,15 +3716,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         recordingTerminationWaiter = nil
         terminatingAfterRecording = false
         recordingEngine?.trashFinishedTake { [weak self] result in
-            switch result {
-            case .success(let moved):
-                if moved, !recordsAgain, quit == nil {
-                    self?.showNoticeToast { L("The recording was moved to the Trash.") }
-                }
-            case .failure(let error):
-                self?.showFailureToast(String(format: L("The recording could not be moved to the Trash: %@"),
-                                              error.localizedDescription))
-            }
+            self?.reportTrashedTake(result, saysWhenMoved: !recordsAgain && quit == nil)
             quit?.resume()
         }
         guard recordsAgain, var take = currentTake else {
@@ -3739,6 +3731,20 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         pendingRecordingOutput = output
         pendingRecordingOutput.startDate = Date()
         if !countDown(to: take) { beginRecording(take) }
+    }
+
+    /// Says what became of a take that was given up. One that couldn't be
+    /// moved is still in the recordings folder, and the user is always told.
+    func reportTrashedTake(_ result: Result<URL?, Error>, saysWhenMoved: Bool) {
+        switch result {
+        case .success(let trashed):
+            if trashed != nil, saysWhenMoved { showNoticeToast { L("The recording was moved to the Trash.") } }
+        case .failure(let error):
+            // The system's reason names the take by its folder's ID, which
+            // tells the user nothing.
+            os_log(.error, "A take was not moved to the Trash: %{public}@", error.localizedDescription)
+            showFailureToast(L("The recording could not be moved to the Trash. It is still in the recordings folder."))
+        }
     }
 
     private var takeDisplays: [RecordingTakeDisplay] {

@@ -402,6 +402,19 @@ final class FrozenWindowTests: XCTestCase {
         XCTAssertNil(FrozenWindow(99, in: list))
     }
 
+    /// Since macOS 26 the window of an alert has a clear margin of 75 points, so it is
+    /// larger than a small window it belongs to.
+    func testAnAlertLargerThanItsWindowDoesNotCoverIt() throws {
+        let window = CGRect(x: 100, y: 100, width: 300, height: 200), alert = window.insetBy(dx: -55, dy: -33)
+        let larger = alert.offsetBy(dx: 9, dy: 9)
+        let frozen = try XCTUnwrap(FrozenWindow(7, in: [
+            listed(1, pid: 2, alert), listed(2, name: "", alert), listed(3, name: "Larger document", larger),
+            listed(7, name: "Document", window),
+        ]))
+        XCTAssertEqual(frozen.covers { _, _ in false }.map(\.frame), [alert, larger],
+                       "another app's window and another document do, its own alert doesn't")
+    }
+
     /// Its window is as large as the display and lies on top of every other.
     func testTheDockCoversOnlyWhereItIs() {
         let display = CGRect(x: 1500, y: 0, width: 1500, height: 970), other = CGRect(x: 0, y: 0, width: 1500, height: 970)

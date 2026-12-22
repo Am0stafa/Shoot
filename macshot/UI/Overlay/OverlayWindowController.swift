@@ -667,6 +667,14 @@ class OverlayWindowController {
         return result
     }
 
+    /// First line of every output: true when a redaction is still searching. The
+    /// output then runs once everything it found is covered.
+    private func waitsForRedactions(_ output: @escaping (OverlayWindowController) -> Void) -> Bool {
+        overlayView?.holdForRedactions { [weak self] in
+            if let self { output(self) }
+        } ?? false
+    }
+
     private func copyImageToClipboard(_ image: NSImage) {
         ImageEncoder.copyToClipboard(image)
     }
@@ -699,6 +707,7 @@ extension OverlayWindowController: OverlayViewDelegate {
     }
 
     func overlayViewDidConfirm() {
+        if waitsForRedactions({ $0.overlayViewDidConfirm() }) { return }
         // Snapshot post-processing config before dismissing (view will be torn down)
         let hasEffects = overlayView?.effectsActive ?? false
         let effectsCfg = overlayView?.effectsConfig ?? ImageEffectsConfig()
@@ -766,6 +775,7 @@ extension OverlayWindowController: OverlayViewDelegate {
     }
 
     func overlayViewDidRequestPin() {
+        if waitsForRedactions({ $0.overlayViewDidRequestPin() }) { return }
         guard var image = captureRegion() else { return }
         let annotationData = currentAnnotationDataForHistory()
         let source = pinSource(capturedSize: image.size)
@@ -776,6 +786,7 @@ extension OverlayWindowController: OverlayViewDelegate {
     }
 
     func overlayViewDidRequestOCR() {
+        if waitsForRedactions({ $0.overlayViewDidRequestOCR() }) { return }
         guard let image = captureRegion() else { return }
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             return
@@ -797,6 +808,7 @@ extension OverlayWindowController: OverlayViewDelegate {
 
     func overlayViewDidRequestUpload() {
         #if !OFFLINE
+        if waitsForRedactions({ $0.overlayViewDidRequestUpload() }) { return }
         guard var image = captureRegion() else { return }
         let annotationData = currentAnnotationDataForHistory()
         image = applyBeautifyIfNeeded(image) ?? image
@@ -807,6 +819,8 @@ extension OverlayWindowController: OverlayViewDelegate {
     }
 
     func overlayViewDidRequestShare(anchorView: NSView?) {
+        // The toolbar, and with it the button, can be another one by then.
+        if waitsForRedactions({ $0.overlayView?.handleToolbarAction(.share) }) { return }
         // Prevent re-entry: if a share session is active or was just dismissed, ignore
         if shareDelegate != nil { return }
         if Date().timeIntervalSince(shareDismissTime) < 0.5 {
@@ -933,6 +947,8 @@ extension OverlayWindowController: OverlayViewDelegate {
 
     func overlayViewDidRequestAddCapture() {}  // editor-only
 
+    func overlayViewStitchedSelection() -> NSImage? { overlayDelegate?.overlayCrossScreenImage(self) }
+
     func overlayViewRemoteSelectionDidChange(_ rect: NSRect) {
         // Convert local rect to global screen coords and forward to delegate
         let screenOrigin = screen.frame.origin
@@ -969,6 +985,7 @@ extension OverlayWindowController: OverlayViewDelegate {
     }
 
     func overlayViewDidRequestDetach() {
+        if waitsForRedactions({ $0.overlayViewDidRequestDetach() }) { return }
         guard let view = overlayView else { return }
         // The editor gets the annotations as they are now, typing included.
         view.commitTextFieldIfNeeded()
@@ -992,6 +1009,7 @@ extension OverlayWindowController: OverlayViewDelegate {
 
     @available(macOS 14.0, *)
     func overlayViewDidRequestRemoveBackground() {
+        if waitsForRedactions({ $0.overlayViewDidRequestRemoveBackground() }) { return }
         let appName = resolvedAppName()
         guard var image = captureRegion() else { return }
         image = applyBeautifyIfNeeded(image) ?? image
@@ -1000,6 +1018,7 @@ extension OverlayWindowController: OverlayViewDelegate {
             return
         }
 
+        let generation = sessionGeneration
         let request = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
 
@@ -1039,6 +1058,9 @@ extension OverlayWindowController: OverlayViewDelegate {
                 let finalNSImage = NSImage(cgImage: finalCGImage, size: image.size)
 
                 DispatchQueue.main.async {
+                    // As for OCR: the capture may be over, and this overlay in use for
+                    // the next one.
+                    guard self.sessionGeneration == generation else { return }
                     let mode = QuickCaptureMode.current
                     if mode.shouldCopyImage {
                         self.copyImageToClipboard(finalNSImage)
@@ -1059,6 +1081,9 @@ extension OverlayWindowController: OverlayViewDelegate {
                     print("Vision background removal error: \(error.localizedDescription)")
                 #endif
                 DispatchQueue.main.async {
+                    // As for OCR: the capture may be over, and this overlay in use for
+                    // the next one.
+                    guard self.sessionGeneration == generation else { return }
                     self.overlayView?.showOverlayError(
                         "Background removal failed. No clear subject was found.")
                 }
@@ -1067,6 +1092,7 @@ extension OverlayWindowController: OverlayViewDelegate {
     }
 
     func overlayViewDidRequestQuickSave() {
+        if waitsForRedactions({ $0.overlayViewDidRequestQuickSave() }) { return }
         let appName = resolvedAppName()
         // Snapshot post-processing config before dismissing
         let hasEffects = overlayView?.effectsActive ?? false
@@ -1135,6 +1161,7 @@ extension OverlayWindowController: OverlayViewDelegate {
     }
 
     func overlayViewDidRequestFileSave() {
+        if waitsForRedactions({ $0.overlayViewDidRequestFileSave() }) { return }
         let appName = resolvedAppName()
         guard let image = captureImageForSave() else {
             dismiss()
@@ -1167,6 +1194,7 @@ extension OverlayWindowController: OverlayViewDelegate {
     }
 
     func overlayViewDidRequestSaveAs() {
+        if waitsForRedactions({ $0.overlayViewDidRequestSaveAs() }) { return }
         guard let image = captureImageForSave() else { return }
 
         ImageSaveService.showSavePanel(

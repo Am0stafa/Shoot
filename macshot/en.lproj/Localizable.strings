@@ -1007,3 +1007,18 @@
 /* Followed by a menu: Solid, Pixelate, Blur or Erase */
 "Cover with:" = "Cover with:";
 "Used for the text, faces and people that are found automatically. The censor tool keeps its own style." = "Used for the text, faces and people that are found automatically. The censor tool keeps its own style.";
+/* Notices after an automatic redaction that covered nothing */
+"No sensitive text found" = "No sensitive text found";
+"No text found" = "No text found";
+"No faces found" = "No faces found";
+"No people found" = "No people found";
+/* %@ is one of the four notices above. The user asked to copy, save or share while the redaction was running, and that was not done */
+"%@. Repeat the last action to use the capture as it is." = "%@. Repeat the last action to use the capture as it is.";
+"Text recognition failed, so nothing was redacted" = "Text recognition failed, so nothing was redacted";
+"The image could not be searched, so nothing was redacted" = "The image could not be searched, so nothing was redacted";
+"The selection changed during the search. Redact it again before you share it." = "The selection changed during the search. Redact it again before you share it.";
+/* The user asked to copy, save or share while an automatic redaction is still running */
+"Waiting for the redaction to finish. Press Esc to cancel." = "Waiting for the redaction to finish. Press Esc to cancel.";
+"Still redacting. Try again in a moment." = "Still redacting. Try again in a moment.";
+"Redaction cancelled" = "Redaction cancelled";
+"The image changed, so the redaction was stopped. Run it again." = "The image changed, so the redaction was stopped. Run it again.";

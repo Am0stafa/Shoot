@@ -84,35 +84,146 @@ extension OverlayView {
 
 // MARK: - Automatic redaction
 
+extension AutoRedactor.Subject {
+    /// What the user reads when there was nothing to cover.
+    var emptyNotice: String {
+        switch self {
+        case .sensitiveText: return L("No sensitive text found")
+        case .allText: return L("No text found")
+        case .faces: return L("No faces found")
+        case .people: return L("No people found")
+        }
+    }
+
+    var failureNotice: String {
+        switch self {
+        case .sensitiveText, .allText: return L("Text recognition failed, so nothing was redacted")
+        case .faces, .people: return L("The image could not be searched, so nothing was redacted")
+        }
+    }
+}
+
 extension OverlayView {
 
-    func performAutoRedact() { redact(.sensitiveText) }
-    func performRedactAllText() { redact(.allText) }
-    func performRedactFaces() { redact(.faces) }
-    func performRedactPeople() { redact(.people) }
+    func performAutoRedact() { redactSelection(.sensitiveText) }
+    func performRedactAllText() { redactSelection(.allText) }
+    func performRedactFaces() { redactSelection(.faces) }
+    func performRedactPeople() { redactSelection(.people) }
 
-    private func redact(_ subject: AutoRedactor.Subject) {
-        guard state == .selected else { return }
-        redact(subject, in: selectionRect, cover: RedactionPreferences.cover, color: currentColor)
+    private func redactSelection(_ subject: AutoRedactor.Subject) {
+        guard state == .selected, let screenshot = screenshotImage else { return }
+        // Outputs are cut on the pixel grid, up to half a pixel outside the drag.
+        let area = selectionRect.union(pixelSnappedSelectionRect)
+        var request = AutoRedactor.Request(subject: subject, image: screenshot, imageBounds: captureDrawRect,
+                                           area: area, cover: RedactionPreferences.cover, color: currentColor)
+        // Of a selection over several displays this one has only a part.
+        if let stitched = overlayDelegate?.overlayViewStitchedSelection() {
+            request.image = stitched
+            request.imageBounds = NSRect(origin: pixelSnappedSelectionRect.origin, size: stitched.size)
+        }
+        redactions.search(for: request) { [weak self] outcome in
+            guard let self else { return false }
+            // It can be moved and resized during the search.
+            let isSearched = area.insetBy(dx: -1, dy: -1).contains(self.selectionRect)
+            return self.apply(outcome, of: subject, selectionIsSearched: isSearched)
+        }
     }
 
     /// The censor tool in Text Only mode: what it covers, and how, is the
     /// user's own choice.
     func censorText(in rect: NSRect, mode: CensorMode, color: NSColor) {
-        redact(.allText, in: rect, cover: mode, color: color)
+        guard let screenshot = screenshotImage else { return }
+        let request = AutoRedactor.Request(subject: .allText, image: screenshot, imageBounds: captureDrawRect,
+                                           area: rect, cover: mode, color: color)
+        redactions.search(for: request) { [weak self] outcome in
+            self?.apply(outcome, of: .allText, selectionIsSearched: true) ?? false
+        }
     }
 
-    private func redact(_ subject: AutoRedactor.Subject, in area: NSRect, cover: CensorMode, color: NSColor) {
-        guard let image = screenshotImage else { return }
-        let request = AutoRedactor.Request(subject: subject, image: image, imageBounds: captureDrawRect,
-                                           area: area, cover: cover, color: color)
-        AutoRedactor.run(request) { [weak self] outcome in
-            guard let self, case .found(let censors) = outcome else { return }
-            self.annotations.append(contentsOf: censors)
-            self.undoStack.append(contentsOf: censors.map { .added($0) })
-            self.redoStack.removeAll()
-            self.cachedCompositedImage = nil
-            self.needsDisplay = true
+    /// Adds the censors, or says why there are none. True when the capture can
+    /// be shared as it is now.
+    private func apply(_ outcome: AutoRedactor.Outcome, of subject: AutoRedactor.Subject,
+                       selectionIsSearched: Bool) -> Bool {
+        if case .found(let censors) = outcome { addFoundCensors(censors) }
+        if case .failed = outcome {
+            showOverlayError(subject.failureNotice)
+            return false
         }
+        guard selectionIsSearched else {
+            showOverlayError(L("The selection changed during the search. Redact it again before you share it."))
+            return false
+        }
+        guard case .nothing = outcome else { return true }
+        // Said before anything leaves, not after: the overlay would be gone.
+        showOverlayError(redactions.holdsOutput
+            ? String(format: L("%@. Repeat the last action to use the capture as it is."), subject.emptyNotice)
+            : subject.emptyNotice, isError: false)
+        return false
+    }
+
+    /// One undo step, in every place that shows or renders annotations.
+    private func addFoundCensors(_ censors: [Annotation]) {
+        annotations.append(contentsOf: censors)
+        undoStack.append(contentsOf: censors.map { .added($0) })
+        redoStack.removeAll()
+        cachedCompositedImage = nil
+        needsDisplay = true
+    }
+
+    /// Takes back what the first click of a double-click drew, but not the
+    /// censors that were found between the two clicks: the copy that follows
+    /// would go out without them.
+    func undoClick(downTo count: Int) {
+        guard undoStack.count > count else { return }
+        let censors = undoStack[count...].compactMap { entry -> Annotation? in
+            guard case .added(let annotation) = entry, annotation.isCensor, annotation.groupID != nil else { return nil }
+            return annotation
+        }
+        while undoStack.count > count { undo() }
+        if !censors.isEmpty { addFoundCensors(censors) }
+    }
+
+    // MARK: Waiting
+
+    func makeRedactionGate() -> RedactionGate {
+        let gate = RedactionGate()
+        gate.onChange = { [weak self] in self?.updateRecognitionIndicator() }
+        return gate
+    }
+
+    /// For everything that lets the image leave the canvas: true when `output`
+    /// has to wait for a redaction. It then runs by itself, or never.
+    func holdForRedactions(_ output: @escaping () -> Void) -> Bool {
+        let isHeld = redactions.hold { [weak self] in
+            self?.hideOverlayError()
+            output()
+        }
+        guard isHeld else { return false }
+        showOverlayError(L("Waiting for the redaction to finish. Press Esc to cancel."), isError: false)
+        return true
+    }
+
+    /// Ends the searches that are still running. A result on its way is ignored
+    /// and an output that waits for it never runs.
+    @discardableResult
+    func cancelRedactions(notice: String? = nil) -> Bool {
+        guard redactions.cancel() else { return false }
+        if let notice { showOverlayError(notice, isError: false) }
+        return true
+    }
+
+    /// Everything that was read from the previous image, or still is being
+    /// read, has no place on this one. Overlays are reused, so that includes
+    /// the end of a capture.
+    func forgetPreviousImage() {
+        cancelRedactions(notice: screenshotImage == nil ? nil
+            : L("The image changed, so the redaction was stopped. Run it again."))
+        // Its text would land on the wrong place, or on the wrong image.
+        if isTranslating {
+            isTranslating = false
+            translateEnabled = false
+            rebuildToolbarLayout()
+        }
+        (toolHandlers[.marker] as? MarkerToolHandler)?.forgetText()
     }
 }

@@ -3,7 +3,7 @@ import AppKit
 /// "Copy Diagnostics" in Settings › About, with a line that says what it
 /// copies and then what came of it.
 final class CopyDiagnosticsView: NSStackView {
-    private let collect: () async -> String
+    private let collect: @MainActor () async -> String
     private let pasteboard: NSPasteboard
     private let button = NSButton(title: L("Copy Diagnostics"), target: nil, action: nil)
     private let note = NSTextField(wrappingLabelWithString: "")
@@ -14,7 +14,7 @@ final class CopyDiagnosticsView: NSStackView {
     }
 
     init(pasteboard: NSPasteboard = .general,
-         collect: @escaping () async -> String = { await DiagnosticsCollector.reportText() }) {
+         collect: @escaping @MainActor () async -> String = { await DiagnosticsCollector.reportText() }) {
         self.collect = collect
         self.pasteboard = pasteboard
         super.init(frame: .zero)

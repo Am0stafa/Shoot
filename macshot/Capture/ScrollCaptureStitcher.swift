@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// Which way the content of a scroll capture moves.
-enum ScrollAxis: Equatable {
+nonisolated enum ScrollAxis: Equatable {
     /// The page scrolls down; the image grows taller.
     case vertical
     /// The page scrolls right; the image grows wider.
@@ -28,7 +28,7 @@ enum ScrollAxis: Equatable {
 /// otherwise vertical, the common case.
 ///
 /// Free of capture and timing so it can be driven by synthetic frames in tests.
-final class ScrollCaptureStitcher {
+nonisolated final class ScrollCaptureStitcher {
 
     /// The axis the capture grows along; nil until the first strip is appended.
     private(set) var axis: ScrollAxis?
@@ -48,11 +48,12 @@ final class ScrollCaptureStitcher {
     ///     screen orientation (top-left origin).
     ///   - handlesPinnedContent: passed to both inner stitchers; false stitches
     ///     every frame as captured, without sidebar filling or held-back banners.
-    init(firstFrame: CGImage, handlesPinnedContent: Bool = true) {
+    ///   - maximumLength: pixels along the scroll axis at which the caller ends the capture.
+    init(firstFrame: CGImage, handlesPinnedContent: Bool = true, maximumLength: Int? = nil) {
         self.firstFrame = firstFrame
-        vertical = ScrollStitcher(firstFrame: firstFrame, handlesPinnedContent: handlesPinnedContent)
+        vertical = ScrollStitcher(firstFrame: firstFrame, handlesPinnedContent: handlesPinnedContent, maximumLength: maximumLength)
         horizontal = Self.transposed(firstFrame).map {
-            ScrollStitcher(firstFrame: $0, handlesPinnedContent: handlesPinnedContent)
+            ScrollStitcher(firstFrame: $0, handlesPinnedContent: handlesPinnedContent, maximumLength: maximumLength)
         }
     }
 
@@ -133,6 +134,44 @@ final class ScrollCaptureStitcher {
             }
         }
     }
+
+    // MARK: - What the capture needs to know
+
+    /// The stitcher that has the say. Before the axis is known that is the one
+    /// that has seen the page move.
+    private var leading: ScrollStitcher? {
+        switch axis {
+        case .vertical: return vertical
+        case .horizontal: return horizontal
+        case nil: return vertical?.offset != 0 ? vertical : horizontal?.offset != 0 ? horizontal ?? vertical : vertical
+        }
+    }
+
+    /// Strips appended after the first frame.
+    var appendedStrips: Int { leading?.appendedStrips ?? 0 }
+    /// Pixels the page has moved along the axis since the first frame.
+    var offset: Int { leading?.offset ?? 0 }
+    /// Pixels of a frame along `direction` that scroll, without what stays put at its ends.
+    func scrollingLength(along direction: ScrollAxis) -> Int {
+        switch direction {
+        case .vertical: return vertical?.scrollingRows ?? firstFrame.height
+        case .horizontal: return horizontal?.scrollingRows ?? firstFrame.width
+        }
+    }
+    /// The page went so far at once that the last frames show nothing of what was captured.
+    var isLost: Bool { [vertical, horizontal].allSatisfy { $0?.isLost ?? true } }
+    /// There is no room for another strip.
+    var isFull: Bool { leading?.isFull ?? false }
+
+    var canUndo: Bool { leading?.canUndo ?? false }
+    /// The next strip starts a part of its own.
+    func endPart() { [vertical, horizontal].forEach { $0?.endPart() } }
+    /// Takes back what the last part added. The axis stays as it is.
+    @discardableResult
+    func undoPart() -> Bool { leading?.undoPart() ?? false }
+    /// Takes back what a page showed beyond its end. Call it once the page is at rest.
+    @discardableResult
+    func dropOverscroll() -> Bool { leading?.dropOverscroll() ?? false }
 
     /// The finished image in screen orientation, with any held-back banner
     /// added once. A capture that never moved returns the first frame.

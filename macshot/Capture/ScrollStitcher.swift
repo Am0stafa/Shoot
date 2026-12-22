@@ -99,7 +99,12 @@ nonisolated final class ScrollStitcher {
     /// once the page is back where it was lost.
     private(set) var failures = 0
     static let failuresUntilLost = 8
-    var isLost: Bool { failures >= Self.failuresUntilLost }
+    /// Nothing can be added until the page is back where the image ends: many
+    /// frames in a row show nothing of it, or a part was taken back and the
+    /// page is still too far beyond it.
+    var isLost: Bool {
+        failures >= Self.failuresUntilLost || (leftAt.map { $0 - referenceOffset > scrollingRows * 7 / 10 } ?? false)
+    }
 
     /// The latest frame that moved too little for a strip of its own. If the
     /// page stops there, its rows are the last ones: they are added at the end.
@@ -112,15 +117,17 @@ nonisolated final class ScrollStitcher {
     }
 
     /// Pixels the page has moved since the first frame, as far as is known.
-    var offset: Int { referenceOffset + (nearby?.match.shift ?? 0) }
+    var offset: Int { leftAt ?? referenceOffset + (nearby?.match.shift ?? 0) }
     private var referenceOffset: Int { canvas.rows + bottomRows - firstFrame.height - rowsToRevisit }
+    /// The image has no room for another strip.
+    private(set) var isFull = false
     /// Rows of a frame that scroll, without what stays put above and below them.
     private(set) var scrollingRows: Int
 
     /// - Parameter maximumLength: rows at which the caller ends the capture; nil
     ///   for as many as an image can hold. Room is kept for the strip that gets
     ///   there and for the bottom held back until the end.
-    init(firstFrame: CGImage, handlesPinnedContent: Bool = true, maximumLength: Int? = nil) {
+    init(firstFrame: CGImage, handlesPinnedContent: Bool = true, maximumLength: Int? = nil, undoBytes: Int = 128 << 20) {
         let limit = ScrollCaptureLimit(setting: maximumLength ?? 0, breadth: firstFrame.width)
         canvas = ScrollCanvas(width: firstFrame.width, capacity: limit.length + 2 * firstFrame.height, colorSpace: firstFrame.colorSpace)
         canvas.append(firstFrame)
@@ -132,6 +139,7 @@ nonisolated final class ScrollStitcher {
         referenceSamples = ScrollFrameMatcher.samples(of: firstFrame)
         self.handlesPinnedContent = handlesPinnedContent
         bottom = ScrollPinnedBottom(height: firstFrame.height)
+        self.undoBytes = undoBytes
     }
 
     /// Aligns `frame` with the reference and appends the rows it reveals.
@@ -154,6 +162,11 @@ nonisolated final class ScrollStitcher {
         if !geometryDecided, handlesPinnedContent { held.decide(match, offset: referenceOffset) }
         guard match.shift - min(rowsToRevisit, max(0, match.shift)) <= frame.height - held.rows else { return missed() }
         failures = 0
+        if let there = leftAt {
+            let position = referenceOffset + match.shift
+            if match.shift > 0, position <= there { leftAt = position; return .pending }
+            leftAt = nil
+        }
         if match.shift == 0 { nearby = nil; return .noMovement }
         // Whole pixels: what the pointer hides is copied back from here one to one.
         let placement = Placement(frame: frame, samples: samples, pointer: pointer?.integral, match: match)
@@ -176,6 +189,21 @@ nonisolated final class ScrollStitcher {
     private func place(_ placement: Placement) -> Outcome {
         let frame = placement.frame, match = placement.match, pointer = placement.pointer
         let start = referenceOffset
+        // What was held back for a bar but is part of the page is new now.
+        var seen = bottom
+        if match.shift > 0, geometryDecided, handlesPinnedContent { seen.follow(match, offset: start) }
+        let released = bottomRows - seen.rows
+        let revisited = min(rowsToRevisit - released, max(0, match.shift)), newRows = match.shift - revisited
+        if newRows > 0 {
+            // With what is held back until the end, or nothing changes.
+            guard canvas.rows + newRows + frame.height <= canvas.capacity else {
+                isFull = true
+                return .pending
+            }
+            beginPartIfNeeded()
+        }
+        bottom = seen
+        rowsToRevisit -= released
         nearby = nil
         lastShift = match.shift / max(1, framesSinceReference)
         if match.shift > 0, lastShift == 0 { lastShift = 1 }
@@ -187,19 +215,10 @@ nonisolated final class ScrollStitcher {
             rowsToRevisit += -match.shift
             return .pending
         }
-        if !geometryDecided {
-            decideGeometry(match, offset: start)
-        } else if handlesPinnedContent {
-            let held = bottomRows
-            bottom.follow(match, offset: start)
-            // What was held back for a bar but is part of the page is new now.
-            rowsToRevisit -= held - bottomRows
-        }
+        if !geometryDecided { decideGeometry(match, offset: start) }
         let grown = bottom.growth ?? 0
         scrollingRows = max(1, frame.height - max(bottomRows, grown) - match.followingRows.lowerBound)
-        let revisited = min(rowsToRevisit, match.shift)
         rowsToRevisit -= revisited
-        let newRows = match.shift - revisited
         guard newRows > 0,
               let strip = frame.cropping(to: CGRect(x: 0, y: frame.height - bottomRows - newRows,
                                                     width: frame.width, height: newRows)) else {
@@ -407,6 +426,88 @@ nonisolated final class ScrollStitcher {
 
     /// `low...high` as frame rows, collapsed to `low` when `high` is below it.
     static func clampedRows(_ low: Int, _ high: Int) -> ClosedRange<CGFloat> { CGFloat(low)...CGFloat(max(low, high)) }
+
+    // MARK: - Parts
+
+    /// The image as it was before a part of it was added. The canvas keeps the
+    /// pixels that part replaced.
+    private struct Part {
+        let length: Int, rows: Int, appendedStrips: Int, scrollingRows: Int
+        let placedFrame: CGImage, placedBottomRows: Int
+        let geometryDecided: Bool, bottom: ScrollPinnedBottom, firstFrameRows: Int
+        let dynamicRegions: [CGRect], sideScores: [Float], pastedFirstFrameColumns: [Range<Int>]
+        let pointerHoles: [CGRect], firstFramePointerChecked: Bool
+    }
+    /// What can be taken back, oldest first.
+    private var parts: [Part] = []
+    /// Whether the next strip still belongs to the last part.
+    private var partIsOpen = false
+    /// Where the page was when a part was taken back. What was removed stays
+    /// out until the page scrolls on from there: standing still or going back
+    /// up doesn't bring it back.
+    private var leftAt: Int?
+    /// Memory for taking parts back. The last one always can be, whatever it takes.
+    private let undoBytes: Int
+
+    /// Whether there is a part to take back.
+    var canUndo: Bool { finishedImage == nil && parts.contains { $0.length < length } }
+
+    /// The next strip starts a part of its own.
+    func endPart() { partIsOpen = false }
+
+    /// A long scroll without a pause is several parts.
+    private func beginPartIfNeeded() {
+        if partIsOpen, let part = parts.last, canvas.rows - part.rows < firstFrame.height / 2 { return }
+        partIsOpen = true
+        parts.append(Part(length: length, rows: canvas.rows, appendedStrips: appendedStrips, scrollingRows: scrollingRows,
+                          placedFrame: placedFrame, placedBottomRows: placedBottomRows,
+                          geometryDecided: geometryDecided, bottom: bottom,
+                          firstFrameRows: firstFrameRows, dynamicRegions: dynamicRegions, sideScores: sideScores,
+                          pastedFirstFrameColumns: pastedFirstFrameColumns, pointerHoles: pointerHoles,
+                          firstFramePointerChecked: firstFramePointerChecked))
+        canvas.beginStep()
+        while parts.count > 1, parts.count * firstFrame.bytesPerRow * firstFrame.height + canvas.stepBytes > undoBytes {
+            parts.removeFirst()
+            canvas.forgetOldestStep()
+        }
+    }
+
+    /// Takes back exactly what the last part added. The capture goes on from
+    /// what the image then ends with.
+    /// - Returns: whether there was anything to take back.
+    @discardableResult
+    func undoPart() -> Bool {
+        guard canUndo else { return false }
+        let there = offset, before = length
+        // A part that was all beyond the end of the page has nothing left to take back.
+        while length >= before, let part = parts.popLast() {
+            canvas.undoStep()
+            appendedStrips = part.appendedStrips
+            scrollingRows = part.scrollingRows
+            placedFrame = part.placedFrame
+            placedBottomRows = part.placedBottomRows
+            geometryDecided = part.geometryDecided
+            bottom = part.bottom
+            firstFrameRows = part.firstFrameRows
+            dynamicRegions = part.dynamicRegions
+            sideScores = part.sideScores
+            pastedFirstFrameColumns = part.pastedFirstFrameColumns
+            pointerHoles = part.pointerHoles
+            firstFramePointerChecked = part.firstFramePointerChecked
+        }
+        partIsOpen = false
+        // Go on from the frame the image ends with, wherever the page was then.
+        reference = placedFrame
+        referenceSamples = ScrollFrameMatcher.samples(of: placedFrame)
+        rowsToRevisit = bottomRows - placedBottomRows
+        framesSinceReference = 0
+        lastShift = 0
+        failures = 0
+        nearby = nil
+        isFull = false
+        leftAt = there
+        return true
+    }
 
     /// Takes back what a page showed while it was pulled past its end (rubber
     /// banding). Call it once the page has come to rest, and only if it wasn't

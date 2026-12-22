@@ -130,6 +130,15 @@ nonisolated struct CameraLayoutPath: Equatable, Sendable {
         return stretch.look == rest ? nil : .settled(stretch.look)
     }
 
+    /// The look in effect at a source time, also while the camera is still on
+    /// its way into it.
+    func look(at time: Double) -> CameraLook {
+        guard time.isFinite else { return rest }
+        // What starts with a layout belongs to it, however the times were rounded.
+        let t = Self.kept(time, cuts: cuts) + 0.001
+        return stretches.last { $0.start <= t && t < $0.end }?.look ?? rest
+    }
+
     private func state(from: CameraLook, to: CameraLook, progress: Double) -> State? {
         let weight = CameraPathBuilder.smootherstep(progress)
         if weight <= 0 { return from == rest ? nil : .settled(from) }

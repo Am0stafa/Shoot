@@ -54,7 +54,7 @@ final class VideoSceneCameraLayoutTests: XCTestCase {
     }
 
     private func snapshot(_ project: VideoProject, hasCamera: Bool = true, scale: CGFloat = 1,
-                          recording: CursorRecording? = nil) throws -> VideoSceneSnapshot {
+                          recording: CursorRecording? = nil, overlays: [VideoOverlayLayer] = []) throws -> VideoSceneSnapshot {
         let layout = try XCTUnwrap(VideoSceneGeometry.layout(contentSize: contentSize, crop: project.crop,
                                                              frame: project.look.frame, scale: scale))
         let webcam = hasCamera ? VideoWebcamLayer(trackID: 2, style: project.look.camera, uprightTransform: .identity,
@@ -65,7 +65,7 @@ final class VideoSceneCameraLayoutTests: XCTestCase {
                                           track: recording.map { CursorMotion.buildTrack(from: $0, smoothing: 0) },
                                           assets: recording == nil ? VideoSceneBuilder.Assets() : VideoSceneBuilder.makeAssets(recording: recording),
                                           art: sceneArt, directory: nil, drawsCursor: recording != nil,
-                                          rendersOverlays: false, suspendCamera: false, webcam: webcam, cameraLayouts: layouts)
+                                          rendersOverlays: false, suspendCamera: false, webcam: webcam, overlays: overlays, cameraLayouts: layouts)
     }
 
     private func render(_ scene: VideoSceneSnapshot, at time: Double, hasFrame: Bool = true, censors: [VideoCensorSnapshot] = [],
@@ -115,6 +115,44 @@ final class VideoSceneCameraLayoutTests: XCTestCase {
             for y in stride(from: 0, to: image.height, by: 7) {
                 for x in stride(from: 0, to: image.width, by: 7) where abs(x - image.width / 2) > 2 {
                     assertColor(image[x, y], x < image.width / 2 ? .green : .yellow, "\(aspect.label) \(x) \(y)")
+                }
+            }
+        }
+    }
+
+    /// A name under the speaker: what starts while the camera fills the frame
+    /// lies on it, at its place on the canvas until it ends. What was there
+    /// before stays on the recording, behind the camera.
+    func testWhatStartsOverAFullScreenCameraLiesOnIt() throws {
+        let white = Color(r: 255, g: 255, b: 255), stamp = solid(1, 1, 1, CGRect(x: 0, y: 0, width: 40, height: 20))
+        let project = project(.wide16x9, [VideoCameraLayoutSegment(startTime: 2, endTime: 8, layout: .fullScreen)]) {
+            let zoom = VideoZoomSegment(startTime: 8, endTime: 15, zoomLevel: 2, center: CGPoint(x: 0.2, y: 0.2))
+            zoom.fadeIn = 0
+            $0.zooms = [zoom]
+        }
+        let placed = try snapshot(project).layout
+        func place(_ x: CGFloat) -> CGRect { CGRect(x: x, y: 0.7, width: 0.1, height: 0.1) }
+        func shown(_ x: CGFloat) -> CGPoint { placed.canvasPoint(forContent: CGPoint(x: x + 0.05, y: 0.75)) }
+        for start in [1.0, 2, 5] {
+            let text = EffectsCompositionInstruction.TextSnapshot(id: UUID(), startTime: start, endTime: 12, rect: place(0.2),
+                                                                  fadeIn: 0, fadeOut: 0, image: stamp)
+            let media = VideoOverlayLayer(id: UUID(), trackID: nil, stillImage: stamp, uprightTransform: .identity, rect: place(0.4),
+                                          compStart: start, duration: 12 - start, opacity: 1, fadeIn: 0, fadeOut: 0, startTime: start)
+            let drawing = EffectsCompositionInstruction.AnnotationLayerSnapshot(segmentID: UUID(), startTime: start, endTime: 12, rect: place(0.6),
+                image: stamp, layerIndex: 0, fadeIn: 0, fadeOut: 0, entrance: .fade, exit: .fade, stagger: 0, reveal: nil)
+            let scene = try snapshot(project, overlays: [media])
+            let isOnCamera = start >= 2
+            // Before, inside, on the way back, and with the recording zoomed in.
+            for time in [1.5, 5.5, 7.8, 10] where time >= start {
+                let image = bitmap(VideoSceneRenderer.render(content: recording, time: time, scene: scene, censors: [], texts: [text],
+                                                             compositionTime: time, annotationLayers: [drawing], webcamFrame: cameraFrame))
+                let isCovered = !isOnCamera && time == 5.5
+                let isMoved = !isOnCamera && time == 10
+                for x in [0.2, 0.4, 0.6] as [CGFloat] {
+                    let isThere = image[shown(x)].isClose(to: white)
+                    if isMoved { XCTAssertFalse(isThere, "\(x) follows the zoom at \(time)") }
+                    else if isCovered { XCTAssertFalse(isThere, "\(x) from \(start) is behind the camera") }
+                    else if isOnCamera || time < 2 { XCTAssertTrue(isThere, "\(x) from \(start) at \(time): \(image[shown(x)])") }
                 }
             }
         }

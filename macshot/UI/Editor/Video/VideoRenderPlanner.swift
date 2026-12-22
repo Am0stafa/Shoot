@@ -11,6 +11,9 @@ final class VideoRenderPlanner {
         var scale: CGFloat = 1
         /// Show the whole canvas with no camera motion (editing spatial items).
         var suspendCamera = false
+        /// `suspendCamera` for something that lies on the webcam: it is edited
+        /// there.
+        var keepsCameraLayouts = false
         /// Crop editing: show the full uncropped recording without a frame.
         var showUncropped = false
         /// Text segment currently being typed inline, hidden from the render.
@@ -222,7 +225,7 @@ final class VideoRenderPlanner {
         }
         let overlays = overlayLayers(project: project, timeMap: timeMap, overlayPlacements: overlayPlacements)
         // Crop and spatial editing show the recording in its usual place.
-        let cameraLayouts = webcam == nil || options.suspendCamera || options.showUncropped ? nil
+        let cameraLayouts = webcam == nil || options.suspendCamera && !options.keepsCameraLayouts || options.showUncropped ? nil
             : cameraArt.layouts(path: CameraLayoutPath(project: project, camera: cameraTime?.range), layout: layout,
                                 look: project.look, directory: document.projectDirectory)
         return VideoSceneBuilder.snapshot(project: project, layout: layout, recording: document.recording, track: track,
@@ -231,6 +234,20 @@ final class VideoRenderPlanner {
                                           rendersOverlays: document.overlaysAreEditable,
                                           suspendCamera: options.suspendCamera || options.showUncropped,
                                           webcam: webcam, overlays: overlays, cameraLayouts: cameraLayouts)
+    }
+
+    /// Whether what is selected lies on the webcam instead of the recording.
+    var selectionLiesOnWebcam: Bool {
+        guard cameraAsset != nil, let selection = document.selection else { return false }
+        let project = document.project, start: Double?
+        switch selection {
+        case .text(let id): start = project.texts.first { $0.id == id }?.startTime
+        case .overlay(let id): start = project.overlays.first { $0.id == id }?.startTime
+        case .annotation(let id): start = project.annotations.first { $0.id == id }?.startTime
+        default: start = nil
+        }
+        guard let start, !project.cameraLayouts.isEmpty else { return false }
+        return CameraLayoutPath(project: project, camera: cameraTime?.range).look(at: start) == .fullScreen
     }
 
     private func matte(for project: VideoProject, options: Options) -> CameraMatte? {
@@ -268,7 +285,7 @@ final class VideoRenderPlanner {
                 result.append(VideoOverlayLayer(id: segment.id, trackID: placement.trackID, stillImage: nil,
                     uprightTransform: upright.coreImageTransform, rect: segment.rect, compStart: placement.compStart,
                     duration: segment.duration, opacity: segment.opacity, fadeIn: segment.fadeIn, fadeOut: segment.fadeOut,
-                    rotation: segment.rotation, keyframes: segment.keyframes))
+                    rotation: segment.rotation, keyframes: segment.keyframes, startTime: segment.startTime))
             case .image:
                 guard let compStart = VideoCompositionBuilder.compositionTime(forSource: segment.startTime, timeMap: timeMap,
                                                                               afterInserts: true),
@@ -286,7 +303,7 @@ final class VideoRenderPlanner {
                 result.append(VideoOverlayLayer(id: segment.id, trackID: nil, stillImage: image,
                     uprightTransform: .identity, rect: segment.rect, compStart: compStart, duration: segment.duration,
                     opacity: segment.opacity, fadeIn: segment.fadeIn, fadeOut: segment.fadeOut, rotation: segment.rotation,
-                    keyframes: segment.keyframes))
+                    keyframes: segment.keyframes, startTime: segment.startTime))
             }
         }
         for key in Array(overlayImageCache.keys) where !liveImages.contains(key) { overlayImageCache.removeValue(forKey: key) }

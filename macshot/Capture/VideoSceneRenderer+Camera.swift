@@ -76,6 +76,12 @@ nonisolated extension VideoSceneSnapshot {
         return CameraMoment(state: state, pose: CameraStage.pose(for: state, in: context))
     }
 
+    /// Whether a text, overlay or drawing that starts at a source time lies on
+    /// the webcam. Where it fills the picture nothing else can be meant: a
+    /// name under the speaker would be hidden behind them. It keeps its place
+    /// on the canvas until it ends.
+    func liesOnWebcam(startingAt time: Double) -> Bool { cameraLayouts?.path.look(at: time) == .fullScreen }
+
     /// Where the recording is at `time`: the zoom, or a camera layout.
     func recordingCamera(at time: Double, laidOut: Bool) -> CameraState {
         (laidOut ? cameraMoment(at: time)?.camera : nil) ?? camera.state(at: time)

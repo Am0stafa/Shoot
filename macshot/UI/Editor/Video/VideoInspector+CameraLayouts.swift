@@ -25,7 +25,7 @@ extension VideoInspectorView {
                    format: { "\(Int(($0 * 100).rounded()))%" }) { p, v in segment(p)?.split = v },
         ])
         add(side, share)
-        let fullScreen = note(L("Zooms pause while the camera fills the frame."))
+        let fullScreen = note(L("Zooms pause while the camera fills the frame. Texts, overlays and drawings that start in this stretch lie on the camera."))
         add(fullScreen)
         // Rows of the other layouts fold away; the panel keeps its place.
         let showRows = { [weak self, weak side, weak share, weak fullScreen] in

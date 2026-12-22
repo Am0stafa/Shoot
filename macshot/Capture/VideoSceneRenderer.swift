@@ -123,6 +123,8 @@ nonisolated final class VideoOverlayLayer: @unchecked Sendable {
     let uprightTransform: CGAffineTransform
     /// Content-normalized placement rect (top-left origin), like a text box.
     let rect: CGRect
+    /// Source time it begins at.
+    let startTime: Double
     /// Composition-clock time the overlay begins.
     let compStart: Double
     /// Output-clock seconds the overlay plays.
@@ -142,12 +144,13 @@ nonisolated final class VideoOverlayLayer: @unchecked Sendable {
 
     init(id: UUID, trackID: Int32?, stillImage: CIImage?, uprightTransform: CGAffineTransform,
          rect: CGRect, compStart: Double, duration: Double, opacity: Double, fadeIn: Double, fadeOut: Double,
-         rotation: Double = 0, keyframes: [VideoKeyframe] = []) {
+         rotation: Double = 0, keyframes: [VideoKeyframe] = [], startTime: Double = 0) {
         self.id = id
         self.trackID = trackID
         self.stillImage = stillImage
         self.uprightTransform = uprightTransform
         self.rect = rect
+        self.startTime = startTime
         self.compStart = compStart
         self.duration = duration
         self.opacity = opacity
@@ -291,7 +294,49 @@ nonisolated enum VideoSceneRenderer {
             composed = applyCamera(composed, time: time, scene: scene, camera: camera, laidOut: moment != nil)
         }
 
-        // 4. Output-space overlays: text boxes follow content through the camera.
+        // 4. Texts, media and drawings. What starts while the webcam fills the
+        // picture lies on the webcam, everything else on the recording.
+        func drawItems(on image: CIImage, camera: CameraState, onWebcam: Bool) -> CIImage {
+            draw(texts: texts, overlayFrames: overlayFrames, annotationLayers: annotationLayers, on: image, camera: camera,
+                 onWebcam: onWebcam, time: time, compositionTime: compositionTime, scene: scene)
+        }
+        composed = drawItems(on: composed, camera: camera, onWebcam: false)
+
+        // 5. Pointer and click effects.
+        if let cursor = scene.cursor, cursor.style.show {
+            composed = drawCursor(on: composed, cursor: cursor, time: time, scene: scene, camera: camera, laidOut: moment != nil)
+        }
+
+        // 6. Webcam and what lies on it, keystrokes, captions — fixed to the screen.
+        if let moment, let webcam = scene.webcam, let webcamFrame {
+            composed = drawLaidOutRecording(composed, content: frame, moment: moment, scene: scene, time: time)
+            composed = drawLaidOutCamera(webcamFrame, on: composed, layer: webcam, moment: moment, scene: scene)
+        } else if let webcam = scene.webcam, let webcamFrame, webcam.style.show {
+            composed = drawWebcam(webcamFrame, on: composed, layer: webcam, layout: layout, camera: camera, time: time)
+        }
+        composed = drawItems(on: composed, camera: .identity, onWebcam: true)
+        if scene.keystrokeStyle.show, let (label, opacity) = KeystrokeTimeline.active(at: time, in: scene.keystrokes) {
+            composed = drawKeystroke(label.text, opacity: opacity, on: composed, scene: scene, pose: moment?.pose)
+        }
+        if scene.captionStyle.show, let (caption, opacity) = CaptionTimeline.active(at: time, in: scene.captions) {
+            composed = drawCaption(caption.text, opacity: opacity, on: composed, scene: scene)
+        }
+        return VideoInsertRenderer.cover(composed.cropped(to: canvas), at: compositionTime, layers: scene.inserts,
+                                         frames: insertFrames, canvas: canvas)
+    }
+
+    /// Draws texts, media overlays and drawings on `image`.
+    /// - Parameter onWebcam: Only those that lie on a webcam that fills the
+    ///   picture, or only the others.
+    private static func draw(texts: [EffectsCompositionInstruction.TextSnapshot], overlayFrames: [UUID: CIImage],
+                             annotationLayers: [EffectsCompositionInstruction.AnnotationLayerSnapshot], on image: CIImage,
+                             camera: CameraState, onWebcam: Bool, time: Double, compositionTime: Double,
+                             scene: VideoSceneSnapshot) -> CIImage {
+        let layout = scene.layout
+        let H = layout.canvasSize.height
+        var composed = image
+
+        // Output-space overlays: text boxes follow content through the camera.
         let cameraTransform = camera.transform(canvasSize: layout.canvasSize)
         // Same camera transform, re-expressed for Core Image's bottom-left
         // space (`coreImageTransform` is an exact flip-conjugate, not an
@@ -301,7 +346,7 @@ nonisolated enum VideoSceneRenderer {
         // a genuine pixel grid; everything else keeps using `cameraTransform`
         // directly on a top-left rect, unchanged.
         let cameraTransformCI = coreImageTransform(cameraTransform, height: H)
-        for text in texts {
+        for text in texts where scene.liesOnWebcam(startingAt: text.startTime) == onWebcam {
             let opacity = text.opacity(at: time)
             guard opacity > 0.001 else { continue }
             let r = layout.canvasRect(forContent: text.rect).applying(cameraTransform)
@@ -319,7 +364,7 @@ nonisolated enum VideoSceneRenderer {
         // Rotation (if any) is about the overlay's own rect center, applied
         // pre-camera in canvas-pixel space — same rule the annotation group
         // transform below uses.
-        for overlay in scene.overlays {
+        for overlay in scene.overlays where scene.liesOnWebcam(startingAt: overlay.startTime) == onWebcam {
             let opacity = overlay.opacity(atComposition: compositionTime)
             guard opacity > 0.001 else { continue }
             guard let frame = overlay.trackID != nil ? overlayFrames[overlay.id] : overlay.stillImage else { continue }
@@ -375,32 +420,13 @@ nonisolated enum VideoSceneRenderer {
 
         // 4b. Animated screenshot-annotation layers — placed exactly like
         // text, drawn above it, in drawing (z) order.
-        for layer in annotationLayers {
+        for layer in annotationLayers where scene.liesOnWebcam(startingAt: layer.startTime) == onWebcam {
             guard let placed = placeAnnotationLayer(layer, time: time, layout: layout,
                                                      cameraTransformCI: cameraTransformCI, H: H) else { continue }
             composed = placed.composited(over: composed)
         }
 
-        // 5. Pointer and click effects.
-        if let cursor = scene.cursor, cursor.style.show {
-            composed = drawCursor(on: composed, cursor: cursor, time: time, scene: scene, camera: camera, laidOut: moment != nil)
-        }
-
-        // 6. Camera bubble, keystrokes, captions — fixed to the screen.
-        if let moment, let webcam = scene.webcam, let webcamFrame {
-            composed = drawLaidOutRecording(composed, content: frame, moment: moment, scene: scene, time: time)
-            composed = drawLaidOutCamera(webcamFrame, on: composed, layer: webcam, moment: moment, scene: scene)
-        } else if let webcam = scene.webcam, let webcamFrame, webcam.style.show {
-            composed = drawWebcam(webcamFrame, on: composed, layer: webcam, layout: layout, camera: camera, time: time)
-        }
-        if scene.keystrokeStyle.show, let (label, opacity) = KeystrokeTimeline.active(at: time, in: scene.keystrokes) {
-            composed = drawKeystroke(label.text, opacity: opacity, on: composed, scene: scene, pose: moment?.pose)
-        }
-        if scene.captionStyle.show, let (caption, opacity) = CaptionTimeline.active(at: time, in: scene.captions) {
-            composed = drawCaption(caption.text, opacity: opacity, on: composed, scene: scene)
-        }
-        return VideoInsertRenderer.cover(composed.cropped(to: canvas), at: compositionTime, layers: scene.inserts,
-                                         frames: insertFrames, canvas: canvas)
+        return composed
     }
 
     /// Places one animated annotation layer for this frame: reveal mask (if

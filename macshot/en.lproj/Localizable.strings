@@ -1232,7 +1232,7 @@
 "Vertical" = "Vertical";
 /* "Original" is the switch above it. */
 "Your placement replaces the moves made while recording. Turn on Original to replay them." = "Your placement replaces the moves made while recording. Turn on Original to replay them.";
-"Zooms pause while the camera fills the frame." = "Zooms pause while the camera fills the frame.";
+"Zooms pause while the camera fills the frame. Texts, overlays and drawings that start in this stretch lie on the camera." = "Zooms pause while the camera fills the frame. Texts, overlays and drawings that start in this stretch lie on the camera.";
 /* r2-studio-audio */
 /* Volume slider of the sound recorded with the microphone */
 "Microphone" = "Microphone";

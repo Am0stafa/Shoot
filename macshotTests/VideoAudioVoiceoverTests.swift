@@ -227,6 +227,9 @@ final class VideoAudioVoiceoverTests: XCTestCase {
             if let time = clock(host), time > 1.5 { return nil }
             return 0.1
         })
+        // It sends again once the preview is paused, before the recording is put
+        // away. Too late: that would only add the pause.
+        session.onChange = { if session.state == .finishing { Thread.sleep(forTimeInterval: 0.05) } }
         session.start()
         try await wait(8) { result.ending != nil }
         XCTAssertEqual(result.ending, .microphoneLost)

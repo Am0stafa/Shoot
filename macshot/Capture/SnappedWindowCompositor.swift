@@ -58,7 +58,8 @@ nonisolated enum SnappedWindowCompositor {
             return window(from: capture, attached: [], in: overlay)
         }
         let frozen = listed.part(on: overlay.display)
-        let frame = overlay.viewRect(capture.frame), content = FrozenContent(of: capture, frame: frame, in: overlay)
+        let filled = withToolbar(capture, among: frozen.attached, showing: frozen.attached, in: overlay)
+        let frame = overlay.viewRect(capture.frame), content = FrozenContent(of: filled, frame: frame, in: overlay)
         func showsOnlyTheWindow(_ rect: CGRect, inShadow: Bool) -> Bool {
             content?.showsOnlyTheWindow(in: overlay.viewRect(rect), inShadow: inShadow) ?? false
         }
@@ -66,8 +67,11 @@ nonisolated enum SnappedWindowCompositor {
         let attached = frozen.attachedAreas(without: covers, showsOnlyTheWindow)
         guard let content, covers.isEmpty, content.isWhole, !content.hasClearParts,
               // A menu that lies on a corner continues in its smooth edge.
-              let picture = content.picture(around: image(of: capture, with: attached, in: overlay))
-        else { return window(from: capture, attached: attached, in: overlay) }
+              let picture = content.picture(around: image(of: filled, with: attached, in: overlay))
+        else {
+            let own = withToolbar(capture, among: frozen.attached, showing: attached, in: overlay)
+            return window(from: own, attached: attached, in: overlay)
+        }
         return Window(image: picture, frame: frame, shadowInsets: capture.shadowInsets,
                       scale: capture.scale, screen: nil)
     }
@@ -116,6 +120,37 @@ nonisolated enum SnappedWindowCompositor {
         context.setBlendMode(.sourceAtop)
         context.draw(frozenScreen, in: overlay.bounds)
         return context.makeImage() ?? capture.image
+    }
+
+    /// The toolbar of a full-screen app is a window of its own, and the app's
+    /// window can be clear under it: a hole in the capture. `attached` are the
+    /// frames of the toolbar and everything else that belongs to the window; the
+    /// frozen screen fills the hole, as far as it shows them (`areas`).
+    private static func withToolbar(
+        _ capture: ScreenCaptureManager.WindowCapture, among attached: [CGRect], showing areas: [CGRect],
+        in overlay: Overlay
+    ) -> ScreenCaptureManager.WindowCapture {
+        let frame = overlay.viewRect(capture.frame), imageRect = capture.shadowInsets.outset(frame), scale = capture.scale
+        let holes = attached.map { overlay.viewRect($0).intersection(frame).intersection(overlay.bounds) }.filter { area in
+            // A round corner is clear as well, but never this large.
+            guard min(area.width, area.height) >= 28,
+                  let row = capture.image.cropping(to: CGRect(
+                    x: (area.minX - imageRect.minX) * scale, y: (imageRect.maxY - area.midY) * scale,
+                    width: area.width * scale, height: 1))
+            else { return false }
+            return WindowShadowGeometry.alphaBounds(of: row) == nil
+        }
+        guard !holes.isEmpty, !areas.isEmpty, let frozenScreen = overlay.frozenScreen,
+              let context = bitmapContext(holding: capture.image, covering: imageRect)
+        else { return capture }
+        context.setShouldAntialias(false)  // half a pixel of another window would show
+        context.clip(to: holes)
+        context.clip(to: areas.map(overlay.viewRect))
+        context.setBlendMode(.copy)
+        context.draw(frozenScreen, in: overlay.bounds)
+        return ScreenCaptureManager.WindowCapture(
+            image: context.makeImage() ?? capture.image, frame: capture.frame,
+            shadowInsets: capture.shadowInsets, scale: scale)
     }
 
     /// The frozen screen with the window's own capture over the selection, so

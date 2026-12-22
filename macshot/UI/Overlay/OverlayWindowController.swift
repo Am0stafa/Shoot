@@ -401,6 +401,32 @@ class OverlayWindowController {
         overlayView?.autoQuickSaveMode = true
     }
 
+    /// This session's overlay is never shown, so nobody picked an area on it.
+    private var finishesUnseen = false
+
+    /// Capture Full Screen Instantly: Quick Capture's output for the whole
+    /// display, without showing the overlay.
+    func quickSaveDisplay(_ image: CGImage) {
+        beginUnseenSession()
+        setScreenshot(image)
+        applyFullScreenSelection()
+    }
+
+    /// Capture Active Window: Quick Capture's output for a window captured on
+    /// its own, without showing the overlay.
+    func quickSaveWindow(_ window: SnappedWindowCompositor.Window, id: CGWindowID) {
+        beginUnseenSession()
+        overlayView?.applySelection(window, windowID: id)
+    }
+
+    private func beginUnseenSession() {
+        // The look as it is set now, not as this pooled overlay last saw it.
+        overlayView?.reset()
+        overlayView?.loadRememberedLook()
+        finishesUnseen = true
+        setAutoQuickSaveMode()
+    }
+
     /// Set flag so overlay triggers scroll capture immediately after user makes a selection.
     func setAutoScrollCaptureMode() {
         overlayView?.autoScrollCaptureMode = true
@@ -499,6 +525,7 @@ class OverlayWindowController {
     /// composition cache survives `orderOut`).
     func dismiss() {
         sessionGeneration &+= 1
+        finishesUnseen = false
         overlayView?.reset()
         overlayView?.screenshotImage = nil
         overlayView?.captureSourceImage = nil
@@ -539,8 +566,9 @@ class OverlayWindowController {
 
     // A pooled overlay also gets dismissed on Escape, Space changes and
     // sibling confirmations. Only the controller accepting the action owns Last Area.
+    // A capture nobody selected keeps the last area somebody did.
     func rememberSelection() {
-        guard let view = overlayView, view.state == .selected,
+        guard !finishesUnseen, let view = overlayView, view.state == .selected,
             view.selectionRect.width > 1, view.selectionRect.height > 1
         else { return }
         UserDefaults.standard.set(NSStringFromRect(view.selectionRect), forKey: "lastSelectionRect")
@@ -1020,6 +1048,7 @@ extension OverlayWindowController: OverlayViewDelegate {
         guard let compositedImage = captureRegion() else {
             dismiss()
             overlayDelegate?.overlayDidCancel(self)
+            ImageSaveService.reportFailure(L("Could not encode the screenshot."))
             return
         }
 

@@ -90,6 +90,12 @@ class ScreenCaptureManager {
         let mainHeight: CGFloat
         let mouseLocation: NSPoint
         let cursor: CursorCapture?
+
+        /// The same moment, for one display.
+        func limited(to screen: NSScreen) -> ImmediateCaptureContext {
+            ImmediateCaptureContext(
+                screens: [screen], mainHeight: mainHeight, mouseLocation: mouseLocation, cursor: cursor)
+        }
     }
 
     struct CursorCapture {
@@ -217,8 +223,10 @@ class ScreenCaptureManager {
     /// batch with `permissionDenied` set must not fall back: the fallback would
     /// silently capture macOS's privacy-blurred desktop instead of the user's
     /// screen.
+    /// `only` names the displays a capture needs when that isn't all of them.
     @available(macOS 14.0, *)
     static func captureAllScreensImmediatelySCK(
+        only: [NSScreen]? = nil,
         priorityScreen: NSScreen? = nil,
         timing: (@Sendable (String) -> Void)? = nil,
         onCapture: ((ScreenCapture) -> Void)? = nil
@@ -237,6 +245,7 @@ class ScreenCaptureManager {
         if #available(macOS 26.0, *) {
             if let batch = await captureAllScreensImmediatelySCKRect(
                 showsCursor: showsCursor,
+                only: only,
                 priorityScreen: priorityScreen,
                 timing: timing,
                 onCapture: deliver
@@ -266,7 +275,7 @@ class ScreenCaptureManager {
         // Paired in NSScreen.screens order, the order the rect path uses.
         let screens = NSScreen.screens
         var pairs: [(SCDisplay, NSScreen)] = []
-        for screen in screens {
+        for screen in screens where only?.contains(screen) ?? true {
             let screenNumber =
                 screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
                 as? CGDirectDisplayID
@@ -395,11 +404,14 @@ class ScreenCaptureManager {
 
     /// The order displays are captured in, one at a time: the display under
     /// the pointer first, then the others in their given order, leaving out
-    /// the ones already delivered. Returns indices into `displays`.
+    /// the ones already delivered and any the capture doesn't need (`only`).
+    /// Returns indices into `displays`.
     nonisolated static func captureOrder<Display: Equatable>(
-        of displays: [Display], pointerDisplay: Display?, delivered: [Display] = []
+        of displays: [Display], only: [Display]? = nil, pointerDisplay: Display?, delivered: [Display] = []
     ) -> [Int] {
-        var order = displays.indices.filter { !delivered.contains(displays[$0]) }
+        var order = displays.indices.filter {
+            !delivered.contains(displays[$0]) && (only?.contains(displays[$0]) ?? true)
+        }
         if let pointerDisplay,
            let hit = order.firstIndex(where: { displays[$0] == pointerDisplay }), hit != 0 {
             let first = order.remove(at: hit)
@@ -411,6 +423,7 @@ class ScreenCaptureManager {
     @available(macOS 26.0, *)
     private static func captureAllScreensImmediatelySCKRect(
         showsCursor: Bool,
+        only: [NSScreen]? = nil,
         priorityScreen: NSScreen? = nil,
         timing: (@Sendable (String) -> Void)? = nil,
         onCapture: ((ScreenCapture) -> Void)? = nil
@@ -437,7 +450,11 @@ class ScreenCaptureManager {
         // Capture the cursor's display first and hand each capture back through
         // onCapture the moment it lands, so the overlay on the display the user
         // is looking at goes interactive after ONE capture, not after all of them.
-        let order = captureOrder(of: screens, pointerDisplay: priorityScreen)
+        let order = captureOrder(of: screens, only: only, pointerDisplay: priorityScreen)
+        guard !order.isEmpty else {
+            timing?("SCK rect immediate: no requested screen — fallback")
+            return nil
+        }
         if let first = order.first, first != 0 {
             timing?("SCK rect: prioritised cursor display index=\(first)")
         }
@@ -493,8 +510,8 @@ class ScreenCaptureManager {
             onCapture?(capture)
         }
 
-        guard captures.count == screens.count else {
-            timing?("SCK rect immediate: partial captures \(captures.count)/\(screens.count) — fallback")
+        guard captures.count == order.count else {
+            timing?("SCK rect immediate: partial captures \(captures.count)/\(order.count) — fallback")
             return nil
         }
 

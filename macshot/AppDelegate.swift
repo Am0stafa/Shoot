@@ -14,6 +14,8 @@ enum CaptureMenuItemID: String, CaseIterable {
     case quickCapture = "quickCapture"
     case captureLastArea = "captureLastArea"
     case scrollCapture = "scrollCapture"
+    case captureActiveWindow = "captureActiveWindow"
+    case captureFullScreenInstant = "captureFullScreenInstant"
 
     static let userDefaultsKey = "captureMenuItemOrder"
     static let defaultOrder: [CaptureMenuItemID] = [
@@ -23,6 +25,8 @@ enum CaptureMenuItemID: String, CaseIterable {
         .quickCapture,
         .captureLastArea,
         .scrollCapture,
+        .captureActiveWindow,
+        .captureFullScreenInstant,
     ]
 
     var title: String {
@@ -33,6 +37,8 @@ enum CaptureMenuItemID: String, CaseIterable {
         case .quickCapture: return L("Quick Capture")
         case .captureLastArea: return L("Capture Last Area")
         case .scrollCapture: return L("Scroll Capture")
+        case .captureActiveWindow: return L("Capture Active Window")
+        case .captureFullScreenInstant: return L("Capture Full Screen Instantly")
         }
     }
 
@@ -44,6 +50,8 @@ enum CaptureMenuItemID: String, CaseIterable {
         case .quickCapture: return "square.and.arrow.down"
         case .captureLastArea: return "arrow.counterclockwise.circle"
         case .scrollCapture: return "scroll"
+        case .captureActiveWindow: return "macwindow"
+        case .captureFullScreenInstant: return "bolt"
         }
     }
 
@@ -55,6 +63,8 @@ enum CaptureMenuItemID: String, CaseIterable {
         case .quickCapture: return .quickCapture
         case .captureLastArea: return .captureLastArea
         case .scrollCapture: return .scrollCapture
+        case .captureActiveWindow: return .captureActiveWindow
+        case .captureFullScreenInstant: return .captureFullScreenInstant
         }
     }
 
@@ -1144,6 +1154,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         case .quickCapture: action = #selector(quickCapture)
         case .captureLastArea: action = #selector(captureLastArea)
         case .scrollCapture: action = #selector(scrollCapture)
+        case .captureActiveWindow: action = #selector(captureActiveWindow)
+        case .captureFullScreenInstant: action = #selector(captureFullScreenInstant)
         }
 
         let item = NSMenuItem(title: itemID.title, action: action, keyEquivalent: "")
@@ -1248,6 +1260,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             recordGIF: { [weak self] in
                 stamp()
                 self?.perform(#selector(AppDelegate.recordGIFFromHotkey))
+            },
+            captureActiveWindow: { [weak self] in
+                stamp()
+                self?.perform(#selector(AppDelegate.captureActiveWindowFromHotkey))
+            },
+            captureFullScreenInstant: { [weak self] in
+                stamp()
+                self?.perform(#selector(AppDelegate.captureFullScreenInstantFromHotkey))
             }
         )
     }
@@ -1274,6 +1294,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var pendingTranslateOverlayLang: String?
     private var pendingQuickCaptureMode: Bool = false
     private var pendingScrollCaptureMode: Bool = false
+    private var pendingInstantCapture: InstantCapture?
     private var capturedWindowTitle: String?
     /// The app in front when the capture started, for the `{app}` filename token.
     private var capturedAppName: String?
@@ -1457,6 +1478,28 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         startCapture(fromMenu: fromMenu)
     }
 
+    @objc private func captureActiveWindow() {
+        beginInstantCapture(.activeWindow(openedByLink: false), fromMenu: true)
+    }
+
+    @objc private func captureActiveWindowFromHotkey() {
+        beginInstantCapture(.activeWindow(openedByLink: false), fromMenu: false)
+    }
+
+    @objc private func captureFullScreenInstant() {
+        beginInstantCapture(.fullScreen, fromMenu: true)
+    }
+
+    @objc private func captureFullScreenInstantFromHotkey() {
+        beginInstantCapture(.fullScreen, fromMenu: false)
+    }
+
+    private func beginInstantCapture(_ capture: InstantCapture, fromMenu: Bool) {
+        guard prepareToStartCapture() else { return }
+        pendingInstantCapture = capture
+        startCapture(fromMenu: fromMenu)
+    }
+
     @objc private func scrollCapture() {
         beginScrollCapture(fromMenu: true)
     }
@@ -1634,17 +1677,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         isCapturing = true
 
-        // Hide non-overlay titled windows so they don't end up in the screenshot.
-        // Restored in dismissOverlays once capture is over.
-        measureCaptureTiming("stash background windows") {
-            stashBackgroundWindows()
-        }
-
-        // Hide floating thumbnails so they don't appear in the captured image.
-        measureCaptureTiming("hide thumbnails before capture") {
-            for tc in thumbnailControllers { tc.hideWindow() }
-        }
-        updateToastVisibility()
+        // A window captured on its own has none of macshot's in the picture.
+        if case .activeWindow = pendingInstantCapture {} else { hideOwnWindowsForCapture() }
 
         // Capture Delay waits before the freeze for screenshots only: a take
         // counts down once, right before it starts.
@@ -1660,6 +1694,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
 
         performCapture(fromMenu: fromMenu)
+    }
+
+    /// Takes macshot's own windows, previews and toasts off the screen, so they
+    /// aren't in the picture. `dismissOverlays` brings them back.
+    private func hideOwnWindowsForCapture() {
+        measureCaptureTiming("stash background windows") {
+            stashBackgroundWindows()
+        }
+        measureCaptureTiming("hide thumbnails before capture") {
+            for tc in thumbnailControllers { tc.hideWindow() }
+        }
+        updateToastVisibility()
     }
 
     /// Capture Delay. The countdown never activates macshot, so the app being
@@ -1726,6 +1772,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         pendingTranslateOverlayLang = nil
         pendingQuickCaptureMode = false
         pendingScrollCaptureMode = false
+        pendingInstantCapture = nil
         restoreLastAreaSession = nil
         nextRecordingIsGIF = false
         captureTimingTrace = nil
@@ -1736,6 +1783,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     private func performCapture(fromMenu: Bool) {
         captureTimingTrace?.mark("performCapture entered fromMenu=\(fromMenu)")
+        if let instant = pendingInstantCapture {
+            pendingInstantCapture = nil
+            performInstantCapture(instant)
+            return
+        }
         let screens = measureCaptureTiming("NSScreen.screens") {
             NSScreen.screens
         }
@@ -1915,6 +1967,82 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                     applyFullScreenRecord: didApplyFullScreenRecord,
                     autoStartRecord: didApplyFullScreenRecordAutoStart)
             }
+        }
+    }
+
+    // MARK: Captures without an overlay
+
+    /// Takes an instant capture and hands it to Quick Capture's output. The
+    /// overlay that renders it is never shown and stays out of
+    /// `overlayControllers`: changing Space doesn't call the capture off, and
+    /// the keyboard stays where it is.
+    private func performInstantCapture(_ capture: InstantCapture) {
+        let sessionID = captureSessionID
+        switch capture {
+        case .activeWindow(let openedByLink):
+            guard let target = FrontmostWindowResolver.resolve(openedByLink: openedByLink) else {
+                abandonPendingCapture()
+                showNoticeToast { L("There is no window to capture.") }
+                return
+            }
+            // Sheets and popovers are cut out of the screen.
+            if !target.attached.isEmpty { hideOwnWindowsForCapture() }
+            Task { [weak self] in
+                let outcome = await InstantCapture.picture(of: target)
+                self?.finishInstantCapture(
+                    outcome, sessionID: sessionID, screen: target.screen,
+                    windowOwner: NSRunningApplication(processIdentifier: target.ownerPID),
+                    failure: L("Could not capture the window.")
+                ) { controller, window in
+                    controller.capturedWindowTitle = target.title
+                    controller.quickSaveWindow(window, id: target.windowID)
+                }
+            }
+        case .fullScreen:
+            guard let screen = OverlayDisplayScope.screens(
+                from: NSScreen.screens, pointer: NSEvent.mouseLocation, preferredFrame: nil,
+                pointerDisplayOnly: true).first
+            else {
+                abandonPendingCapture()
+                return
+            }
+            Task { [weak self] in
+                let outcome = await InstantCapture.picture(of: screen)
+                self?.finishInstantCapture(
+                    outcome, sessionID: sessionID, screen: screen, windowOwner: nil,
+                    failure: L("Could not capture the screen.")
+                ) { controller, image in
+                    controller.quickSaveDisplay(image)
+                }
+            }
+        }
+    }
+
+    private func finishInstantCapture<Picture>(
+        _ outcome: InstantCapture.Outcome<Picture>, sessionID: UInt, screen: NSScreen,
+        windowOwner: NSRunningApplication?, failure: String,
+        deliver: (OverlayWindowController, Picture) -> Void
+    ) {
+        guard isCapturing, captureSessionID == sessionID else { return }
+        // No overlay took the focus, so the app that has it keeps it, also when
+        // the user switched to it meanwhile. A link made macshot the active
+        // app: then the window that was captured gets it back.
+        previousApp = NSApp.isActive ? windowOwner ?? previousApp : NSWorkspace.shared.frontmostApplication
+        switch outcome {
+        case .permissionDenied:
+            abortCaptureForMissingScreenRecordingPermission()
+        case .failed:
+            abandonPendingCapture()
+            showFailureToast(failure)
+        case .captured(let picture):
+            // Since macOS 14.2 a picture comes from ScreenCaptureKit, or from
+            // the window list after macOS said yes to the preflight.
+            if #available(macOS 14.2, *) { screenCaptureKitProvedTheGrant() }
+            let controller = pooledController(for: screen)
+            controller.overlayDelegate = self
+            controller.capturedWindowTitle = capturedWindowTitle
+            controller.capturedAppName = capturedAppName
+            deliver(controller, picture)
         }
     }
 
@@ -3077,7 +3205,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// Handle macshot:// URL scheme actions from external tools (Raycast, Alfred, etc.).
     /// Usage: `open macshot://capture`, `open macshot://ocr`, etc.
     private static let screenCaptureURLActions: Set<String> = [
-        "capture", "capture-fullscreen", "capture-last", "quick-capture",
+        "capture", "capture-fullscreen", "capture-window", "capture-last", "quick-capture",
         "ocr", "ocr-translate", "record", "record-fullscreen", "scroll-capture",
     ]
 
@@ -3086,6 +3214,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         switch action {
         case "capture":             captureScreen()
         case "capture-fullscreen":  captureFullScreen()
+        case "capture-window":      beginInstantCapture(.activeWindow(openedByLink: true), fromMenu: true)
         case "quick-capture":       quickCapture()
         case "ocr":                 captureOCR()
         case "ocr-translate":

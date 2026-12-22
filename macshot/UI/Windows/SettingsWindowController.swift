@@ -3707,6 +3707,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         let commands: [(String, String)] = [
             ("macshot://capture",             L("Start area capture")),
             ("macshot://capture-fullscreen",  L("Capture the full screen")),
+            ("macshot://capture-window",      L("Capture the active window")),
             ("macshot://capture-last",        L("Re-capture the last selected area")),
             ("macshot://quick-capture",       L("Quick capture (uses your Enter action)")),
             ("macshot://ocr",                 L("Capture area and read text/QR codes")),

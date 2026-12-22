@@ -10911,13 +10911,27 @@ class OverlayView: NSView {
         needsDisplay = true
     }
 
+    /// Selects a window that is already captured on its own (Capture Active
+    /// Window), as if it had been snapped to.
+    func applySelection(_ captured: SnappedWindowCompositor.Window, windowID: CGWindowID) {
+        selectionRect = captured.frame
+        selectionStart = captured.frame.origin
+        state = .selected
+        selectionIsWindowSnap = true
+        snappedWindowID = windowID
+        adoptSnappedWindow(captured)
+        if !hasPendingSelectionAction { showToolbars = true }
+        runPendingSelectionActions()
+    }
+
     func applyFullScreenSelection() {
         selectionIsWindowSnap = false
         selectionRect = bounds
         selectionStart = bounds.origin
         state = .selected
-        showToolbars = true
+        if !hasPendingSelectionAction { showToolbars = true }
         overlayDelegate?.overlayViewDidFinishSelection(selectionRect)
+        runPendingSelectionActions()
         needsDisplay = true
     }
 

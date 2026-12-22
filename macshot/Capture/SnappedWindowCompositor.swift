@@ -13,6 +13,7 @@ nonisolated enum SnappedWindowCompositor {
         /// Pixels per point of `image`.
         let scale: CGFloat
         /// The frozen screen with the window's own capture in the selection.
+        /// Nil when no overlay shows it.
         let screen: CGImage?
     }
 
@@ -23,7 +24,8 @@ nonisolated enum SnappedWindowCompositor {
         /// Height of the primary screen, which CG's top-left origin hangs from.
         let primaryHeight: CGFloat
         let bounds: CGRect
-        /// The selection on the pixel grid: the part of the window on this display.
+        /// The selection on the pixel grid: the part of the window on this
+        /// display. Empty when the overlay isn't shown (Capture Active Window).
         let selection: CGRect
         let frozenScreen: CGImage?
 
@@ -46,7 +48,9 @@ nonisolated enum SnappedWindowCompositor {
         if let frozen = overlay.frozenScreen {
             image = adding(attached.map(overlay.viewRect), from: frozen, covering: overlay.bounds,
                            to: image, at: imageRect, windowFrame: frame) ?? image
-            screen = showing(image, at: imageRect, on: frozen, covering: overlay.bounds, within: overlay.selection)
+            if !overlay.selection.isEmpty {
+                screen = showing(image, at: imageRect, on: frozen, covering: overlay.bounds, within: overlay.selection)
+            }
         }
         return Window(image: image, frame: frame, shadowInsets: capture.shadowInsets,
                       scale: capture.scale, screen: screen)

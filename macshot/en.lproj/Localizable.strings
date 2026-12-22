@@ -973,3 +973,12 @@
 /* r2-window-capture */
 /* Settings › Capture: a clicked window is saved with the shadow macOS draws around it */
 "Include shadow in window captures" = "Include shadow in window captures";
+/* Menu item, shortcut name: takes the window in front at once, on its own, without a selection */
+"Capture Active Window" = "Capture Active Window";
+/* Menu item, shortcut name: takes the whole display under the pointer at once, without showing the capture overlay */
+"Capture Full Screen Instantly" = "Capture Full Screen Instantly";
+"There is no window to capture." = "There is no window to capture.";
+"Could not capture the window." = "Could not capture the window.";
+"Could not capture the screen." = "Could not capture the screen.";
+/* Settings › General, in the list of macshot:// links: takes the window in front on its own */
+"Capture the active window" = "Capture the active window";

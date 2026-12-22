@@ -7,8 +7,8 @@ import Foundation
 nonisolated final class SoundEffectsFile: @unchecked Sendable {
     let url: URL
 
-    /// Samples written at a time. In large blocks an hour takes about a tenth
-    /// of a second.
+    /// Samples written at a time. In large blocks even an hour takes less than
+    /// half a second.
     private static let block = 262_144
 
     /// - Parameters:

@@ -66,6 +66,23 @@ final class SoundEffectTests: XCTestCase {
         XCTAssertFalse(zip(all, all.dropFirst()).contains { $0.version == $1.version }, "no stroke sounds like the last")
     }
 
+    // MARK: Settings
+
+    func testALookSavedElsewhereOpens() throws {
+        func style(_ json: String) throws -> VideoSoundEffectsStyle {
+            try JSONDecoder().decode(VideoLook.self, from: Data(json.utf8)).soundEffects
+        }
+        // Saved before there were any: they stay off.
+        let older = try style("{}")
+        XCTAssertFalse(older.clicks || older.keys)
+        XCTAssertEqual(older.volume, 1)
+        XCTAssertEqual(try style(#"{"soundEffects": "loud"}"#), older)
+        let damaged = try style(#"{"soundEffects": {"clicks": true, "keys": 3, "volume": 50}}"#)
+        XCTAssertTrue(damaged.clicks)
+        XCTAssertFalse(damaged.keys)
+        XCTAssertEqual(damaged.volume, 2)
+    }
+
     // MARK: The file
 
     func testAnHourIsWrittenAtOnce() throws {
@@ -73,7 +90,7 @@ final class SoundEffectTests: XCTestCase {
         let events = (0..<1_000).map { SoundEffectEvent(frame: $0 * 36 * rate / 10 + 5, effect: .press, version: $0 % SoundEffect.versions) }
         let started = Date()
         let file = try SoundEffectsFile(events, frames: 3_600 * rate)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 3, "about 0.1 s when nothing else runs")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 3, "less than half a second when the Mac isn't busy")
         let track = try XCTUnwrap(AVURLAsset(url: file.url).tracks(withMediaType: .audio).first)
         XCTAssertEqual(track.timeRange.duration.seconds, 3_600, accuracy: 0.001)
         XCTAssertEqual(track.naturalTimeScale, 24_000)

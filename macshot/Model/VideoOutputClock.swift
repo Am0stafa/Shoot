@@ -58,7 +58,9 @@ enum VideoOutputClock {
             }
             let readable = parts.filter { $0.end - $0.start >= shortestCaptionPart }
             return (readable.isEmpty ? Array(parts.prefix(1)) : readable).map {
-                VideoCaptionSegment(startTime: $0.start, endTime: $0.end, text: caption.text)
+                var part = VideoCaptionSegment(startTime: $0.start, endTime: $0.end, text: caption.text)
+                part.id = caption.id
+                return part
             }
         }
     }

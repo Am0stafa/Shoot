@@ -1545,3 +1545,20 @@
 "Some of the joined recordings already show the pointer in their picture. These settings change the others." = "Some of the joined recordings already show the pointer in their picture. These settings change the others.";
 /* Studio, Keystrokes settings of a recording that was joined from several. */
 "Some of the joined recordings already show keystrokes in their picture. These settings change the others." = "Some of the joined recordings already show keystrokes in their picture. These settings change the others.";
+/* r2-studio-captions */
+"Import Subtitles…" = "Import Subtitles…";
+/* A button with a menu of file formats, the next three. */
+"Export Subtitles" = "Export Subtitles";
+"SubRip (.srt)…" = "SubRip (.srt)…";
+"WebVTT (.vtt)…" = "WebVTT (.vtt)…";
+"Plain text (.txt)…" = "Plain text (.txt)…";
+"Choose a SubRip (.srt) or WebVTT (.vtt) file." = "Choose a SubRip (.srt) or WebVTT (.vtt) file.";
+/* Label of a choice when importing subtitles: which video their times fit. The next two are its choices. */
+"Timed for" = "Timed for";
+"Edited video" = "Edited video";
+"Original recording" = "Original recording";
+"No subtitles were found in this file." = "No subtitles were found in this file.";
+"This file is too large to be a subtitle file." = "This file is too large to be a subtitle file.";
+"None of these subtitles is within this video." = "None of these subtitles is within this video.";
+/* After "Added 12 captions": subtitles of the file that a cut removes or an inserted clip covers. */
+"Left out %d that this edit never shows" = "Left out %d that this edit never shows";

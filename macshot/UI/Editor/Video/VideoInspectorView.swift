@@ -690,61 +690,6 @@ final class VideoInspectorView: NSView {
         return grid
     }
 
-    // MARK: Captions
-
-    private func buildCaptionsPanel() {
-        if document.audioTrackCount == 0 {
-            add(note(L("This recording has no audio to transcribe.")))
-            return
-        }
-        let generate = button(document.project.captions.isEmpty ? L("Generate Captions") : L("Regenerate Captions"),
-                              symbol: "waveform", primary: document.project.captions.isEmpty, action: #selector(generateCaptions))
-        add(generate)
-        add(note(L("Captions are transcribed on this Mac. Nothing is uploaded."), symbol: "lock.shield"))
-
-        // Cut dead air and “um” / “uh” in one click.
-        add(InspectorSectionHeader(L("Pauses")))
-        let hasAutoCuts = document.project.cuts.contains { $0.isAutomatic }
-        let remove = button(hasAutoCuts ? L("Remove Pauses Again") : L("Remove Pauses & Filler Words"),
-                            symbol: "scissors", action: #selector(removePauses))
-        // One run at a time; the status line shows it working.
-        remove.isEnabled = controller?.isRemovingPauses != true
-        add(remove)
-        add(note(L("Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back.")
-                 + "\n" + L("Moments where something moves or changes on screen are kept, and so is everything you placed there, except music."),
-                 symbol: "waveform.badge.minus"))
-        if hasAutoCuts {
-            // Also stops a run in progress, which would bring cuts back.
-            add(button(L("Restore Removed Pauses"), symbol: "arrow.uturn.backward", action: #selector(restorePauses)))
-        }
-
-        guard !document.project.captions.isEmpty else { return }
-        add(InspectorSectionHeader(L("Captions")))
-        add(toggle(L("Show captions"), get: { [unowned self] in self.look.captions.show }) { p, on in p.look.captions.show = on })
-        add(InspectorCard([
-            slider(L("Size"), 16...120, get: { [unowned self] in self.look.captions.fontSize },
-                   format: { "\(Int($0.rounded())) pt" }) { p, v in p.look.captions.fontSize = v },
-            toggle(L("Background"), get: { [unowned self] in self.look.captions.background }) { p, on in
-                p.look.captions.background = on },
-        ]))
-        add(InspectorSectionHeader(L("Position")))
-        add(positionGrid(get: { [unowned self] in self.look.captions.position }) { p, pos in p.look.captions.position = pos })
-        add(button(L("Export Subtitles (.srt)…"), symbol: "doc.text", action: #selector(exportSRT)))
-        add(button(L("Remove Captions"), symbol: "trash", action: #selector(removeCaptions)))
-    }
-
-    @objc private func generateCaptions() { controller?.generateCaptions() }
-    @objc private func removePauses() { controller?.removePauses() }
-    @objc private func restorePauses() {
-        controller?.restorePauses()
-        rebuild()
-    }
-    @objc private func exportSRT() { controller?.exportSubtitles() }
-    @objc private func removeCaptions() {
-        document.edit([.render, .segments]) { $0.captions.removeAll() }
-        rebuild()
-    }
-
     // MARK: Selected item
 
     private func buildSelectionPanel(_ selection: VideoSelection) {
@@ -812,16 +757,7 @@ final class VideoInspectorView: NSView {
             })
         case .caption(let id):
             titleLabel.stringValue = L("Caption")
-            let field = NSTextField(string: p.captions.first { $0.id == id }?.text ?? "")
-            field.translatesAutoresizingMaskIntoConstraints = false
-            field.lineBreakMode = .byWordWrapping
-            field.usesSingleLineMode = false
-            field.cell?.wraps = true
-            field.heightAnchor.constraint(equalToConstant: 64).isActive = true
-            field.target = self
-            field.action = #selector(captionEdited(_:))
-            field.identifier = NSUserInterfaceItemIdentifier(id.uuidString)
-            add(field)
+            buildCaptionPanel(id: id)
         case .insert(let id):
             titleLabel.stringValue = L("Insert")
             buildInsertPanel(id: id)
@@ -838,14 +774,6 @@ final class VideoInspectorView: NSView {
         let delete = button(L("Delete"), symbol: "trash", action: #selector(deleteSelection))
         delete.textColor = NSColor(srgbRed: 1, green: 0.45, blue: 0.45, alpha: 1)
         add(delete)
-    }
-
-    @objc private func captionEdited(_ sender: NSTextField) {
-        guard let raw = sender.identifier?.rawValue, let id = UUID(uuidString: raw) else { return }
-        document.edit([.render, .segments]) { p in
-            guard let i = p.captions.firstIndex(where: { $0.id == id }) else { return }
-            p.captions[i].edit(sender.stringValue)
-        }
     }
 
     @objc private func deleteSelection() { document.deleteSelection() }

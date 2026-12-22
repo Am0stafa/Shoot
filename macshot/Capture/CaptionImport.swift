@@ -1,7 +1,7 @@
 import Foundation
 
 /// A single parsed subtitle cue, before mapping onto the project's clock.
-struct CaptionCue: Equatable {
+nonisolated struct CaptionCue: Equatable, Sendable {
     var start: Double
     var end: Double
     var text: String
@@ -11,11 +11,35 @@ struct CaptionCue: Equatable {
 /// external tool (MacWhisper and friends) can be imported. Deliberately
 /// format-agnostic: both formats boil down to "a timing line containing
 /// `-->`, then one or more lines of text, until a blank line or the next
-/// timing line" — everything else (SRT index numbers, the `WEBVTT` header,
+/// timing line". Everything else (SRT index numbers, the `WEBVTT` header,
 /// `NOTE`/`STYLE` blocks, VTT cue identifiers, cue settings trailing the
-/// timestamps) is simply ignored rather than specially recognized, which is
-/// also what makes this robust to whatever a given tool actually emits.
-enum CaptionImport {
+/// timestamps) is ignored, which is also what makes this robust to whatever a
+/// given tool actually emits. A cue that makes no sense costs only itself.
+nonisolated enum CaptionImport {
+    enum Failure: LocalizedError {
+        case tooLarge, noCues
+
+        var errorDescription: String? {
+            switch self {
+            case .tooLarge: return L("This file is too large to be a subtitle file.")
+            case .noCues: return L("No subtitles were found in this file.")
+            }
+        }
+    }
+
+    /// A day of talking takes about half of this.
+    static let largestFile = 5 * 1024 * 1024
+
+    /// The cues of a file the user picked. Reads it, so not on the main thread.
+    static func read(_ url: URL) throws -> [CaptionCue] {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        if let size = FileManager.default.currentSize(ofFileAt: url.resolvingSymlinksInPath()), size > largestFile { throw Failure.tooLarge }
+        let cues = parse(data: try Data(contentsOf: url))
+        guard !cues.isEmpty else { throw Failure.noCues }
+        return cues
+    }
+
     static func parse(_ rawText: String) -> [CaptionCue] {
         var text = rawText
         if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
@@ -25,64 +49,135 @@ enum CaptionImport {
         var cues: [CaptionCue] = []
         var i = 0
         while i < lines.count {
+            if isBlock(lines[i]) {
+                // A comment can hold a cue that was taken out.
+                while i < lines.count, !isBlank(lines[i]) { i += 1 }
+                continue
+            }
             guard let (start, end) = timing(in: lines[i]) else { i += 1; continue }
             i += 1
+            // Only an empty line ends a cue in WebVTT. Some write a space for
+            // an empty first line.
+            if i < lines.count, !lines[i].isEmpty, isBlank(lines[i]) { i += 1 }
             var textLines: [String] = []
-            while i < lines.count {
-                let line = lines[i]
-                if line.trimmingCharacters(in: .whitespaces).isEmpty { break }
-                if timing(in: line) != nil { break }  // back-to-back cues, no blank separator
-                textLines.append(stripTags(line))
+            var runsIntoNext = false
+            while i < lines.count, !isBlank(lines[i]) {
+                if startsTiming(lines[i]) { runsIntoNext = true; break }  // back-to-back cues, no blank separator
+                textLines.append(lines[i])
                 i += 1
             }
-            let cueText = textLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-            if !cueText.isEmpty, end > start {
-                cues.append(CaptionCue(start: start, end: end, text: cueText))
+            // The last line in front of the next cue is that cue's number.
+            if runsIntoNext, textLines.count > 1, Int(textLines[textLines.count - 1].trimmingCharacters(in: .whitespaces)) != nil {
+                textLines.removeLast()
             }
+            let cueText = textLines.map(plain).filter { !$0.isEmpty }.joined(separator: "\n")
+            guard !cueText.isEmpty, end > start else { continue }
+            cues.append(CaptionCue(start: start, end: end, text: cueText))
         }
-        return cues.sorted { $0.start < $1.start }
+        return cues.enumerated().sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }.map(\.element)
     }
 
-    /// Decodes file data, stripping a UTF-8 BOM if present and falling back
-    /// to Latin-1 if the bytes aren't valid UTF-8 (some tools emit that).
-    static func parse(data: Data) -> [CaptionCue] {
-        var bytes = data
-        let utf8BOM: [UInt8] = [0xEF, 0xBB, 0xBF]
-        if bytes.count >= 3, Array(bytes.prefix(3)) == utf8BOM { bytes.removeFirst(3) }
-        let text = String(data: bytes, encoding: .utf8) ?? String(data: bytes, encoding: .isoLatin1) ?? ""
-        return parse(text)
+    /// Decodes file data. Windows programs write UTF-16, or a code page of
+    /// their own without saying which.
+    static func parse(data: Data) -> [CaptionCue] { parse(text(of: data)) }
+
+    private static func text(of data: Data) -> String {
+        let marks: [([UInt8], String.Encoding)] = [([0xEF, 0xBB, 0xBF], .utf8), ([0xFF, 0xFE], .utf16LittleEndian), ([0xFE, 0xFF], .utf16BigEndian)]
+        for (mark, encoding) in marks where data.starts(with: mark) {
+            if let text = String(data: data.dropFirst(mark.count), encoding: encoding) { return text }
+        }
+        // No text has a zero in it, but UTF-16 has one in each digit of a time.
+        if data.prefix(400).contains(0), data.count % 2 == 0 {
+            return String(data: data, encoding: data.first == 0 ? .utf16BigEndian : .utf16LittleEndian) ?? ""
+        }
+        if let text = String(data: data, encoding: .utf8) { return text }
+        var converted: NSString?
+        _ = NSString.stringEncoding(for: data, encodingOptions: [.allowLossyKey: false], convertedString: &converted, usedLossyConversion: nil)
+        return converted as String? ?? String(data: data, encoding: .isoLatin1) ?? ""
+    }
+
+    // MARK: Lines
+
+    private static func isBlank(_ line: String) -> Bool { line.allSatisfy(\.isWhitespace) }
+
+    private static func isBlock(_ line: String) -> Bool {
+        ["NOTE", "STYLE", "REGION"].contains { line == $0 || line.hasPrefix($0 + " ") || line.hasPrefix($0 + "\t") }
+    }
+
+    /// Whether a line is meant to be a cue's times, also when they are wrong:
+    /// "File --> Save" is text.
+    private static func startsTiming(_ line: String) -> Bool {
+        guard let arrow = line.range(of: "-->") else { return false }
+        let token = line[..<arrow.lowerBound].split(whereSeparator: \.isWhitespace)
+        return token.count == 1 && token[0].first?.isNumber == true && token[0].contains(":")
     }
 
     private static func timing(in line: String) -> (Double, Double)? {
         guard line.contains("-->") else { return nil }
         let parts = line.components(separatedBy: "-->")
         guard parts.count == 2,
-              let startToken = parts[0].trimmingCharacters(in: .whitespaces).split(separator: " ").first,
-              let endToken = parts[1].trimmingCharacters(in: .whitespaces).split(separator: " ").first,
-              let start = timestamp(String(startToken)), let end = timestamp(String(endToken)) else { return nil }
+              let startToken = parts[0].split(whereSeparator: \.isWhitespace).first,
+              let endToken = parts[1].split(whereSeparator: \.isWhitespace).first,
+              let start = timestamp(startToken), let end = timestamp(endToken) else { return nil }
         return (start, end)
     }
 
     /// Accepts SRT's `HH:MM:SS,mmm`, WebVTT's `HH:MM:SS.mmm`, and WebVTT's
     /// hour-less `MM:SS.mmm` form.
-    private static func timestamp(_ token: String) -> Double? {
-        let normalized = token.replacingOccurrences(of: ",", with: ".")
-        let parts = normalized.split(separator: ":").map(String.init)
-        guard parts.count == 2 || parts.count == 3, let seconds = Double(parts.last!) else { return nil }
-        var hours = 0.0
-        var minutes: Double
-        if parts.count == 3 {
-            guard let h = Double(parts[0]), let m = Double(parts[1]) else { return nil }
-            hours = h
-            minutes = m
-        } else {
-            guard let m = Double(parts[0]) else { return nil }
-            minutes = m
-        }
-        return hours * 3600 + minutes * 60 + seconds
+    private static func timestamp(_ token: Substring) -> Double? {
+        let parts = token.replacingOccurrences(of: ",", with: ".").components(separatedBy: ":")
+        // `Double` also reads "nan", "-1" and "0x1p3".
+        guard parts.count == 2 || parts.count == 3,
+              parts.allSatisfy({ part in !part.isEmpty && part.count < 12 && part.allSatisfy { $0.isASCII && ($0.isNumber || $0 == ".") } }),
+              let seconds = Double(parts[parts.count - 1]), seconds < 60,
+              let minutes = Int(parts[parts.count - 2]), parts.count == 2 || minutes < 60 else { return nil }
+        guard parts.count == 3 else { return Double(minutes) * 60 + seconds }
+        return Int(parts[0]).map { Double($0) * 3600 + Double(minutes) * 60 + seconds }
     }
 
-    private static func stripTags(_ line: String) -> String {
-        line.replacingOccurrences(of: #"<[^>]*>"#, with: "", options: .regularExpression)
+    // MARK: Text
+
+    /// What both formats, and the programs that stretch them, mark up text with.
+    /// Anything else in angle brackets was said or typed: "List<String>".
+    private static let tag = #"</?(?:b|i|u|s|c|v|p|rt|ruby|lang|font|span|div|em|strong)(?:[\s.][^<>]*)?>|<\d[\d:.]*>|\{\\[^{}]*\}"#
+
+    /// The words of a line: without `<i>`, `<v Roger>` or `<00:00:01.500>`, and
+    /// without the `{\an8}` some programs put in front.
+    private static func plain(_ line: String) -> String {
+        var text = line
+        if text.contains(where: { $0 == "<" || $0 == "{" }) {
+            text = text.replacingOccurrences(of: #"<br\s*/?>"#, with: "\n", options: [.regularExpression, .caseInsensitive])
+                .replacingOccurrences(of: tag, with: "", options: [.regularExpression, .caseInsensitive])
+        }
+        if text.contains("&") {
+            for (entity, sign) in [("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&lrm;", "\u{200E}"), ("&rlm;", "\u{200F}"),
+                                   ("&quot;", "\""), ("&apos;", "'"), ("&#39;", "'"), ("&amp;", "&")] {
+                text = text.replacingOccurrences(of: entity, with: sign)
+            }
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: Captions
+
+    /// The cues as captions, still with the file's times. Only one caption is on
+    /// screen at a time: one that runs into the next ends where that starts, and
+    /// two people talking at once share one.
+    static func captions(from cues: [CaptionCue]) -> [VideoCaptionSegment] {
+        var captions: [VideoCaptionSegment] = []
+        for cue in cues {
+            if let last = captions.last, cue.start < last.endTime {
+                guard cue.start - last.startTime >= 0.3 else {
+                    var both = VideoCaptionSegment(startTime: last.startTime, endTime: max(last.endTime, cue.end),
+                                                   text: last.text == cue.text ? cue.text : last.text + "\n" + cue.text)
+                    both.id = last.id
+                    captions[captions.count - 1] = both
+                    continue
+                }
+                captions[captions.count - 1].endTime = cue.start
+            }
+            captions.append(VideoCaptionSegment(startTime: cue.start, endTime: cue.end, text: cue.text))
+        }
+        return captions
     }
 }

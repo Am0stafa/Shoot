@@ -157,10 +157,11 @@ nonisolated enum CaptionTimeline {
             return String(format: "%02d:%02d:%02d,%03d", ms / 3_600_000, (ms / 60_000) % 60, (ms / 1000) % 60, ms % 1000)
         }
         var lines: [String] = []
-        for (index, caption) in captions.sorted(by: { $0.startTime < $1.startTime }).enumerated() {
+        for caption in captions.sorted(by: { $0.startTime < $1.startTime }) {
             let start = mapTime(caption.startTime), end = mapTime(caption.endTime)
-            guard end > start else { continue }
-            lines.append("\(index + 1)\n\(stamp(start)) --> \(stamp(end))\n\(caption.text)\n")
+            let text = SubtitleFormat.lines(of: caption.text).joined(separator: "\n")
+            guard end > start, !text.isEmpty else { continue }
+            lines.append("\(lines.count + 1)\n\(stamp(start)) --> \(stamp(end))\n\(text)\n")
         }
         return lines.joined(separator: "\n")
     }

@@ -35,7 +35,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     var savedURL: URL?
     var savedRevision: UInt64?
     private var statusTimer: Timer?
-    private var captionTask: Task<Void, Never>?
+    var captionTask: Task<Void, Never>?
     /// The Remove Pauses run in progress; one at a time.
     private var pauseTask: Task<Void, Never>?
     private var pauseRun: UUID?
@@ -1201,24 +1201,6 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         editorDocument.edit([.segments, .render, .timing]) { $0.cuts.removeAll { $0.isAutomatic } }
         editorDocument.select(editorDocument.selection)
         showStatus(L("Pauses restored"))
-    }
-
-    func exportSubtitles() {
-        guard let window else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "srt") ?? .plainText]
-        panel.nameFieldStringValue = suggestedName + ".srt"
-        panel.directoryURL = SaveDirectoryAccess.recordingDirectoryHint()
-        let text = exporter.captionsSRT()
-        panel.beginSheetModal(for: window) { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
-            do {
-                try Data(text.utf8).write(to: url, options: .atomic)
-                self?.showStatus(String(format: L("Saved to %@"), url.lastPathComponent))
-            } catch {
-                self?.showStatus(L("Save failed") + ": " + error.localizedDescription, isError: true)
-            }
-        }
     }
 }
 

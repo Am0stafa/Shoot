@@ -573,9 +573,12 @@ final class VideoEditorExporter {
     }
 
     /// SubRip captions on the edited clock.
-    func captionsSRT() -> String {
+    func captionsSRT() -> String { subtitles(as: .srt) }
+
+    /// The captions as a file whose times fit the finished video.
+    func subtitles(as format: SubtitleFormat) -> String {
         let project = document.project
         let pieces = VideoRenderPlanner.pieces(project: project, from: project.trimStart, to: project.trimEnd)
-        return CaptionTimeline.srt(VideoOutputClock.captions(project.captions, in: pieces)) { $0 }
+        return format.file(of: VideoOutputClock.captions(project.captions, in: pieces))
     }
 }

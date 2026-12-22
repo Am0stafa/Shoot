@@ -33,6 +33,14 @@ final class CensorCoverageTests: XCTestCase {
         })
     }
 
+    /// The columns and rows (from the top) of the pixels that `rect` touches.
+    private func touched(_ rect: NSRect, scale: Int) -> (x: Range<Int>, y: Range<Int>) {
+        let area = rect.intersection(NSRect(origin: .zero, size: canvas))
+        let s = CGFloat(scale), h = Int(canvas.height) * scale
+        return (Int((area.minX * s).rounded(.down))..<Int((area.maxX * s).rounded(.up)),
+                (h - Int((area.maxY * s).rounded(.up)))..<(h - Int((area.minY * s).rounded(.down))))
+    }
+
     /// The columns and rows (from the top) of the pixels that lie completely
     /// inside `rect`.
     private func covered(_ rect: NSRect, scale: Int) -> (x: Range<Int>, y: Range<Int>) {
@@ -78,7 +86,7 @@ final class CensorCoverageTests: XCTestCase {
                     censor.bakePixelate()
                     let overBlack = try pixels(of: censor, over: CGColor(gray: 0, alpha: 1), scale: scale)
                     let overWhite = try pixels(of: censor, over: CGColor(gray: 1, alpha: 1), scale: scale)
-                    let area = covered(rect, scale: scale)
+                    let area = touched(rect, scale: scale)
                     XCTAssertFalse(area.x.isEmpty || area.y.isEmpty)
                     var leaks = 0, worst = 0, seeThrough = 0
                     for y in area.y {

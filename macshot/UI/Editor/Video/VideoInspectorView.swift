@@ -363,8 +363,9 @@ final class VideoInspectorView: NSView {
         alert.addButton(withTitle: L("Stop Animating"))
         alert.addButton(withTitle: L("Cancel"))
         alert.alertStyle = .warning
-        alert.beginSheetModal(for: window) { response in
-            guard response == .alertFirstButtonReturn else { return }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            // The switch that asked shows off, and nothing has changed.
+            guard response == .alertFirstButtonReturn else { self?.refreshLiveValues(); return }
             commit()
         }
     }
@@ -1000,8 +1001,7 @@ final class VideoInspectorView: NSView {
 
         add(InspectorSectionHeader(L("Transform")))
         let isAnimated = VideoKeyframeEditing.isAnimated(seg.keyframes)
-        add(InspectorSwitchRow(title: L("Animate"), subtitle: L("Keyframe the transform and opacity over time."),
-                               isOn: isAnimated) { [weak self] on in
+        add(animateRow(keyframes: { [unowned self] in segment(self.document.project)?.keyframes ?? [] }) { [weak self] on in
             self?.setAnnotationAnimated(id: id, on: on)
         })
         var transformRows: [NSView] = []
@@ -1206,8 +1206,7 @@ final class VideoInspectorView: NSView {
 
         add(InspectorSectionHeader(L("Transform")))
         let isAnimated = VideoKeyframeEditing.isAnimated(seg.keyframes)
-        add(InspectorSwitchRow(title: L("Animate"), subtitle: L("Keyframe the transform and opacity over time."),
-                               isOn: isAnimated) { [weak self] on in
+        add(animateRow(keyframes: { [unowned self] in segment(self.document.project)?.keyframes ?? [] }) { [weak self] on in
             self?.setOverlayAnimated(id: id, on: on)
         })
         if isAnimated {

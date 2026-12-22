@@ -1921,3 +1921,5 @@
 /* r2-studio-fixes */
 /* Beside the entrance and exit of a drawing in the video editor. Censors are its blurs and pixelated areas. */
 "Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit." = "Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit.";
+/* A video opens in the video editor without the edits it had: their file is damaged, or the video has another length now. */
+"The saved edits couldn't be used. A copy is kept." = "The saved edits couldn't be used. A copy is kept.";

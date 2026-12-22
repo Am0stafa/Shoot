@@ -272,6 +272,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         playback.onError = { [weak self] message in self?.showStatus(message, isError: true) }
         observerID = editorDocument.observe { [weak self] change in self?.documentChanged(change) }
         observeCleanup()
+        NotificationCenter.default.addObserver(self, selector: #selector(macshotWillQuit), name: NSApplication.willTerminateNotification, object: nil)
+        if editorDocument.hasUnusedProject { showStatus(L("The saved edits couldn't be used. A copy is kept."), isError: true, persist: true) }
         restoreVoiceovers()
         topBar.titleLabel.stringValue = window.title
         refreshChrome()
@@ -370,10 +372,10 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         dullParts.cancel()
         cancelPauseRun()
         coverFollower?.tearDown()
-        // Commit text that is being typed before the final save.
-        inspector?.endTyping()
+        // Commit what is still being typed before the final save.
         stage?.tearDown()
-        editorDocument?.saveNow(synchronously: true)
+        inspector?.endTyping()
+        let isSaved = editorDocument?.saveNow(synchronously: true) == true
         inspector?.tearDown()
         timeline?.tearDown()
         playback?.tearDown()
@@ -381,7 +383,16 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         if let observerID { editorDocument?.removeObserver(observerID) }
         NotificationCenter.default.removeObserver(self)
         Self.activeControllers.removeAll { $0 === self }
+        if isSaved, let editorDocument { Self.removeUnusedImports(of: editorDocument) }
         if Self.activeControllers.isEmpty { (NSApp.delegate as? AppDelegate)?.returnFocusIfNeeded() }
+    }
+
+    /// Quit closes no window. The document saves itself, but only what has
+    /// reached it.
+    @objc private func macshotWillQuit() {
+        stage.overlay.endTextEditing(commit: true)
+        inspector.endTyping()
+        editorDocument.saveNow(synchronously: true)
     }
 
     // MARK: Actions
@@ -1268,7 +1279,7 @@ extension VideoEditorWindowController {
         let args = Array(parts.dropFirst())
         let doc = editorDocument!
         func number(_ i: Int) -> Double { i < args.count ? Double(args[i]) ?? 0 : 0 }
-        if let answer = probeCamera(command, args) ?? probeQuickEditing(command, args) { return answer }
+        if let answer = probeCamera(command, args) ?? probeQuickEditing(command, args) ?? probeOverlays(command, args) { return answer }
         switch command {
         case "snapshot":
             let name = args.first ?? "snapshot"

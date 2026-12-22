@@ -66,7 +66,7 @@ final class VideoCompositionAudioClockTests: XCTestCase {
         XCTAssertGreaterThan(processed.videoTrack.naturalTimeScale, processed.audioTracks[0].naturalTimeScale)
     }
 
-    /// End to end through the writer the `.high` export preset uses.
+    /// End to end through a High export.
     func testExportedAudioTrackCarriesASampleRateClock() async throws {
         let source = AVURLAsset(url: try await systemAudioOnlyMovie())
         let sourceAudio = try XCTUnwrap(source.tracks(withMediaType: .audio).first)
@@ -80,13 +80,9 @@ final class VideoCompositionAudioClockTests: XCTestCase {
             frameDuration: processed.frameDuration)
 
         let output = directory.appendingPathComponent(UUID().uuidString + ".mp4")
-        let session = try XCTUnwrap(AVAssetExportSession(asset: processed.composition,
-            presetName: AVAssetExportPresetHighestQuality))
-        session.outputURL = output
-        session.outputFileType = .mp4
-        session.videoComposition = videoComposition
-        await session.export()
-        XCTAssertEqual(session.status, .completed, "\(String(describing: session.error))")
+        try await VideoEditorExporter.mp4Job(processed: processed, composition: videoComposition,
+            plan: ExportFixture.plan(.high), frameDuration: processed.frameDuration, sourceLease: nil,
+            outputURL: output).export(to: output)
 
         let saved = AVURLAsset(url: output)
         let track = try XCTUnwrap(saved.tracks(withMediaType: .audio).first)

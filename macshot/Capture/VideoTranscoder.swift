@@ -20,7 +20,7 @@ enum VideoTranscoder {
         nonisolated(unsafe) let audioTracks: [AVAssetTrack]
         let composition: AVVideoComposition?
         let timeRange: CMTimeRange
-        let outputURL: URL
+        private(set) var outputURL: URL
         nonisolated(unsafe) let videoSettings: [String: Any]
         let decodedSize: CGSize?
         let outputTransform: CGAffineTransform
@@ -29,14 +29,13 @@ enum VideoTranscoder {
         nonisolated(unsafe) var additionalVideoTracks: [AVAssetTrack] = []
         /// Volumes of `audioTracks`; nil mixes them at unity.
         nonisolated(unsafe) var audioMix: AVAudioMix? = nil
+        /// Encodes with this plan instead of `videoSettings`: which of its settings
+        /// apply depends on the Mac's encoder, asked when the export starts.
+        var encodingPlan: VideoExportEncodingPlan? = nil
 
         nonisolated func writing(to url: URL) -> Request {
-            var copy = Request(asset: asset, videoTrack: videoTrack, audioTracks: audioTracks,
-                               composition: composition, timeRange: timeRange, outputURL: url,
-                               videoSettings: videoSettings, decodedSize: decodedSize, outputTransform: outputTransform,
-                               sourceFrameDuration: sourceFrameDuration)
-            copy.additionalVideoTracks = additionalVideoTracks
-            copy.audioMix = audioMix
+            var copy = self
+            copy.outputURL = url
             return copy
         }
     }
@@ -67,7 +66,11 @@ enum VideoTranscoder {
             ?? VideoFrameCadence.declaredDuration(in: request.asset.metadata)
             ?? VideoFrameCadence.Inspection(track: request.videoTrack).duration()
         writer.metadata = VideoFrameCadence.metadata(for: cadence)
-        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: request.videoSettings)
+        // An input raises an exception for settings it can't apply.
+        let accepts: ([String: Any]) -> Bool = { writer.canApply(outputSettings: $0, forMediaType: .video) }
+        let videoSettings = request.encodingPlan?.outputSettings(accepts: accepts) ?? request.videoSettings
+        guard accepts(videoSettings) else { throw MediaExportPump.ExportError.invalidSetup }
+        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
         videoInput.mediaTimeScale = VideoFrameCadence.mediaTimeScale(
             frameDuration: cadence,
             duration: request.timeRange.duration)

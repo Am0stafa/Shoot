@@ -1,8 +1,9 @@
 import AVFoundation
+import VideoToolbox
 
 /// Offline compression has a source bitrate to consult; live capture does not.
 /// These are encoder targets, not guarantees about file size or visual quality.
-struct VideoExportEncodingPlan: Sendable {
+nonisolated struct VideoExportEncodingPlan: Sendable {
     struct Source: Sendable {
         let size: CGSize
         let averageBitrate: Double
@@ -17,10 +18,12 @@ struct VideoExportEncodingPlan: Sendable {
     let fps: Int
     let videoBitrate: Int
     let quality: VideoQuality
+    let codec: VideoCodec
     let supportsSizeEstimate: Bool
 
     static func make(source: Source, scale: Double, quality: VideoQuality,
-                     sourceDuration: Double, outputDuration: Double) -> VideoExportEncodingPlan? {
+                     sourceDuration: Double, outputDuration: Double,
+                     codec: VideoCodec = .h264) -> VideoExportEncodingPlan? {
         guard source.size.width.isFinite, source.size.height.isFinite,
               source.size.width >= 2, source.size.height >= 2,
               source.size.width <= 32_768, source.size.height <= 32_768,
@@ -42,7 +45,8 @@ struct VideoExportEncodingPlan: Sendable {
         case .high: floor = 256_000; sourceRatio = 1
         }
         // No multi-megabit live-capture minimum for an already compressed clip.
-        var target = Double(width) * Double(height) * Double(fps) * quality.bitsPerPixelPerFrame
+        var target = quality == .high ? highBitrate(width: width, height: height, fps: fps)
+            : Double(width) * Double(height) * Double(fps) * quality.bitsPerPixelPerFrame
         // An average across long idle gaps is not a useful active-frame budget.
         // Only cap against comparable H.264 sources with a near-uniform cadence.
         // HEVC/other codecs use the pixel budget rather than an assumed codec ratio.
@@ -50,23 +54,94 @@ struct VideoExportEncodingPlan: Sendable {
         let comparableSource = source.codec == kCMVideoCodecType_H264
             && source.averageBitrate.isFinite && source.averageBitrate > 0
             && cadenceCoverage.isFinite && (0.9...1.1).contains(cadenceCoverage)
-        if comparableSource {
+        // High is not capped: a zoom or a background needs many times the
+        // bits of the still screen it is drawn over, and pictures that need
+        // less stop at `lowestQuantizer` by themselves.
+        if comparableSource, quality != .high {
             let areaRatio = Double(width) * Double(height) / (source.size.width * source.size.height)
             let speedAllowance = min(10, max(1, sourceDuration / outputDuration))
             target = min(target, source.averageBitrate * sourceRatio * pow(areaRatio, 0.75) * speedAllowance)
         }
+        if codec == .hevc { target *= hevcShare }
         let bitrate = Int(min(Double(quality.maxBitrate), max(floor, target)).rounded())
         return VideoExportEncodingPlan(width: width, height: height, fps: fps,
-                                       videoBitrate: bitrate, quality: quality,
-                                       supportsSizeEstimate: comparableSource && quality != .high)
+                                       videoBitrate: bitrate, quality: quality, codec: codec,
+                                       supportsSizeEstimate: comparableSource && quality != .high && codec == .h264)
     }
 
+    // MARK: Encoder settings
+
+    /// High's average bitrate for an encoder that looks ahead.
+    ///
+    /// About 1.25 times what AVFoundation's best-quality preset, which High
+    /// used to be, spends on the same picture. Measured on scrolling text and
+    /// on moving photos from 1080p30 to 4K60: there the color is as good as
+    /// the preset's and the picture 3 to 6 dB better. More pixels or frames
+    /// need fewer bits each, hence the powers.
+    private static func highBitrate(width: Int, height: Int, fps: Int) -> Double {
+        13_400_000 * pow(Double(width) * Double(height) / (1920 * 1080), 0.7) * pow(Double(fps) / 30, 0.8)
+    }
+
+    /// HEVC's share of the H.264 bitrate for about the same quality. Apple's
+    /// hardware encoder gains less on screens than HEVC is known for.
+    private static let hevcShare = 0.75
+
+    /// Frames the encoder sees before it decides on one. Screens change all
+    /// at once and then hold still, which a rate control that only looks back
+    /// pays for with a blurry second after every change.
+    private static let lookAheadFrames = 16
+    /// What an encoder without look-ahead needs of High's bitrate to stay
+    /// clear of the preset's quality.
+    private static let withoutLookAhead = 1.6
+    /// The finest quantizer, around 50 dB: no difference is visible below it,
+    /// and a still screen would otherwise fill its whole bitrate with noise.
+    private static let lowestQuantizer = 18
+
+    /// Settings every encoder of `codec` takes.
     var outputSettings: [String: Any] {
         var settings = VideoEncodingSettings.outputSettings(
-            width: width, height: height, fps: fps, codec: .h264, quality: quality)
+            width: width, height: height, fps: fps, codec: codec, quality: quality)
         var compression = settings[AVVideoCompressionPropertiesKey] as? [String: Any] ?? [:]
         compression[AVVideoAverageBitRateKey] = videoBitrate
+        // Nobody waits for a file's frames one by one: referring to later
+        // frames and fewer key frames make the same bits go further.
+        compression[AVVideoAllowFrameReorderingKey] = true
+        compression[AVVideoMaxKeyFrameIntervalKey] = max(fps, 1) * 2
+        compression[AVVideoMaxKeyFrameIntervalDurationKey] = 2.0
         settings[AVVideoCompressionPropertiesKey] = compression
+        return settings
+    }
+
+    /// The best settings the encoder at hand takes. Look-ahead and the
+    /// quantizer limit are missing before macOS 15 and 13, on some Intel Macs
+    /// and in the software encoder large pictures get, and
+    /// `AVAssetWriterInput` raises an exception, which nothing can catch, for
+    /// a setting its encoder doesn't know. So each one is asked about first.
+    /// - Parameter accepts: `AVAssetWriter.canApply(outputSettings:forMediaType:)`
+    ///   of the writer. The first question loads the encoder (a quarter of a
+    ///   second): ask off the main thread.
+    func outputSettings(accepts: ([String: Any]) -> Bool) -> [String: Any] {
+        var settings = outputSettings
+        func adopt(_ key: CFString, _ value: Int) -> Bool {
+            var candidate = settings
+            var compression = candidate[AVVideoCompressionPropertiesKey] as? [String: Any] ?? [:]
+            compression[key as String] = value
+            candidate[AVVideoCompressionPropertiesKey] = compression
+            guard accepts(candidate) else { return false }
+            settings = candidate
+            return true
+        }
+        var looksAhead = false
+        if #available(macOS 15.0, *) {
+            looksAhead = adopt(kVTCompressionPropertyKey_SuggestedLookAheadFrameCount, Self.lookAheadFrames)
+        }
+        if !looksAhead, quality == .high {
+            let bitrate = min(Double(quality.maxBitrate), Double(videoBitrate) * Self.withoutLookAhead)
+            _ = adopt(AVVideoAverageBitRateKey as CFString, Int(bitrate.rounded()))
+        }
+        if #available(macOS 13.0, *) {
+            _ = adopt(kVTCompressionPropertyKey_MinAllowedFrameQP, Self.lowestQuantizer)
+        }
         return settings
     }
 

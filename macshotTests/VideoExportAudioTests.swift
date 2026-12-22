@@ -28,16 +28,10 @@ final class VideoExportAudioTests: XCTestCase {
         return (processed, composition)
     }
 
-    /// Settings the editor passes for each quality (nil = High's preset).
-    private func videoSettings(_ quality: VideoQuality) -> [String: Any]? {
-        quality == .high ? nil
-            : VideoEncodingSettings.outputSettings(width: 64, height: 64, fps: 30, codec: .h264, quality: quality)
-    }
-
     private func export(_ source: URL, quality: VideoQuality, includeAudio: Bool = true) async throws -> AVURLAsset {
         let (processed, composition) = try prepared(source, includeAudio: includeAudio)
-        let job = try VideoEditorExporter.mp4Job(processed: processed, composition: composition,
-            videoSettings: videoSettings(quality), frameDuration: processed.frameDuration, sourceLease: nil,
+        let job = VideoEditorExporter.mp4Job(processed: processed, composition: composition,
+            plan: try ExportFixture.plan(quality), frameDuration: processed.frameDuration, sourceLease: nil,
             outputURL: directory.appendingPathComponent("unused.mp4"))
         let output = directory.appendingPathComponent("\(quality.rawValue)-\(UUID().uuidString).mp4")
         try await job.export(to: output)

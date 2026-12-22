@@ -278,13 +278,10 @@ final class VideoTimelineMediaTests: XCTestCase {
         XCTAssertEqual(built.frameDuration.seconds, 1001.0 / 30_000, accuracy: 0.00000001)
         let customOutput = try await exportPlain(built)
         let highURL = directory.appendingPathComponent("ntsc-high.mp4")
-        let highSession = try XCTUnwrap(AVAssetExportSession(asset: built.composition,
-            presetName: AVAssetExportPresetHighestQuality))
-        highSession.outputURL = highURL; highSession.outputFileType = .mp4
-        highSession.videoComposition = try VideoCompositionRendering.scaleComposition(track: built.videoTrack,
+        let highComposition = try VideoCompositionRendering.scaleComposition(track: built.videoTrack,
             renderSize: CGSize(width: 64, height: 64), duration: built.composition.duration, frameDuration: built.frameDuration)
-        await highSession.export()
-        XCTAssertEqual(highSession.status, .completed)
+        try await VideoEditorExporter.mp4Job(processed: built, composition: highComposition, plan: ExportFixture.plan(.high),
+            frameDuration: built.frameDuration, sourceLease: nil, outputURL: highURL).export(to: highURL)
         for output in [customOutput, AVAsset(url: highURL)] {
             let frames = try frameIDs(output)
             XCTAssertEqual(frames.count, 19)

@@ -321,37 +321,26 @@ final class VideoEditorExporter {
     func mp4Job(_ settings: VideoExportSettings, outputURL: URL) throws -> VideoExportJob {
         let includeAudio = !document.project.muted
         let prepared = try prepare(settings, includeAudio: includeAudio)
-        var videoSettings: [String: Any]?
-        if settings.quality != .high {
-            guard let plan = encodingPlan(settings, canvas: prepared.composition.renderSize, project: prepared.project) else {
-                throw ExportError.invalidSetup
-            }
-            videoSettings = plan.outputSettings
+        guard let plan = encodingPlan(settings, canvas: prepared.composition.renderSize, project: prepared.project) else {
+            throw ExportError.invalidSetup
         }
-        return try Self.mp4Job(processed: prepared.processed, composition: prepared.composition,
-                               videoSettings: videoSettings, frameDuration: document.frameDuration,
-                               sourceLease: document.source.lease, outputURL: outputURL)
+        return Self.mp4Job(processed: prepared.processed, composition: prepared.composition, plan: plan,
+                           frameDuration: document.frameDuration, sourceLease: document.source.lease, outputURL: outputURL)
     }
 
-    /// The MP4 job for a prepared timeline: AVFoundation's HighestQuality
-    /// preset when `videoSettings` is nil (High), the transcoder with those
-    /// settings otherwise. Every quality writes at most one audio track: the
-    /// timeline's tracks (none when it was built muted), mixed if several.
+    /// The job for a prepared timeline, encoded as `plan` says. It writes at
+    /// most one audio track: the timeline's tracks (none when it was built
+    /// muted), mixed if several.
     static func mp4Job(processed: VideoCompositionBuilder.Result, composition: AVMutableVideoComposition,
-                       videoSettings: [String: Any]?, frameDuration: CMTime,
-                       sourceLease: TemporaryMediaLease?, outputURL: URL) throws -> VideoExportJob {
-        let audioTracks = processed.audioTracks
-        guard let videoSettings else {
-            return VideoExportJob(timeline: .init(composition: processed.composition, sounds: audioTracks,
-                                                  audioMix: processed.audioMix, videoComposition: composition,
-                                                  metadata: VideoFrameCadence.metadata(for: frameDuration)), sourceLease: sourceLease)
-        }
+                       plan: VideoExportEncodingPlan, frameDuration: CMTime,
+                       sourceLease: TemporaryMediaLease?, outputURL: URL) -> VideoExportJob {
         var request = VideoTranscoder.Request(
             asset: processed.composition, videoTrack: processed.videoTrack,
-            audioTracks: audioTracks, composition: composition,
+            audioTracks: processed.audioTracks, composition: composition,
             timeRange: CMTimeRange(start: .zero, duration: processed.composition.duration),
-            outputURL: outputURL, videoSettings: videoSettings, decodedSize: nil,
+            outputURL: outputURL, videoSettings: plan.outputSettings, decodedSize: nil,
             outputTransform: .identity, sourceFrameDuration: frameDuration)
+        request.encodingPlan = plan
         request.additionalVideoTracks = Self.additionalVideoTracks(processed)
         request.audioMix = processed.audioMix
         return VideoExportJob(request: request, sourceLease: sourceLease)
@@ -370,10 +359,8 @@ final class VideoEditorExporter {
 
     /// Every track beyond the main video track the custom compositor may
     /// fetch a source frame from (`request.sourceFrame(byTrackID:)`): the
-    /// webcam and any placed video overlay. The manual reader path (medium/
-    /// low MP4, GIF) must open all of them or those frames come back nil;
-    /// `AVAssetExportSession`'s own pipeline (high-quality MP4) does this
-    /// itself from `requiredSourceTrackIDs` and needs no help.
+    /// webcam and any placed video overlay. The reader must open all of them,
+    /// or those frames come back nil.
     private static func additionalVideoTracks(_ processed: VideoCompositionBuilder.Result) -> [AVAssetTrack] {
         var tracks: [AVAssetTrack] = []
         if let cameraTrack = processed.cameraTrack { tracks.append(cameraTrack) }

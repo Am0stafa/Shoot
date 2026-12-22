@@ -120,25 +120,31 @@ final class AudioMixdownTests: XCTestCase {
         XCTAssertGreaterThan(level(1.25, 1.45), 0.2)
     }
 
-    /// High quality goes through an export session, which hangs the same way
-    /// when it mixes by itself.
-    func testHighQualityGetsItsSoundsAsOneTrack() async throws {
+    private func highJob(_ built: VideoCompositionBuilder.Result) throws -> VideoExportJob {
+        let layout = try XCTUnwrap(VideoRenderGeometry.layout(
+            sourceSize: built.videoTrack.naturalSize, preferredTransform: built.videoTrack.preferredTransform,
+            renderSize: CGSize(width: 64, height: 64)))
+        // The editor's compositor: a held frame is exported as many frames.
+        let composition = VideoCompositionRendering.effectsComposition(
+            asset: built.composition, track: built.videoTrack, layout: layout, frameDuration: built.frameDuration,
+            timeMap: built.timeMap, zoomSegments: [], censorSegments: [])
+        return VideoEditorExporter.mp4Job(processed: built, composition: composition, plan: try ExportFixture.plan(.high),
+                                          frameDuration: built.frameDuration, sourceLease: nil,
+                                          outputURL: directory.appendingPathComponent("unused.mp4"))
+    }
+
+    /// High quality used to be an export session, which hung mixing sounds
+    /// by itself and, twice in 4,000 exports, with one plain track too.
+    func testHighQualityMixesItsSoundsAndAlwaysFinishes() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory)
-        let mixes = directory.appendingPathComponent("mixes")
-        try FileManager.default.createDirectory(at: mixes, withIntermediateDirectories: true)
         for round in 0..<12 {
             let built = try timeline(Self.edited, of: source)
-            let composition = try VideoCompositionRendering.scaleComposition(
-                track: built.videoTrack, renderSize: CGSize(width: 64, height: 64),
-                duration: built.composition.duration, frameDuration: built.frameDuration)
-            var timeline = VideoExportJob.Timeline(composition: built.composition, sounds: built.audioTracks, audioMix: nil,
-                                                   videoComposition: composition, metadata: [])
-            timeline.mixDirectory = mixes
             let output = directory.appendingPathComponent("high-\(round).mp4")
             nonisolated(unsafe) var steps: [Double] = []
-            try await VideoExportJob(timeline: timeline).export(to: output) { steps.append($0) }
+            try await highJob(built).export(to: output) { steps.append($0) }
             let result = AVURLAsset(url: output)
-            XCTAssertEqual(result.duration.seconds, 2, accuracy: 0.05)
+            XCTAssertEqual(result.duration.seconds, built.composition.duration.seconds, accuracy: 0.001, "exactly as long as the edit")
+            XCTAssertEqual(try ExportedMovie.read(output).frameTimes.count, 60)
             let tracks = result.tracks(withMediaType: .audio)
             XCTAssertEqual(tracks.count, 1)
             XCTAssertEqual(try tracks.first.map { try AudioTones.channels(of: $0) }, 2)
@@ -147,28 +153,18 @@ final class AudioMixdownTests: XCTestCase {
             XCTAssertGreaterThan(levels[0][1], 0.15, "the system audio")
             XCTAssertEqual(steps, steps.sorted(), "progress never goes back")
             XCTAssertEqual(steps.last, 1)
-            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: mixes.path), [], "the mix is removed again")
         }
     }
 
-    func testACancelledMixLeavesNothingBehind() async throws {
+    func testACancelledHighExportLeavesNothingBehind() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory)
-        let built = try timeline(Self.edited, of: source)
-        let composition = try VideoCompositionRendering.scaleComposition(
-            track: built.videoTrack, renderSize: CGSize(width: 64, height: 64),
-            duration: built.composition.duration, frameDuration: built.frameDuration)
-        let mixes = directory.appendingPathComponent("mixes")
-        try FileManager.default.createDirectory(at: mixes, withIntermediateDirectories: true)
-        var timeline = VideoExportJob.Timeline(composition: built.composition, sounds: built.audioTracks, audioMix: nil,
-                                               videoComposition: composition, metadata: [])
-        timeline.mixDirectory = mixes
         let output = directory.appendingPathComponent("cancelled.mp4")
-        let job = VideoExportJob(timeline: timeline)
+        let job = try highJob(timeline(Self.edited, of: source))
+        let before = try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
         let task = Task { try await job.export(to: output) }
         task.cancel()
         do { try await task.value; XCTFail("a cancelled export succeeded") }
         catch is CancellationError {} catch { XCTFail("unexpected error: \(error)") }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: mixes.path), [])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted(), before)
     }
 }

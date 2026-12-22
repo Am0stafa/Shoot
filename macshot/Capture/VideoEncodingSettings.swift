@@ -5,7 +5,7 @@ import VideoToolbox
 /// Quality choices share a pixel budget, but live capture and offline export
 /// have different minimums. VideoExportEncodingPlan also considers the source.
 /// These targets are tuning heuristics, not measured visual-quality guarantees.
-enum VideoQuality: String, Sendable {
+nonisolated enum VideoQuality: String, Sendable {
     case low, medium, high
 
     var bitsPerPixelPerFrame: Double {
@@ -40,7 +40,7 @@ enum VideoQuality: String, Sendable {
         }
     }
 
-    var displayName: String {
+    @MainActor var displayName: String {
         switch self {
         case .low:    return L("Low")
         case .medium: return L("Medium")
@@ -49,7 +49,7 @@ enum VideoQuality: String, Sendable {
     }
 }
 
-enum VideoCodec {
+nonisolated enum VideoCodec: Sendable {
     case h264
     case hevc
 
@@ -69,7 +69,7 @@ enum VideoCodec {
     }
 }
 
-enum VideoContainer {
+nonisolated enum VideoContainer {
     case mp4
     case mov
 
@@ -88,7 +88,7 @@ enum VideoContainer {
     }
 }
 
-enum VideoEncodingSettings {
+nonisolated enum VideoEncodingSettings {
 
     /// Prefer HEVC on Apple Silicon where the hardware encoder is always available
     /// and the MOV container supports it everywhere. Fall back to H.264 for MP4

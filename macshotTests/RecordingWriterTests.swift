@@ -530,11 +530,10 @@ final class RecordingWriterTests: XCTestCase {
         XCTAssertTrue(silent.audioTracks.isEmpty)
         XCTAssertTrue(silent.composition.tracks(withMediaType: .audio).isEmpty)
         let out = directory.appendingPathComponent("trimmed.mp4")
-        let session = try XCTUnwrap(AVAssetExportSession(asset: silent.composition, presetName: AVAssetExportPresetHighestQuality))
-        session.outputURL = out
-        session.outputFileType = .mp4
-        await session.export()
-        XCTAssertEqual(session.status, .completed, String(describing: session.error))
+        try await VideoTranscoder.export(.init(asset: silent.composition, videoTrack: silent.videoTrack,
+            audioTracks: silent.audioTracks, composition: nil,
+            timeRange: CMTimeRange(start: .zero, duration: silent.composition.duration), outputURL: out,
+            videoSettings: ExportFixture.plan(.high).outputSettings, decodedSize: nil, outputTransform: .identity))
         XCTAssertEqual(AVAsset(url: out).duration.seconds, 1.5, accuracy: 0.05)
     }
 

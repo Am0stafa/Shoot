@@ -25,6 +25,14 @@ final class VideoExportFormatTests: XCTestCase {
         return output
     }
 
+    /// Blue, green, red, alpha.
+    private func pixel(_ frame: CVPixelBuffer, _ x: Int, _ y: Int) throws -> [Int] {
+        CVPixelBufferLockBaseAddress(frame, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
+        let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(frame)) + y * CVPixelBufferGetBytesPerRow(frame) + x * 4
+        return (0..<4).map { Int(base.load(fromByteOffset: $0, as: UInt8.self)) }
+    }
+
     /// The file's own word for what it is.
     private func brand(_ url: URL) throws -> String {
         let head = try XCTUnwrap(try FileHandle(forReadingFrom: url).read(upToCount: 12))
@@ -72,6 +80,69 @@ final class VideoExportFormatTests: XCTestCase {
             XCTAssertEqual(exported.count, source.count)
             for (a, b) in zip(source, exported) { XCTAssertGreaterThan(try ExportedMovie.similarity(a, b), 45, "\(format)") }
         }
+    }
+
+    // MARK: Size
+
+    /// A square of a wide take: all of the picture in the middle, in its own
+    /// shape, and the project's background above and below.
+    func testACustomSizeIsFilledWithTheBackground() async throws {
+        let movie = try await ExportFixture.movie(in: directory, frames: 3) { _, context in
+            context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))
+            context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+            context.fill(CGRect(x: 115, y: 45, width: 90, height: 90))
+        }
+        let document = try await ExportFixture.document(movie, in: directory)
+        document.edit([.render]) {
+            $0.look.frame.background.kind = .color
+            $0.look.frame.background.color = VideoRGBA(0, 0, 1)
+        }
+        var settings = try settings(.mp4)
+        settings.mp4Resolution = .exact(width: 480, height: 480)
+        let file = try ExportedMovie.read(try await export(document, settings))
+        XCTAssertEqual(file.size, CGSize(width: 480, height: 480))
+        let frame = try XCTUnwrap(file.frames(limit: 1).first)
+        func color(_ x: Int, _ y: Int) throws -> String {
+            let (blue, green, red) = (try pixel(frame, x, y)[0] > 128, try pixel(frame, x, y)[1] > 128, try pixel(frame, x, y)[2] > 128)
+            return red ? (green && blue ? "white" : "red") : (blue ? "blue" : "black")
+        }
+        // The take is 480 by 270 here, from 105 to 375.
+        for (y, expected) in [(3, "blue"), (99, "blue"), (111, "red"), (240, "white"), (369, "red"), (381, "blue"), (476, "blue")] {
+            XCTAssertEqual(try color(240, y), expected, "at \(y)")
+        }
+        for x in [3, 476] { XCTAssertEqual(try color(x, 240), "red", "as wide as the canvas") }
+        let across = try (0..<480).filter { try color($0, 240) == "white" }.count
+        let down = try (0..<480).filter { try color(240, $0) == "white" }.count
+        XCTAssertEqual(across, 135, accuracy: 3)
+        XCTAssertEqual(down, 135, accuracy: 3, "never stretched")
+    }
+
+    // MARK: Frame rate
+
+    /// 60 fps from a 30 fps take: the camera moves in every new frame, and
+    /// without anything that moves there are no new frames.
+    func testNewFramesShowNewMotionOrAreNotMade() async throws {
+        let movie = try await ExportFixture.movie(in: directory, size: CGSize(width: 640, height: 360), frames: 30) { _, context in
+            ExportFixture.text(0, in: context)
+        }
+        let document = try await ExportFixture.document(movie, in: directory)
+        var settings = try settings(.mp4)
+        settings.frameRate = .fixed(60)
+        // Saving would copy the source, as nothing changes; the job renders
+        // all the same.
+        let still = try await export(document, settings)
+        XCTAssertEqual(try ExportedMovie.read(still).frameTimes.count, 30)
+        document.edit([.render, .segments]) { $0.zooms = [VideoZoomSegment(startTime: 0, endTime: 1)] }
+        let zoomed = try await export(document, settings)
+        let file = try ExportedMovie.read(zoomed)
+        XCTAssertEqual(file.frameTimes.count, 60)
+        XCTAssertEqual(file.duration, 1, accuracy: 0.0001)
+        for (index, time) in file.frameTimes.enumerated() { XCTAssertEqual(time, Double(index) / 60, accuracy: 0.0005) }
+        let frames = try file.frames()
+        // While the camera moves in, two neighbours never show the same.
+        let moving = try (4..<12).map { try ExportedMovie.similarity(frames[$0], frames[$0 + 1]) }
+        for (index, similarity) in moving.enumerated() { XCTAssertLessThan(similarity, 40, "frames \(index + 4) and \(index + 5) are the same") }
     }
 
     // MARK: Sound alone
@@ -123,12 +194,6 @@ final class VideoExportFormatTests: XCTestCase {
             $0.look.frame.padding = 0.2
             $0.look.frame.cornerRadius = 64
             $0.look.frame.shadow = 0
-        }
-        func pixel(_ frame: CVPixelBuffer, _ x: Int, _ y: Int) throws -> [Int] {
-            CVPixelBufferLockBaseAddress(frame, .readOnly)
-            defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
-            let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(frame)) + y * CVPixelBufferGetBytesPerRow(frame) + x * 4
-            return (0..<4).map { Int(base.load(fromByteOffset: $0, as: UInt8.self)) }
         }
         settings.transparentBackground = true
         let transparent = try await export(document, settings)

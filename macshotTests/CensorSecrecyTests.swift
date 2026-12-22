@@ -67,20 +67,13 @@ final class CensorSecrecyTests: XCTestCase {
         return view
     }
 
-    private func differences(_ a: PixelGrid, _ b: PixelGrid) -> Int {
-        guard a.width == b.width, a.height == b.height else { return .max }
-        var count = 0
-        for y in 0..<a.height { for x in 0..<a.width where a.rgba(x, y) != b.rgba(x, y) { count += 1 } }
-        return count
-    }
-
     /// The censors of a finished drag, and those an output has to finish itself.
     func testOutputsCannotTellWhatWasCovered() throws {
         try withDefaults(Self.settings) {
             for (name, rect) in Self.places {
                 for scale in [1, 2] {
                     let captures = [7, 8].map { Self.capture(scale: scale, seed: $0, under: rect) }
-                    XCTAssertGreaterThan(differences(try PixelGrid(captures[0]), try PixelGrid(captures[1])), 0)
+                    XCTAssertGreaterThan(try PixelGrid(captures[0]).differences(from: try PixelGrid(captures[1])), 0)
                     for mode in Self.secretive {
                         for isFinished in [true, false] {
                             for isEditor in [true, false] {
@@ -92,7 +85,7 @@ final class CensorSecrecyTests: XCTestCase {
                                     return try PixelGrid(try XCTUnwrap(view.captureSelectedRegion()))
                                 }
                                 XCTAssertEqual(outputs[0].width, Int(Self.size.width) * scale)
-                                XCTAssertEqual(differences(outputs[0], outputs[1]), 0,
+                                XCTAssertEqual(outputs[0].differences(from: outputs[1]), 0,
                                                "\(mode.label) \(name) at \(scale)x, finished: \(isFinished), editor: \(isEditor)")
                             }
                         }

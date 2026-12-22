@@ -59,17 +59,28 @@ final class ScrollCaptureStitcher {
     // Reading the HUD dimensions must never allocate a full-size transpose.
     var pixelSize: CGSize {
         if let horizontal, axis == .horizontal {
-            return CGSize(width: horizontal.image.height, height: horizontal.image.width)
+            return CGSize(width: horizontal.length, height: horizontal.breadth)
         }
-        let image = vertical?.image ?? firstFrame
-        return CGSize(width: image.width, height: image.height)
+        return CGSize(width: firstFrame.width, height: vertical?.length ?? firstFrame.height)
     }
 
-    /// The preview panel is small. Transpose directly into a bounded bitmap,
-    /// reserving the full-resolution transpose for the final export.
+    /// How many times taller than wide the live preview can be. Of a longer
+    /// capture it shows the end, where the page is.
+    var tallestPreview: CGFloat = 5
+    /// Pixels across the preview: 200 points on a Retina display.
+    static let previewWidth = 400
+
+    /// A small picture for the live preview, drawn straight from the image so
+    /// far: neither its size nor the memory it takes grows with the capture.
     var preview: CGImage? {
-        guard axis == .horizontal, let horizontal else { return vertical?.image ?? firstFrame }
-        return Self.transposed(horizontal.image, previewLimit: 512)
+        var picture: CGImage?
+        if axis == .horizontal, let horizontal {
+            horizontal.withImage { picture = Self.transposed($0, previewLimit: 512) }
+        } else if let vertical {
+            let rows = Int((CGFloat(vertical.breadth) * max(1, tallestPreview)).rounded())
+            vertical.withImage(lastRows: rows) { picture = Self.reduced($0, toWidth: Self.previewWidth) }
+        }
+        return picture ?? firstFrame
     }
 
     /// Length of the stitched image along the scroll axis, in pixels: its
@@ -77,8 +88,8 @@ final class ScrollCaptureStitcher {
     /// the maximum-length limit without transposing anything.
     var length: Int {
         switch axis {
-        case .horizontal: return horizontal?.image.height ?? firstFrame.width
-        case .vertical, nil: return vertical?.image.height ?? firstFrame.height
+        case .horizontal: return horizontal?.length ?? firstFrame.width
+        case .vertical, nil: return vertical?.length ?? firstFrame.height
         }
     }
 
@@ -191,6 +202,19 @@ final class ScrollCaptureStitcher {
         context.concatenate(CGAffineTransform(a: 0, b: -1, c: -1, d: 0,
                                               tx: CGFloat(image.height), ty: CGFloat(image.width)))
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return context.makeImage()
+    }
+
+    /// A copy of `image` that is `width` pixels wide, or as wide as `image` when that is less.
+    private nonisolated static func reduced(_ image: CGImage, toWidth width: Int) -> CGImage? {
+        let width = min(width, image.width)
+        let height = max(1, Int((CGFloat(image.height) * CGFloat(width) / CGFloat(image.width)).rounded()))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         return context.makeImage()
     }
 

@@ -81,6 +81,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var historyUnlimitedCheckbox: NSButton!
     private var historyOrderByLastEditCheckbox: NSButton!
     private let redactionSettings = RedactionSettings()
+    private let recordingLibrarySettings = RecordingLibrarySettings()
     private var thumbnailScaleLabel: NSTextField!
     private var launchAtLoginCheckbox: NSButton!
     /// Says why macOS won't open macshot at login although it is turned on.
@@ -2222,6 +2223,8 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(webcamSnapCheckbox)
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
+        addRecordingLibraryRows(to: stack)
+
         // ── Scroll Capture ────────────────────────────────────
         stack.addArrangedSubview(sectionHeader(L("Scroll Capture")))
         stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
@@ -2281,6 +2284,29 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         ])
 
         return scroll
+    }
+
+    /// The recordings macshot keeps, and the optional clean-up.
+    private func addRecordingLibraryRows(to stack: NSStackView) {
+        func add(_ row: NSView, spacing: CGFloat) {
+            stack.addArrangedSubview(row)
+            stack.setCustomSpacing(spacing, after: row)
+        }
+        func note(_ label: NSTextField) -> NSView {
+            label.font = .systemFont(ofSize: 10)
+            label.textColor = .secondaryLabelColor
+            label.preferredMaxLayoutWidth = 420
+            return indented(label)
+        }
+        let settings = recordingLibrarySettings
+        add(sectionHeader(L("Recordings")), spacing: 10)
+        add(indented(settings.libraryButton), spacing: 4)
+        add(note(NSTextField(wrappingLabelWithString: settings.libraryNote)), spacing: 10)
+        add(indented(settings.cleanupCheckbox), spacing: 8)
+        add(labeledRow(L("Older than:"), controls: [settings.daysPopup]), spacing: 8)
+        add(indented(settings.editedCheckbox), spacing: 4)
+        add(note(NSTextField(wrappingLabelWithString: settings.cleanupNote)), spacing: 4)
+        add(note(settings.statusLabel), spacing: 20)
     }
 
     /// What happens to a take with microphone and system audio that isn't
@@ -3047,6 +3073,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private func loadSettings(reconcilingLoginItem: Bool = true) {
         // Load shortcut fields
         refreshShortcutDisplaysForKeyboardLayout()
+        recordingLibrarySettings.load()
 
         savePathField.stringValue = SaveDirectoryAccess.displayPath
         selectSaveAction(SaveActionPreference.current)

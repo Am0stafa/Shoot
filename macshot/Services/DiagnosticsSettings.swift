@@ -59,6 +59,7 @@ enum DiagnosticsSettings {
         flag("hideRecordingHUD"), presence("recordingSaveDirectory"), presence("recordingFilenameTemplate"),
         choice("recordingVideoCodec", among: ["h264", "hevc"]), flag("recordRetinaAt1x"),
         flag("recordingHideDesktopItems"), flag("recordingHideNotifications"), flag("recordingHideMacshotWindows"),
+        flag(RecordingCleanup.Settings.isOnKey), number(RecordingCleanup.Settings.daysKey), flag(RecordingCleanup.Settings.includesEditedKey),
         presence("recordingExcludedBundleIDs"),
     ]
 

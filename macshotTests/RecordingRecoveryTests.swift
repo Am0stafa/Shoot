@@ -257,6 +257,31 @@ final class RecordingRecoveryTests: XCTestCase {
         XCTAssertNil(RecoveredRecordingsNotice.message(for: [], locale: locale))
     }
 
+    /// The user opened an offered take from the Recordings window, or moved it
+    /// to the Trash, while the notice was hidden for a recording. The others
+    /// go on waiting: nothing may come up in that recording.
+    @MainActor
+    func testATakeDealtWithElsewhereLeavesTheNotice() {
+        let takes = (0..<2).map { number in
+            RecordingRecovery.Take(directoryURL: root.appendingPathComponent("\(number)"), mediaURL: root.appendingPathComponent("\(number)/Take.mp4"),
+                                   createdAt: Date(timeIntervalSince1970: Double(number)), duration: 5)
+        }
+        RecoveredRecordingsNotice.setHidden(true)
+        defer {
+            takes.forEach { RecoveredRecordingsNotice.withdraw($0.directoryURL) }
+            RecoveredRecordingsNotice.setHidden(false)
+        }
+        RecoveredRecordingsNotice.present(takes)
+        XCTAssertEqual(RecoveredRecordingsNotice.offered, takes)
+        RecoveredRecordingsNotice.withdraw(takes[0].directoryURL)
+        XCTAssertEqual(RecoveredRecordingsNotice.offered, [takes[1]])
+        XCTAssertNil(RecoveredRecordingsNotice.panel)
+        RecoveredRecordingsNotice.withdraw(root.appendingPathComponent("another take"))
+        XCTAssertEqual(RecoveredRecordingsNotice.offered, [takes[1]])
+        RecoveredRecordingsNotice.withdraw(takes[1].directoryURL)
+        XCTAssertEqual(RecoveredRecordingsNotice.offered, [])
+    }
+
     func testAMissingLibraryFindsNothing() async {
         let takes = await RecordingRecovery.scan(root: root.appendingPathComponent("missing"), createdBefore: Date())
         XCTAssertTrue(takes.isEmpty)

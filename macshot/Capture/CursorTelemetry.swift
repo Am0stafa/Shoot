@@ -219,14 +219,7 @@ nonisolated enum CursorTelemetry {
     /// unusable; damaged trailing records are dropped.
     static func decode(_ data: Data) throws -> (header: Header, events: [Event]) {
         var reader = ByteReader(data: data)
-        guard let magicBytes = reader.bytes(4), Array(magicBytes) == magic else { throw FormatError.notTelemetry }
-        guard let fileVersion = reader.u32() else { throw FormatError.invalidHeader }
-        guard fileVersion == version else { throw FormatError.unsupportedVersion }
-        guard let headerLength = reader.u32(), headerLength <= maxHeaderBytes,
-              let headerBytes = reader.bytes(Int(headerLength)),
-              let header = try? JSONDecoder().decode(Header.self, from: headerBytes) else {
-            throw FormatError.invalidHeader
-        }
+        let header = try readHeader(&reader)
         var events: [Event] = []
         events.reserveCapacity(max(0, (data.count - reader.offset) / 17))
         while !reader.isAtEnd {
@@ -238,6 +231,26 @@ nonisolated enum CursorTelemetry {
             if let event { events.append(event) }
         }
         return (header, events)
+    }
+
+    /// What a file says about itself, without the events behind it.
+    static func header(ofFileAt url: URL) -> Header? {
+        // Mapped: only the pages that are looked at are read.
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        var reader = ByteReader(data: data)
+        return try? readHeader(&reader)
+    }
+
+    private static func readHeader(_ reader: inout ByteReader) throws -> Header {
+        guard let magicBytes = reader.bytes(4), Array(magicBytes) == magic else { throw FormatError.notTelemetry }
+        guard let fileVersion = reader.u32() else { throw FormatError.invalidHeader }
+        guard fileVersion == version else { throw FormatError.unsupportedVersion }
+        guard let headerLength = reader.u32(), headerLength <= maxHeaderBytes,
+              let headerBytes = reader.bytes(Int(headerLength)),
+              let header = try? JSONDecoder().decode(Header.self, from: headerBytes) else {
+            throw FormatError.invalidHeader
+        }
+        return header
     }
 
     /// Returns nil when the record is truncated or unrecognizable (stop

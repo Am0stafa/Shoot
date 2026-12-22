@@ -11,8 +11,9 @@ nonisolated final class ScratchHold: @unchecked Sendable {
     nonisolated(unsafe) private static var holds: [String: Int] = [:]
 
     static func isHeld(_ folder: String) -> Bool { lock.withLock { holds[folder] != nil } }
+    static func count(of folder: String) -> Int { lock.withLock { holds[folder] ?? 0 } }
 
-    private let folder: URL
+    let folder: URL
 
     init(folder: URL) {
         self.folder = folder
@@ -50,5 +51,11 @@ enum ClipboardFile {
     static func releaseIfReplaced() {
         guard let kept, kept.pasteboard.changeCount != kept.generation else { return }
         self.kept = nil
+    }
+
+    /// Whether the clipboard still leads to a file in `folder`.
+    static func isIn(_ folder: URL) -> Bool {
+        releaseIfReplaced()
+        return kept?.hold.folder.lastPathComponent == folder.lastPathComponent
     }
 }

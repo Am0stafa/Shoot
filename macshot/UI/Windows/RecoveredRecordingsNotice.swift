@@ -17,6 +17,8 @@ enum RecoveredRecordingsNotice {
     static var visibleDuration: TimeInterval = 60
 
     private static var toast: UploadToastController?
+    /// What the notice on screen offers.
+    private static var shownTakes: [RecordingRecovery.Take] = []
     /// Takes found while the notice was hidden, shown once it may appear.
     private static var waitingTakes: [RecordingRecovery.Take]?
     private(set) static var isHidden = false
@@ -61,6 +63,28 @@ enum RecoveredRecordingsNotice {
         }
     }
 
+    /// The user opened the take in `folder` from the Recordings window, which
+    /// answers for it like the notice's own buttons.
+    static func takeWasOpened(_ folder: URL) {
+        withdraw(folder)
+        Task.detached(priority: .utility) { RecordingRecovery.acknowledge(takeIn: folder) }
+    }
+
+    /// Takes the take in `folder` off the notice: it was opened, or it is in
+    /// the Trash and Open would lead nowhere. The others stay on offer.
+    static func withdraw(_ folder: URL) {
+        let offered = offered
+        let left = offered.filter { $0.directoryURL.lastPathComponent != folder.lastPathComponent }
+        guard left.count < offered.count else { return }
+        (waitingTakes, shownTakes) = (nil, [])
+        toast?.dismiss()
+        // Again hidden while macshot captures or records.
+        present(left)
+    }
+
+    /// What is on offer: on screen, or waiting until the notice may appear.
+    static var offered: [RecordingRecovery.Take] { waitingTakes ?? (toast == nil ? [] : shownTakes) }
+
     /// "Recovered an unfinished recording from <date>." For several takes it
     /// gives the count and the newest one's date, which Open opens.
     static func message(for takes: [RecordingRecovery.Take], locale: Locale? = nil) -> String? {
@@ -88,6 +112,7 @@ enum RecoveredRecordingsNotice {
         toast?.dismiss()
         let notice = UploadToastController()
         toast = notice
+        shownTakes = takes
         notice.onDismiss = { [weak notice] in
             if let notice, toast === notice { toast = nil }
         }

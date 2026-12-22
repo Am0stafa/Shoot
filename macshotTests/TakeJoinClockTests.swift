@@ -244,7 +244,7 @@ final class TakeJoinClockTests: XCTestCase {
         let clock = TakeJoinClock(Array(repeating: seconds(1), count: 1000))
         let takes = clock.parts.map { TakeJoinTelemetry.Take(recording: one, part: $0, fit: TakeFit(full, in: full)) }
         XCTAssertThrowsError(try TakeJoinTelemetry.file(joining: takes, pixelSize: full, createdAt: Date())) {
-            XCTAssertEqual($0 as? TakeJoinTelemetry.JoinError, .tooManyTakes)
+            XCTAssertEqual($0 as? TakeJoiner.JoinError, .tooManyTakes)
         }
         XCTAssertNoThrow(try TakeJoinTelemetry.file(joining: Array(takes.prefix(100)), pixelSize: full, createdAt: Date()))
     }

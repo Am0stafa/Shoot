@@ -223,7 +223,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// keeps Macs awake indefinitely.
     private var appNapAssertion: NSObjectProtocol?
     /// Takes started before this are left by an earlier run of the app.
-    private let launchDate = Date()
+    let launchDate = Date()
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         // Prevent multiple instances — if already running, activate the existing one and quit
@@ -375,6 +375,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             // An outgoing instance still writes where its pins are.
             if await RecoveredRecordingsNotice.waitForExit(of: otherPIDs) { await pinBoard.restorePins() }
         }
+
+        // The movie the last run was reading when it went down, if it did, isn't
+        // opened again on its own. Settled before anything opens one.
+        DispatchQueue.global(qos: .userInitiated).async { TakeReadingJournal.settle(in: RecordingSessionStore.rootURL) }
+
+        // Off unless the user turned it on in Settings.
+        RecordingCleanupRunner.shared.report = { [weak self] outcome in
+            self?.showNoticeToast { RecordingTexts.cleanup(outcome) }
+        }
+        RecordingCleanupRunner.shared.start(launchedAt: launchDate)
 
         // Replay requests on the next run-loop turn so AppKit has completely
         // finished its launch lifecycle before an action presents UI or starts
@@ -1078,6 +1088,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         openVideoItem.target = self
         openVideoItem.image = NSImage(systemSymbolName: "film", accessibilityDescription: nil)
         menu.addItem(openVideoItem)
+
+        let libraryItem = NSMenuItem(title: L("Recordings..."), action: #selector(showRecordings), keyEquivalent: "")
+        libraryItem.target = self
+        libraryItem.image = NSImage(systemSymbolName: "film.stack", accessibilityDescription: nil)
+        menu.addItem(libraryItem)
 
         let recordingsItem = NSMenuItem(title: L("Show Recordings in Finder"),
             action: #selector(showRecordingsInFinder), keyEquivalent: "")
@@ -3156,6 +3171,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
     }
 
+    @objc private func showRecordings() { RecordingsWindowController.show() }
+
     @objc private func showRecordingsInFinder() {
         let folder = RecordingSessionStore.rootURL
         do {
@@ -3675,6 +3692,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
                 // Held until the audio is dealt with, to confirm delivery.
                 let engine = engine
+                // Nor does the take go to the Trash until then.
+                let hold = ScratchHold(url)
                 switch audioStep {
                 case .deliver:
                     deliverRecording(url)
@@ -3688,6 +3707,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                             engine?.confirmDelivery()
                             // The original has both sources, on separate tracks.
                             deliverRecording((try? result.get()) ?? url)
+                            withExtendedLifetime(hold) {}
                         }
                     }
                     MediaExportProgressController.show(for: job)
@@ -3699,6 +3719,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                         self?.audioMergeControllers.removeValue(forKey: mergeID)
                         engine?.confirmDelivery()
                         deliverRecording(finalURL)
+                        withExtendedLifetime(hold) {}
                     }
                 }
             }
@@ -4035,12 +4056,14 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         let gifURL = TmpScratchDirectory.makeURL(filename: gifName)
         let savedFPS = UserDefaults.standard.integer(forKey: VideoExportSettings.gifFPSKey)
         let fps = (5...30).contains(savedFPS) ? savedFPS : 15
+        let hold = ScratchHold(source)
         let job = MediaExportCoordinator.shared.start(title: gifName, status: L("Exporting..."),
             operation: { cancellation, progress in
                 try await RecordingGIFConverter.convert(source: source, to: gifURL, fps: fps,
                                                         scale: 1 / max(1, pixelsPerPoint),
                                                         cancellation: cancellation, progress: progress)
             }, completion: { [weak self] result in
+                defer { withExtendedLifetime(hold) {} }
                 switch result {
                 case .success:
                     completion(gifURL)
@@ -4145,6 +4168,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                                    subfoldersBelow root: URL? = nil,
                                    onSuccess: ((URL) -> Void)? = nil,
                                    onFailure: @escaping (Error) -> Void) {
+        // The take stays where it is while it is read.
+        let hold = ScratchHold(source)
         var publishedURL = destination
         let job = MediaExportCoordinator.shared.start(title: destination.lastPathComponent, status: L("Saving..."),
             operation: { cancellation, progress in
@@ -4171,7 +4196,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                     return selectedURL
                 }
             }, completion: { result in
-                withExtendedLifetime(access) {}
+                withExtendedLifetime((access, hold)) {}
                 switch result {
                 case .success:
                     if revealInFinder { NSWorkspace.shared.activateFileViewerSelecting([publishedURL]) }

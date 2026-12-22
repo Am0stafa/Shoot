@@ -76,6 +76,22 @@ struct VideoPicturePlaces: Equatable {
 }
 
 extension VideoEditorDocument {
+    /// How large an added picture is, as the panel says it: its height on the
+    /// recording. In a picture that the recording fills, how much it takes of it, in
+    /// the direction it takes more of.
+    func size(ofMedia rect: CGRect) -> CGFloat {
+        guard let shown = fillWindow?.resting else { return rect.height }
+        return max(rect.width / shown.width, rect.height / shown.height)
+    }
+
+    /// An added picture that somebody scales by hand, about its middle: as small as
+    /// can still be taken hold of in what the picture shows. A smaller one stays.
+    func scaled(_ rect: CGRect, by factor: CGFloat) -> CGRect {
+        let shown = fillWindow?.resting.size ?? CGSize(width: 1, height: 1)
+        let smallest = VideoOverlaySegment.minSide / max(rect.width / shown.width, rect.height / shown.height, 0.000_1)
+        return VideoOverlaySegment.clampedRect(VideoOverlayEditing.scaledRect(rect, by: max(factor, min(1, smallest))))
+    }
+
     /// Where an added picture is until somebody moves it, normalized.
     func usualRect(ofMedia size: CGSize) -> CGRect {
         func usual(_ content: CGSize) -> CGRect { VideoOverlaySegment.defaultRect(mediaSize: size, contentSize: content) }

@@ -145,8 +145,12 @@ final class VideoOverlaySegment: Codable {
     }
 
     private static let fallbackRect = CGRect(x: 0.35, y: 0.35, width: 0.3, height: 0.3)
-    /// An overlay smaller than this is hard to see and to take hold of.
+    /// An overlay smaller than this part of the picture is hard to see and to take
+    /// hold of. Nobody can make one smaller by hand (`VideoEditorDocument.scaled`).
     static let minSide: CGFloat = 0.05
+    /// What a file can hold. A window on the recording is a few times narrower than
+    /// the recording, and what is small in it comes to much less than `minSide`.
+    private static let smallestSide: CGFloat = 0.002
 
     /// `rect` moved into the picture, and scaled if it is larger than that or
     /// too small to use. Its shape always stays that of the media: with width
@@ -155,7 +159,7 @@ final class VideoOverlaySegment: Codable {
     static func clampedRect(_ rect: CGRect) -> CGRect {
         let side = max(rect.width, rect.height)
         guard [rect.minX, rect.minY, side].allSatisfy(\.isFinite), rect.width > 0, rect.height > 0 else { return fallbackRect }
-        let factor = min(1, max(minSide, side)) / side
+        let factor = min(1, max(smallestSide, side)) / side
         let width = rect.width * factor, height = rect.height * factor
         return CGRect(x: max(0, min(1 - width, rect.minX + (rect.width - width) / 2)),
                       y: max(0, min(1 - height, rect.minY + (rect.height - height) / 2)), width: width, height: height)

@@ -33,4 +33,15 @@ final class ScrollCaptureInputTests: XCTestCase {
     func testAutoScrollAimsItsEventsAtTheUpperPartOfTheSelection() {
         XCTAssertEqual(ScrollCaptureInput.scrollPoint(in: area), CGPoint(x: 595, y: 371))
     }
+
+    // MARK: - Permission
+
+    /// macOS 27.3 can allow control of chosen apps only: then the general check
+    /// for posting events fails though macshot is trusted.
+    func testWhatMacOSAllows() {
+        XCTAssertEqual(ScrollCaptureAccess(canPostEvents: true, isTrusted: true), .allowed)
+        XCTAssertEqual(ScrollCaptureAccess(canPostEvents: true, isTrusted: false), .allowed)
+        XCTAssertEqual(ScrollCaptureAccess(canPostEvents: false, isTrusted: true), .partial)
+        XCTAssertEqual(ScrollCaptureAccess(canPostEvents: false, isTrusted: false), .missing)
+    }
 }

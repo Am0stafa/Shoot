@@ -300,6 +300,36 @@ final class SnappedWindowTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(ImageProbe.pixelColor(image, x: 10, y: 13)).blueComponent, 0.6)
     }
 
+    /// Not all of the window squeezed into the part on the display: that isn't
+    /// what gets saved.
+    func testBeautifyShowsAWindowPastTheScreenEdgeAtItsOwnSize() throws {
+        let hanging = NSRect(x: -20, y: 30, width: 38, height: 26)
+        for insets in [WindowShadowInsets.zero, Fixture.insets] {
+            let (view, _) = makeOverlay()
+            view.applySelection(hanging.intersection(Self.bounds))
+            view.selectionIsWindowSnap = true
+            // Red up to the display's edge, green from there on.
+            let size = insets.outset(hanging).size
+            let window = ImageProbe.makeImage(width: Int(size.width), height: Int(size.height)) { context in
+                context.setFillColor(Self.red)
+                context.fill(CGRect(x: insets.left, y: insets.bottom, width: 20, height: 26))
+                context.setFillColor(Self.green)
+                context.fill(CGRect(x: insets.left + 20, y: insets.bottom, width: 18, height: 26))
+            }
+            view.adoptSnappedWindow(SnappedWindowCompositor.Window(
+                image: try XCTUnwrap(window.backingCGImage), frame: hanging, shadowInsets: insets, scale: 1, screen: nil))
+            view.beautifyEnabled = true
+
+            let preview = ImageProbe.makeImage(width: 200, height: 160) { context in
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+                view.draw(view.bounds)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            for x in [3, 6, 15] { try assertColor(preview, NSPoint(x: x, y: 49), Self.green) }
+        }
+    }
+
     /// The overlay can't show the part of a window past its display's edge,
     /// but the outputs hold it: a secret there has to be found and covered.
     func testRedactionSearchesTheWindowPastTheScreenEdge() throws {

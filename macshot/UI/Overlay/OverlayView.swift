@@ -3417,6 +3417,8 @@ class OverlayView: NSView {
                 context: context, config: config, canvas: canvas, currentAnnotation: currentAnnotation)
             return
         }
+        // A window that hangs off this display is exported whole.
+        let selectionRect = exportsSnappedWindow ? snappedWindowImageRect : self.selectionRect
         let pad = config.padding
         let cornerRadius = config.isWindowSnap ? 10 : config.cornerRadius  // native macOS corner radius for snapped windows
         let shadowRadius = config.shadowRadius

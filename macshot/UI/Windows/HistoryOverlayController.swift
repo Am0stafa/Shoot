@@ -219,7 +219,7 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
         guard index >= 0, index < entries.count else { return }
         guard let image = ScreenshotHistory.shared.loadImage(for: entries[index]) else { return }
         dismiss()
-        // Post notification so AppDelegate handles pin creation (it owns pinControllers)
+        // Post notification so AppDelegate handles pin creation (it owns the pin board)
         NotificationCenter.default.post(name: .init("macshot.pinFromHistory"), object: image)
     }
 

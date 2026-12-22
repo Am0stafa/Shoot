@@ -112,56 +112,128 @@ extension OverlayView {
 
     // MARK: - Capture
 
-    /// Takes the snapped window's own capture. `frame` is the window frame in
-    /// view coordinates; `scale` is the capture's pixels per point.
-    func adoptSnappedWindowCapture(
-        _ image: CGImage, frame: NSRect, shadowInsets: WindowShadowInsets, scale: CGFloat
-    ) {
-        snappedWindowFrame = frame
-        snappedWindowShadowInsets = shadowInsets
-        snappedWindowImage = NSImage(
-            cgImage: image,
-            size: NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale))
-        cachedCompositedImage = nil
-        needsDisplay = true
-    }
-
     /// Captures a freshly snapped window on its own, so `finish` (toolbars,
-    /// pending actions, the editor) runs once that image is in; a failed
-    /// capture leaves the screen crop. Element snaps are ordinary screen crops.
+    /// pending actions, the editor) runs once that image is in. Element snaps
+    /// are ordinary screen crops, and recording and scroll capture work on the
+    /// live screen: neither waits.
     func captureSnappedWindow(then finish: @escaping () -> Void) {
-        guard selectionIsWindowSnap, let windowID = snappedWindowID,
-              let viewWindow = window, let screen = viewWindow.screen
+        guard selectionIsWindowSnap, !autoEnterRecordingMode, !autoScrollCaptureMode,
+              let windowID = snappedWindowID, let overlayWindow = window, let screen = overlayWindow.screen
         else {
             finish()
             return
         }
+        let scale = screen.backingScaleFactor
+        let includeShadow = ScreenCaptureManager.windowCaptureIncludesShadow
+        let overlay = SnappedWindowCompositor.Overlay(
+            origin: overlayWindow.frame.origin,
+            primaryHeight: NSScreen.screens.first?.frame.height ?? screen.frame.height,
+            bounds: bounds, selection: pixelSnappedSelectionRect,
+            frozenScreen: screenshotImage?.backingCGImage)
+        waitForSnappedWindow(atMost: ScreenCaptureManager.windowCaptureDeadline, from: {
+            guard case .captured(let capture) = await ScreenCaptureManager.captureWindow(
+                windowID: windowID, scale: scale, includeShadow: includeShadow)
+            else { return nil }
+            return await Task.detached(priority: .userInitiated) {
+                SnappedWindowCompositor.window(
+                    from: capture, attached: SnappedWindowCompositor.attachedWindowsOnScreen(to: windowID),
+                    in: overlay)
+            }.value
+        }, then: finish)
+    }
+
+    /// Runs `finish` once `capture` has the window, or with the frozen screen's
+    /// crop when it fails or takes longer than `seconds`. Nothing runs after
+    /// Escape or a new selection.
+    func waitForSnappedWindow(
+        atMost seconds: TimeInterval,
+        from capture: @escaping @MainActor () async -> SnappedWindowCompositor.Window?,
+        then finish: @escaping () -> Void
+    ) {
         isCapturingSnappedWindow = true
         snappedWindowCaptureGeneration += 1
         let generation = snappedWindowCaptureGeneration
-        let windowOrigin = viewWindow.frame.origin
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
-        let scale = screen.backingScaleFactor
-        let includeShadow = ScreenCaptureManager.windowCaptureIncludesShadow
         Task { [weak self] in
-            let capture = await ScreenCaptureManager.captureWindow(
-                windowID: windowID, scale: scale, includeShadow: includeShadow)
+            var captured: SnappedWindowCompositor.Window?
+            let inTime = await RecordingEngine.waitAtMost(seconds) { captured = await capture() }
             guard let self, self.isCapturingSnappedWindow,
                   self.snappedWindowCaptureGeneration == generation
             else { return }
             self.isCapturingSnappedWindow = false
-            if let capture {
-                // CG global (top-left origin) to this overlay's view coordinates.
-                let frame = NSRect(
-                    x: capture.frame.minX - windowOrigin.x,
-                    y: primaryHeight - capture.frame.maxY - windowOrigin.y,
-                    width: capture.frame.width,
-                    height: capture.frame.height)
-                self.adoptSnappedWindowCapture(
-                    capture.image, frame: frame, shadowInsets: capture.shadowInsets, scale: scale)
-            }
+            if inTime, let captured { self.adoptSnappedWindow(captured) }
             finish()
+            self.replayHeldInput()
         }
+    }
+
+    /// Takes the snapped window's own capture for every output, and shows it
+    /// in the selection.
+    func adoptSnappedWindow(_ captured: SnappedWindowCompositor.Window) {
+        snappedWindowFrame = captured.frame
+        snappedWindowShadowInsets = captured.shadowInsets
+        snappedWindowImage = NSImage(
+            cgImage: captured.image,
+            size: NSSize(width: CGFloat(captured.image.width) / captured.scale,
+                         height: CGFloat(captured.image.height) / captured.scale))
+        if let screen = captured.screen, let frozen = screenshotImage {
+            exchangeScreenshot(for: NSImage(cgImage: screen, size: frozen.size))
+            frozenScreenUnderSnappedWindow = frozen
+        }
+        cachedCompositedImage = nil
+        needsDisplay = true
+    }
+
+    /// The selection isn't the snapped window any more (moved, resized,
+    /// cleared, or another one is starting): its capture must not end up in
+    /// any output, and the frozen screen comes back as it was.
+    func forgetSnappedWindow() {
+        isCapturingSnappedWindow = false
+        heldInput.removeAll()
+        snappedWindowID = nil
+        snappedWindowImage = nil
+        snappedWindowFrame = nil
+        snappedWindowShadowInsets = .zero
+        guard let frozen = frozenScreenUnderSnappedWindow else { return }
+        frozenScreenUnderSnappedWindow = nil
+        exchangeScreenshot(for: frozen)
+    }
+
+    /// Swaps the frozen screen with or without the window's own capture in it.
+    /// No edge a selection can snap to moves, so the boundary index stays.
+    private func exchangeScreenshot(for image: NSImage) {
+        isExchangingSnappedWindow = true
+        screenshotImage = image
+        isExchangingSnappedWindow = false
+        rebindEffectSourcesToCanvas()
+    }
+
+    // MARK: - Input during the capture
+
+    /// Whether `event` came while a snapped window is being captured. A second
+    /// click (a double-click copies) and keys then wait for the capture, in
+    /// order; anything else is dropped: the selection is final but its
+    /// toolbars aren't up yet.
+    func waitsForSnappedWindow(_ event: NSEvent, replay: @escaping (OverlayView) -> Void) -> Bool {
+        guard isCapturingSnappedWindow else { return false }
+        let holds: Bool
+        switch event.type {
+        case .keyDown: holds = !event.isARepeat
+        case .keyUp: holds = true
+        case .leftMouseDown: holds = event.clickCount >= 2
+        case .leftMouseDragged, .leftMouseUp:
+            // The rest of a click that is waiting, not of one that was dropped.
+            let lastMouse = heldInput.last { $0.event.type != .keyDown && $0.event.type != .keyUp }
+            holds = lastMouse.map { $0.event.type != .leftMouseUp } ?? false
+        default: holds = false
+        }
+        if holds { heldInput.append((event, replay)) }
+        return true
+    }
+
+    /// Handles what came in during the capture. A replayed event may end the
+    /// capture session, which empties the queue.
+    private func replayHeldInput() {
+        while !heldInput.isEmpty { heldInput.removeFirst().replay(self) }
     }
 
     // MARK: - Export
@@ -172,6 +244,9 @@ extension OverlayView {
         guard let windowCG = windowImage.backingCGImage,
               windowImage.size.width > 0, windowImage.size.height > 0
         else { return nil }
+        if !includeAnnotations || annotations.isEmpty, windowCG.bitsPerComponent == 8 {
+            return NSImage(cgImage: windowCG, size: windowImage.size)
+        }
         let imageRect = snappedWindowImageRect
         let scale = CGFloat(windowCG.width) / windowImage.size.width
         guard let cgCtx = CGContext(
@@ -191,14 +266,18 @@ extension OverlayView {
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = nsContext
             // Same order as the live draw: censors, the spotlight dim, shapes.
+            // Censors and the dim go on source-atop: they change the window
+            // and its shadow, never the clear pixels past its corners.
+            cgCtx.saveGState()
+            cgCtx.setBlendMode(.sourceAtop)
+            cgCtx.beginTransparencyLayer(auxiliaryInfo: nil)
             for annotation in annotations where annotation.tool == .pixelate {
                 annotation.draw(in: nsContext)
             }
-            // Source-atop: the dim darkens the window and its shadow, never
-            // the transparent pixels outside the rounded corners.
-            cgCtx.saveGState()
-            cgCtx.setBlendMode(.sourceAtop)
-            Annotation.drawHighlightDim(for: annotations, in: highlightDimBounds)
+            cgCtx.endTransparencyLayer()
+            // The whole image, not `highlightDimBounds`: a window that hangs
+            // off the screen is dimmed there too.
+            Annotation.drawHighlightDim(for: annotations, in: imageRect)
             cgCtx.restoreGState()
             for annotation in annotations where annotation.tool != .pixelate {
                 annotation.draw(in: nsContext)

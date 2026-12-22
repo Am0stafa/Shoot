@@ -157,8 +157,8 @@ struct WindowShadowCaptureTests {
     @Test func aWindowSnapExportsTheWindowAndItsShadow() throws {
         let frame = NSRect(x: 40, y: 30, width: 38, height: 26)
         let overlay = makeOverlay(frame: frame)
-        overlay.adoptSnappedWindowCapture(
-            try Self.isolatedCapture(), frame: frame, shadowInsets: Self.insets, scale: 1)
+        overlay.adoptSnappedWindow(SnappedWindowCompositor.Window(
+            image: try Self.isolatedCapture(), frame: frame, shadowInsets: Self.insets, scale: 1, screen: nil))
         overlay.annotations = [Annotation(
             tool: .filledRectangle, startPoint: NSPoint(x: 50, y: 40),
             endPoint: NSPoint(x: 60, y: 46), color: .black, strokeWidth: 2)]
@@ -182,7 +182,8 @@ struct WindowShadowCaptureTests {
     @Test func theSpotlightDimLeavesTransparentCornersClear() throws {
         let frame = NSRect(x: 40, y: 30, width: 38, height: 26)
         let overlay = makeOverlay(frame: frame)
-        overlay.adoptSnappedWindowCapture(Self.shadowlessCapture(), frame: frame, shadowInsets: .zero, scale: 1)
+        overlay.adoptSnappedWindow(SnappedWindowCompositor.Window(
+            image: Self.shadowlessCapture(), frame: frame, shadowInsets: .zero, scale: 1, screen: nil))
         overlay.annotations = [Annotation(
             tool: .highlight, startPoint: NSPoint(x: 55, y: 38),
             endPoint: NSPoint(x: 65, y: 48), color: .black, strokeWidth: 2)]
@@ -197,8 +198,8 @@ struct WindowShadowCaptureTests {
     @Test func breakingTheSnapFallsBackToTheScreen() throws {
         let frame = NSRect(x: 40, y: 30, width: 38, height: 26)
         let overlay = makeOverlay(frame: frame)
-        overlay.adoptSnappedWindowCapture(
-            try Self.isolatedCapture(), frame: frame, shadowInsets: Self.insets, scale: 1)
+        overlay.adoptSnappedWindow(SnappedWindowCompositor.Window(
+            image: try Self.isolatedCapture(), frame: frame, shadowInsets: Self.insets, scale: 1, screen: nil))
         overlay.snappedWindowImage = nil  // what resizing or moving the selection does
 
         #expect(!overlay.exportsSnappedWindow)

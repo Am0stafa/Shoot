@@ -3,7 +3,7 @@ import AppKit
 /// How far a captured window's system shadow reaches past the window frame on
 /// each side. Points wherever a view or renderer holds it; pixels while an
 /// image is being scanned. Zero means the image is the window alone.
-struct WindowShadowInsets: Equatable {
+nonisolated struct WindowShadowInsets: Equatable, Sendable {
     var top: CGFloat
     var left: CGFloat
     var bottom: CGFloat
@@ -52,7 +52,7 @@ struct WindowShadowInsets: Equatable {
 /// window. So a shadowed capture gets a padded canvas, the unused transparent
 /// canvas is trimmed, and the window frame is the bounds of the fully opaque
 /// pixels: a window's straight edges are opaque, its shadow never is.
-enum WindowShadowGeometry {
+nonisolated enum WindowShadowGeometry {
 
     /// Pixel bounds in CGImage row order (top-left origin).
     struct AlphaBounds: Equatable {
@@ -60,18 +60,30 @@ enum WindowShadowGeometry {
         var visible: CGRect
         /// Fully opaque pixels. Nil when there are none.
         var opaque: CGRect?
+        /// The four sides of `opaque` are straight, as a window's are between
+        /// its rounded corners. The outline of a cutout touches its bounds in
+        /// a few pixels only.
+        var opaqueIsWindowShaped = false
+        /// The same for `visible`: a translucent window has no opaque sides.
+        var visibleIsWindowShaped = false
     }
 
     /// Opaque bounds may miss the window size by this many pixels (an
     /// antialiased edge row) before the capture is treated as not located.
     static let windowSizeTolerance: CGFloat = 2
 
-    static func alphaBounds(of image: CGImage) -> AlphaBounds? {
-        let width = image.width
-        let height = image.height
-        guard width > 0, height > 0,
+    /// The part of each side that has to be straight. Small windows with large
+    /// corners keep about half of their shorter sides.
+    private static let straightSideFraction = 0.25
+
+    /// Runs `body` on the image's alpha: one byte per pixel, top row first,
+    /// `stride` bytes per row.
+    static func withAlpha<Result>(
+        of image: CGImage, _ body: (_ alpha: UnsafeMutablePointer<UInt8>, _ stride: Int) -> Result?
+    ) -> Result? {
+        guard image.width > 0, image.height > 0,
               let context = CGContext(
-                data: nil, width: width, height: height,
+                data: nil, width: image.width, height: image.height,
                 bitsPerComponent: 8, bytesPerRow: 0,
                 space: CGColorSpaceCreateDeviceGray(),
                 bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue),
@@ -79,46 +91,87 @@ enum WindowShadowGeometry {
         else { return nil }
         context.interpolationQuality = .none
         context.setBlendMode(.copy)
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        // The context owns the bytes.
+        return withExtendedLifetime(context) {
+            body(data.bindMemory(to: UInt8.self, capacity: context.bytesPerRow * image.height),
+                 context.bytesPerRow)
+        }
+    }
 
-        let stride = context.bytesPerRow
-        let alpha = data.bindMemory(to: UInt8.self, capacity: stride * height)
-        var visible = (minX: width, minY: height, maxX: -1, maxY: -1)
-        var opaque = (minX: width, minY: height, maxX: -1, maxY: -1)
-        // Bitmap memory starts with the top row, the same order as the image.
-        for y in 0..<height {
-            let row = alpha + y * stride
-            var first = -1, last = -1, firstOpaque = -1, lastOpaque = -1
-            for x in 0..<width {
-                let value = row[x]
-                guard value != 0 else { continue }
-                if first < 0 { first = x }
-                last = x
-                if value == 255 {
-                    if firstOpaque < 0 { firstOpaque = x }
-                    lastOpaque = x
+    static func alphaBounds(of image: CGImage) -> AlphaBounds? {
+        withAlpha(of: image) { alpha, stride in
+            let width = image.width
+            let height = image.height
+            var visible = (minX: width, minY: height, maxX: -1, maxY: -1)
+            var opaque = (minX: width, minY: height, maxX: -1, maxY: -1)
+            // Bitmap memory starts with the top row, the same order as the image.
+            for y in 0..<height {
+                let row = alpha + y * stride
+                var first = -1, last = -1, firstOpaque = -1, lastOpaque = -1
+                for x in 0..<width {
+                    let value = row[x]
+                    guard value != 0 else { continue }
+                    if first < 0 { first = x }
+                    last = x
+                    if value == 255 {
+                        if firstOpaque < 0 { firstOpaque = x }
+                        lastOpaque = x
+                    }
+                }
+                if first >= 0 {
+                    visible.minX = min(visible.minX, first)
+                    visible.maxX = max(visible.maxX, last)
+                    visible.minY = min(visible.minY, y)
+                    visible.maxY = y
+                }
+                if firstOpaque >= 0 {
+                    opaque.minX = min(opaque.minX, firstOpaque)
+                    opaque.maxX = max(opaque.maxX, lastOpaque)
+                    opaque.minY = min(opaque.minY, y)
+                    opaque.maxY = y
                 }
             }
-            if first >= 0 {
-                visible.minX = min(visible.minX, first)
-                visible.maxX = max(visible.maxX, last)
-                visible.minY = min(visible.minY, y)
-                visible.maxY = y
+            guard visible.maxX >= 0 else { return nil }
+
+            typealias Box = (minX: Int, minY: Int, maxX: Int, maxY: Int)
+            func rect(_ b: Box) -> CGRect {
+                CGRect(x: b.minX, y: b.minY, width: b.maxX - b.minX + 1, height: b.maxY - b.minY + 1)
             }
-            if firstOpaque >= 0 {
-                opaque.minX = min(opaque.minX, firstOpaque)
-                opaque.maxX = max(opaque.maxX, lastOpaque)
-                opaque.minY = min(opaque.minY, y)
-                opaque.maxY = y
+            /// Enough pixels on each side of the box have at least `coverage`.
+            func hasStraightSides(_ b: Box, coverage: UInt8) -> Bool {
+                let columns = b.minX...b.maxX
+                let rows = b.minY...b.maxY
+                return [b.minY, b.maxY].allSatisfy { y in
+                    let covered = columns.reduce(0) { $0 + (alpha[y * stride + $1] >= coverage ? 1 : 0) }
+                    return Double(covered) >= Double(columns.count) * straightSideFraction
+                } && [b.minX, b.maxX].allSatisfy { x in
+                    let covered = rows.reduce(0) { $0 + (alpha[$1 * stride + x] >= coverage ? 1 : 0) }
+                    return Double(covered) >= Double(rows.count) * straightSideFraction
+                }
             }
+            let hasOpaque = opaque.maxX >= 0
+            return AlphaBounds(
+                visible: rect(visible),
+                opaque: hasOpaque ? rect(opaque) : nil,
+                opaqueIsWindowShaped: hasOpaque && hasStraightSides(opaque, coverage: 255),
+                visibleIsWindowShaped: hasStraightSides(visible, coverage: 1))
         }
-        guard visible.maxX >= 0 else { return nil }
-        func rect(_ b: (minX: Int, minY: Int, maxX: Int, maxY: Int)) -> CGRect {
-            CGRect(x: b.minX, y: b.minY, width: b.maxX - b.minX + 1, height: b.maxY - b.minY + 1)
+    }
+
+    /// An image mask of the window alone: paints where the window is, not in
+    /// its shadow or past its corners. A shadow is never this dense, the
+    /// antialiased edge of a window and most translucent windows are.
+    static func windowMask(of image: CGImage) -> CGImage? {
+        withAlpha(of: image) { alpha, stride in
+            let count = stride * image.height
+            for i in 0..<count { alpha[i] = alpha[i] >= 192 ? 0 : 255 }  // an image mask paints zeros
+            guard let provider = CGDataProvider(data: Data(bytes: alpha, count: count) as CFData) else { return nil }
+            return CGImage(
+                maskWidth: image.width, height: image.height,
+                bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: stride,
+                provider: provider, decode: nil, shouldInterpolate: false)
         }
-        return AlphaBounds(
-            visible: rect(visible),
-            opaque: opaque.maxX >= 0 ? rect(opaque) : nil)
     }
 
     /// Crops a shadowed window capture to the window plus its shadow and
@@ -141,10 +194,16 @@ enum WindowShadowGeometry {
     /// editor reads them back from the pixels, so crop, flip and undo can't
     /// leave stale geometry behind. Nil when the image is only the window.
     static func shadowInsets(of image: CGImage) -> WindowShadowInsets? {
-        guard let bounds = alphaBounds(of: image), let opaque = bounds.opaque else { return nil }
+        alphaBounds(of: image).flatMap { shadowInsets(in: $0, of: image) }
+    }
+
+    private static func shadowInsets(in bounds: AlphaBounds, of image: CGImage) -> WindowShadowInsets? {
+        guard let opaque = bounds.opaque else { return nil }
         let insets = insets(
             of: opaque, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        return insets.isZero ? nil : insets
+        // An antialiased edge row is no shadow.
+        let reach = max(insets.top, insets.left, insets.bottom, insets.right)
+        return reach > windowSizeTolerance ? insets : nil
     }
 
     /// An image already shaped like a window: transparent past its rounded
@@ -157,16 +216,18 @@ enum WindowShadowGeometry {
         var shadowInsets: WindowShadowInsets?
     }
 
-    /// Nil for a plain rectangle. Only an image whose four corners are clear
-    /// is scanned, so an ordinary screenshot costs four pixel reads. Insets
-    /// are in pixels.
+    /// Nil for a plain rectangle, and for a cutout (a removed background),
+    /// whose corners are clear too but whose outline isn't a window's. Only an
+    /// image with four clear corners is scanned, so an ordinary screenshot
+    /// costs four pixel reads. Insets are in pixels.
     static func shape(of image: CGImage) -> Shape? {
-        guard hasTransparentCorners(image) else { return nil }
-        return Shape(shadowInsets: shadowInsets(of: image))
+        guard hasTransparentCorners(image), let bounds = alphaBounds(of: image) else { return nil }
+        if bounds.opaqueIsWindowShaped { return Shape(shadowInsets: shadowInsets(in: bounds, of: image)) }
+        return bounds.visibleIsWindowShaped ? Shape(shadowInsets: nil) : nil
     }
 
     /// `shape(of:)` with the shadow insets in the image's points.
-    static func shape(of image: NSImage) -> Shape? {
+    @MainActor static func shape(of image: NSImage) -> Shape? {
         guard image.size.width > 0,
               let cgImage = image.backingCGImage,
               let shape = shape(of: cgImage)

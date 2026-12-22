@@ -136,7 +136,7 @@ class OverlayView: NSView {
                 captureSourceImage = screenshotImage
             }
             if usesExternalScreenshotPreview {
-                let cgImage = screenshotImage?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                let cgImage = screenshotImage?.backingCGImage
                 externalScreenshotPreviewUpdater?(cgImage)
             }
             needsDisplay = true
@@ -148,6 +148,9 @@ class OverlayView: NSView {
                     querySnapTarget(at: NSEvent.mouseLocation)
                 }
             }
+            // The snapped window's own capture going in or out moves no edge.
+            if isExchangingSnappedWindow { return }
+            frozenScreenUnderSnappedWindow = nil
             // Build (or invalidate) the boundary-snap edge index off the main thread.
             boundarySnapBuildGeneration += 1
             boundarySnapIndex = nil
@@ -179,6 +182,8 @@ class OverlayView: NSView {
             if oldValue == .idle && state != .idle {
                 moveModeEnabledForCapture = OverlayView.startCapturesInMoveModeSetting
             }
+            // Whatever is selected next, it isn't the last snapped window.
+            if state == .idle { selectionIsWindowSnap = false }
         }
     }
 
@@ -1068,7 +1073,9 @@ class OverlayView: NSView {
     private var windowSnapCooldown: Bool = true  // true until overlay has rendered
     /// True when the current selection was made via window snap (click without drag).
     /// Cleared when the user manually resizes the selection.
-    var selectionIsWindowSnap: Bool = false
+    var selectionIsWindowSnap: Bool = false {
+        didSet { if oldValue && !selectionIsWindowSnap { forgetSnappedWindow() } }
+    }
     /// Locked aspect ratio (width / height) for the selection, or nil for freeform.
     /// When set, drag-resize and the resolution box maintain this ratio.
     var lockedAspect: CGFloat? = nil
@@ -1122,9 +1129,15 @@ class OverlayView: NSView {
     /// How far the shadow in `snappedWindowImage` reaches past the window frame.
     var snappedWindowShadowInsets: WindowShadowInsets = .zero
     /// True between clicking a window and its capture arriving. The selection
-    /// is final but its image isn't, so only Escape is accepted meanwhile.
+    /// is final but its image isn't: Escape cancels, other input waits.
     var isCapturingSnappedWindow = false
     var snappedWindowCaptureGeneration = 0
+    /// Input that came during that capture, handled right after it.
+    var heldInput: [(event: NSEvent, replay: (OverlayView) -> Void)] = []
+    /// The frozen screen as captured, while `screenshotImage` shows the
+    /// snapped window's own capture in the selection.
+    var frozenScreenUnderSnappedWindow: NSImage?
+    var isExchangingSnappedWindow = false
     /// Editor: the shape read back from the image it was measured on.
     var measuredEditorShape: (image: NSImage, shape: WindowShadowGeometry.Shape?)?
     private var snapQueryInFlight: Bool = false
@@ -4136,7 +4149,7 @@ class OverlayView: NSView {
 
     /// After the canvas image changes size, later re-bakes (moving a censor or
     /// loupe) must read the current image in the current coordinates.
-    private func rebindEffectSourcesToCanvas() {
+    func rebindEffectSourcesToCanvas() {
         guard let image = screenshotImage else { return }
         for ann in annotations where ann.sourceImage != nil {
             ann.sourceImage = image
@@ -6178,7 +6191,7 @@ class OverlayView: NSView {
     // MARK: - Mouse Events
 
     override func mouseDown(with event: NSEvent) {
-        if isRecognizingText || isCapturingSnappedWindow { return }
+        if isRecognizingText || waitsForSnappedWindow(event, replay: { $0.mouseDown(with: event) }) { return }
         // A second click whose mouse-up never arrived (window ordered out
         // mid-press) must not turn the next press into a copy.
         pendingDoubleClickCopy = nil
@@ -6459,7 +6472,7 @@ class OverlayView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        if isRecognizingText { return }
+        if isRecognizingText || waitsForSnappedWindow(event, replay: { $0.mouseDragged(with: event) }) { return }
         let point = convert(event.locationInWindow, from: nil)
         if let pending = pendingDoubleClickCopy {
             guard hypot(point.x - pending.point.x, point.y - pending.point.y) > 3 else { return }
@@ -7126,7 +7139,7 @@ class OverlayView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        if isRecognizingText { return }
+        if isRecognizingText || waitsForSnappedWindow(event, replay: { $0.mouseUp(with: event) }) { return }
         lastMouseUpAt = event.timestamp
         if pendingDoubleClickCopy != nil {
             pendingDoubleClickCopy = nil
@@ -7456,6 +7469,7 @@ class OverlayView: NSView {
     /// Selects the hovered snap target. A whole-window snap is captured on its
     /// own before `finish` runs; an element snap is an ordinary screen crop.
     private func selectHoveredSnapTarget(_ snapRect: NSRect, then finish: @escaping () -> Void) {
+        forgetSnappedWindow()
         selectionRect = snapRect
         selectionIsWindowSnap = snapMode == .window
         snappedWindowID = selectionIsWindowSnap ? hoveredSnapWindowID : nil
@@ -9861,7 +9875,10 @@ class OverlayView: NSView {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if isRecognizingText || isCapturingSnappedWindow { return true }
+        if isRecognizingText { return true }
+        if waitsForSnappedWindow(event, replay: { if !$0.performKeyEquivalent(with: event) { $0.keyDown(with: event) } }) {
+            return true
+        }
         // Typing in a popover's text field over this canvas (hex color code,
         // emoji search): its shortcuts belong to that field, not the capture.
         if ForeignTextEditing.isActive(outside: window) {
@@ -9969,6 +9986,8 @@ class OverlayView: NSView {
         if isRecognizingText || isCapturingSnappedWindow {
             if event.keyCode == 53 {  // Escape abandons the OCR run or window capture
                 overlayDelegate?.overlayViewDidCancel()
+            } else {
+                _ = waitsForSnappedWindow(event) { $0.keyDown(with: event) }
             }
             return
         }
@@ -10240,6 +10259,7 @@ class OverlayView: NSView {
     }
 
     override func keyUp(with event: NSEvent) {
+        if waitsForSnappedWindow(event, replay: { $0.keyUp(with: event) }) { return }
         if isKeyboardMoveSelectionActive && eventEndsKeyboardMoveSelection(event) {
             endKeyboardMoveSelection()
             return
@@ -10880,6 +10900,7 @@ class OverlayView: NSView {
     }
 
     func applySelection(_ rect: NSRect) {
+        selectionIsWindowSnap = false
         selectionRect = rect
         selectionStart = rect.origin
         state = .selected
@@ -10889,6 +10910,7 @@ class OverlayView: NSView {
     }
 
     func applyFullScreenSelection() {
+        selectionIsWindowSnap = false
         selectionRect = bounds
         selectionStart = bounds.origin
         state = .selected
@@ -11074,6 +11096,7 @@ class OverlayView: NSView {
 
     func reset() {
         presetSession = PresetSession()
+        frozenScreenUnderSnappedWindow = nil  // the image goes away, don't put it back
         state = .idle
         selectionRect = .zero
         selectionIsWindowSnap = false

@@ -45,6 +45,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         // Number
         "number": .persisted,
         "numberFormat": .persisted,
+        "numberRotation": .persisted,
         // Geometry
         "points": .persisted,
         "pressures": .persisted,
@@ -117,6 +118,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         ann.fontFamilyName = "Helvetica"
         ann.number = 42
         ann.numberFormat = .roman
+        ann.numberRotation = 1.5707963267948966  // 90°
         ann.points = [NSPoint(x: 1, y: 2), NSPoint(x: 3.5, y: 4.25), NSPoint(x: 9, y: 11)]
         ann.pressures = [0.25, 0.5, 1.0]
         ann.controlPoint = NSPoint(x: 55, y: 66)

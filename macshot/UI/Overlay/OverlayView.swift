@@ -1839,7 +1839,7 @@ class OverlayView: NSView {
         if !imageStamps.isEmpty && (isDraggingAnnotation || isResizingAnnotation || isRotatingAnnotation) { return }
         let path = NSBezierPath(rect: selectionRect)
         for ann in imageStamps {
-            path.appendRect(ann.boundingRect)
+            path.appendRect(ann.boxOnCanvas)
         }
         path.windingRule = .nonZero
         path.addClip()
@@ -3948,6 +3948,33 @@ class OverlayView: NSView {
         needsDisplay = true
     }
 
+    /// Turn the picture and everything drawn on it by 90°, as if the
+    /// flattened picture was turned. Editor only: the overlay shows the screen
+    /// itself, which can't swap its sides.
+    func rotateImage(_ turn: QuarterTurn) {
+        guard isEditorMode else { return }
+        commitTextFieldIfNeeded()
+        guard let original = screenshotImage, let turned = original.turned(turn) else { return }
+
+        undoStack.append(.imageTransform(previousImage: original.copy() as! NSImage,
+                                         previousSnappedWindowImage: nil,
+                                         annotationSnapshots: annotations.map { ($0, $0.clone()) }))
+        redoStack.removeAll()
+
+        let oldSize = selectionRect.size
+        for ann in annotations {
+            ann.turn(turn, on: oldSize)
+        }
+        screenshotImage = turned
+        selectionRect = NSRect(origin: .zero, size: turned.size)
+        rebindEffectSourcesToCanvas()
+        layoutEditorDocument(forImageSize: turned.size)
+        keepImageInView(afterTurnFrom: oldSize)
+
+        cachedCompositedImage = nil
+        needsDisplay = true
+    }
+
     /// Add a captured image as a draggable stamp annotation, placed below the current canvas.
     /// The canvas auto-expands to fit. Used by "Add Capture" in the editor.
     func addCaptureImage(_ newImage: NSImage) {
@@ -4019,7 +4046,7 @@ class OverlayView: NSView {
         var maxY: CGFloat = opaqueRect.maxY
 
         for ann in annotations {
-            let r = ann.boundingRect
+            let r = ann.boxOnCanvas
             guard r.width > 0, r.height > 0 else { continue }
             minX = min(minX, r.minX)
             minY = min(minY, r.minY)
@@ -4235,7 +4262,7 @@ class OverlayView: NSView {
 
         // Existing annotation bounding rects
         for ann in annotations where ann !== excluding {
-            let r = ann.boundingRect
+            let r = ann.boxOnCanvas
             guard r.width > 0 || r.height > 0 else { continue }
             xs += [r.minX, r.midX, r.maxX]
             ys += [r.minY, r.midY, r.maxY]
@@ -5247,9 +5274,10 @@ class OverlayView: NSView {
         }
 
         // Delete button (X) at top-right outside the box
+        let outer = annotation.onCanvas(padded)
         let btnSize: CGFloat = 22
         let deleteRect = NSRect(
-            x: padded.maxX + 4, y: padded.maxY - btnSize, width: btnSize, height: btnSize)
+            x: outer.maxX + 4, y: outer.maxY - btnSize, width: btnSize, height: btnSize)
         annotationDeleteButtonRect = deleteRect
         drawDeleteCircle(in: deleteRect)
 
@@ -5280,7 +5308,7 @@ class OverlayView: NSView {
         // Edit button (pencil) for text annotations — matches delete button style
         if annotation.tool == .text {
             let editRect = NSRect(
-                x: padded.maxX + 4, y: padded.maxY - btnSize * 2 - 4, width: btnSize,
+                x: outer.maxX + 4, y: outer.maxY - btnSize * 2 - 4, width: btnSize,
                 height: btnSize)
             annotationEditButtonRect = editRect
             // Dark fill (same as delete)
@@ -5556,9 +5584,9 @@ class OverlayView: NSView {
         }
 
         // Compute union bounding rect of all selected annotations
-        var unionRect = selectedAnnotations[0].boundingRect
+        var unionRect = selectedAnnotations[0].boxOnCanvas
         for ann in selectedAnnotations.dropFirst() {
-            unionRect = unionRect.union(ann.boundingRect)
+            unionRect = unionRect.union(ann.boxOnCanvas)
         }
 
         // Build label
@@ -7014,7 +7042,7 @@ class OverlayView: NSView {
                 let finalDx: CGFloat
                 let finalDy: CGFloat
                 if selectedAnnotations.count == 1, let annotation = selectedAnnotations.first {
-                    let movedRect = annotation.boundingRect.offsetBy(dx: rawDx, dy: rawDy)
+                    let movedRect = annotation.boxOnCanvas.offsetBy(dx: rawDx, dy: rawDy)
                     let snap = snapRectDelta(rect: movedRect, excluding: annotation)
                     finalDx = rawDx + snap.dx
                     finalDy = rawDy + snap.dy
@@ -7207,7 +7235,7 @@ class OverlayView: NSView {
                 isLassoSelecting = false
                 // Select all annotations whose bounding rect intersects the lasso
                 if lassoRect.width > 2 && lassoRect.height > 2 {
-                    let selected = annotations.filter { $0.isMovable && $0.boundingRect.intersects(lassoRect) }
+                    let selected = annotations.filter { $0.isMovable && $0.boxOnCanvas.intersects(lassoRect) }
                     if !selected.isEmpty {
                         selectedAnnotations = selected
                     }

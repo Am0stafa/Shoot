@@ -33,6 +33,7 @@ struct CodableAnnotation: Codable {
     // Number
     var number: Int?
     var numberFormat: Int = 0
+    var numberRotation: CGFloat = 0
 
     // Points (pencil/marker freeform paths)
     var points: [[CGFloat]]?  // [[x, y], ...]
@@ -118,6 +119,7 @@ struct CodableAnnotation: Codable {
 
         number = c.decodeOptional(.number)
         numberFormat = c.decode(.numberFormat, or: 0)
+        numberRotation = c.decode(.numberRotation, or: 0)
 
         points = c.decodeOptional(.points)
         pressures = c.decodeOptional(.pressures)
@@ -189,6 +191,7 @@ extension Annotation {
         // Number
         c.number = number
         c.numberFormat = numberFormat.rawValue
+        c.numberRotation = numberRotation
 
         // Points
         if let pts = points {
@@ -281,6 +284,7 @@ extension Annotation {
         // Number
         ann.number = c.number
         ann.numberFormat = NumberFormat(rawValue: c.numberFormat) ?? .decimal
+        ann.numberRotation = SavedCaptureValidation.bounded(c.numberRotation, -1_000_000...1_000_000, fallback: 0)
 
         // Points
         if let pts = c.points {

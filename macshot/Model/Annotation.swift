@@ -147,6 +147,9 @@ class Annotation {
     var attributedText: NSAttributedString?  // rich text (overrides text + style flags)
     var number: Int?
     var numberFormat: NumberFormat = .decimal
+    /// Turns only the digits of a number badge: its circle and pointer are
+    /// plain points, moved by handles that know no `rotation`.
+    var numberRotation: CGFloat = 0
     var points: [NSPoint]?
     var pressures: [CGFloat]?  // per-point pressure (parallel to points), nil = uniform width
     var sourceImage: NSImage?    // for pixelate: temporary reference during drawing (cleared after bake)
@@ -171,7 +174,8 @@ class Annotation {
 
     var supportsRotation: Bool {
         switch tool {
-        case .rectangle, .filledRectangle, .ellipse, .stamp, .text, .number:
+        // Translated text can't be selected: only turning the picture turns it.
+        case .rectangle, .filledRectangle, .ellipse, .stamp, .text, .number, .translateOverlay:
             return true
         default:
             return false
@@ -249,6 +253,7 @@ class Annotation {
         c.attributedText = attributedText
         c.number = number
         c.numberFormat = numberFormat
+        c.numberRotation = numberRotation
         c.points = points
         c.pressures = pressures
         c.bakedBlurNSImage = bakedBlurNSImage
@@ -308,6 +313,7 @@ class Annotation {
         textAlignment = src.textAlignment
         fontFamilyName = src.fontFamilyName
         numberFormat = src.numberFormat
+        numberRotation = src.numberRotation
         loupeMagnification = src.loupeMagnification
         outlineColor = src.outlineColor
         loupeOutlineEnabled = src.loupeOutlineEnabled
@@ -322,6 +328,11 @@ class Annotation {
         textDrawRect = src.textDrawRect
         rotation = src.rotation
         censorMode = src.censorMode
+        // Turning the picture turns a placed picture's pixels with its box.
+        stampImage = src.stampImage
+        // Drawn for the shape being replaced, which can have the same box: an
+        // arrow in a square canvas, turned and undone.
+        outlineGlowImage = nil
         if tool == .text {
             // Undoing a re-edit of a label restores what it said, not only
             // how it was styled.
@@ -1861,7 +1872,15 @@ class Annotation {
         ]
         let str = numberFormat.format(number) as NSString
         let size = str.size(withAttributes: attrs)
-        str.draw(at: NSPoint(x: center.x - size.width / 2, y: center.y - size.height / 2), withAttributes: attrs)
+        guard numberRotation != 0, let context = NSGraphicsContext.current?.cgContext else {
+            str.draw(at: NSPoint(x: center.x - size.width / 2, y: center.y - size.height / 2), withAttributes: attrs)
+            return
+        }
+        context.saveGState()
+        context.translateBy(x: center.x, y: center.y)
+        context.rotate(by: numberRotation)
+        str.draw(at: NSPoint(x: -size.width / 2, y: -size.height / 2), withAttributes: attrs)
+        context.restoreGState()
     }
 
     private func drawStamp() {

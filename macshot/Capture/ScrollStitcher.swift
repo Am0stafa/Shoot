@@ -60,10 +60,8 @@ nonisolated final class ScrollStitcher {
 
     // Fixed by the first downward match, so every strip lines up.
     private var geometryDecided = false
-    private var bottomRows = 0
-    /// A larger pinned bottom seen in the previous pair; adopted when the next
-    /// pair agrees (a consent panel can settle after the first frames).
-    private var pendingBottomRows = 0
+    private var bottom: ScrollPinnedBottom
+    private var bottomRows: Int { bottom.rows }
     /// Height of the first frame in the image; repairs never reach into it.
     private var firstFrameRows = 0
     /// Regions that change on their own (videos, animations), in image
@@ -114,7 +112,8 @@ nonisolated final class ScrollStitcher {
     }
 
     /// Pixels the page has moved since the first frame, as far as is known.
-    var offset: Int { canvas.rows + bottomRows - firstFrame.height - rowsToRevisit + (nearby?.match.shift ?? 0) }
+    var offset: Int { referenceOffset + (nearby?.match.shift ?? 0) }
+    private var referenceOffset: Int { canvas.rows + bottomRows - firstFrame.height - rowsToRevisit }
     /// Rows of a frame that scroll, without what stays put above and below them.
     private(set) var scrollingRows: Int
 
@@ -132,6 +131,7 @@ nonisolated final class ScrollStitcher {
         scrollingRows = firstFrame.height
         referenceSamples = ScrollFrameMatcher.samples(of: firstFrame)
         self.handlesPinnedContent = handlesPinnedContent
+        bottom = ScrollPinnedBottom(height: firstFrame.height)
     }
 
     /// Aligns `frame` with the reference and appends the rows it reveals.
@@ -146,12 +146,13 @@ nonisolated final class ScrollStitcher {
               let samples = ScrollFrameMatcher.samples(of: frame) else { return missed() }
         framesSinceReference += 1
         let hint = lastShift > 0 ? lastShift * min(framesSinceReference, Self.failuresUntilLost) : lastShift
-        guard let match = ScrollFrameMatcher.match(previous: referenceSamples, current: samples, hint: hint, pinnedBottom: bottomRows)
+        guard let match = ScrollFrameMatcher.match(previous: referenceSamples, current: samples, hint: hint, pinnedBottom: bottom.certainRows)
         else { return missed() }
         // Rows still under something pinned would be left out, so it has to be
         // possible to see all the new ones.
-        let held = geometryDecided || !handlesPinnedContent ? bottomRows : heldBottom(match)
-        guard match.shift - min(rowsToRevisit, max(0, match.shift)) <= frame.height - held else { return missed() }
+        var held = bottom
+        if !geometryDecided, handlesPinnedContent { held.decide(match, offset: referenceOffset) }
+        guard match.shift - min(rowsToRevisit, max(0, match.shift)) <= frame.height - held.rows else { return missed() }
         failures = 0
         if match.shift == 0 { nearby = nil; return .noMovement }
         // Whole pixels: what the pointer hides is copied back from here one to one.
@@ -174,6 +175,7 @@ nonisolated final class ScrollStitcher {
     /// Makes an aligned frame the reference and appends the rows it reveals.
     private func place(_ placement: Placement) -> Outcome {
         let frame = placement.frame, match = placement.match, pointer = placement.pointer
+        let start = referenceOffset
         nearby = nil
         lastShift = match.shift / max(1, framesSinceReference)
         if match.shift > 0, lastShift == 0 { lastShift = 1 }
@@ -185,8 +187,15 @@ nonisolated final class ScrollStitcher {
             rowsToRevisit += -match.shift
             return .pending
         }
-        var grown = 0
-        if !geometryDecided { decideGeometry(match) } else { grown = pinnedGrowth(match) }
+        if !geometryDecided {
+            decideGeometry(match, offset: start)
+        } else if handlesPinnedContent {
+            let held = bottomRows
+            bottom.follow(match, offset: start)
+            // What was held back for a bar but is part of the page is new now.
+            rowsToRevisit -= held - bottomRows
+        }
+        let grown = bottom.growth ?? 0
         scrollingRows = max(1, frame.height - max(bottomRows, grown) - match.followingRows.lowerBound)
         let revisited = min(rowsToRevisit, match.shift)
         rowsToRevisit -= revisited
@@ -194,7 +203,7 @@ nonisolated final class ScrollStitcher {
         guard newRows > 0,
               let strip = frame.cropping(to: CGRect(x: 0, y: frame.height - bottomRows - newRows,
                                                     width: frame.width, height: newRows)) else {
-            if grown > 0 { rowsToRevisit += grown - bottomRows; bottomRows = grown }
+            if grown > 0 { rowsToRevisit += grown - bottomRows; bottom.grow(to: grown) }
             return .pending
         }
         let stripRows = (frame.height - bottomRows - newRows)..<(frame.height - bottomRows)
@@ -238,7 +247,7 @@ nonisolated final class ScrollStitcher {
         let frameBottom = frame.height - bottomRows
         let frameTop = canvas.rows + newRows - frameBottom
         var pastes: [CGRect] = [], patches: [CGRect] = []
-        if revisited == 0 {
+        if revisited <= 0 {
             // A change inside a sidebar that has stayed put (Wikipedia's
             // contents moving its highlight) is not a video in the page: a
             // region there would be pasted into the content further down.
@@ -271,7 +280,7 @@ nonisolated final class ScrollStitcher {
                 return inFrame
             }
         }
-        if revisited == 0 {
+        if revisited <= 0 {
             // Only over content that scrolls: a patch copies the frame at the
             // content's new position, which for a sidebar is something else.
             func recordHole(_ hit: CGRect, imageTop: Int) {
@@ -324,11 +333,11 @@ nonisolated final class ScrollStitcher {
         }
         restoreFirstFrameSidebars()
         if grown > 0 {
-            if revisited == 0 {
+            if revisited <= 0 {
                 repairAfterGrowth(to: grown, frame: frame, match: match, sides: sides)
             } else {
                 rowsToRevisit += grown - bottomRows
-                bottomRows = grown
+                bottom.grow(to: grown)
             }
         }
         return .appended
@@ -347,12 +356,12 @@ nonisolated final class ScrollStitcher {
         let stripRows = canvas.rows - firstFrameRows
         guard cut > 0, stripRows > cut else {
             rowsToRevisit += max(0, cut)
-            bottomRows = grown
+            bottom.grow(to: grown)
             return
         }
         canvas.truncate(to: canvas.rows - cut)
         placedBottomRows = grown
-        bottomRows = grown
+        bottom.grow(to: grown)
         let top = max(frame.height / 8, match.followingRows.lowerBound)
         let rows = min(frame.height - grown - top, stripRows - cut)
         guard rows > 0,
@@ -507,49 +516,10 @@ nonisolated final class ScrollStitcher {
         dynamicRegions = others + [merged]
     }
 
-    /// The held-back bottom to grow to, when two consecutive pairs see more
-    /// pinned rows than assumed; 0 otherwise. Never shrinks: a banner that
-    /// disappears just costs a little of each strip.
-    private func pinnedGrowth(_ match: ScrollFrameMatcher.Match) -> Int {
-        guard handlesPinnedContent else { return 0 }
-        let seen = heldBottom(match)
-        defer { pendingBottomRows = seen > bottomRows ? seen : 0 }
-        guard seen > bottomRows, pendingBottomRows > bottomRows else { return 0 }
-        return min(seen, pendingBottomRows)
-    }
-
-    /// Rows to hold back for a pinned bottom of `staticRows`: a little more,
-    /// for the soft shadow above a floating panel. It changes with the
-    /// content behind it, so it isn't detected as pinned, and left in, it
-    /// cuts across the first frame and lies faintly over every strip (Stack
-    /// Overflow's and Booking.com's cookie panels).
-    static func heldRows(_ staticRows: Int, height: Int) -> Int {
-        guard staticRows > 0 else { return 0 }
-        return min(height * 3 / 4, staticRows + max(4, height / 60))
-    }
-
-    /// Rows at the bottom of the frame that changed without following the
-    /// scroll: a translucent bar showing the page washed out through it
-    /// (macOS glass toolbars, blurred bottom bars). They aren't static, so
-    /// `staticBottomRows` misses them, and stitched as content they'd leave a
-    /// veiled band at the end of every strip. The rows that follow end that
-    /// far above the overlap's bottom. Holding back a few rows more than
-    /// needed costs nothing: they come from the final frame.
-    private func translucentBottomRows(_ match: ScrollFrameMatcher.Match) -> Int {
-        guard match.shift > 0, !match.followingRows.isEmpty else { return 0 }
-        let gap = (firstFrame.height - match.shift) - match.followingRows.upperBound
-        return gap > 0 ? min(gap, firstFrame.height / 3) : 0
-    }
-
-    /// Rows to hold back until the end, going by what one pair shows.
-    private func heldBottom(_ match: ScrollFrameMatcher.Match) -> Int {
-        max(Self.heldRows(match.staticBottomRows, height: firstFrame.height), translucentBottomRows(match))
-    }
-
-    private func decideGeometry(_ match: ScrollFrameMatcher.Match) {
+    private func decideGeometry(_ match: ScrollFrameMatcher.Match, offset: Int) {
         geometryDecided = true
         guard handlesPinnedContent else { return }
-        bottomRows = heldBottom(match)
+        bottom.decide(match, offset: offset)
         // The first frame's own banner is replaced by the final frame's at the end.
         if bottomRows > 0 {
             canvas.truncate(to: canvas.rows - bottomRows)

@@ -65,7 +65,7 @@ nonisolated struct SoundLevels: Sendable, Equatable {
         return meter.finish()
     }
 
-    private static func channelCount(of track: AVAssetTrack) -> UInt32 {
+    static func channelCount(of track: AVAssetTrack) -> UInt32 {
         track.formatDescriptions.map { description in
             CMAudioFormatDescriptionGetStreamBasicDescription(description as! CMAudioFormatDescription)?.pointee.mChannelsPerFrame ?? 1
         }.max() ?? 1

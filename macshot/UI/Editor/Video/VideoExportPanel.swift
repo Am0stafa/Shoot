@@ -216,7 +216,7 @@ final class VideoExportPanel: NSView, NSTextFieldDelegate {
         limitHint.stringValue = L("Gives up quality first, then frame rate and resolution, until the file fits.")
         add(.limitHint, nil, limitHint)
         add(.quality, L("Quality"), quality)
-        add(.loop, L("Loop"), loop)
+        add(.loop, L("GIF Plays"), loop)
         add(.transparency, L("Background"), transparency, fills: false)
         grid.column(at: 1).xPlacement = .fill
         // One width for every format, or the controls would move about.

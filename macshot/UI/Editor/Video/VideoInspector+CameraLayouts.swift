@@ -16,7 +16,7 @@ extension VideoInspectorView {
 
         // One choice for every aspect ratio: a tall frame stacks the two.
         let sides = VideoCameraLayoutSegment.Side.allCases
-        let side = segments(L("Camera side"), cameraIsStacked ? [L("Top"), L("Bottom")] : [L("Left"), L("Right")],
+        let side = segments(L("Camera side"), cameraIsStacked ? [L("Top"), L("Bottom")] : [L("Left Side"), L("Right Side")],
                             get: { [unowned self] in sides.firstIndex(of: segment(document.project)?.side ?? .trailing) ?? 1 },
                             change: [.render, .segments]) { p, i in segment(p)?.side = sides[i] }
         let share = InspectorCard([

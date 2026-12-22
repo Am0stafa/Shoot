@@ -55,7 +55,8 @@ extension VideoEditorExporter {
         case .mp4, .hevc, .prores422, .prores4444:
             let moves = Self.movesBetweenFrames(
                 document.project, drawsPointer: document.cursorIsEditable,
-                drawsKeystrokes: document.overlaysAreEditable && document.hasKeystrokes, hasCamera: document.cameraURL != nil)
+                drawsKeystrokes: document.overlaysAreEditable && document.hasKeystrokes, hasCamera: document.cameraURL != nil,
+                movesWindow: document.fillState.moves)
             return settings.frameRate.frameDuration(source: document.frameDuration, somethingMoves: moves)
         }
     }
@@ -63,9 +64,11 @@ extension VideoEditorExporter {
     /// Whether the export shows something new between two recorded frames:
     /// what the editor draws moves at any rate, and a sped-up part has more
     /// frames than fit.
-    static func movesBetweenFrames(_ project: VideoProject, drawsPointer: Bool, drawsKeystrokes: Bool, hasCamera: Bool) -> Bool {
+    /// - Parameter movesWindow: The recording fills the canvas and follows the pointer.
+    static func movesBetweenFrames(_ project: VideoProject, drawsPointer: Bool, drawsKeystrokes: Bool, hasCamera: Bool,
+                                   movesWindow: Bool = false) -> Bool {
         let look = project.look
-        return (drawsPointer && (look.cursor.show || look.cursor.clickEffect != .none))
+        return movesWindow || (drawsPointer && (look.cursor.show || look.cursor.clickEffect != .none))
             || (drawsKeystrokes && look.keystrokes.show) || (hasCamera && look.camera.show)
             || !project.zooms.isEmpty || !project.texts.isEmpty || !project.annotations.isEmpty
             || !project.overlays.isEmpty || !project.inserts.isEmpty || !project.cameraLayouts.isEmpty
@@ -88,9 +91,10 @@ extension VideoEditorExporter {
     }
 
     /// Whether something moves over a screen that may hold still: the view in
-    /// a zoom, another video or the webcam's picture.
-    static func addsMovement(_ project: VideoProject, hasCamera: Bool) -> Bool {
-        !project.zooms.isEmpty || !project.inserts.isEmpty || !project.overlays.isEmpty
+    /// a zoom or in a window that follows the pointer, another video or the webcam's
+    /// picture.
+    static func addsMovement(_ project: VideoProject, hasCamera: Bool, movesWindow: Bool = false) -> Bool {
+        movesWindow || !project.zooms.isEmpty || !project.inserts.isEmpty || !project.overlays.isEmpty
             || (hasCamera && (project.look.camera.show || !project.cameraLayouts.isEmpty))
     }
 
@@ -101,7 +105,7 @@ extension VideoEditorExporter {
         var share = VideoExportSizePlan.readableShare(source: document.encodingSource, isTake: document.recording != nil)
         // Measured with a webcam over the whole of a 1080p picture: 35 dB at a
         // twentieth of High's bitrate, 38 at a tenth, hardly more at a fifth.
-        if Self.addsMovement(project, hasCamera: document.cameraURL != nil) { share = max(share, 0.1) }
+        if Self.addsMovement(project, hasCamera: document.cameraURL != nil, movesWindow: document.fillState.moves) { share = max(share, 0.1) }
         // A file from elsewhere doesn't say how large its text is: it counts
         // as a screen 1440 points wide.
         let pixelsPerPoint = document.recording == nil ? max(document.contentSize.width, document.contentSize.height) / 1440
@@ -160,4 +164,3 @@ extension VideoEditorExporter {
         return forecast
     }
 }
-

@@ -93,7 +93,7 @@ final class GIFEncoder: @unchecked Sendable {
                 try flushFirst(nextTick: tick, to: file)
             }
             if lastTick < 0 {
-                colors = VideoColor.space(of: buffer)
+                colors = VideoColor.playerSpace(of: buffer)
                 var header = Data("GIF89a".utf8)
                 header.append(contentsOf: Self.littleEndian(width) + Self.littleEndian(height))
                 // No global palette; each frame carries the palette generated

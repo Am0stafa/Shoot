@@ -35,6 +35,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         #if !OFFLINE
         tabs.append(TabDef(id: "uploads", label: "Uploads", symbolName: "icloud.and.arrow.up", legacyImageName: NSImage.preferencesGeneralName))
         #endif
+        tabs.append(TabDef(id: "permissions", label: "Permissions", symbolName: "hand.raised", legacyImageName: NSImage.preferencesGeneralName))
         tabs.append(TabDef(id: "about", label: "About", symbolName: "info.circle", legacyImageName: NSImage.preferencesGeneralName))
         return tabs
     }
@@ -61,6 +62,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var ocrActionPopup: NSPopUpButton!
     private var ocrJoinLinesCheckbox: NSButton!
     private var pinPlacementPopup: NSPopUpButton!
+    private var keepPinsCheckbox: NSButton!
     private var copySoundCheckbox: NSButton!
     private var magnifierModePopup: NSPopUpButton!
     private let soundVolumeSlider = NSSlider()
@@ -79,6 +81,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var historyUnlimitedCheckbox: NSButton!
     private var historyOrderByLastEditCheckbox: NSButton!
     private let redactionSettings = RedactionSettings()
+    private let recordingLibrarySettings = RecordingLibrarySettings()
     private var thumbnailScaleLabel: NSTextField!
     private var launchAtLoginCheckbox: NSButton!
     /// Says why macOS won't open macshot at login although it is turned on.
@@ -226,6 +229,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         // toggle-grid columns so Polish/German/Dutch labels fit on one
         // line instead of wrapping.
         window.setContentSize(NSSize(width: 620, height: 520))
+        Self.widen(window, toShowEveryItemOf: toolbar)
 
         // Build all tab content views up front (preserves existing behavior — nothing lazy-created)
         tabContentViews["general"]   = makeGeneralTabView()
@@ -236,6 +240,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         #if !OFFLINE
         tabContentViews["uploads"] = makeUploadsTabView()
         #endif
+        tabContentViews["permissions"] = makePermissionsTabView()
         tabContentViews["about"]     = makeAboutTabView()
 
         // Container that swaps content views
@@ -296,6 +301,20 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         // Show initial tab
         showTab(id: "general")
+    }
+
+    /// An item that does not fit goes into the toolbar's overflow menu, where
+    /// nobody looks for a tab. A few languages have names that need more than
+    /// the usual width.
+    static func widen(_ window: NSWindow, toShowEveryItemOf toolbar: NSToolbar, limit: CGFloat = 760) {
+        func hidesItems() -> Bool {
+            window.contentView?.superview?.layoutSubtreeIfNeeded()
+            guard let shown = toolbar.visibleItems, !shown.isEmpty else { return false }
+            return shown.count < toolbar.items.count
+        }
+        while hidesItems(), let size = window.contentView?.frame.size, size.width < limit {
+            window.setContentSize(NSSize(width: size.width + 10, height: size.height))
+        }
     }
 
     private func showTab(id: String) {
@@ -772,6 +791,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         #if !OFFLINE
         tabContentViews["uploads"] = makeUploadsTabView()
         #endif
+        tabContentViews["permissions"] = makePermissionsTabView()
         tabContentViews["about"] = makeAboutTabView()
         // The new controls start out blank, like at init: fill them from the
         // imported values (checkboxes, popups, refused shortcuts in red), or
@@ -853,6 +873,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         pinPlacementPopup.action = #selector(pinPlacementChanged(_:))
 
         stack.addArrangedSubview(labeledRow(L("Pin position:"), controls: [pinPlacementPopup]))
+        stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
+
+        keepPinsCheckbox = NSButton(checkboxWithTitle: L("Keep pins after restart"), target: self, action: #selector(keepPinsChanged(_:)))
+        keepPinsCheckbox.toolTip = L("Pins come back where you left them the next time macshot starts. Their pictures are stored on this Mac until you close them. The 20 newest are kept.")
+        stack.addArrangedSubview(indented(keepPinsCheckbox))
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
 
         // OCR & QR action dropdown
@@ -1911,7 +1936,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             (.rectangle, L("Rectangle")),
             (.ellipse, L("Ellipse")), (.marker, L("Marker")), (.text, L("Text")),
             (.number, L("Number / Counter")), (.pixelate, L("Censor")),
-            (.highlight, L("Highlight (Spotlight)")),
+            (.highlight, L("Highlight (Spotlight)")), (.moveArea, L("Move Area")),
             (.loupe, L("Magnify (Loupe)")), (.stamp, L("Stamp / Emoji")), (.colorSampler, L("Color Picker")), (.measure, L("Measure")),
         ]
         let enabledTools = UserDefaults.standard.array(forKey: "enabledTools") as? [Int]
@@ -2198,6 +2223,8 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(webcamSnapCheckbox)
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
+        addRecordingLibraryRows(to: stack)
+
         // ── Scroll Capture ────────────────────────────────────
         stack.addArrangedSubview(sectionHeader(L("Scroll Capture")))
         stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
@@ -2257,6 +2284,29 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         ])
 
         return scroll
+    }
+
+    /// The recordings macshot keeps, and the optional clean-up.
+    private func addRecordingLibraryRows(to stack: NSStackView) {
+        func add(_ row: NSView, spacing: CGFloat) {
+            stack.addArrangedSubview(row)
+            stack.setCustomSpacing(spacing, after: row)
+        }
+        func note(_ label: NSTextField) -> NSView {
+            label.font = .systemFont(ofSize: 10)
+            label.textColor = .secondaryLabelColor
+            label.preferredMaxLayoutWidth = 420
+            return indented(label)
+        }
+        let settings = recordingLibrarySettings
+        add(sectionHeader(L("Recordings")), spacing: 10)
+        add(indented(settings.libraryButton), spacing: 4)
+        add(note(NSTextField(wrappingLabelWithString: settings.libraryNote)), spacing: 10)
+        add(indented(settings.cleanupCheckbox), spacing: 8)
+        add(labeledRow(L("Older than:"), controls: [settings.daysPopup]), spacing: 8)
+        add(indented(settings.editedCheckbox), spacing: 4)
+        add(note(NSTextField(wrappingLabelWithString: settings.cleanupNote)), spacing: 4)
+        add(note(settings.statusLabel), spacing: 20)
     }
 
     /// What happens to a take with microphone and system audio that isn't
@@ -2520,6 +2570,19 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     }
     #endif
 
+    // MARK: - Permissions Tab
+
+    private func makePermissionsTabView() -> NSView {
+        let (scroll, stack) = makeSettingsScrollStack()
+        stack.addArrangedSubview(sectionHeader(L("Permissions")))
+        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
+        let list = PermissionSettingsView()
+        stack.addArrangedSubview(list)
+        list.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
+        finalizeSettingsStack(scroll: scroll, stack: stack)
+        return scroll
+    }
+
     // MARK: - About Tab
 
     private func makeAboutTabView() -> NSView {
@@ -2562,7 +2625,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         versionLabel.textColor = .secondaryLabelColor
         versionLabel.isSelectable = true
         stack.addArrangedSubview(versionLabel)
-        stack.setCustomSpacing(20, after: versionLabel)
+        stack.setCustomSpacing(12, after: versionLabel)
+
+        let diagnostics = CopyDiagnosticsView()
+        stack.addArrangedSubview(diagnostics)
+        stack.setCustomSpacing(20, after: diagnostics)
 
         // Description
         let desc = NSTextField(wrappingLabelWithString: L("A free, open-source screenshot & screen recording tool for macOS.\nFully native, built with Swift and AppKit."))
@@ -3006,6 +3073,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private func loadSettings(reconcilingLoginItem: Bool = true) {
         // Load shortcut fields
         refreshShortcutDisplaysForKeyboardLayout()
+        recordingLibrarySettings.load()
 
         savePathField.stringValue = SaveDirectoryAccess.displayPath
         selectSaveAction(SaveActionPreference.current)
@@ -3022,6 +3090,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             magnifierModePopup.itemArray.first { $0.representedObject as? Int == MagnifierMode.current.rawValue })
         ocrJoinLinesCheckbox.state = OCRScanResult.joinsLines ? .on : .off
         pinPlacementPopup.selectItem(at: pinPlacementPopup.indexOfItem(withRepresentedObject: PinPlacement.current.rawValue))
+        keepPinsCheckbox.state = UserDefaults.standard.bool(forKey: PinStore.userDefaultsKey) ? .on : .off
         captureMenuOrder = CaptureMenuItemID.orderedItems()
         rebuildCaptureMenuOrderRows()
 
@@ -3253,6 +3322,10 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
               let action = SaveActionPreference(rawValue: raw) else { return }
         SaveActionPreference.current = action
     }
+    @objc private func keepPinsChanged(_ sender: NSButton) {
+        UserDefaults.standard.set(sender.state == .on, forKey: PinStore.userDefaultsKey)
+    }
+
     @objc private func pinPlacementChanged(_ sender: NSPopUpButton) {
         guard let raw = sender.selectedItem?.representedObject as? Int,
               let placement = PinPlacement(rawValue: raw) else { return }
@@ -3507,7 +3580,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     @objc private func toggleItemChanged(_ sender: NSButton) {
         let key = sender.identifier?.rawValue ?? "enabledTools"
         let allTools: [AnnotationTool] = [.select, .pencil, .line, .arrow, .rectangle,
-                                          .ellipse, .marker, .text, .number, .pixelate, .highlight, .loupe, .stamp,
+                                          .ellipse, .marker, .text, .number, .pixelate, .highlight, .moveArea, .loupe, .stamp,
                                           .colorSampler, .measure]
         let defaultValues: [Int] = key == "enabledTools" ? allTools.map { $0.rawValue } : ToolbarActionPreferences.defaultEnabledRawValues
         var enabled = UserDefaults.standard.array(forKey: key) as? [Int] ?? defaultValues

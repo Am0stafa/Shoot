@@ -91,12 +91,20 @@ final class VideoAudioVoiceoverTests: XCTestCase {
         XCTAssertTrue(condition(), what)
     }
 
-    /// The preview's clock, read from any thread.
+    /// The preview's clock, for the microphone's queue, looked at once every few
+    /// milliseconds of sound. With headphones over Bluetooth, two tests failed
+    /// every time while it was looked at for each sample.
     private func previewClock() throws -> @Sendable (Double) -> Double? {
         let timebase = try XCTUnwrap(playback.player.currentItem?.timebase)
+        final class Reading: @unchecked Sendable { var host = -Double.infinity; var time: Double? }
+        let last = Reading()
         return { host in
-            guard CMTimebaseGetRate(timebase) > 0 else { return nil }
-            return CMSyncConvertTime(CMTime(seconds: host, preferredTimescale: 1_000_000_000), from: CMClockGetHostTimeClock(), to: timebase).seconds
+            if !(0..<0.005).contains(host - last.host) {
+                last.host = host
+                last.time = CMTimebaseGetRate(timebase) > 0
+                    ? CMSyncConvertTime(CMTime(seconds: host, preferredTimescale: 1_000_000_000), from: CMClockGetHostTimeClock(), to: timebase).seconds : nil
+            }
+            return last.time.map { $0 + host - last.host }
         }
     }
 
@@ -280,6 +288,33 @@ final class VideoAudioVoiceoverTests: XCTestCase {
         session.finishNow()
         XCTAssertEqual(result.ending, .finished, "at once: the window is about to be gone")
         XCTAssertEqual(try XCTUnwrap(result.clip).duration, elapsed - VoiceoverTiming.stopNoise, accuracy: 0.15)
+    }
+
+    /// Its note stays beside it then, so that opening the project again brings
+    /// it back.
+    func testAProjectThatCannotBeSavedKeepsTheNote() async throws {
+        let document = try await open()
+        let (session, result) = try session(document, from: 0.5, FakeMicrophone { _ in 0.1 })
+        session.start()
+        try await wait(8, "it runs") { session.elapsed > 0.5 }
+        session.stop()
+        try await wait { result.ending != nil }
+        let clip = try XCTUnwrap(result.clip), folder = try XCTUnwrap(document.projectDirectory)
+        document.edit(.all) { $0.audioClips = [clip] }
+
+        // As with a full disk.
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        let isSaved = document.saveNow(synchronously: true)
+        session.handedOver(isSaved: isSaved)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        XCTAssertFalse(isSaved)
+        let restored = VoiceoverNote.unfinished(in: folder, known: [])
+        XCTAssertEqual(restored.map(\.clip.fileName), [clip.fileName])
+
+        XCTAssertTrue(document.saveNow(synchronously: true))
+        session.handedOver(isSaved: true)
+        XCTAssertTrue(VoiceoverNote.unfinished(in: folder, known: []).isEmpty)
+        XCTAssertEqual(files(document), [clip.fileName])
     }
 
     func testACrashKeepsWhatWasSaid() async throws {

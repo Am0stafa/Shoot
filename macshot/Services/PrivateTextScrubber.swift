@@ -129,6 +129,8 @@ nonisolated struct PrivateTextScrubber: Sendable {
         // either: no word or type name looks like that.
         (#"(?<![\w+=-])(?=[\w+=-]*\d)(?=[\w+=-]*[a-z])[\w+=-]{20,}"#, "<id>"),
         (#"[\w+=-]{40,}"#, "<id>"),
+        // Tokens come in pieces: "ya29.a0AfH6…", "header.claims.signature".
+        (#"(?:[\w+=-]+\.)*<id>(?:\.(?:<id>|[\w+=-]+))*"#, "<id>"),
     ].map { (try! NSRegularExpression(pattern: $0, options: [.caseInsensitive]), $1) }
 
     /// "I/O", "N/A" and "MP4/GIF" are words. A longer run with a slash is a

@@ -16,10 +16,12 @@ extension VideoSceneLayout {
             return VideoSceneLayout(contentSize: contentSize, crop: crop, canvasSize: size,
                                     videoRect: CGRect(x: videoRect.minX * x, y: videoRect.minY * y,
                                                       width: videoRect.width * x, height: videoRect.height * y),
-                                    cornerRadius: scaled.cornerRadius, drawsBackground: drawsBackground, fillsEdges: fillsEdges, sides: sides)
+                                    cornerRadius: scaled.cornerRadius, drawsBackground: drawsBackground, fillsEdges: fillsEdges, sides: sides,
+                                    fill: fill)
         }
         return VideoSceneLayout(contentSize: contentSize, crop: crop, canvasSize: size,
                                 videoRect: scaled.videoRect.offsetBy(dx: left / 2, dy: top / 2),
-                                cornerRadius: scaled.cornerRadius, drawsBackground: true, fillsEdges: fillsEdges, sides: sides)
+                                cornerRadius: scaled.cornerRadius, drawsBackground: true, fillsEdges: fillsEdges, sides: sides,
+                                fill: fill)
     }
 }

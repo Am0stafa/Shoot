@@ -95,6 +95,36 @@ nonisolated enum BuildOrigin {
         return SecStaticCodeCheckValidity(staticCode, flags, requirement) == errSecSuccess
     }
 
+    /// How a copy is signed, without naming anybody: a certificate and a team
+    /// are called after their owner.
+    enum Signing: Sendable {
+        case developerID, apple, local, adHoc, unsigned
+
+        var description: String {
+            switch self {
+            case .developerID: return "a Developer ID certificate"
+            case .apple: return "another certificate from Apple"
+            case .local: return "a certificate made on a Mac"
+            case .adHoc: return "no certificate (ad hoc)"
+            case .unsigned: return "nothing"
+            }
+        }
+    }
+
+    static func signing(of bundleURL: URL) -> Signing {
+        var staticCode: SecStaticCode?
+        var information: CFDictionary?
+        guard SecStaticCodeCreateWithPath(bundleURL as CFURL, [], &staticCode) == errSecSuccess, let staticCode,
+              SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &information) == errSecSuccess,
+              let info = information as? [String: Any], info[kSecCodeInfoIdentifier as String] != nil else { return .unsigned }
+        guard let chain = info[kSecCodeInfoCertificates as String] as? [SecCertificate], !chain.isEmpty else { return .adHoc }
+        if isDeveloperIDSigned(bundleURL) { return .developerID }
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString("anchor apple generic" as CFString, [], &requirement) == errSecSuccess else { return .local }
+        let flags = SecCSFlags(rawValue: kSecCSDoNotValidateResources)
+        return SecStaticCodeCheckValidity(staticCode, flags, requirement) == errSecSuccess ? .apple : .local
+    }
+
     private static func nonEmptyInfoValue(_ key: String, in bundle: Bundle) -> String? {
         guard let value = bundle.object(forInfoDictionaryKey: key) as? String else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)

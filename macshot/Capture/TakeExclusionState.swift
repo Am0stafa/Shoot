@@ -17,7 +17,7 @@ nonisolated struct TakeExclusionState: Equatable, Sendable {
         case notifications
 
         /// For the recording bar, which no recording shows.
-        var text: String {
+        @MainActor var text: String {
             switch self {
             case .blocked(let apps):
                 return String(format: L("Paused: %@ can't be left out of the recording. Hide it, then resume."),
@@ -33,7 +33,7 @@ nonisolated struct TakeExclusionState: Equatable, Sendable {
 
         /// For the menu bar, which a recording can show: an app that should
         /// stay out isn't named there, unless the take is paused.
-        var menuBarText: String {
+        @MainActor var menuBarText: String {
             if case .audible = self { return L("The sound of a hidden app can be in this recording.") }
             return text
         }
@@ -73,9 +73,12 @@ nonisolated enum BlockedTake: Equatable, Sendable {
     }
 
     nonisolated struct NeverStarted: LocalizedError, Equatable {
-        let apps: [String]
-        var errorDescription: String? {
-            String(format: L("%@ can't be left out of the recording. Quit it or try again."), TakeExclusionState.quoted(apps))
+        let errorDescription: String?
+
+        @MainActor
+        init(apps: [String]) {
+            errorDescription = String(format: L("%@ can't be left out of the recording. Quit it or try again."),
+                                      TakeExclusionState.quoted(apps))
         }
     }
 }

@@ -27,8 +27,18 @@ class ToolbarStripView: NSView {
     var onHover: ((ToolbarButtonAction, Bool) -> Void)?
 
     private let padding: CGFloat = 4
-    private let spacing: CGFloat = 2
     private let gripLength: CGFloat = 16
+    /// The room for the strip on its display or in its window.
+    var maximumLength = CGFloat.greatestFiniteMagnitude {
+        didSet { if maximumLength != oldValue { layoutButtons() } }
+    }
+    /// The buttons move closer together before the last one is cut off.
+    private var spacing: CGFloat {
+        let count = CGFloat(buttonViews.count)
+        guard count > 1 else { return 0 }
+        let free = maximumLength - count * ToolbarButtonView.size - padding * 2 - gripLength
+        return max(0, min(2, (free / (count - 1)).rounded(.down)))
+    }
 
     init(orientation: Orientation) {
         self.orientation = orientation

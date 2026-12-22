@@ -157,6 +157,58 @@ final class ScrollStitcherTests: XCTestCase {
         XCTAssertEqual(Set(stride(from: 0, to: below.count, by: 3).map { below[$0] }).count, 1)
     }
 
+    /// An article with a contents column beside it that scrolls itself at
+    /// half the page's rate.
+    private func pageWithContents(_ context: CGContext, scroll: Int, contents: Range<Int>, article: Range<Int>) {
+        drawPage(context, scroll: scroll, height: height, columns: article)
+        context.saveGState()
+        context.clip(to: CGRect(x: contents.lowerBound, y: 0, width: contents.count, height: height))
+        drawPage(context, scroll: scroll / 2, height: height, columns: contents)
+        context.restoreGState()
+    }
+
+    /// Wikipedia with the selection cutting into its contents, which scrolls
+    /// itself at its own rate beside the article. The matcher measures such
+    /// a side on coarse groups of the columns with detail; those skip the
+    /// blank gutter, so the side's group took in the article's first columns
+    /// and every line of those strips lost its first letters. The article
+    /// must come through whole.
+    func testContentsScrollingAtItsOwnRateLeavesTheArticleWhole() {
+        let contents = 0..<40, article = 34..<360
+        let path = [0, 30, 64, 101, 140, 182, 226, 262, 300, 341, 380, 420]
+        let stitched = stitch(path) { context, scroll in
+            self.pageWithContents(context, scroll: scroll, contents: contents, article: article)
+        }
+        let total = height + path.last!
+        XCTAssertEqual(stitched.height, total)
+        let expected = image(height: total) { self.drawPage($0, scroll: 0, height: total, columns: article) }
+        assertSameRows(stitched, expected, rows: 0..<total, columns: article)
+    }
+
+    /// The same pair on its own: a side reaching into the article, judged on
+    /// rows that reach under the bar, keeps none of the article's columns.
+    func testSideFillLeavesTheArticleOnRowsFromUnderAPinnedBar() throws {
+        let contents = 0..<40, article = 34..<360, bar = 70, shift = 40
+        func frame(_ scroll: Int) throws -> ScrollFrameAnalyzer.Frame {
+            try XCTUnwrap(ScrollFrameAnalyzer.frame(for: image(height: height) { context in
+                self.pageWithContents(context, scroll: scroll, contents: contents, article: article)
+                context.setFillColor(CGColor(gray: 0, alpha: 1))
+                context.fill(CGRect(x: 0, y: self.height - bar, width: self.width, height: bar))
+            }))
+        }
+        let previous = try frame(100), current = try frame(100 + shift)
+        // The matcher's following rows reach under the bar.
+        let kept = try XCTUnwrap(ScrollStitcher.withoutScrolledContent(0..<60, beside: 0..<width, frame: current, previous: previous,
+                                                                       shift: shift, rows: 0..<(height - shift)))
+        // The article's leftmost ink on the rows that scroll in from above the bar.
+        let rowsAboveBar = 0..<(height - bar - shift)
+        let firstInk = try XCTUnwrap((article.lowerBound..<width).first { x in
+            rowsAboveBar.contains { y in (current.luma(x: x, y: y) ?? 255) < 128 }
+        })
+        XCTAssertLessThanOrEqual(kept.upperBound, firstInk)
+        XCTAssertGreaterThanOrEqual(kept.upperBound, 30, "the contents' own columns stay in the fill")
+    }
+
     /// Vercel: a cookie box floating at the bottom appears once, at the end.
     func testFloatingBottomBoxAppearsOnceAtTheEnd() {
         func box(_ context: CGContext) {

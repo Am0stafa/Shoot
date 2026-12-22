@@ -66,7 +66,9 @@ nonisolated enum Log {
         let mirror = Mirror(reflecting: error)
         guard mirror.displayStyle == .enum else { return nil }
         if let label = mirror.children.first?.label { return label }
-        return error is CustomStringConvertible ? nil : String(describing: error)
+        // As `Any`: every `Error` can be read as an NSError, which has a
+        // description, and the compiler takes the test for always true.
+        return (error as Any) is CustomStringConvertible ? nil : String(describing: error)
     }
 
     /// A text macshot didn't word itself, such as macOS explaining a failure,

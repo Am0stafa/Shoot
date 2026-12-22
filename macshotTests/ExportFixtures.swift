@@ -9,12 +9,13 @@ enum ExportFixture {
     /// - Parameters:
     ///   - rate: Frames per 1.001 s instead, for a take from a TV camera (30
     ///     is 29.97 fps).
-    ///   - soundLength: Seconds of sound; nil for as long as the picture.
+    ///   - soundStart: When the sound begins: nothing played on the Mac before.
+    ///   - soundLength: Where it ends; nil for as long as the picture.
     ///   - soundRate: Samples per second of every sound track.
-    ///   - colors: What the file says its color values mean.
+    ///   - colors: What the file says its color values mean; nil if it doesn't.
     static func movie(in directory: URL, size: CGSize = CGSize(width: 320, height: 180), fps: Int = 30, rate: Int? = nil,
-                      frames: Int = 30, tones: [Double] = [], soundLength: Double? = nil, soundRate: Int = 48_000,
-                      colors: [String: String] = VideoEncodingSettings.colorProperties,
+                      frames: Int = 30, tones: [Double] = [], soundStart: Double = 0, soundLength: Double? = nil, soundRate: Int = 48_000,
+                      colors: [String: String]? = VideoEncodingSettings.colorProperties,
                       draw: ((Int, CGContext) -> Void)? = nil) async throws -> URL {
         let url = directory.appendingPathComponent(UUID().uuidString + ".mp4")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -57,7 +58,7 @@ enum ExportFixture {
             input.markAsFinished()
         }
         func write(_ tone: Double, to sound: AVAssetWriterInput) async throws {
-            for start in stride(from: 0, to: samples, by: 1600) {
+            for start in stride(from: Int((soundStart * 48_000).rounded()), to: samples, by: 1600) {
                 try await ready(sound)
                 XCTAssertTrue(sound.append(try RecordingMediaFixture.audio(samples: min(1600, samples - start),
                     pts: CMTime(value: CMTimeValue(start), timescale: 48_000), frequency: tone,

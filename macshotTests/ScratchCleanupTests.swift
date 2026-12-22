@@ -93,6 +93,24 @@ final class ScratchCleanupTests: XCTestCase {
         XCTAssertTrue(exists(folder))
     }
 
+    /// The click sounds of an editor lie in the temporary folder by themselves,
+    /// and an editor can stay open for days.
+    func testTheSoundsOfAnOpenEditorStay() throws {
+        var sounds: SoundEffectsFile? = try SoundEffectsFile([SoundEffectEvent(frame: 100, effect: .press, version: 0)],
+                                                             frames: 4_800, in: temporaryFolder)
+        let file = try XCTUnwrap(sounds?.url)
+        let crashed = temporaryFolder.appendingPathComponent("macshot_effects_\(UUID().uuidString).caf")
+        try Data("sound".utf8).write(to: crashed)
+        for url in [file, crashed] {
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -100 * 3600)], ofItemAtPath: url.path)
+        }
+        _ = TmpFileCleaner(temporaryFolder: temporaryFolder).sweep()
+        XCTAssertTrue(exists(file))
+        XCTAssertFalse(exists(crashed))
+        sounds = nil
+        XCTAssertFalse(exists(file), "they go with the editor")
+    }
+
     /// A finished take is held on its way to the clipboard too, and it is not
     /// scratch: its folder is the user's.
     func testAHoldChangesNothingOutsideTheTemporaryFolder() throws {

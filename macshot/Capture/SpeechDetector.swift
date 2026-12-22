@@ -9,6 +9,8 @@ nonisolated enum SpeechDetector {
     private static let release: Float = 2      // 6 dB
     /// Quieter than this is no speech, however silent the room (−46 dB).
     private static let quietest: Float = 0.005
+    /// A background louder than this is no noise any more (−34 dB).
+    private static let loudestNoise: Float = 0.02
     /// Shorter sounds are clicks, key presses and bumps.
     private static let shortest = 0.12
     /// Pauses between syllables and words.
@@ -82,14 +84,45 @@ nonisolated enum SpeechDetector {
 
     /// Where spans of an inserted clip's file are heard. A clip plays at its own
     /// pace from where it starts in its file, and only what fits its place.
-    static func spans(_ spans: [ClosedRange<Double>], in clip: VideoInsertSegment,
-                      through timeMap: [EffectsCompositionInstruction.TimeMapEntry]) -> [ClosedRange<Double>] {
+    @MainActor static func spans(_ spans: [ClosedRange<Double>], in clip: VideoInsertSegment,
+                                 through timeMap: [EffectsCompositionInstruction.TimeMapEntry]) -> [ClosedRange<Double>] {
         guard let plays = VideoTimelineMapping(entries: timeMap).range(ofInsert: clip.id) else { return [] }
         let offset = plays.lowerBound - clip.mediaStart
         return spans.compactMap { span in
             let start = max(span.lowerBound + offset, plays.lowerBound), end = min(span.upperBound + offset, plays.upperBound)
             return end > start ? start...end : nil
         }
+    }
+
+    // MARK: Anything that is heard
+
+    /// Where a sound is heard at all. Music goes on too evenly to stand out
+    /// like speech does.
+    /// - Parameters:
+    ///   - peaks: The loudest sample of each window, `SoundLevels.peaks`.
+    ///   - hasNoise: Whether there can be a background that doesn't count, such as
+    ///     a microphone's. What a Mac plays has none.
+    static func sounding(in peaks: [Float], hasNoise: Bool, rate: Double = SoundLevels.rate) -> [ClosedRange<Double>] {
+        var threshold = quietest
+        if hasNoise {
+            // Noise never stops, so it is all there is in the quietest moments. When
+            // these are silent, or loud, the track has none.
+            let heard = peaks.filter { $0 > 0.000_01 }.sorted()
+            if heard.count * 10 >= peaks.count * 9, let floor = heard.dropFirst(heard.count / 50).first, floor < loudestNoise {
+                threshold = max(threshold, floor * onset)
+            }
+        }
+        var spans: [ClosedRange<Double>] = []
+        var start: Int?
+        for index in 0...peaks.count {
+            if index < peaks.count, peaks[index] >= threshold {
+                start = start ?? index
+            } else if let began = start {
+                start = nil
+                spans.append(Double(began) / rate...Double(index) / rate)
+            }
+        }
+        return merged(spans, closing: pause)
     }
 
     // MARK: Ducking

@@ -59,7 +59,12 @@ an editor window is open, minimized ones included.
 | Microphone | narration in recordings | first recording with the microphone on |
 | Camera | the webcam bubble | first recording with the camera on |
 | Input Monitoring | click highlights and keystroke overlays while recording | first recording that uses them |
+| Accessibility | scroll capture, and snapping to buttons and other parts of a window | the first time you use either |
 | Speech Recognition | captions and removing pauses in Studio, on this Mac only | the first time you use either |
+
+**Settings › Permissions** shows which of them macshot has. The button beside
+each asks macOS, or opens its page in System Settings when only you can turn it
+on there. Only Screen Recording is needed; the others can stay off.
 
 If a capture would only show a gray screen or your wallpaper, macshot
 stops and opens a window that explains how to turn Screen Recording back on:
@@ -198,6 +203,11 @@ Shortcuts. Useful habits:
 - Right-click a line or arrow to add a bend point.
 - **Measure** can be calibrated to real units with **Set Scale**.
 - ⌘Z and ⇧⌘Z undo and redo; the chords can be changed in Settings.
+- **Move Area** drags a part of the screenshot somewhere else. Draw a frame,
+  then drag what is in it or nudge it with the arrow keys. The gap is filled
+  with the colors around it. What you had redacted there stays redacted.
+- A toolbar is in the way? Drag it by the dots at its end; double-click them to
+  put it back. The next capture starts with both toolbars in their usual places.
 
 ### Hiding something in a capture
 
@@ -249,13 +259,42 @@ What stays on your Mac afterwards:
 - **Save** writes PNG, JPEG, HEIC, WebP or AVIF to your save folder. The
   file name template accepts tokens such as `{date}` and `{window}`, and a
   `/` creates subfolders inside the save folder.
-- **Pin** keeps the capture on screen in an always-on-top window.
+- **Pin** keeps the capture on screen above all other windows (see
+  [Pins](#pins)).
 - **Upload** sends it to imgbb, Google Drive or an S3-compatible bucket (not
   in macshot Offline).
 - **Beautify** adds a window frame, shadow and gradient background; **Adjust**
   applies non-destructive brightness, contrast and color presets.
-- After a capture, a preview card offers Copy, Save, Pin, Edit and Upload. Its
+- After a capture, a preview card offers Copy, Save, Pin, Edit and Upload. Rest
+  the pointer on a button to read what it does. Swipe the card towards the edge
+  of the screen to close it; swipe back before you let go if you change your
+  mind. Its
   **Open With** and **Share** menus show app icons on macOS 27.
+
+### Pins
+
+A pin stays above every other window. Drag it with the first click, whatever app
+you are in: it never takes the keyboard. Drag an edge or a corner to resize it,
+or scroll over it to zoom. The percentage compares it with its own size; click
+it for 100 %, where it is sharpest.
+
+Right-click a pin for Copy, Save, **Open in Editor** and:
+
+- **Opacity**, to see what is behind it.
+- **Lock (click-through)**: clicks and scrolling go to the app behind it. To
+  unlock it, choose menu bar › **Pins › Unlock All Pins**. During a recording
+  that menu is at the end of the recording's own.
+- **Hide from Screenshots and Recordings**: for notes that only you should see.
+  macshot never has such a pin in a screenshot or a recording.
+
+**Other apps can show a hidden pin.** macshot asks macOS to keep it out of what
+they capture, but since macOS 15.4 some show it anyway. In a video call share
+one window instead of the whole screen, or put the pin on another display. The
+same goes for ⇧⌘5, QuickTime and OBS.
+
+Menu bar › **Pins** also hides, shows or closes all of them. **Settings › Capture ›
+Keep pins after restart** brings them back where you left them. It is off at
+first, because their pictures are then stored on this Mac until you close them.
 
 ## The editor window and projects
 
@@ -421,7 +460,36 @@ made with macshot shows it.
 - Every take is kept in its own folder (menu bar › **Show Recordings in
   Finder**). A take that ends with a problem but still plays is kept and
   opened as usual. If macshot or the Mac crashes during a take, the next launch
-  offers to open what was recorded. Nothing is deleted automatically.
+  offers to open what was recorded. Nothing is deleted automatically, unless
+  you turn on the clean-up described below.
+
+### All your recordings
+
+Menu bar › **Recordings...** shows everything you recorded, newest first, also
+what you saved or copied somewhere else.
+
+- Type in the search field (⌘F) to find a recording by name or date: "checkout",
+  "yesterday", "22 december".
+- Double-click one, or press Return, to open it in Studio. **Space** shows it in
+  Quick Look. The small icons say what it has: edits, a webcam, an editable
+  pointer, marked moments.
+- **Rename...** (F2) gives it a name, which macshot suggests when you export. The
+  files keep theirs.
+- **Move to Trash** moves the whole recording with its edits. macshot asks first
+  when it is more than one plain recording, and refuses while one is in use.
+
+**Joining recordings.** Select two or more and choose **Join into One...**, drag
+them into the order you want and press **Join**. Studio edits the result like any
+other recording: pointer, clicks, keystrokes, webcam and marked moments are where
+they were in each part. It has the size of the first one. Edits made before are
+not carried over, so join first, then edit. The recordings it is made from stay.
+
+**Cleaning up.** **Settings › Recording › Move old recordings to the Trash** looks
+once a day for recordings older than you choose (30 days at first). It is off
+until you turn it on. What you named, didn't finish or have open always stays, and
+what you edited stays unless you tick **Also move recordings with edits**.
+macshot asks first when recordings would go at once, and says what it moved. You
+can put them back from the Trash.
 
 ## Editing a recording in Studio
 
@@ -663,10 +731,11 @@ feature being shown.
 - **Tools**: which tools the toolbar shows and their options, and the style of
   automatic redactions.
 - **Recording**: frame rate, audio, keystrokes, the editable pointer, the
-  recordings folder and what happens after recording.
+  recordings folder, the clean-up and what happens after recording.
 - **Shortcuts**: global hotkeys, tool keys, undo and redo chords.
 - **Uploads**: imgbb, Google Drive and S3 accounts (not in macshot Offline).
-- **About**: the build's version and commit, and **Copy Screen Info** for bug
+- **Permissions**: what macshot may use, and a button to change it.
+- **About**: the build's version and commit, and **Copy Diagnostics** for bug
   reports.
 
 **⌘,** opens Settings from the menu bar app and from editor windows (not
@@ -683,4 +752,27 @@ while a capture overlay is up).
 | Launch at login doesn't stick | Settings › General shows the real state. Approve macshot in System Settings › General › Login Items. |
 | A recording seems lost after a crash | Relaunch macshot and use **Open** in the recovery notice, or menu bar › **Show Recordings in Finder**. |
 | Click highlights or keystrokes are missing | Grant Input Monitoring in System Settings › Privacy & Security, then record again. |
-| Something else is wrong | Settings › About › **Copy Screen Info**, plus [fork.md](fork.md#crash-reports) for crash logs. |
+| Something else is wrong | See [Reporting a problem](#reporting-a-problem). |
+
+### Reporting a problem
+
+1. Look at **Settings › Permissions** first. Is macshot on in System Settings but
+   "not allowed" here? Remove it there with the minus button and allow it again.
+   This can happen after a build that is signed differently.
+2. **Settings › About › Copy Diagnostics**, then paste the text into your message.
+   It takes a few seconds. It has macshot's version, how the last run ended, your
+   Mac's model, macOS and displays, the permissions, your shortcuts, the settings
+   that matter and macshot's last log lines. Your name, file names, folders, links
+   and keys are left out, and so is everything you typed or captured. Read it
+   before you send it anyway.
+3. After a crash, add the report macOS wrote: [fork.md](fork.md#crash-reports).
+
+Do captures appear slowly? Quit macshot and run this in Terminal, open macshot and
+capture a few times:
+
+```bash
+defaults write com.sw33tlie.macshot.macshot debugTimingTrace -bool true
+```
+
+The times are in `~/Library/Containers/com.sw33tlie.macshot.macshot/Data/Library/Application Support/macshot/timing.log`.
+Turn it off again with `defaults delete com.sw33tlie.macshot.macshot debugTimingTrace`.

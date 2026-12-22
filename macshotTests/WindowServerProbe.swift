@@ -8,4 +8,10 @@ enum WindowServerProbe {
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
         return windows.contains { ($0[kCGWindowNumber as String] as? CGWindowID) == id }
     }
+
+    /// Whether other apps may read what is in the window. Nil: there is none.
+    static func isShared(_ id: CGWindowID) -> Bool? {
+        let windows = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]] ?? []
+        return (windows.first?[kCGWindowSharingState as String] as? Int).map { $0 != 0 }
+    }
 }

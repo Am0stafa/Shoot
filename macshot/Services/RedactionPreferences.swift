@@ -8,7 +8,7 @@ enum RedactionPreferences {
 
     static let typesKey = "redactTypeChoices"
 
-    static var enabledKinds: Set<Kind> { Set(Kind.allCases.filter(isEnabled)) }
+    static var enabledKinds: Set<Kind> { Set(Kind.allCases.filter { isEnabled($0) }) }
 
     static func isEnabled(_ kind: Kind) -> Bool {
         if let choice = choices[kind.rawValue] { return choice }

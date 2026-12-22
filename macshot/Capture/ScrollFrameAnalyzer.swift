@@ -13,7 +13,7 @@ import Foundation
 /// stride as `width * 4` is wrong whenever the window server pads rows for
 /// alignment, and the error compounds row by row, so every sample after the
 /// first row lands in the wrong place.
-enum ScrollFrameAnalyzer {
+nonisolated enum ScrollFrameAnalyzer {
 
     /// SAD (sum of absolute differences) above which two samples count as
     /// different content rather than compression or antialiasing noise.
@@ -44,6 +44,12 @@ enum ScrollFrameAnalyzer {
             let offset = y * bytesPerRow + x * 4
             guard offset + 3 < CFDataGetLength(data) else { return nil }
             return offset
+        }
+
+        /// Brightness (0...255) of a pixel, or nil outside the frame.
+        func luma(x: Int, y: Int) -> Int? {
+            guard let o = offset(x: x, y: y) else { return nil }
+            return (Int(bytes[o + redOffset]) * 299 + Int(bytes[o + greenOffset]) * 587 + Int(bytes[o + blueOffset]) * 114) / 1000
         }
     }
 

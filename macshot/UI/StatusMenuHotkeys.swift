@@ -21,9 +21,9 @@ final class StatusMenuHotkeys: NSObject {
     }
 
     /// Call once `menu` has all its visible items.
-    func addHiddenItems(to menu: NSMenu, refused: Set<HotkeyManager.HotkeySlot> = HotkeyManager.shared.failedSlots) {
+    func addHiddenItems(to menu: NSMenu, refused: Set<HotkeyManager.HotkeySlot>? = nil) {
         // These act on a running take, which has a menu of its own.
-        let left = refused.union(HotkeyManager.takeSlots.map(\.key))
+        let left = (refused ?? HotkeyManager.shared.failedSlots).union(HotkeyManager.takeSlots.map(\.key))
         for slot in HotkeyManager.HotkeySlot.allCases where !left.contains(slot) {
             let (keyCode, modifiers) = HotkeyManager.readHotkey(for: slot)
             guard modifiers != 0 || HotkeyManager.isFunctionKey(keyCode),

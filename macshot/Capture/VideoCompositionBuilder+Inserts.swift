@@ -146,13 +146,17 @@ extension VideoCompositionBuilder {
         let clock = source.naturalTimeScale > 0 ? source.naturalTimeScale : 48_000
         let start = CMTime(seconds: head, preferredTimescale: clock)
         let length = CMTimeConvertScale(range.duration, timescale: clock, method: .roundTowardZero)
-        let sound = CMTimeRangeGetIntersection(CMTimeRange(start: start, duration: length), otherRange: source.timeRange)
-        guard sound.isValid, sound.duration.isNumeric, sound.duration.value > 0,
+        let sounds = PreparedVideoSource.soundStretches(source.segments, of: source.timeRange)
+            .map { CMTimeRangeGetIntersection(CMTimeRange(start: start, duration: length), otherRange: $0) }
+            .filter { $0.isValid && $0.duration.isNumeric && $0.duration.value > 0 }
+        guard !sounds.isEmpty,
               let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
         else { return nil }
         track.naturalTimeScale = clock
         do {
-            try track.insertTimeRange(sound, of: source, at: CMTimeAdd(range.start, CMTimeSubtract(sound.start, start)))
+            for sound in sounds {
+                try track.insertTimeRange(sound, of: source, at: CMTimeAdd(range.start, CMTimeSubtract(sound.start, start)))
+            }
         } catch {
             composition.removeTrack(track)
             return nil

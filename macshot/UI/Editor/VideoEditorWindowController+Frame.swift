@@ -134,11 +134,11 @@ extension VideoEditorWindowController {
 
     @objc func copyFrameAction() {
         playback.pause()
-        let clipboard = NSPasteboard.general.changeCount
+        let clipboard = ClipboardMoment()
         grabFrame(L("Copy Frame"), failure: L("Export failed")) { image, pointSize, reporter in
             let flavors = try await MediaExportIO.perform { try VideoFrameGrab.clipboardFlavors(image, pointSize: pointSize) }
             // Whatever was copied meanwhile is newer.
-            guard NSPasteboard.general.changeCount == clipboard else {
+            guard clipboard.isCurrent else {
                 reporter.failed(L("Not copied: the clipboard changed during the export."))
                 return
             }

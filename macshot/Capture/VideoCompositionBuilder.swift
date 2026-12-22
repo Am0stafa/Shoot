@@ -10,6 +10,9 @@ enum VideoCompositionBuilder {
         let startTime: Double
         let duration: Double
         let mediaStart: Double
+        /// When it began, on the composition's clock, for one that is already
+        /// under way when the composition begins: before 0.
+        var earlierStart: Double? = nil
     }
 
     /// Where a video overlay landed: its own composition track and the
@@ -54,6 +57,9 @@ enum VideoCompositionBuilder {
         /// segment id. An overlay missing here was skipped (cut out, past the
         /// trim, or its media couldn't be read) — never fails the whole build.
         var overlayPlacements: [UUID: OverlayPlacement] = [:]
+        /// When the overlays began that are already under way when this
+        /// timeline does: before 0, on its clock.
+        var overlaysUnderWay: [UUID: Double] = [:]
         /// Where each insert plays, and the track a clip's frames come from
         /// (none when its file couldn't be read).
         var insertPlacements: [UUID: InsertPlacement] = [:]
@@ -220,19 +226,29 @@ enum VideoCompositionBuilder {
         var overlayPlacements: [UUID: OverlayPlacement] = [:]
         for overlay in overlays {
             guard overlay.duration > 0,
-                  let compStart = compositionTime(forSource: overlay.startTime, timeMap: map, afterInserts: true),
+                  let compStart = overlay.earlierStart ?? compositionTime(forSource: overlay.startTime, timeMap: map, afterInserts: true),
                   let overlaySource = overlay.asset.tracks(withMediaType: .video).first else { continue }
             let head = max(0, overlay.mediaStart)
             let requested = CMTimeRange(start: CMTime(seconds: head, preferredTimescale: overlaySource.naturalTimeScale),
                                         end: CMTime(seconds: head + overlay.duration, preferredTimescale: overlaySource.naturalTimeScale))
-            let clamped = CMTimeRangeGetIntersection(requested, otherRange: overlaySource.timeRange)
-            guard clamped.duration.isNumeric, clamped.duration.seconds > 0,
+            let footage = CMTimeRangeGetIntersection(requested, otherRange: overlaySource.timeRange)
+            // Never past the recording's last picture: a composition is as long
+            // as its longest track, and exports write all of it. Files went on
+            // after the end of the edit, silent, over a picture that stood still.
+            let start = CMTime(seconds: max(0, compStart), preferredTimescale: timeScale)
+            // What is over before the composition begins, and a tick more: a hair
+            // less would begin with the picture before the right one.
+            let over = compStart < 0 ? CMTimeAdd(CMTime(seconds: -compStart, preferredTimescale: timeScale), CMTime(value: 1, timescale: timeScale)) : .zero
+            let from = CMTimeAdd(CMTimeConvertScale(footage.start, timescale: timeScale, method: .roundTowardPositiveInfinity), over)
+            let to = CMTimeConvertScale(footage.end, timescale: timeScale, method: .roundTowardNegativeInfinity)
+            let length = CMTimeMinimum(CMTimeSubtract(to, from), CMTimeSubtract(cursor, start))
+            guard length.isNumeric, length.value > 0,
                   let oTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
             else { continue }
             oTrack.naturalTimeScale = timeScale
             oTrack.preferredTransform = overlaySource.preferredTransform
             do {
-                try oTrack.insertTimeRange(clamped, of: overlaySource, at: CMTime(seconds: compStart, preferredTimescale: timeScale))
+                try oTrack.insertTimeRange(CMTimeRange(start: from, duration: length), of: overlaySource, at: start)
                 overlayPlacements[overlay.id] = OverlayPlacement(trackID: oTrack.trackID, compStart: compStart)
             } catch {
                 composition.removeTrack(oTrack)
@@ -391,19 +407,21 @@ enum VideoCompositionBuilder {
 
     private static func appendAudio(source: AVAssetTrack, destination: AVMutableCompositionTrack,
                                     range: CMTimeRange, at cursor: CMTime, scaledDuration: CMTime) throws {
-        let overlap = CMTimeRangeGetIntersection(range, otherRange: source.timeRange)
-        if overlap.isValid, overlap.duration.isNumeric, overlap.duration.value > 0 {
-            let before = CMTimeSubtract(overlap.start, range.start)
-            if before.value > 0 { destination.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: before)) }
-            try destination.insertTimeRange(overlap, of: source, at: CMTimeAdd(cursor, before))
-            let after = CMTimeSubtract(range.end, overlap.end)
-            if after.value > 0 {
-                destination.insertEmptyTimeRange(CMTimeRange(start: CMTimeAdd(cursor,
-                    CMTimeSubtract(overlap.end, range.start)), duration: after))
-            }
-        } else {
-            destination.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: range.duration))
+        var filled = range.start
+        func leaveEmpty(until time: CMTime) {
+            let gap = CMTimeSubtract(time, filled)
+            guard gap.value > 0 else { return }
+            destination.insertEmptyTimeRange(CMTimeRange(start: CMTimeAdd(cursor, CMTimeSubtract(filled, range.start)), duration: gap))
+            filled = time
         }
+        for stretch in PreparedVideoSource.soundStretches(source.segments, of: source.timeRange) {
+            let sound = CMTimeRangeGetIntersection(range, otherRange: stretch)
+            guard sound.isValid, sound.duration.isNumeric, sound.duration.value > 0 else { continue }
+            leaveEmpty(until: sound.start)
+            try destination.insertTimeRange(sound, of: source, at: CMTimeAdd(cursor, CMTimeSubtract(sound.start, range.start)))
+            filled = sound.end
+        }
+        leaveEmpty(until: range.end)
         if CMTimeCompare(range.duration, scaledDuration) != 0 {
             destination.scaleTimeRange(CMTimeRange(start: cursor, duration: range.duration), toDuration: scaledDuration)
         }

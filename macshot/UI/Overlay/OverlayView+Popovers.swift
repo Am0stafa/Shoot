@@ -486,11 +486,12 @@ extension OverlayView {
     // MARK: - Translate action
 
     /// The image the way it may leave this Mac. The translation service gets the
-    /// text that is read from it, so what a censor covers has to be covered.
+    /// text that is read from it, so what a censor covers has to be covered. Text in
+    /// a moved area is read where it is now.
     private func imageToTranslate() -> NSImage? {
         guard let screenshot = screenshotImage else { return nil }
         sealCensors()
-        let covers = annotations.filter(\.isRedaction)
+        let covers = annotations.filter { $0.isRedaction || $0.isMovedArea }
         guard !covers.isEmpty else { return screenshot }
         guard let pixels = screenshot.backingCGImage else { return nil }
         let area = captureDrawRect
@@ -517,6 +518,7 @@ extension OverlayView {
         isTranslating = true
         translationRun += 1
         let run = translationRun
+        let moved = movedPixels
         needsDisplay = true
 
         translator(
@@ -530,6 +532,13 @@ extension OverlayView {
                 // Switched off, another language, or another image since.
                 guard let self, self.isTranslating, self.translationRun == run else { return }
                 self.isTranslating = false
+                guard self.movedPixels == moved else {
+                    // Its text is somewhere else now.
+                    self.translateEnabled = false
+                    self.rebuildToolbarLayout()
+                    self.needsDisplay = true
+                    return
+                }
                 self.annotations.removeAll { $0.tool == .translateOverlay }
                 self.annotations.append(contentsOf: anns)
                 self.undoStack.append(contentsOf: anns.map { .added($0) })

@@ -23,6 +23,8 @@ nonisolated struct CursorTrack: Sendable {
     /// Where the smoothed path gives way to the real pointer around clicks.
     /// Empty without smoothing: the raw path is already exact.
     var clickSnap = CursorClickSnap()
+    /// Tells whether two tracks are the same one without comparing them.
+    var stamp = UUID()
     /// The takes of a joined recording, each with a track of its own; empty
     /// for an ordinary one.
     var stretches: [Stretch] = []

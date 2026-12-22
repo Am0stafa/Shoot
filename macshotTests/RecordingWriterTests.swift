@@ -5,7 +5,7 @@ import XCTest
 
 enum RecordingMediaFixture {
     static func mixedMovie(in directory: URL, size: CGSize = CGSize(width: 64, height: 64), frameCount: Int = 60,
-                           codec: VideoCodec = .h264,
+                           codec: VideoCodec = .h264, amplitude: Double = 0.3,
                            pixelsForFrame: ((Int) throws -> CVPixelBuffer)? = nil) async throws -> URL {
         let url = directory.appendingPathComponent(UUID().uuidString + ".mp4")
         let queue = DispatchQueue(label: "macshot.tests.mix-source")
@@ -16,9 +16,9 @@ enum RecordingMediaFixture {
             let pixels = try pixelsForFrame?(tick) ?? defaultPixels
             let time = CMTime(value: Int64(4_800_000 + tick * 1600), timescale: 48_000)
             let mic = try RecordingMediaFixture.audio(samples: 1600, pts: time,
-                frequency: 440, phaseSample: tick * 1600, amplitude: 0.3)
+                frequency: 440, phaseSample: tick * 1600, amplitude: amplitude)
             let system = try RecordingMediaFixture.audio(samples: 1600, pts: time,
-                frequency: 880, phaseSample: tick * 1600, amplitude: 0.3, rightFrequency: 1320)
+                frequency: 880, phaseSample: tick * 1600, amplitude: amplitude, rightFrequency: 1320)
             let deadline = ProcessInfo.processInfo.systemUptime + 5
             while !queue.sync(execute: { writer.handleFrame(pixelBuffer: pixels, presentationTime: time) }) {
                 if ProcessInfo.processInfo.systemUptime > deadline { throw CocoaError(.fileWriteUnknown) }

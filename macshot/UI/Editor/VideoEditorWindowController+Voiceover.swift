@@ -20,17 +20,9 @@ extension VideoEditorWindowController {
                 DispatchQueue.main.async { if granted { start() } }
             }
         default:
-            let alert = NSAlert()
-            alert.messageText = L("Microphone Access Required")
-            alert.informativeText = L("macshot needs microphone permission to record voice audio. Open System Settings to grant access.")
-            alert.alertStyle = .warning
-            alert.addButton(withTitle: L("Open Settings"))
-            alert.addButton(withTitle: L("Cancel"))
             guard let window else { return }
-            alert.beginSheetModal(for: window) { response in
-                guard response == .alertFirstButtonReturn,
-                      let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") else { return }
-                NSWorkspace.shared.open(url)
+            MissingPermission.microphone.alert().beginSheetModal(for: window) { response in
+                if response == .alertFirstButtonReturn { AppPermission.microphone.openSettings() }
             }
         }
     }
@@ -73,8 +65,7 @@ extension VideoEditorWindowController {
             editorDocument.edit([.segments, .render, .timing]) { $0.audioClips.append(clip) }
             editorDocument.select(.audio(clip.id))
             // Only then does the project hold it, whatever happens next.
-            editorDocument.saveNow(synchronously: true)
-            session.forget()
+            session.handedOver(isSaved: editorDocument.saveNow(synchronously: true))
         }
         let message = Self.message(for: ending, isKept: clip != nil)
         switch ending {
@@ -104,8 +95,8 @@ extension VideoEditorWindowController {
         let cutOff = VoiceoverNote.unfinished(in: directory, known: Set(editorDocument.project.audioClips.map(\.fileName)))
         guard !cutOff.isEmpty else { return }
         editorDocument.edit([.segments, .render, .timing]) { $0.audioClips += cutOff.map(\.clip) }
-        editorDocument.saveNow(synchronously: true)
-        cutOff.forEach { $0.forget() }
+        // Unless that worked, they are found again the next time.
+        if editorDocument.saveNow(synchronously: true) { cutOff.forEach { $0.forget() } }
         showStatus(L("A voiceover that was cut off has been restored"))
     }
 

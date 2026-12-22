@@ -71,12 +71,23 @@ final class VideoStudioTogetherTests: XCTestCase {
     }
 
     /// A 6 s take as the recorder leaves it, opened by the editor.
-    private func document() async throws -> VideoEditorDocument {
+    /// - Parameter pointer: How far down the screen it is, from which moments on.
+    private func document(pointer: [(time: Double, y: Float)] = []) async throws -> VideoEditorDocument {
         let library = directory.appendingPathComponent("Recordings"), take = library.appendingPathComponent("take")
         try FileManager.default.createDirectory(at: take, withIntermediateDirectories: true)
         let movie = take.appendingPathComponent("Recording.mp4")
         try await write(movie, size: Self.screen, sound: true, block: Self.screenBlock)
         try await write(take.appendingPathComponent(VideoCameraRecorder.filename), size: Self.webcam, sound: false, block: Self.webcamBlock)
+        if !pointer.isEmpty {
+            let telemetry = try CursorTelemetryWriter(url: take.appendingPathComponent(CursorTelemetry.filename), header: .init(
+                sourcePointSize: Self.screen, pixelSize: Self.screen, frameRate: 30, cursorHiddenInVideo: true, overlaysInTelemetry: true))
+            telemetry.append(.start(time: 0))
+            for tick in 0...360 {
+                let time = Double(tick) / 60, place = pointer.last { $0.time <= time } ?? pointer[0]
+                telemetry.append(.move(time: time, x: 0.5, y: place.y))
+            }
+            telemetry.close()
+        }
         let snapshot = try VideoSourceSnapshot.prepare(url: movie, deleteOnClose: false,
             workspaceRoot: directory.appendingPathComponent("working"), recordingRoot: library,
             cleanupQueue: DispatchQueue(label: "macshot.tests.together-cleanup"))
@@ -122,6 +133,9 @@ final class VideoStudioTogetherTests: XCTestCase {
         var frame = 1.0 / 30
         /// The middle of each added sound.
         var added: [Double] = []
+        /// How far down the picture the screen's number reaches: which part of a
+        /// recording that fills the canvas shows.
+        var numberEnds: [(time: Range<Double>, y: Int)] = []
 
         var duration: Double { stretches[stretches.count - 1].output.upperBound }
 
@@ -158,7 +172,8 @@ final class VideoStudioTogetherTests: XCTestCase {
         Stretch(2...2.5, 2.5),
         Stretch(2.5...3, 3, speed: 2),   // 3 to 4 at double speed
         Stretch(3...4.5, 4),             // to the trim's end, 5.5
-    ], pictures: [2.6..<3.6])            // 3.2 plays at 2.6; it stays a second of the finished video
+    // 0.2 to 0.8, of which 0.5 on is left; 3.2 plays at 2.6 and stays a second of the finished video.
+    ], pictures: [0..<0.3, 2.6..<3.6])
 
     private func cutAndTime(_ document: VideoEditorDocument) throws {
         let picture = "overlay-red.png"
@@ -179,7 +194,7 @@ final class VideoStudioTogetherTests: XCTestCase {
             // Covers the source from 2.2 to 3.4, through the freeze.
             project.censors = [VideoCensorSegment(startTime: 2.2, endTime: 3.4, rect: CGRect(x: 0, y: 0.4, width: 0.2, height: 0.2),
                                                   style: .solid, fadeIn: 0, fadeOut: 0)]
-            project.overlays = [Self.overlay(picture, at: 3.2, for: 1)]
+            project.overlays = [Self.overlay(picture, at: 3.2, for: 1), Self.overlay(picture, at: 0.2, for: 0.6)]
         }
     }
 
@@ -275,16 +290,25 @@ final class VideoStudioTogetherTests: XCTestCase {
             number { CGPoint(x: bubble.minX + webcamBlock($0).midX / webcam.width * bubble.width,
                              y: bubble.minY + webcamBlock($0).midY / webcam.height * bubble.height) }
         }
+        /// In its own pixels, from the top.
+        var numberEnd: Int {
+            let inside = color(20, 24)
+            return (height / 8..<height).first { y in
+                let i = (y * width + 20 * width / Int(screen.width)) * 4
+                return (0..<3).contains { abs(Int(bytes[i + $0]) - inside[$0]) > 80 }
+            } ?? height
+        }
         var isCensored: Bool { color(20, 96).allSatisfy { $0 < 60 } }
         var showsPicture: Bool { let c = color(104, 100); return c[0] > 180 && c[1] < 90 }
     }
 
-    /// The bubble from the top left, on the canvas (which is the recording's size here).
+    /// The bubble from the top left, on a canvas measured like the recording.
     private func bubble(_ document: VideoEditorDocument) throws -> CGRect {
-        let layout = try XCTUnwrap(VideoRenderPlanner(document: document).layout(for: document.project))
-        XCTAssertEqual(layout.canvasSize, Self.screen)
+        let layout = try XCTUnwrap(VideoRenderPlanner(document: document).layout(for: document.project)), canvas = layout.canvasSize
+        XCTAssertEqual(canvas, document.fillWindow?.size ?? Self.screen)
         let rect = VideoSceneRenderer.webcamRect(style: document.project.look.camera, placement: nil, layout: layout, zoom: 1, time: 0)
-        return CGRect(x: rect.minX, y: Self.screen.height - rect.maxY, width: rect.width, height: rect.height)
+        let x = Self.screen.width / canvas.width, y = Self.screen.height / canvas.height
+        return CGRect(x: rect.minX * x, y: (canvas.height - rect.maxY) * y, width: rect.width * x, height: rect.height * y)
     }
 
     private func check(_ picture: Picture, at time: Double, as expected: Expected, bubble: CGRect, _ name: String) {
@@ -312,6 +336,9 @@ final class VideoStudioTogetherTests: XCTestCase {
         XCTAssertEqual(picture.webcamNumber(in: bubble), number, "\(moment): webcam")
         // A censor also covers the frame at its very end.
         XCTAssertEqual(picture.isCensored, source >= 2.2 - 0.001 && source <= 3.4 + 0.001, "\(moment): censor")
+        if let end = expected.numberEnds.first(where: { $0.time.contains(time + 0.001) })?.y {
+            XCTAssertEqual(Double(picture.numberEnd), Double(end), accuracy: 1, "\(moment): the part that shows")
+        }
     }
 
     private func pictures(_ asset: AVAsset) throws -> [(time: Double, picture: Picture)] {
@@ -426,6 +453,10 @@ final class VideoStudioTogetherTests: XCTestCase {
         let document = try await document()
         defer { document.saveNow(synchronously: true) }
         try await addEverything(document)
+        try await checkFrames(document, Self.withEverything)
+    }
+
+    private func checkFrames(_ document: VideoEditorDocument, _ expected: Expected) async throws {
         let bubble = try bubble(document), exporter = VideoEditorExporter(document: document)
         let playback = VideoEditorPlayback(document: document)
         defer { playback.tearDown() }
@@ -434,7 +465,7 @@ final class VideoStudioTogetherTests: XCTestCase {
             playback.seek(toComposition: playback.editRange.lowerBound + shown)
             XCTAssertEqual(playback.currentOutputTime, shown, accuracy: 0.001, "the time in its name")
             let image = try await VideoFrameGrab.image(try exporter.frameRequest(under: playback, settings: VideoExportSettings()))
-            check(try Picture(image), at: time, as: Self.withEverything, bubble: bubble, "frame")
+            check(try Picture(image), at: time, as: expected, bubble: bubble, "frame")
         }
     }
 
@@ -503,5 +534,59 @@ final class VideoStudioTogetherTests: XCTestCase {
         try checkPreview(document, Self.cutAndTimed)
         try await addEverything(document)
         try checkPreview(document, Self.withEverything)
+    }
+
+    /// A title card, then a take whose waiting part plays twice as fast. A
+    /// marker near its end keeps what comes after it at its own pace.
+    private static let withSpeedUp = Expected(stretches: [
+        Stretch(0...1, insert: .blue),
+        Stretch(1...1.1, 0.5),               // 0.6 to 1.2 cut
+        Stretch(1.1...3, 1.2, speed: 2),     // 1.2 to 5
+        Stretch(3...4, 5),
+    ], pictures: [])
+
+    func testAutomaticSpeedUpsKeepEverythingTogether() async throws {
+        let document = try await document()
+        defer {
+            document.saveNow(synchronously: true)
+            VideoDullParts.factor = VideoDullParts.defaultFactor
+        }
+        VideoDullParts.factor = 2
+        document.edit([.timing, .segments, .render]) { project in
+            project.trimStart = 0.5
+            project.cuts = [VideoCutSegment(startTime: 0.6, endTime: 1.2)]
+            project.inserts = [InsertFixture.card(.blue, at: 0.5, for: 1)]
+            // Stays on what it covers, at any speed.
+            project.censors = [VideoCensorSegment(startTime: 2.2, endTime: 3.4, rect: CGRect(x: 0, y: 0.4, width: 0.2, height: 0.2),
+                                                  style: .solid, fadeIn: 0, fadeOut: 0)]
+            project.markers = [VideoMarker(time: 5 + MarkerZoomPlanner.lead)]
+        }
+        let found = VideoDullParts(document: document).apply([(0, 6)], as: .idle)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.saved, 1.9, accuracy: 0.001)
+        XCTAssertEqual(Self.withSpeedUp.sounds().count, 10)
+        try await checkMovies(document, Self.withSpeedUp)
+        try checkPreview(document, Self.withSpeedUp)
+    }
+
+    /// The same edit on a wider canvas, which the recording fills. The picture follows
+    /// the pointer: it shows the top of the screen, and after the cut its bottom.
+    func testFillingTheCanvasAndFollowingThePointerKeepsItAllTogether() async throws {
+        let document = try await document(pointer: [(0, 0.1), (1.6, 0.9), (4, 0.1)])
+        defer { document.saveNow(synchronously: true) }
+        try await addEverything(document)
+        document.edit([.render, .segments]) { project in
+            project.look.frame.aspect = .wide16x9
+            project.look.frame.fillsCanvas = true
+            project.look.cursor.show = false
+        }
+        XCTAssertEqual(document.fillWindow?.size, CGSize(width: 320, height: 180))
+        var expected = Self.withEverything
+        // The number is 48 rows high. At the bottom, the upper 12 don't show.
+        expected.numberEnds = [(1..<2, 48), (2..<2.2, 36), (2.7..<5.2, 36)]
+        try await checkMovies(document, expected)
+        try checkPreview(document, expected)
+        try await checkFrames(document, expected)
+        try await checkGIF(document, expected)
     }
 }

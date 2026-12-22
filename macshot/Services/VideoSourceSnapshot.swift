@@ -11,6 +11,10 @@ final class VideoSourceSnapshot: @unchecked Sendable {
     let lease: TemporaryMediaLease
     private let durableOriginal: Bool
 
+    /// Where a take keeps the copies Studio works on, and the backups of what
+    /// Save replaced.
+    nonisolated static let takeFolderName = "Editor Sources"
+
     nonisolated static var temporaryRootURL: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("macshot-editor-sources", isDirectory: true)
     }
@@ -39,7 +43,7 @@ final class VideoSourceSnapshot: @unchecked Sendable {
         // that take. Temporary working copies are removed after their readers
         // finish; a preserved backup stays beside its recording session.
         let root = workspaceRoot ?? (durable
-            ? url.resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent("Editor Sources", isDirectory: true)
+            ? url.resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent(takeFolderName, isDirectory: true)
             : temporaryRootURL)
         let directory = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -73,6 +77,18 @@ final class VideoSourceSnapshot: @unchecked Sendable {
            originalURL.resolvingSymlinksInPath() == destination.resolvingSymlinksInPath() {
             lease.preserve(ifSavedAt: mediaURL)
         }
+    }
+
+    /// Whether an editor, or an export that outlived it, still reads the copy
+    /// in `directory`. Don't ask while an editor is preparing its copy there:
+    /// the lock this tries would get in its way for a moment.
+    nonisolated static func isBeingRead(_ directory: URL) -> Bool {
+        let descriptor = directory.appendingPathComponent(".readers").withUnsafeFileSystemRepresentation {
+            $0.map { Darwin.open($0, O_RDWR | O_CLOEXEC) } ?? -1
+        }
+        guard descriptor >= 0 else { return false }
+        defer { Darwin.close(descriptor) }
+        return flock(descriptor, LOCK_EX | LOCK_NB) != 0
     }
 
     /// Reclaim abandoned private copies after a crash/quit. A kernel lock

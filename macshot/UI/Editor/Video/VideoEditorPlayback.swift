@@ -26,22 +26,40 @@ final class VideoEditorPlayback {
     /// Keeps the current item whatever changes, and catches up afterwards: a
     /// voice-over that is being recorded counts on its clock.
     var keepsItem = false {
-        didSet { if !keepsItem { scheduleRebuild() } }
+        didSet {
+            setItemEnd()
+            if !keepsItem { scheduleRebuild() }
+        }
     }
     /// Bumped by every player item swap (tests watch it).
     private(set) var itemGeneration = 0
     /// Rate of the preview player, independent of timeline speed edits.
     var previewRate: Float = 1 {
         didSet {
+            shuttleRate = nil
             // AVPlayer resumes at defaultRate (after a stall, or a later
             // play()), so keep it in step with a rate changed while playing.
             if #available(macOS 13.0, *) { player.defaultRate = previewRate }
             if player.rate != 0 { player.rate = previewRate }
         }
     }
+    /// How fast J and L play the preview until it is paused, below zero
+    /// backwards; nil while it plays at `previewRate`.
+    private var shuttleRate: Float?
+    /// How fast the preview plays, or would.
+    var rate: Float { shuttleRate ?? previewRate }
+    /// Plays the edit, or the selected item, over and over.
+    var loops = false {
+        didSet { setItemEnd() }
+    }
+    /// A voice-over is spoken to the edit once.
+    private var isLooping: Bool { loops && !keepsItem }
+    private var loopedItem: (key: LoopKey, range: ClosedRange<Double>?)?
 
     /// Called about 60 times a second while playing, and after every seek.
     var onTime: ((Double) -> Void)?
+    /// A loop went back to where it starts.
+    var onLoop: (() -> Void)?
     /// Play/pause state changed.
     var onPlayStateChange: ((Bool) -> Void)?
     /// A preview composition could not be built.
@@ -101,6 +119,8 @@ final class VideoEditorPlayback {
         rateObservation = player.observe(\.rate, options: [.new]) { [weak self] player, _ in
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
+                // Also when the player came to the recording's end by itself.
+                if !self.isPlaying { self.shuttleRate = nil }
                 self.onPlayStateChange?(self.isPlaying)
             }
         }
@@ -271,7 +291,7 @@ final class VideoEditorPlayback {
                     refreshPausedFrame()
                 }
             }
-            stopAtOutrosEnd()
+            setItemEnd()
             showPendingReveal()
         } catch {
             onError?(error.localizedDescription)
@@ -352,28 +372,46 @@ final class VideoEditorPlayback {
 
     // MARK: Clock
 
-    private func tick(_ time: CMTime) {
+    private func tick(_ reported: CMTime) {
         guard requestedSourceTime == nil else { return }
-        let end = editRange.upperBound
-        currentCompositionTime = restsOnOutro ? end : time.seconds
+        // Where the player is now, not where it was when it sent this: a loop may have gone back in between.
+        let time = player.currentTime()
+        currentCompositionTime = restsOnOutro ? editRange.upperBound : time.seconds
         currentSourceTime = mapping.sourceTime(at: currentCompositionTime)
-        if isPlaying { showsRecording = false }
-        if isPlaying, currentCompositionTime >= end - 0.0005 {
-            pause()
-            currentSourceTime = document.project.trimEnd
-            if endsWithInsert { seek(source: currentSourceTime, composition: end) }
+        if isPlaying {
+            showsRecording = false
+            if let end = VideoShuttle.end(at: currentCompositionTime, rate: rate, in: playedRange, loops: isLooping) { finishRun(end) }
         }
         onTime?(currentSourceTime)
+    }
+
+    private func finishRun(_ end: VideoShuttle.End) {
+        switch end {
+        case .goOn(let start):
+            // The player runs on through the seek, so nobody sees a pause.
+            playAfterSeek = true
+            seek(toComposition: start)
+            onLoop?()
+        case .stop(let time):
+            let isShuttle = shuttleRate != nil, isBackwards = rate < 0
+            pause()
+            if isBackwards { return seek(toComposition: time) }
+            currentSourceTime = document.project.trimEnd
+            // The faster it went, the further it is past the end by now.
+            if endsWithInsert || isShuttle { seek(source: currentSourceTime, composition: time) }
+        }
     }
 
     func togglePlay() { isPlaying ? pause() : play() }
 
     func play() {
         guard player.currentItem != nil else { return }
-        let edit = editRange
-        if currentCompositionTime >= edit.upperBound - 0.05 || currentCompositionTime < edit.lowerBound - 0.001 {
+        guard let start = VideoShuttle.start(at: currentCompositionTime, rate: rate, in: playedRange, loops: isLooping) else {
+            return pause()
+        }
+        if start != currentCompositionTime {
             playAfterSeek = true
-            seek(toComposition: edit.lowerBound)
+            seek(toComposition: start)
         } else if seekTarget != nil {
             playAfterSeek = true
         } else {
@@ -381,20 +419,63 @@ final class VideoEditorPlayback {
         }
     }
 
+    /// Plays at a rate of its own until it is paused, below zero backwards.
+    func shuttle(at rate: Float) {
+        shuttleRate = rate
+        play()
+    }
+
+    /// What the video in the player allows.
+    var shuttleAbilities: VideoShuttle.Abilities {
+        guard let item = player.currentItem else { return .init(reverse: false, fastReverse: false, fastForward: false) }
+        return .init(reverse: item.canPlayReverse, fastReverse: item.canPlayFastReverse, fastForward: item.canPlayFastForward)
+    }
+
     private func startPlayback() {
-        if #available(macOS 13.0, *) {
-            player.defaultRate = previewRate
+        restsOnOutro = false
+        if #available(macOS 13.0, *), rate > 0 {
+            player.defaultRate = rate
             player.play()
-        } else if previewRate == 1 {
+        } else if rate == 1 {
             player.play()
         } else {
-            player.rate = previewRate
+            player.rate = rate
         }
     }
 
     func pause() {
         playAfterSeek = false
+        shuttleRate = nil
         player.pause()
+    }
+
+    // MARK: Looping
+
+    private struct LoopKey: Equatable {
+        let selection: VideoSelection?
+        let revision: UInt64
+        let item: Int
+    }
+
+    /// What plays: the edit, or the selected item while looping.
+    private var playedRange: ClosedRange<Double> {
+        guard isLooping else { return editRange }
+        let key = LoopKey(selection: document.selection, revision: document.revision, item: itemGeneration)
+        // Asked 60 times a second, and an hour-long take has a lot to look through.
+        if loopedItem?.key != key {
+            loopedItem = (key, document.selection.flatMap { mapping.range(of: $0, in: document.project, sounds: document.sounds.clock) })
+        }
+        return VideoShuttle.range(edit: editRange, looping: loopedItem?.range)
+    }
+
+    /// `tick` stops playback a few milliseconds late. After an outro that
+    /// would flash the footage behind the trim, so the item itself ends
+    /// there; the player runs on, so the end still arrives through `tick`.
+    /// So it does at the end of the recording when a loop goes on from there.
+    private func setItemEnd() {
+        let ends = endsWithInsert
+        player.currentItem?.forwardPlaybackEndTime = ends ? CMTime(seconds: editRange.upperBound, preferredTimescale: 600_000) : .invalid
+        player.actionAtItemEnd = ends || isLooping ? .none : .pause
     }
 
     /// Seeks exactly; rapid calls (scrubbing) coalesce to the latest target.
@@ -471,8 +552,7 @@ final class VideoEditorPlayback {
 
     /// Composition-clock time for a source-asset time, via the mapping the
     /// current player item was built with — the same clock an overlay's
-    /// keyframes animate on (`VideoOverlaySegment`'s doc comment). Exposed
-    /// for `VideoKeyframeEditing.overlayLocalTime`. An overlay at an insert's
+    /// keyframes animate on (`localTime(of:)`). An overlay at an insert's
     /// moment starts after it, and so does the moment itself here.
     func compositionTime(forSource t: Double) -> Double { mapping.compositionTime(afterInsertsAt: t) }
 
@@ -490,11 +570,24 @@ final class VideoEditorPlayback {
     func sourceTime(forComposition t: Double) -> Double { mapping.sourceTime(at: t) }
 
     /// Source time → edited (output) time for display.
-    func outputTime(forSource t: Double) -> Double {
-        let project = document.project
-        return VideoOutputClock.time(forSource: t, in: VideoRenderPlanner.pieces(project: project, from: project.trimStart,
-                                                                                 to: project.trimEnd))
+    func outputTime(forSource t: Double) -> Double { VideoOutputClock.time(forSource: t, in: finishedPieces) }
+
+    /// When the finished video comes to a moment of the recording: at the cut,
+    /// for one that is cut out, and never (nil) when it is trimmed away.
+    func finishedTime(ofMoment t: Double) -> Double? {
+        t >= document.project.trimStart && t <= document.project.trimEnd ? outputTime(forSource: t) : nil
     }
+
+    /// The finished video. Laid out once for each change: hundreds of cuts and
+    /// speed changes take too long to do it for every frame that plays.
+    var finishedPieces: [VideoSpeeds.Piece] {
+        if let outputPieces, outputPieces.revision == document.revision { return outputPieces.pieces }
+        let project = document.project
+        let pieces = VideoRenderPlanner.pieces(project: project, from: project.trimStart, to: project.trimEnd)
+        outputPieces = (document.revision, pieces)
+        return pieces
+    }
+    private var outputPieces: (revision: UInt64, pieces: [VideoSpeeds.Piece])?
 
     // MARK: Inserts
 
@@ -588,15 +681,6 @@ final class VideoEditorPlayback {
     }
 
     private var endsWithInsert: Bool { mapping.hasInserts && mapping.insertMoment(at: editRange.upperBound - 0.001) != nil }
-
-    /// `tick` stops playback a few milliseconds late. After an outro that
-    /// would flash the footage behind the trim, so the item itself ends
-    /// there; the player runs on, so the end still arrives through `tick`.
-    private func stopAtOutrosEnd() {
-        let ends = endsWithInsert
-        player.currentItem?.forwardPlaybackEndTime = ends ? CMTime(seconds: editRange.upperBound, preferredTimescale: 600_000) : .invalid
-        player.actionAtItemEnd = ends ? .none : .pause
-    }
 
     /// `time`, or the last picture of an outro when that is where the edit
     /// ends: what follows it isn't part of the edit.

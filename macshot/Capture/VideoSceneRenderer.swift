@@ -236,7 +236,8 @@ nonisolated enum VideoSceneRenderer {
                        overlayFrames: [UUID: CIImage] = [:],
                        annotationLayers: [EffectsCompositionInstruction.AnnotationLayerSnapshot] = [],
                        webcamFrame: CIImage? = nil,
-                       insertFrames: [Int32: CIImage] = [:]) -> CIImage {
+                       insertFrames: [Int32: CIImage] = [:],
+                       captionClock: CaptionClock? = nil) -> CIImage {
         let layout = scene.layout
         let canvas = CGRect(origin: .zero, size: layout.canvasSize)
         let H = layout.canvasSize.height
@@ -258,6 +259,9 @@ nonisolated enum VideoSceneRenderer {
         // found is painted over for good before anything is resampled.
         if hidesFinding { frame = frame.insertingIntermediate(cache: false) }
 
+        let moment = webcamFrame == nil ? nil : scene.cameraMoment(at: time)
+        let camera = moment?.camera ?? scene.camera.state(at: time)
+
         // 2. Crop and place the recording in its frame.
         let crop = layout.crop
         let cropRect = CGRect(x: crop.minX * cw, y: (1 - crop.maxY) * ch, width: crop.width * cw, height: crop.height * ch)
@@ -269,7 +273,11 @@ nonisolated enum VideoSceneRenderer {
             .concatenating(CGAffineTransform(translationX: videoRect.minX, y: videoRect.minY))
         // Scaling blends an image's border with whatever lies outside it.
         let source = layout.fillsEdges ? frame.clampedToExtent() : frame.cropped(to: cropRect)
-        var video = source.transformed(by: place).cropped(to: videoRect)
+        var video = source.transformed(by: place)
+        // A recording that fills the canvas moves behind the canvas's edges. What
+        // is around it in a file of another shape stays.
+        if layout.fill != nil { video = applyCamera(video, time: time, scene: scene, camera: camera, laidOut: moment != nil) }
+        video = video.cropped(to: videoRect)
         if layout.cornerRadius > 0.5 {
             let mask = CIFilter.roundedRectangleGenerator()
             mask.extent = videoRect
@@ -293,23 +301,24 @@ nonisolated enum VideoSceneRenderer {
         composed = composed.cropped(to: canvas)
 
         // 3. Camera over the whole scene, with optional motion blur.
-        let moment = webcamFrame == nil ? nil : scene.cameraMoment(at: time)
-        let camera = moment?.camera ?? scene.camera.state(at: time)
         if moment?.movesRecording == true {
             // The recording leaves its frame. What is glued to it goes on a
             // clear layer first and joins it below.
             composed = CIImage.empty()
-        } else if !camera.isIdentity || scene.camera.spans.contains(where: { $0.start <= time && time <= $0.end }) {
+        } else if layout.fill == nil, !camera.isIdentity || scene.camera.spans.contains(where: { $0.start <= time && time <= $0.end }) {
             composed = applyCamera(composed, time: time, scene: scene, camera: camera, laidOut: moment != nil)
         }
 
         // 4. Texts, media and drawings. What starts while the webcam fills the
         // picture lies on the webcam, everything else on the recording.
-        func drawItems(on image: CIImage, camera: CameraState, onWebcam: Bool) -> CIImage {
+        // Where the recording fills the canvas, texts and media keep their place in
+        // the picture instead: with the recording they would glide out of it.
+        let still = layout.fill == nil ? camera : moment?.still(on: layout.canvasSize) ?? .identity
+        func drawItems(on image: CIImage, camera: CameraState, still: CameraState, onWebcam: Bool) -> CIImage {
             draw(texts: texts, overlayFrames: overlayFrames, annotationLayers: annotationLayers, on: image, camera: camera,
-                 onWebcam: onWebcam, time: time, compositionTime: compositionTime, scene: scene)
+                 still: still, onWebcam: onWebcam, time: time, compositionTime: compositionTime, scene: scene)
         }
-        composed = drawItems(on: composed, camera: camera, onWebcam: false)
+        composed = drawItems(on: composed, camera: camera, still: still, onWebcam: false)
 
         // 5. Pointer and click effects.
         if let cursor = scene.cursor?.layer(at: time), cursor.style.show {
@@ -323,30 +332,31 @@ nonisolated enum VideoSceneRenderer {
         } else if let webcam = scene.webcam, let webcamFrame, webcam.style.show {
             composed = drawWebcam(webcamFrame, on: composed, layer: webcam, layout: layout, camera: camera, time: time)
         }
-        composed = drawItems(on: composed, camera: .identity, onWebcam: true)
+        composed = drawItems(on: composed, camera: .identity, still: .identity, onWebcam: true)
         if scene.keystrokeStyle.show, let (label, opacity) = KeystrokeTimeline.active(at: time, in: scene.keystrokes) {
             composed = drawKeystroke(label.text, opacity: opacity, on: composed, scene: scene, pose: moment?.pose)
         }
-        if scene.captionStyle.show, let (caption, opacity) = CaptionTimeline.active(at: time, in: scene.captions) {
-            composed = drawCaption(caption.text, opacity: opacity, on: composed, scene: scene)
-        }
+        composed = drawCaption(at: compositionTime, source: time, clock: captionClock, on: composed, scene: scene)
         return VideoInsertRenderer.cover(composed.cropped(to: canvas), at: compositionTime, layers: scene.inserts,
                                          frames: insertFrames, canvas: canvas)
     }
 
     /// Draws texts, media overlays and drawings on `image`.
-    /// - Parameter onWebcam: Only those that lie on a webcam that fills the
-    ///   picture, or only the others.
+    /// - Parameters:
+    ///   - camera: Places drawings, which point at something in the recording.
+    ///   - still: Places texts and media.
+    ///   - onWebcam: Only those that lie on a webcam that fills the picture, or
+    ///     only the others.
     private static func draw(texts: [EffectsCompositionInstruction.TextSnapshot], overlayFrames: [UUID: CIImage],
                              annotationLayers: [EffectsCompositionInstruction.AnnotationLayerSnapshot], on image: CIImage,
-                             camera: CameraState, onWebcam: Bool, time: Double, compositionTime: Double,
+                             camera: CameraState, still: CameraState, onWebcam: Bool, time: Double, compositionTime: Double,
                              scene: VideoSceneSnapshot) -> CIImage {
         let layout = scene.layout
         let H = layout.canvasSize.height
         var composed = image
 
         // Output-space overlays: text boxes follow content through the camera.
-        let cameraTransform = camera.transform(canvasSize: layout.canvasSize)
+        let cameraTransform = still.transform(canvasSize: layout.canvasSize)
         // Same camera transform, re-expressed for Core Image's bottom-left
         // space (`coreImageTransform` is an exact flip-conjugate, not an
         // approximation — see its doc comment). Placements that need to
@@ -429,9 +439,10 @@ nonisolated enum VideoSceneRenderer {
 
         // 4b. Animated screenshot-annotation layers — placed exactly like
         // text, drawn above it, in drawing (z) order.
+        let drawingTransformCI = coreImageTransform(camera.transform(canvasSize: layout.canvasSize), height: H)
         for layer in annotationLayers where scene.liesOnWebcam(startingAt: layer.startTime) == onWebcam {
             guard let placed = placeAnnotationLayer(layer, time: time, layout: layout,
-                                                     cameraTransformCI: cameraTransformCI, H: H) else { continue }
+                                                     cameraTransformCI: drawingTransformCI, H: H) else { continue }
             composed = placed.composited(over: composed)
         }
 
@@ -582,7 +593,7 @@ nonisolated enum VideoSceneRenderer {
         let current = coreImageTransform(camera.transform(canvasSize: layout.canvasSize), height: H)
         let shutter = maxShutter * Double(snapshot.cameraMotionBlur)
         guard shutter > 0 else { return scene.transformed(by: current).cropped(to: canvas) }
-        let previous = snapshot.recordingCamera(at: time - shutter, laidOut: laidOut)
+        let previous = snapshot.recordingCamera(at: time - shutter, of: time, laidOut: laidOut)
         let before = coreImageTransform(previous.transform(canvasSize: layout.canvasSize), height: H)
         let corners = [CGPoint(x: 0, y: 0), CGPoint(x: canvas.width, y: 0),
                        CGPoint(x: 0, y: canvas.height), CGPoint(x: canvas.width, y: canvas.height)]
@@ -597,7 +608,7 @@ nonisolated enum VideoSceneRenderer {
         let weight = 1 / CGFloat(samples)
         for k in 0..<samples {
             let fraction = Double(k) / Double(samples - 1)
-            let state = snapshot.recordingCamera(at: time - shutter * (1 - fraction), laidOut: laidOut)
+            let state = snapshot.recordingCamera(at: time - shutter * (1 - fraction), of: time, laidOut: laidOut)
             let transform = coreImageTransform(state.transform(canvasSize: layout.canvasSize), height: H)
             let sample = scaled(scene.transformed(by: transform).cropped(to: canvas), weight)
             if let current = accumulated {
@@ -697,7 +708,7 @@ nonisolated enum VideoSceneRenderer {
         let current = placed(at: p, cameraState: camera, at: time)
         let shutter = maxShutter * Double(style.motionBlur)
         if shutter > 0, let earlier = cursor.position(at: time - shutter) {
-            let previousCamera = scene.recordingCamera(at: time - shutter, laidOut: laidOut)
+            let previousCamera = scene.recordingCamera(at: time - shutter, of: time, laidOut: laidOut)
             let a = outputPoint(p, layout: layout, camera: camera)
             let b = outputPoint(earlier, layout: layout, camera: previousCamera)
             let distance = hypot(a.x - b.x, a.y - b.y)
@@ -708,7 +719,7 @@ nonisolated enum VideoSceneRenderer {
                     let f = Double(n) / Double(samples - 1)
                     let t = time - shutter * (1 - f)
                     guard let q = cursor.position(at: t) else { continue }
-                    let sample = scaled(placed(at: q, cameraState: scene.recordingCamera(at: t, laidOut: laidOut), at: t), 1 / CGFloat(samples))
+                    let sample = scaled(placed(at: q, cameraState: scene.recordingCamera(at: t, of: time, laidOut: laidOut), at: t), 1 / CGFloat(samples))
                     accumulated = accumulated.map {
                         sample.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: $0])
                     } ?? sample
@@ -808,10 +819,13 @@ nonisolated enum VideoSceneRenderer {
             // Recorded placement is relative to the recording, so it lands
             // where the bubble was over the same content. Screen-fixed: it
             // does not follow the zoom.
-            let contentShort = min(layout.contentSize.width, layout.contentSize.height) * layout.contentScale
+            // In a window that goes around, it would leave the picture: there it is
+            // as far along the canvas as it was along the recording.
+            let contentShort = layout.fill == nil ? min(layout.contentSize.width, layout.contentSize.height) * layout.contentScale
+                : min(layout.videoRect.width, layout.videoRect.height)
             let size = min(CGFloat(sample.size) * contentShort * shrink, short)
             let bw = min(size * aspect, W), bh = size
-            let c = layout.canvasPoint(forContent: CGPoint(x: sample.centerX, y: sample.centerY))
+            let c = layout.pointInPicture(forContent: CGPoint(x: sample.centerX, y: sample.centerY))
             let x = min(max(c.x - bw / 2, 0), W - bw)
             let yTop = min(max(c.y - bh / 2, 0), H - bh)
             return placed(CGRect(x: x, y: H - yTop - bh, width: bw, height: bh))
@@ -846,8 +860,8 @@ nonisolated enum VideoSceneRenderer {
         return place(label, opacity: opacity, position: scene.keystrokeStyle.position, on: image, layout: layout)
     }
 
-    private static func drawCaption(_ text: String, opacity: CGFloat, on image: CIImage,
-                                    scene: VideoSceneSnapshot) -> CIImage {
+    static func drawCaption(_ text: String, opacity: CGFloat, on image: CIImage,
+                            scene: VideoSceneSnapshot) -> CIImage {
         let layout = scene.layout
         let short = min(layout.canvasSize.width, layout.canvasSize.height)
         let fontSize = short / 1080 * CGFloat(scene.captionStyle.fontSize)
@@ -857,8 +871,8 @@ nonisolated enum VideoSceneRenderer {
         return place(label, opacity: opacity, position: scene.captionStyle.position, on: image, layout: layout)
     }
 
-    private static func place(_ label: CIImage, opacity: CGFloat, position: VideoOverlayPosition,
-                              on image: CIImage, layout: VideoSceneLayout) -> CIImage {
+    static func place(_ label: CIImage, opacity: CGFloat, position: VideoOverlayPosition,
+                      on image: CIImage, layout: VideoSceneLayout) -> CIImage {
         let W = layout.canvasSize.width, H = layout.canvasSize.height
         let margin = min(W, H) * 0.05
         let e = label.extent

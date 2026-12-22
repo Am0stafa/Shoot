@@ -65,7 +65,7 @@ nonisolated enum VideoFrameGrab {
         let stride = CVPixelBufferGetBytesPerRow(pixels)
         let alpha: CGImageAlphaInfo = isTransparent ? .premultipliedFirst : .noneSkipFirst
         guard let base = CVPixelBufferGetBaseAddress(pixels), CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA,
-              let space = VideoColor.space(of: pixels) ?? CGColorSpace(name: CGColorSpace.sRGB),
+              let space = VideoColor.playerSpace(of: pixels) ?? CGColorSpace(name: CGColorSpace.sRGB),
               let data = CGDataProvider(data: Data(bytes: base, count: stride * height) as CFData),
               let frame = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: stride, space: space,
                                   bitmapInfo: CGBitmapInfo(rawValue: alpha.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),

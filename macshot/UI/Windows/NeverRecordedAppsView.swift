@@ -60,7 +60,7 @@ final class NeverRecordedAppsView: NSStackView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private func reload() {
-        rows = CleanRecordingOptions.storedApps().map(Self.row)
+        rows = CleanRecordingOptions.storedApps().map { Self.row(for: $0) }
         table.reloadData()
         updateRemoveButton()
     }

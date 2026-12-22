@@ -177,6 +177,31 @@ final class RecordingHUDTests: XCTestCase {
         }
     }
 
+    /// Nobody can have read the question in the middle of a double-click.
+    func testTheEndOfADoubleClickIsNoAnswer() throws {
+        for (action, texts) in givingUp {
+            // A button takes only the first made-up press, so each has its own.
+            for clicks in 1...2 {
+                let (hud, done) = makeGuardedHUD(recorded: 31)
+                defer { hud.close() }
+                let asked = try button(L(texts.button), in: hud)
+                asked.performClick(nil)
+                XCTAssertEqual(try status(of: hud), L(texts.question))
+
+                let place = asked.convert(NSPoint(x: asked.bounds.midX, y: asked.bounds.midY), to: nil)
+                func event(_ type: NSEvent.EventType) throws -> NSEvent {
+                    try XCTUnwrap(NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                     windowNumber: hud.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1))
+                }
+                // A button waits for the release, which is on its way already.
+                NSApplication.shared.postEvent(try event(.leftMouseUp), atStart: false)
+                asked.mouseDown(with: try event(.leftMouseDown))
+                NSApplication.shared.discardEvents(matching: .any, before: nil)
+                XCTAssertEqual(done(), clicks == 1 ? [action] : [])
+            }
+        }
+    }
+
     func testDoingAnythingElseTakesTheQuestionBack() throws {
         let (hud, done) = makeGuardedHUD(recorded: 600)
         defer { hud.close() }

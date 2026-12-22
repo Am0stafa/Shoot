@@ -72,11 +72,6 @@ nonisolated enum TakeJoinTelemetry {
         let fit: TakeFit
     }
 
-    enum JoinError: LocalizedError, Equatable {
-        case tooManyTakes
-        var errorDescription: String? { "Too many recordings to join into one." }
-    }
-
     /// How long before a cut the last thing of a take can be. What comes
     /// later has no frame to be seen on.
     private static let margin = 2 * CursorRecording.cutTolerance
@@ -86,7 +81,7 @@ nonisolated enum TakeJoinTelemetry {
         guard let joined = join(takes, pixelSize: pixelSize, createdAt: createdAt) else { return nil }
         var data = try CursorTelemetry.encodeHeader(joined.header)
         // Longer, and no version could read the file.
-        guard data.count <= Int(CursorTelemetry.maxHeaderBytes) else { throw JoinError.tooManyTakes }
+        guard data.count <= Int(CursorTelemetry.maxHeaderBytes) else { throw TakeJoiner.JoinError.tooManyTakes }
         for event in joined.events { CursorTelemetry.encode(event, into: &data) }
         return data
     }

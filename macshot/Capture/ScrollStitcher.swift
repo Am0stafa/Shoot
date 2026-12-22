@@ -15,7 +15,8 @@ import Foundation
 /// again.
 ///
 /// Free of capture and timing so it can be driven by synthetic frames in tests.
-final class ScrollStitcher {
+/// Not thread-safe: use one instance from one place at a time.
+nonisolated final class ScrollStitcher {
 
     enum Outcome: Equatable {
         /// New rows were added to the image.
@@ -29,7 +30,18 @@ final class ScrollStitcher {
     }
 
     /// The stitched image so far, without the held-back bottom banner.
-    private(set) var image: CGImage
+    private let canvas: ScrollCanvas
+    /// Rows of the image so far, without the held-back bottom banner.
+    var length: Int { canvas.rows }
+    /// Pixels across the scroll direction.
+    var breadth: Int { firstFrame.width }
+
+    /// Lends the end of the image so far, up to `lastRows` of it, without
+    /// copying it. The image is only good inside `body`.
+    func withImage(lastRows: Int = .max, _ body: (CGImage) -> Void) {
+        canvas.withImage(rows: max(0, canvas.rows - lastRows)..<canvas.rows, body)
+    }
+
     /// Strips appended after the first frame.
     private(set) var appendedStrips = 0
 
@@ -69,7 +81,7 @@ final class ScrollStitcher {
     /// that content uncovered and it is copied over the pointer from there.
     private var pointerHoles: [CGRect] = []
     private var firstFramePointerChecked = false
-    private var finished = false
+    private var finishedImage: CGImage?
 
     /// Rows scrolled back up that must come down again before anything new.
     private var rowsToRevisit = 0
@@ -82,8 +94,13 @@ final class ScrollStitcher {
     /// start again from the current frame (leaving a gap).
     static let reanchorAfterFailures = 8
 
-    init(firstFrame: CGImage, handlesPinnedContent: Bool = true) {
-        image = firstFrame
+    /// - Parameter maximumLength: rows at which the caller ends the capture; nil
+    ///   for as many as an image can hold. Room is kept for the strip that gets
+    ///   there and for the bottom held back until the end.
+    init(firstFrame: CGImage, handlesPinnedContent: Bool = true, maximumLength: Int? = nil) {
+        let limit = ScrollCaptureLimit(setting: maximumLength ?? 0, breadth: firstFrame.width)
+        canvas = ScrollCanvas(width: firstFrame.width, capacity: limit.length + 2 * firstFrame.height, colorSpace: firstFrame.colorSpace)
+        canvas.append(firstFrame)
         self.firstFrame = firstFrame
         firstFrameRows = firstFrame.height
         reference = firstFrame
@@ -98,7 +115,9 @@ final class ScrollStitcher {
     ///   page scrolls under it, so it looks like a small changing region; it
     ///   must not be pasted into the image as one.
     func add(_ frame: CGImage, pointer: CGRect? = nil) -> Outcome {
-        guard !finished else { return .pending }
+        guard finishedImage == nil else { return .pending }
+        // Whole pixels: what it hides is copied back from here one to one.
+        let pointer = pointer?.integral
         guard let referenceSamples, frame.width == reference.width, frame.height == reference.height,
               let samples = ScrollFrameMatcher.samples(of: frame) else {
             reference = frame
@@ -149,6 +168,10 @@ final class ScrollStitcher {
         let stripRows = (frame.height - bottomRows - newRows)..<(frame.height - bottomRows)
         let fill = handlesPinnedContent ? sideFill(for: match, width: frame.width, frameHeight: frame.height)
             : (judged: [], carried: [])
+        let pixels = fill.judged.isEmpty && fill.carried.isEmpty ? nil
+            : ScrollFrameAnalyzer.frame(for: frame).flatMap { current in
+                ScrollFrameAnalyzer.frame(for: previousFrame).map { (current, $0) }
+            }
         let sides = handlesPinnedContent ? (fill.judged
             // Under a tall pinned panel sides are misjudged more easily; there,
             // fill only what stayed put. A side moving at its own rate (x.com's
@@ -171,13 +194,17 @@ final class ScrollStitcher {
                 return still.reduce(0) { $0 + $1.count } * 10 >= columns.count * 9
             })
             .compactMap { columns in
+                pixels.map { Self.withoutScrolledContent(columns, beside: match.bandPixels, frame: $0.0, previous: $0.1,
+                                                         shift: match.shift, rows: match.followingRows) } ?? columns
+            }
+            .compactMap { columns in
                 Self.backgroundColor(of: frame, columns: columns, rows: 0..<(frame.height - bottomRows)).map { (columns, $0) }
             } : []
         // After this append, the frame's row (height - bottomRows) is the bottom
         // of the image, which places every visible row of the frame. Pasting
         // needs that exact mapping, so skip it while revisiting.
         let frameBottom = frame.height - bottomRows
-        let frameTop = image.height + newRows - frameBottom
+        let frameTop = canvas.rows + newRows - frameBottom
         var pastes: [CGRect] = [], patches: [CGRect] = []
         if revisited == 0 {
             // A change inside a sidebar that has stayed put (Wikipedia's
@@ -283,28 +310,28 @@ final class ScrollStitcher {
                                    sides: [(columns: Range<Int>, color: CGColor)]) {
         let cut = grown - bottomRows
         // Never into the first frame: it holds the header and sidebars as seen.
-        let stripRows = image.height - firstFrameRows
-        guard cut > 0, stripRows > cut,
-              let kept = image.cropping(to: CGRect(x: 0, y: 0, width: image.width, height: image.height - cut)) else {
+        let stripRows = canvas.rows - firstFrameRows
+        guard cut > 0, stripRows > cut else {
             rowsToRevisit += max(0, cut)
             bottomRows = grown
             return
         }
-        image = kept
+        canvas.truncate(to: canvas.rows - cut)
         bottomRows = grown
         let top = max(frame.height / 8, match.followingRows.lowerBound)
         let rows = min(frame.height - grown - top, stripRows - cut)
         guard rows > 0,
               let fresh = frame.cropping(to: CGRect(x: 0, y: frame.height - grown - rows, width: frame.width, height: rows))
         else { return }
-        replaceBottom(with: fresh, sides: sides)
+        let bottom = (canvas.rows - rows)..<canvas.rows
+        canvas.draw(fresh, at: CGRect(x: 0, y: bottom.lowerBound, width: fresh.width, height: rows))
+        for side in sides { canvas.fill(side.color, columns: side.columns, rows: bottom) }
     }
 
     /// Puts the first frame back where a paste reached into it, in columns
     /// that have since proved to be a sidebar.
     private func restoreFirstFrameSidebars() {
-        guard !pastedFirstFrameColumns.isEmpty, sideScores.count == image.width,
-              firstFrame.width == image.width else { return }
+        guard !pastedFirstFrameColumns.isEmpty, sideScores.count == breadth else { return }
         var runs: [Range<Int>] = [], remaining: [Range<Int>] = []
         for pasted in pastedFirstFrameColumns {
             var start: Int?, kept = false
@@ -321,19 +348,12 @@ final class ScrollStitcher {
             if kept { remaining.append(pasted) }
         }
         pastedFirstFrameColumns = remaining
-        let rows = min(firstFrameRows, firstFrame.height, image.height)
-        guard !runs.isEmpty, rows > 0 else { return }
-        let existing = image
-        let colorSpace = existing.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        guard let context = CGContext(data: nil, width: existing.width, height: existing.height, bitsPerComponent: 8,
-                                      bytesPerRow: existing.width * 4, space: colorSpace, bitmapInfo: bitmapInfo) else { return }
-        context.draw(existing, in: CGRect(x: 0, y: 0, width: existing.width, height: existing.height))
+        let rows = min(firstFrameRows, firstFrame.height, canvas.rows)
+        guard rows > 0 else { return }
         for run in runs {
             guard let piece = firstFrame.cropping(to: CGRect(x: run.lowerBound, y: 0, width: run.count, height: rows)) else { continue }
-            context.draw(piece, in: CGRect(x: run.lowerBound, y: existing.height - rows, width: run.count, height: rows))
+            canvas.draw(piece, at: CGRect(x: run.lowerBound, y: 0, width: run.count, height: rows))
         }
-        if let merged = context.makeImage() { image = merged }
     }
 
     /// `low..<high`, or an empty range at `low` when `high` is below it: under
@@ -344,31 +364,17 @@ final class ScrollStitcher {
     /// `low...high` as frame rows, collapsed to `low` when `high` is below it.
     static func clampedRows(_ low: Int, _ high: Int) -> ClosedRange<CGFloat> { CGFloat(low)...CGFloat(max(low, high)) }
 
-    /// Draws `rows` over the bottom of the image, plain-filling `sides`.
-    private func replaceBottom(with rows: CGImage, sides: [(columns: Range<Int>, color: CGColor)]) {
-        let existing = image
-        guard existing.width == rows.width, existing.height >= rows.height else { return }
-        let colorSpace = existing.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        guard let context = CGContext(data: nil, width: existing.width, height: existing.height, bitsPerComponent: 8,
-                                      bytesPerRow: existing.width * 4, space: colorSpace, bitmapInfo: bitmapInfo) else { return }
-        context.draw(existing, in: CGRect(x: 0, y: 0, width: existing.width, height: existing.height))
-        context.draw(rows, in: CGRect(x: 0, y: 0, width: rows.width, height: rows.height))
-        for side in sides {
-            context.setFillColor(side.color)
-            context.fill(CGRect(x: side.columns.lowerBound, y: 0, width: side.columns.count, height: rows.height))
-        }
-        if let merged = context.makeImage() { image = merged }
-    }
-
-    /// The finished image: adds the held-back bottom banner, once.
+    /// The finished image: adds the held-back bottom banner, once. The capture
+    /// is over afterwards; its pixels belong to the image.
     func finish() -> CGImage {
-        if !finished, geometryDecided, bottomRows > 0,
+        if let finishedImage { return finishedImage }
+        if geometryDecided, bottomRows > 0,
            let strip = reference.cropping(to: CGRect(x: 0, y: reference.height - bottomRows,
                                                      width: reference.width, height: bottomRows)) {
-            append(strip, sides: [], pastes: [], patches: [], pointer: nil, from: reference, frameBottom: 0, followingRows: 0..<0)
+            canvas.append(strip)
         }
-        finished = true
+        let image = canvas.handOver() ?? firstFrame
+        finishedImage = image
         return image
     }
 
@@ -462,13 +468,11 @@ final class ScrollStitcher {
     private func decideGeometry(_ match: ScrollFrameMatcher.Match) {
         geometryDecided = true
         guard handlesPinnedContent else { return }
-        let first = image
-        bottomRows = Self.heldRows(match.staticBottomRows, height: first.height)
+        bottomRows = Self.heldRows(match.staticBottomRows, height: canvas.rows)
         // The first frame's own banner is replaced by the final frame's at the end.
-        if bottomRows > 0,
-           let trimmed = first.cropping(to: CGRect(x: 0, y: 0, width: first.width, height: first.height - bottomRows)) {
-            image = trimmed
-            firstFrameRows = trimmed.height
+        if bottomRows > 0 {
+            canvas.truncate(to: canvas.rows - bottomRows)
+            firstFrameRows = canvas.rows
         }
     }
 
@@ -510,6 +514,89 @@ final class ScrollStitcher {
         return ranges.filter { $0.count >= 2 }
     }
 
+    /// `columns` without the pixel columns at its end facing `band` (the
+    /// columns that scroll) that hold page content: detail that followed the
+    /// scroll from `previous` to `frame` over `rows` (frame rows that follow
+    /// it). A side is measured on sampled columns, and one moving at its own
+    /// rate on coarse groups of the columns with detail; those skip a blank
+    /// gutter, so the side's group can take in the first columns of the
+    /// content beside it. Filled, every line of the strip lost its first
+    /// letters (Wikipedia's contents scrolling itself beside the article,
+    /// with the selection cutting into the contents). Blank columns stay in
+    /// the fill, and the walk in from that end stops at the side itself:
+    /// detail that doesn't follow the scroll, whether it stayed put or moved
+    /// at its own rate. Nil when nothing but content and blank columns remains.
+    ///
+    /// Columns are judged only on the rows where the content beside the side
+    /// lines up with the scroll as a whole. The matcher's following rows can
+    /// take in rows that came out from under a bar pinned to the bottom,
+    /// which line up in no column; counted, they made the content look like
+    /// a side, and the fill wiped up to 400 pixels of every line (a selection
+    /// reaching past the screen's bottom edge, whose missing rows stay put
+    /// like a bar).
+    static func withoutScrolledContent(_ columns: Range<Int>, beside band: Range<Int>, frame: ScrollFrameAnalyzer.Frame,
+                                       previous: ScrollFrameAnalyzer.Frame, shift: Int, rows: Range<Int>) -> Range<Int>? {
+        let first = max(0, rows.lowerBound), last = min(rows.upperBound, frame.height - shift, previous.height - shift)
+        guard shift > 0, last - first >= 8, frame.width == previous.width, !columns.isEmpty, !band.isEmpty
+        else { return columns }
+        var low = max(0, columns.lowerBound), high = min(frame.width, columns.upperBound)
+        let middle = (band.lowerBound + band.upperBound) / 2
+        // The content beside the side: the band's columns on that side of it.
+        let beside = high <= middle ? high..<max(high, band.upperBound)
+            : low >= middle ? band.lowerBound..<max(band.lowerBound, min(low, band.upperBound)) : 0..<0
+        let probes = Array(stride(from: beside.lowerBound, to: beside.upperBound, by: max(1, beside.count / 96)))
+        guard !probes.isEmpty else { return columns }
+        let rows = (first..<last).filter { y in
+            var missed = 0, compared = 0
+            for x in probes {
+                guard let value = frame.luma(x: x, y: y), let scrolled = previous.luma(x: x, y: y + shift) else { continue }
+                if abs(value - scrolled) > 24 { missed += 1 }
+                compared += 1
+            }
+            return compared > 0 && missed * 20 <= compared
+        }
+        guard rows.count >= 8 else { return columns }
+        enum Kind { case blank, content, side }
+        func kind(_ x: Int) -> Kind {
+            // Rows that differ clearly, moved with the scroll and in place.
+            var low = 255, high = 0, missedScrolled = 0, missedUnmoved = 0, compared = 0
+            for y in rows {
+                guard let value = frame.luma(x: x, y: y), let scrolled = previous.luma(x: x, y: y + shift),
+                      let unmoved = previous.luma(x: x, y: y) else { continue }
+                low = min(low, value); high = max(high, value)
+                if abs(value - scrolled) > 24 { missedScrolled += 1 }
+                if abs(value - unmoved) > 24 { missedUnmoved += 1 }
+                compared += 1
+            }
+            guard high - low >= 24 else { return .blank }
+            // Content lines up with the scroll all but exactly. A side moving
+            // at its own rate lines up with neither (Reddit's right column
+            // sliding up to stick, beside a banner that scrolled away).
+            return missedScrolled * 100 <= compared && missedUnmoved >= max(3, missedScrolled * 8) ? .content : .side
+        }
+        // Only the end facing the content can reach into it. The far end
+        // can't, and it may hold content that repeats at the very offset the
+        // side moved by (evenly spaced rows), which would line up by chance.
+        if high <= middle {
+            var x = high - 1
+            while x >= low {
+                let found = kind(x)
+                if found == .side { break }
+                if found == .content { high = x }
+                x -= 1
+            }
+        } else if low >= middle {
+            var x = low
+            while x < high {
+                let found = kind(x)
+                if found == .side { break }
+                if found == .content { low = x + 1 }
+                x += 1
+            }
+        }
+        return high > low ? low..<high : nil
+    }
+
     /// The most common colour in `columns` of `image`: a sidebar's background.
     /// Colours are bucketed to find the mode, then averaged within it so a
     /// plain white or black background is reproduced exactly.
@@ -543,31 +630,12 @@ final class ScrollStitcher {
     private func append(_ strip: CGImage, sides: [(columns: Range<Int>, color: CGColor)],
                         pastes: [CGRect], patches: [CGRect], pointer: CGRect?,
                         from frame: CGImage, frameBottom: Int, followingRows: Range<Int>) {
-        let existing = image
-        guard existing.width == strip.width else { return }
-        let width = existing.width
-        let totalHeight = existing.height + strip.height
-        let colorSpace = existing.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        guard let context = CGContext(data: nil, width: width, height: totalHeight, bitsPerComponent: 8,
-                                      bytesPerRow: width * 4, space: colorSpace, bitmapInfo: bitmapInfo) else { return }
-        // CGContext has a bottom-left origin: the existing image goes on top.
-        context.draw(existing, in: CGRect(x: 0, y: strip.height, width: width, height: existing.height))
-        context.draw(strip, in: CGRect(x: 0, y: 0, width: width, height: strip.height))
-        for side in sides {
-            context.setFillColor(side.color)
-            context.fill(CGRect(x: side.columns.lowerBound, y: 0, width: side.columns.count, height: strip.height))
-        }
+        guard canvas.append(strip) else { return }
+        let width = breadth, totalHeight = canvas.rows
+        for side in sides { canvas.fill(side.color, columns: side.columns, rows: (totalHeight - strip.height)..<totalHeight) }
         // Frame row r sits at image row (totalHeight - frameBottom + r).
         let frameTop = totalHeight - frameBottom
-        if !pastes.isEmpty, frameTop >= 0, let pixels = ScrollFrameAnalyzer.frame(for: frame),
-           let canvas = context.data?.assumingMemoryBound(to: UInt8.self) {
-            let stride = context.bytesPerRow
-            // The canvas is BGRA in memory, rows from the top.
-            func luma(canvasRow: Int, x: Int) -> Int {
-                let o = canvasRow * stride + x * 4
-                return (Int(canvas[o + 2]) * 299 + Int(canvas[o + 1]) * 587 + Int(canvas[o]) * 114) / 1000
-            }
+        if !pastes.isEmpty, frameTop >= 0, let pixels = ScrollFrameAnalyzer.frame(for: frame) {
             func luma(frameRow: Int, x: Int) -> Int? {
                 guard let o = pixels.offset(x: x, y: frameRow) else { return nil }
                 return (Int(pixels.bytes[o + pixels.redOffset]) * 299 + Int(pixels.bytes[o + pixels.greenOffset]) * 587
@@ -583,7 +651,7 @@ final class ScrollStitcher {
                     for x in Swift.stride(from: columns.lowerBound, to: columns.upperBound, by: columnStep)
                         where x >= 0 && x < width {
                         guard let value = luma(frameRow: row, x: x) else { continue }
-                        difference += abs(value - luma(canvasRow: frameTop + row, x: x))
+                        difference += abs(value - canvas.luma(row: frameTop + row, x: x))
                         samples += 1
                     }
                 }
@@ -639,20 +707,15 @@ final class ScrollStitcher {
             let accepted = grown.filter { rect in !(pointer.map { rect.intersects($0) } ?? false) }
             for rect in accepted {
                 guard let piece = frame.cropping(to: rect) else { continue }
-                let top = frameTop + Int(rect.minY)
-                context.draw(piece, in: CGRect(x: rect.minX, y: CGFloat(totalHeight - top) - rect.height,
-                                               width: rect.width, height: rect.height))
+                canvas.draw(piece, at: rect.offsetBy(dx: 0, dy: CGFloat(frameTop)))
             }
         }
         // Exact copies of content the pointer covered when it was appended.
         if frameTop >= 0 {
             for rect in patches {
                 guard let piece = frame.cropping(to: rect) else { continue }
-                let top = frameTop + Int(rect.minY)
-                context.draw(piece, in: CGRect(x: rect.minX, y: CGFloat(totalHeight - top) - rect.height,
-                                               width: rect.width, height: rect.height))
+                canvas.draw(piece, at: rect.offsetBy(dx: 0, dy: CGFloat(frameTop)))
             }
         }
-        if let merged = context.makeImage() { image = merged }
     }
 }

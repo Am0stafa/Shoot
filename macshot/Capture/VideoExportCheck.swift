@@ -123,7 +123,7 @@ struct VideoExportFailure: LocalizedError, Equatable {
         case .frames(let planned, let written):
             message = String(format: L("The finished file has %d frames instead of %d."), written, planned)
         case .size(let planned, let written):
-            message = String(format: L("The finished file is %@ instead of %@."), Self.pixels(written), Self.pixels(planned))
+            message = String(format: L("The finished file measures %@ instead of %@."), Self.pixels(written), Self.pixels(planned))
         case .codec:
             message = L("The finished file has the wrong format.")
         case .sound:

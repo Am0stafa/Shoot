@@ -62,6 +62,9 @@ final class VideoSoundLibrary {
     nonisolated private enum Source: Hashable {
         /// The recording's microphone, or its only audio track.
         case microphone
+        /// Another track of the recording, by its place among those that play:
+        /// the sound the Mac itself made.
+        case track(Int)
         /// A clip inserted into the edit, of which someone may speak in the first
         /// audio track: joined takes have their microphone there.
         case clip(String)
@@ -73,12 +76,17 @@ final class VideoSoundLibrary {
         /// Where someone speaks, in the file's own time. Only looked for in
         /// the microphone and in inserted clips.
         let speech: [ClosedRange<Double>]
+        /// Where the Mac's own sound is heard. Only looked for in the recording's
+        /// tracks that can hold some.
+        let sounding: [ClosedRange<Double>]
     }
 
     /// Nil: the sound could not be read. An analysis is under a megabyte an
     /// hour; sounds that left the project are dropped (`forgetUnused`).
     private var analyses: [Source: Analysis?] = [:]
     private var running: Set<Source> = []
+    /// Exports that wait for one, of an edit the editor may have left behind.
+    private var waiting = 0
     /// One at a time: decoding takes a whole core, and the preview wants some.
     nonisolated private static let queue = DispatchQueue(label: "macshot.studio-sound-levels", qos: .userInitiated)
 
@@ -92,18 +100,17 @@ final class VideoSoundLibrary {
     private func analysis(of source: Source) -> Analysis? {
         if let known = analyses[source] { return known }
         guard !running.contains(source) else { return nil }
-        let url: URL?, listensForSpeech: Bool
+        let url: URL?
         switch source {
-        case .microphone: (url, listensForSpeech) = (document.audioTrackCount > 0 ? document.source.mediaURL : nil, true)
-        case .clip(let name): (url, listensForSpeech) = (projectFile(name), true)
-        case .file(let name): (url, listensForSpeech) = (projectFile(name), false)
+        case .microphone, .track: url = document.audioTrackCount > 0 ? document.source.mediaURL : nil
+        case .clip(let name), .file(let name): url = projectFile(name)
         }
         guard let url else { return nil }
         running.insert(source)
         // Keeps a temporary working copy of the video while it is read.
         let lease = document.source.lease
         Self.queue.async { [weak self] in
-            let found = Self.analyze(url, listensForSpeech: listensForSpeech)
+            let found = Self.analyze(url, as: source)
             withExtendedLifetime(lease) {}
             DispatchQueue.main.async { self?.finished(source, found) }
         }
@@ -121,12 +128,12 @@ final class VideoSoundLibrary {
     /// Undo brings a sound back within a moment; hundreds of tried and
     /// removed ones are not worth keeping.
     private func forgetUnused() {
-        guard analyses.count > 24 else { return }
+        guard analyses.count > 24, waiting == 0 else { return }
         let project = document.project
         let used = Set(project.audioClips.map(\.fileName) + project.inserts.map(\.fileName))
         analyses = analyses.filter { entry in
             switch entry.key {
-            case .microphone: return true
+            case .microphone, .track: return true
             case .clip(let name), .file(let name): return used.contains(name)
             }
         }
@@ -135,12 +142,30 @@ final class VideoSoundLibrary {
 
     /// Reads a file of its own opening, so it never shares a track with the
     /// player.
-    nonisolated private static func analyze(_ url: URL, listensForSpeech: Bool) -> Analysis? {
+    nonisolated private static func analyze(_ url: URL, as source: Source) -> Analysis? {
         let asset = AVURLAsset(url: url, options: precise)
         let played = PreparedVideoSource.playedAudioTracks(asset.tracks(withMediaType: .audio), isEnabled: { $0.isEnabled })
-        let tracks = listensForSpeech ? Array(played.prefix(1)) : played
+        let tracks: [AVAssetTrack]
+        switch source {
+        case .microphone, .clip: tracks = Array(played.prefix(1))
+        case .track(let index): tracks = Array(played.dropFirst(index).prefix(1))
+        case .file: tracks = played
+        }
         guard !tracks.isEmpty, let levels = try? SoundLevels.read(tracks, of: asset) else { return nil }
-        return Analysis(levels: levels, speech: listensForSpeech ? SpeechDetector.spans(in: levels.voice) : [])
+        var speech: [ClosedRange<Double>] = [], sounding: [ClosedRange<Double>] = []
+        switch source {
+        case .microphone:
+            speech = SpeechDetector.spans(in: levels.voice)
+            // macshot records a microphone in mono. A single stereo track is the Mac's
+            // sound, or both mixed.
+            if played.count == 1, tracks.contains(where: { SoundLevels.channelCount(of: $0) > 1 }) {
+                sounding = SpeechDetector.sounding(in: levels.peaks, hasNoise: true)
+            }
+        case .clip: speech = SpeechDetector.spans(in: levels.voice)
+        case .track: sounding = SpeechDetector.sounding(in: levels.peaks, hasNoise: false)
+        case .file: break
+        }
+        return Analysis(levels: levels, speech: speech, sounding: sounding)
     }
 
     /// The microphone's: nil while it is still being worked out, and inside
@@ -148,6 +173,17 @@ final class VideoSoundLibrary {
     var microphoneAnalysis: Analysis?? {
         if let known = analysis(of: .microphone) { return .some(known) }
         return analyses[.microphone] != nil || document.audioTrackCount == 0 ? .some(nil) : nil
+    }
+
+    /// Where the recording is heard: someone speaking into the microphone, and
+    /// everything the Mac itself played. Waits until that is known; nil when a
+    /// track can't be read, which is not the same as silence.
+    func heardInRecording() async throws -> [ClosedRange<Double>]? {
+        let sources = (0..<document.audioTrackCount).map { $0 == 0 ? Source.microphone : .track($0) }
+        while !sources.allSatisfy({ analysis(of: $0) != nil || analyses[$0] != nil }) { try await Task.sleep(nanoseconds: 50_000_000) }
+        try Task.checkCancellation()
+        let known = sources.compactMap { analysis(of: $0) }
+        return known.count == sources.count ? known.flatMap { $0.speech + $0.sounding } : nil
     }
 
     // MARK: Cleaned-up microphone
@@ -165,15 +201,22 @@ final class VideoSoundLibrary {
 
     /// Whether everything an edit's sound depends on is known.
     func isReady(for project: VideoProject) -> Bool {
-        if waitsForCleanMicrophone(project), !cleaner.isSettled { return false }
-        return placesOfSpeech(in: project).allSatisfy { analysis(of: $0) != nil || analyses[$0] != nil }
+        (!waitsForCleanMicrophone(project) || cleaner.isSettled) && knowsSpeech(in: project)
+    }
+
+    private func knowsSpeech(in project: VideoProject) -> Bool {
+        placesOfSpeech(in: project).allSatisfy { analysis(of: $0) != nil || analyses[$0] != nil }
     }
 
     /// Waits until it is, reporting how far along it is (0 to 1). The preview
     /// starts without; a file can't.
     func waitUntilReady(for project: VideoProject, progress: @escaping @MainActor (Double) -> Void = { _ in }) async throws {
+        waiting += 1
+        defer { waiting -= 1 }
+        // Not `isReady`: what this made stays, but once nobody waits for it the
+        // cleaner goes by the editor's project, which may not want it any more.
         if waitsForCleanMicrophone(project) { try await cleaner.wait(progress: progress) }
-        while !isReady(for: project) { try await Task.sleep(nanoseconds: 50_000_000) }
+        while !knowsSpeech(in: project) { try await Task.sleep(nanoseconds: 50_000_000) }
         try Task.checkCancellation()
     }
 

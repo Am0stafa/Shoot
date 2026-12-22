@@ -944,6 +944,7 @@
 "Not copied: the clipboard changed during the export." = "Not copied: the clipboard changed during the export.";
 /* recording-durability */
 "Recording finished with a problem: %@" = "Recording finished with a problem: %@";
+"Recording not copied: the clipboard changed in the meantime." = "Recording not copied: the clipboard changed in the meantime.";
 "Recovered an unfinished recording from %@." = "Recovered an unfinished recording from %@.";
 "Recovered %d unfinished recordings. The newest is from %@." = "Recovered %d unfinished recordings. The newest is from %@.";
 
@@ -1038,6 +1039,9 @@
 "Layout" = "Layout";
 "Mute the recording" = "Mute the recording";
 "Name" = "Name";
+"Fill the Frame" = "Fill";
+"Left Side" = "Left";
+"Right Side" = "Right";
 "Side by Side" = "Side by Side";
 "Sound" = "Sound";
 "Sound…" = "Sound…";
@@ -1423,7 +1427,7 @@
 "The finished file lasts %@ instead of %@." = "The finished file lasts %@ instead of %@.";
 "The finished file has %d frames instead of %d." = "The finished file has %d frames instead of %d.";
 /* Both are sizes in pixels: "1920 × 1080 instead of 3840 × 2160" */
-"The finished file is %@ instead of %@." = "The finished file is %@ instead of %@.";
+"The finished file measures %@ instead of %@." = "The finished file measures %@ instead of %@.";
 "The finished file has the wrong format." = "The finished file has the wrong format.";
 "The sound of the finished file is missing or wrong." = "The sound of the finished file is missing or wrong.";
 /* An export waits for a sound that is still being prepared: noise is removed, or speech is looked for */
@@ -1472,6 +1476,7 @@
 /* File size: as large as the quality needs */
 "No limit" = "No limit";
 "Gives up quality first, then frame rate and resolution, until the file fits." = "Gives up quality first, then frame rate and resolution, until the file fits.";
+"GIF Plays" = "Plays";
 "Forever" = "Forever";
 "Once" = "Once";
 "3 times" = "3 times";
@@ -1570,3 +1575,345 @@
 "Check this place" = "Check this place";
 /* One bar on the timeline for several boxes that hide something at the same time. */
 "%d covers" = "%d covers";
+/* r2-diagnostics */
+/* Name of a Settings tab, and of what it lists. */
+"Permissions" = "Permissions";
+"macshot only needs Screen Recording. macOS asks for the others when you first use something that needs them." = "macshot only needs Screen Recording. macOS asks for the others when you first use something that needs them.";
+"Is macshot already turned on in System Settings, but not here? Select it there, remove it with the minus button (−), then allow it here again." = "Is macshot already turned on in System Settings, but not here? Select it there, remove it with the minus button (−), then allow it here again.";
+/* Name of the permission in System Settings › Privacy & Security, as macOS translates it. */
+"Screen Recording" = "Screen Recording";
+"Needed for every screenshot and every recording." = "Needed for every screenshot and every recording.";
+/* Name of the permission in System Settings › Privacy & Security, as macOS translates it. */
+"Accessibility" = "Accessibility";
+"Scrolls other apps for scroll capture, and finds the buttons and other parts of a window to snap to." = "Scrolls other apps for scroll capture, and finds the buttons and other parts of a window to snap to.";
+/* Name of the permission in System Settings › Privacy & Security, as macOS translates it. */
+"Input Monitoring" = "Input Monitoring";
+"Shows mouse clicks and pressed keys in recordings." = "Shows mouse clicks and pressed keys in recordings.";
+"Adds your voice to recordings." = "Adds your voice to recordings.";
+"Adds your webcam to recordings." = "Adds your webcam to recordings.";
+/* Name of the permission in System Settings › Privacy & Security, as macOS translates it. */
+"Speech Recognition" = "Speech Recognition";
+"Turns what is said in a recording into captions, on this Mac." = "Turns what is said in a recording into captions, on this Mac.";
+/* State of a permission: macshot has it. */
+"Allowed" = "Allowed";
+/* State of a permission: macshot doesn't have it. */
+"Not allowed" = "Not allowed";
+/* State of a permission: macOS will ask when it is first needed. */
+"Not asked yet" = "Not asked yet";
+/* State of a permission that the user can't change, for example on a managed Mac. */
+"Blocked on this Mac" = "Blocked on this Mac";
+/* Button beside a permission: macOS asks, or shows where to turn it on. */
+"Allow…" = "Allow…";
+"Open System Settings" = "Open System Settings";
+/* Button in Settings › About. */
+"Copy Diagnostics" = "Copy Diagnostics";
+"For problem reports: details about macshot and this Mac, permissions, settings and the last log lines. Names, files and keys are left out." = "For problem reports: details about macshot and this Mac, permissions, settings and the last log lines. Names, files and keys are left out.";
+/* While Copy Diagnostics reads what it copies. */
+"Collecting…" = "Collecting…";
+"Not copied: the clipboard changed in the meantime." = "Not copied: the clipboard changed in the meantime.";
+/* Menu bar menu: what can be done to all pinned screenshots at once. */
+"Pins" = "Pins";
+"Unlock All Pins" = "Unlock All Pins";
+"Hide All" = "Hide All";
+"Show All" = "Show All";
+/* Right-click menu of a pinned screenshot. "Actual Size" is 100 %. */
+"Actual Size" = "Actual Size";
+/* A locked pin lets clicks through to what is under it. */
+"Lock (click-through)" = "Lock (click-through)";
+"Hide from Screenshots and Recordings" = "Hide from Screenshots and Recordings";
+"macshot never captures this pin. Other apps are asked to leave it out, but some can still show it on recent versions of macOS." = "macshot never captures this pin. Other apps are asked to leave it out, but some can still show it on recent versions of macOS.";
+/* Shown on a pin for a few seconds after it was locked. "Pins" and "Unlock All Pins" are the menu items above. */
+"To unlock it, choose Pins › Unlock All Pins in the macshot menu" = "To unlock it, choose Pins › Unlock All Pins in the macshot menu";
+/* The same, for someone who hides macshot's menu bar icon. Opening the app again brings it back. */
+"To unlock it, open macshot again and choose Pins › Unlock All Pins in the menu bar" = "To unlock it, open macshot again and choose Pins › Unlock All Pins in the menu bar";
+/* Settings › Capture, below "Pin position:". Restart is of macshot or of the Mac. */
+"Keep pins after restart" = "Keep pins after restart";
+"Pins come back where you left them the next time macshot starts. Their pictures are stored on this Mac until you close them. The 20 newest are kept." = "Pins come back where you left them the next time macshot starts. Their pictures are stored on this Mac until you close them. The 20 newest are kept.";
+"A pin could not be saved for the next start." = "A pin could not be saved for the next start.";
+/* Title of the window that lists every screen recording, and its section in Settings › Recording. */
+"Recordings" = "Recordings";
+/* Menu bar item and button in Settings › Recording: opens the window that lists every recording. */
+"Recordings..." = "Recordings...";
+/* Recordings window, search field. */
+"Search by name or date" = "Search by name or date";
+/* Button with three dots: opens a menu for the selected recordings. */
+"More actions" = "More actions";
+"Rename..." = "Rename...";
+"Rename Recording" = "Rename Recording";
+"macshot suggests this name when you export. The recording's files keep their names. Leave it empty to go back to the file's name." = "macshot suggests this name when you export. The recording's files keep their names. Leave it empty to go back to the file's name.";
+"The recording was not renamed" = "The recording was not renamed";
+/* Button: makes one recording out of the selected ones, one after the other. */
+"Join into One..." = "Join into One...";
+"Move to Trash" = "Move to Trash";
+"1 recording" = "1 recording";
+"%d recordings" = "%d recordings";
+/* While searching: how many recordings were found, of how many. The second part is "24 recordings". */
+"%1$d of %2$@" = "%1$d of %2$@";
+/* How many recordings are selected. */
+"%d selected" = "%d selected";
+"Select several recordings to join them." = "Select several recordings to join them.";
+"No recordings yet" = "No recordings yet";
+"No recording with that name or date" = "No recording with that name or date";
+/* %@ is the reason macOS gives. */
+"The recordings folder can't be read: %@" = "The recordings folder can't be read: %@";
+/* When nobody knows when a recording was made. */
+"Unknown date" = "Unknown date";
+/* In place of a recording's picture. */
+"Being recorded now" = "Being recorded now";
+"This video can't be read." = "This video can't be read.";
+"This recording's folder can't be read." = "This recording's folder can't be read.";
+"There is no video in this recording's folder." = "There is no video in this recording's folder.";
+"macshot doesn't know whether this video plays. Open it to see." = "macshot doesn't know whether this video plays. Open it to see.";
+/* VoiceOver: the size of a video's picture. */
+"%1$d by %2$d pixels" = "%1$d by %2$d pixels";
+/* Icons on a recording's picture. Edited: it was edited in the video editor. */
+"Edited" = "Edited";
+"Has a webcam video" = "Has a webcam video";
+/* The pointer isn't part of the picture, so its look can be changed in the video editor. */
+"Editable pointer" = "Editable pointer";
+"Has marked moments" = "Has marked moments";
+/* Before a recording is opened that may be damaged. %@ is its name. */
+"Open \"%@\"?" = "Open \"%@\"?";
+"It may be damaged: its recording was cut off, or macshot quit while reading it. If macshot quits again when you open it, use another player. Show in Finder leads to the file." = "It may be damaged: its recording was cut off, or macshot quit while reading it. If macshot quits again when you open it, use another player. Show in Finder leads to the file.";
+"Open %d recordings?" = "Open %d recordings?";
+"Some of them may be damaged: their recording was cut off, or macshot quit while reading them. If macshot quits again when you open them, use another player. Show in Finder leads to the files." = "Some of them may be damaged: their recording was cut off, or macshot quit while reading them. If macshot quits again when you open them, use another player. Show in Finder leads to the files.";
+"Each one opens in a window of its own." = "Each one opens in a window of its own.";
+"Move \"%@\" to the Trash?" = "Move \"%@\" to the Trash?";
+"Move %d recordings to the Trash?" = "Move %d recordings to the Trash?";
+/* The edits made in the video editor, for one recording. */
+"Its edits go with it." = "Its edits go with it.";
+"One of them was edited. Its edits go with it." = "One of them was edited. Its edits go with it.";
+"%d of them were edited. Their edits go with them." = "%d of them were edited. Their edits go with them.";
+/* The clipboard holds only where the video is, and it moves to the Trash. */
+"The video you copied can't be pasted afterwards." = "The video you copied can't be pasted afterwards.";
+"You can put it back from the Trash." = "You can put it back from the Trash.";
+"You can put them back from the Trash." = "You can put them back from the Trash.";
+/* Followed by the names of the recordings, each with the reason. */
+"%d recordings were not moved to the Trash" = "%d recordings were not moved to the Trash";
+"\"%@\" was not moved to the Trash" = "\"%@\" was not moved to the Trash";
+/* Why a recording can't be moved to the Trash. "It" is the recording. */
+"It is still being recorded." = "It is still being recorded.";
+"It is open in the video editor. Close it there first." = "It is open in the video editor. Close it there first.";
+"It is still being exported. Try again when the export is done." = "It is still being exported. Try again when the export is done.";
+"macshot is still copying or converting it. Try again when that is done." = "macshot is still copying or converting it. Try again when that is done.";
+/* Followed by the names of the recordings, each with the reason. */
+"These recordings can't be joined" = "These recordings can't be joined";
+/* Heading of the sheet that asks for the order. */
+"Join %d recordings into one" = "Join %d recordings into one";
+"They play one after the other in this order. Drag them to change it. The recordings themselves stay as they are." = "They play one after the other in this order. Drag them to change it. The recordings themselves stay as they are.";
+/* Button: joins several recordings into one. */
+"Join" = "Join";
+/* How long the joined recording is: "Length: 2:05". */
+"Length: %@" = "Length: %@";
+/* %@ is a size in pixels: "1920 × 1080". */
+"Recordings of another size are fitted into %@, the size of the first one." = "Recordings of another size are fitted into %@, the size of the first one.";
+"Edits made in the video editor are not carried over." = "Edits made in the video editor are not carried over.";
+/* The name of the new recording. %@ is the name of the first one it was joined from. */
+"%@ (joined)" = "%@ (joined)";
+"Joining recordings..." = "Joining recordings...";
+/* %@ is "3 recordings". */
+"Joined %@ into one. It is in the list of recordings." = "Joined %@ into one. It is in the list of recordings.";
+"Joining was cancelled. The recordings are unchanged." = "Joining was cancelled. The recordings are unchanged.";
+"The recordings were not joined: \"%@\" can't be read. Nothing was changed." = "The recordings were not joined: \"%@\" can't be read. Nothing was changed.";
+/* %@ is an amount like "3.2 GB". */
+"The recordings were not joined: that needs %@ of free space on the disk. Nothing was changed." = "The recordings were not joined: that needs %@ of free space on the disk. Nothing was changed.";
+"The recordings were not joined: there are too many of them. Nothing was changed." = "The recordings were not joined: there are too many of them. Nothing was changed.";
+"The recordings were not joined: the result was not complete. Nothing was changed." = "The recordings were not joined: the result was not complete. Nothing was changed.";
+/* %@ is a whole sentence from macOS. */
+"The recordings were not joined: %@ Nothing was changed." = "The recordings were not joined: %@ Nothing was changed.";
+/* Settings › Recording, below the button "Recordings...". */
+"Every recording is kept here, also after you save or copy it." = "Every recording is kept here, also after you save or copy it.";
+/* Checkbox in Settings › Recording: an automatic clean-up, off by default. */
+"Move old recordings to the Trash" = "Move old recordings to the Trash";
+/* Settings › Recording: the recordings the clean-up moves. Followed by "30 days". */
+"Older than:" = "Older than:";
+"%d days" = "%d days";
+"Also move recordings with edits" = "Also move recordings with edits";
+"macshot looks once a day. Old recordings only go to the Trash, nothing is deleted. Recordings you named, recordings that were cut off and recordings in use always stay. The days count from the last edit." = "macshot looks once a day. Old recordings only go to the Trash, nothing is deleted. Recordings you named, recordings that were cut off and recordings in use always stay. The days count from the last edit.";
+"No recording is old enough to be moved now." = "No recording is old enough to be moved now.";
+/* Followed by "3 recordings" and their size: "1.2 GB". */
+"Old enough to be moved now: %1$@, %2$@" = "Old enough to be moved now: %1$@, %2$@";
+/* %@ is "3 recordings". */
+"Move %@ to the Trash now?" = "Move %@ to the Trash now?";
+/* %1$@ is "30 days", %2$@ a size: "1.2 GB". */
+"Older than %1$@, %2$@. macshot will also move other recordings once they are that old. You can put them back from the Trash." = "Older than %1$@, %2$@. macshot will also move other recordings once they are that old. You can put them back from the Trash.";
+/* Notice after the automatic clean-up: how many recordings, and their size. */
+"Old recordings moved to the Trash: %1$d (%2$@)" = "Old recordings moved to the Trash: %1$d (%2$@)";
+/* %2$@ is the reason macOS gives. */
+"Old recordings that could not be moved to the Trash: %1$d. %2$@" = "Old recordings that could not be moved to the Trash: %1$d. %2$@";
+/* r2-studio-timeline */
+/* Tooltip of a switch beside the video editor's play button, also a row in its list of shortcuts. Loop: play over and over. */
+"Loop the video or the selected item" = "Loop the video or the selected item";
+/* The next three are the headings in the video editor's list of keyboard shortcuts. */
+"Playback" = "Playback";
+"Editing" = "Editing";
+"Video" = "Video";
+/* The next ones stand beside the keys they explain in that list, in a narrow column. */
+"Play or pause" = "Play or pause";
+/* The key L */
+"Play, then faster with each press" = "Play, then faster with each press";
+/* The key J. "Twice": pressed two times. */
+"Back one second; twice plays backwards" = "Back one second; twice plays backwards";
+"Back or forward one frame" = "Back or forward one frame";
+"Back or forward one second" = "Back or forward one second";
+"Previous or next edit" = "Previous or next edit";
+/* The keys I and O: what comes before or after is trimmed away. */
+"Start or end the video here" = "Start or end the video here";
+/* The key X, pressed where the cut starts and again where it ends. */
+"Cut between two points: press it at both" = "Cut between two points: press it at both";
+"Cut one second here" = "Cut one second here";
+"Add a zoom" = "Add a zoom";
+"Add a text" = "Add a text";
+"Draw on this frame" = "Draw on this frame";
+"Add a marker" = "Add a marker";
+"Move the selected item one frame, with ⇧ ten" = "Move the selected item one frame, with ⇧ ten";
+"Duplicate the selected item" = "Duplicate the selected item";
+"Delete the selected item" = "Delete the selected item";
+"Zoom the timeline" = "Zoom the timeline";
+/* Menu entries. "Here" is where the menu was opened or where the video is paused. The first one marks where a cut starts, after that the second one makes the cut. */
+"Start a Cut Here" = "Start a Cut Here";
+"Cut to Here" = "Cut to Here";
+"Add Marker Here" = "Add Marker Here";
+/* Menu entry for the selected item. */
+"Duplicate" = "Duplicate";
+/* Status line after the first of two presses of X. Esc is the Escape key. */
+"Press X where the cut ends, or Esc to cancel" = "Press X where the cut ends, or Esc to cancel";
+"There is nothing to cut between these two points" = "There is nothing to cut between these two points";
+/* A panel of the video editor: how fast parts of the video play, and the markers on its timeline */
+"Speed & Markers" = "Speed & Markers";
+/* Markers name moments on the video's timeline. A zoom can be made at each, and chapters for a YouTube description. */
+"All Markers" = "All Markers";
+"Press M where a moment matters, or use Mark Moment while you record. Each marker can become a zoom or a chapter." = "Press M where a moment matters, or use Mark Moment while you record. Each marker can become a zoom or a chapter.";
+/* A marker without a name of its own. %d counts them. */
+"Marker %d" = "Marker %d";
+"Zoom Here" = "Zoom Here";
+"Add Zooms at Markers" = "Add Zooms at Markers";
+"Every marker has a zoom" = "Every marker has a zoom";
+"Added a zoom" = "Added a zoom";
+/* A marker's place in the recording, as minutes and seconds */
+"Time" = "Time";
+/* Next to the time at which the video shows a marker once it is cut and sped up */
+"In the finished video" = "In the finished video";
+"Not in the finished video" = "Not in the finished video";
+/* In place of that time, for a marker whose part of the recording is trimmed away */
+"Not shown" = "Not shown";
+"Copy Chapters" = "Copy Chapters";
+"Chapters copied" = "Chapters copied";
+"One line for each marker, for the description of a YouTube video" = "One line for each marker, for the description of a YouTube video";
+/* Name of the chapter before the first marker */
+"Intro" = "Intro";
+"Chapter %d" = "Chapter %d";
+/* %1$d is a number of chapters, %2$d of seconds */
+"YouTube shows chapters when there are at least %1$d and each lasts %2$d seconds or longer." = "YouTube shows chapters when there are at least %1$d and each lasts %2$d seconds or longer.";
+/* %@: names of chapters */
+"Too short: %@" = "Too short: %@";
+/* The zoom before or after the selected one */
+"Previous zoom" = "Previous zoom";
+"Next zoom" = "Next zoom";
+/* The selected zoom is the first number, and there are as many as the second one says */
+"Zoom %1$d of %2$d" = "Zoom %1$d of %2$d";
+/* How many zooms the video has */
+"Zooms: %d" = "Zooms: %d";
+/* Buttons for the selected zoom. Level: how close it goes. Speed: how fast the camera moves in and out. */
+"Use This Level for All Zooms" = "Use This Level for All Zooms";
+"Use This Speed for All Zooms" = "Use This Speed for All Zooms";
+"Remove All Zooms" = "Remove All Zooms";
+/* Heading above buttons that make dull parts of the video play faster */
+"Speed Up" = "Speed Up";
+/* Idle time: parts of the recording in which nothing happens */
+"Speed Up Idle Time" = "Speed Up Idle Time";
+/* Typing: parts in which somebody only types */
+"Speed Up Typing" = "Speed Up Typing";
+"Remove Automatic Speed-Ups" = "Remove Automatic Speed-Ups";
+"Automatic speed-ups removed" = "Automatic speed-ups removed";
+"Looking for idle time…" = "Looking for idle time…";
+/* The share of the recording that was looked through so far */
+"Looking for idle time… %d%%" = "Looking for idle time… %d%%";
+"Looking for typing…" = "Looking for typing…";
+"No idle time found" = "No idle time found";
+"No typing found" = "No typing found";
+/* %@ is a length, such as 0:12 */
+"One part plays faster. The video is %@ shorter." = "One part plays faster. The video is %@ shorter.";
+/* %1$d is a number, %2$@ a length, such as 0:12 */
+"%1$d parts play faster. The video is %2$@ shorter." = "%1$d parts play faster. The video is %2$@ shorter.";
+"Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed." = "Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed.";
+/* Show Keystrokes is a recording setting */
+"Typing is only known in recordings made with Show Keystrokes." = "Typing is only known in recordings made with Show Keystrokes.";
+/* r2-studio-reframe */
+/* Studio. Two ways to show a recording on a canvas of another shape, such as a wide recording in a vertical video. This one: small, with a background around it. */
+"Fit on background" = "Fit on background";
+/* The other way: the recording covers the whole canvas, and the part that shows moves with the mouse pointer. */
+"Fill and follow pointer" = "Fill and follow pointer";
+/* The same without following the pointer. */
+"Fill the canvas" = "Fill the canvas";
+/* Tooltip of the menu with these choices. */
+"How the recording is shown on this canvas" = "How the recording is shown on this canvas";
+/* Under the switch "Follow pointer". */
+"Texts, captions and the camera keep their place" = "Texts, captions and the camera keep their place";
+/* The part of the recording that shows is moved by hand. */
+"Drag the picture on the preview to move it." = "Drag the picture on the preview to move it.";
+/* About the background while the recording covers the canvas. */
+"Shows beside the camera and behind clips of another shape." = "Shows beside the camera and behind clips of another shape.";
+/* r2-studio-captions */
+"Import Subtitles…" = "Import Subtitles…";
+/* A button with a menu of file formats, the next three. */
+"Export Subtitles" = "Export Subtitles";
+"SubRip (.srt)…" = "SubRip (.srt)…";
+"WebVTT (.vtt)…" = "WebVTT (.vtt)…";
+"Plain text (.txt)…" = "Plain text (.txt)…";
+"Choose a SubRip (.srt) or WebVTT (.vtt) file." = "Choose a SubRip (.srt) or WebVTT (.vtt) file.";
+/* Label of a choice when importing subtitles: which video their times fit. The next two are its choices. */
+"Timed for" = "Timed for";
+"Edited video" = "Edited video";
+"Original recording" = "Original recording";
+"No subtitles were found in this file." = "No subtitles were found in this file.";
+"This file is too large to be a subtitle file." = "This file is too large to be a subtitle file.";
+"None of these subtitles is within this video." = "None of these subtitles is within this video.";
+/* After "Added 12 captions": subtitles of the file that a cut removes or an inserted clip covers. */
+"Left out %d that this edit never shows" = "Left out %d that this edit never shows";
+/* Font weights, in the caption style. */
+"Weight" = "Weight";
+"Semibold" = "Semibold";
+"Heavy" = "Heavy";
+/* Capitals or small letters in captions. The next three are its choices. */
+"Letter case" = "Letter case";
+"As typed" = "As typed";
+"Uppercase" = "Uppercase";
+"Lowercase" = "Lowercase";
+/* How the caption's word that is being said is marked: None, Color or Pill (a filled shape behind it). */
+"Spoken word" = "Spoken word";
+"Highlight color" = "Highlight color";
+/* Slider that moves captions from their place in the grid. */
+"Move up or down" = "Move up or down";
+/* How many lines of a caption are shown at once: All, 1, 2 or 3. */
+"Lines at a time" = "Lines at a time";
+/* Names of ready-made caption styles, up to Minimal. */
+"Clean" = "Clean";
+"Bold social" = "Bold social";
+"Karaoke" = "Karaoke";
+"Minimal" = "Minimal";
+/* Sample text in the picture of a caption style. Two short words. */
+"Your words" = "Your words";
+/* Buttons of the caption list. Joining makes a caption and the one after it one. */
+"Split caption" = "Split caption";
+"Join with next caption" = "Join with next caption";
+"Delete caption" = "Delete caption";
+/* Search field of the caption list. */
+"Find" = "Find";
+"Previous match" = "Previous match";
+"Next match" = "Next match";
+"No matches" = "No matches";
+/* Placeholder of the field with the new text. */
+"Replace with" = "Replace with";
+"Replace all" = "Replace all";
+/* How many places in the captions were changed. */
+"Replaced %d" = "Replaced %d";
+/* Tooltip of a caption whose moment is cut out of the video. */
+"This edit never shows this caption." = "This edit never shows this caption.";
+
+/* r2-editor-extras */
+/* Drawing tool: drag a frame around a part of the screenshot, then drag what is in it somewhere else. */
+"Move Area" = "Move Area";
+/* r2-studio-fixes */
+/* Beside the entrance and exit of a drawing in the video editor. Censors are its blurs and pixelated areas. */
+"Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit." = "Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit.";

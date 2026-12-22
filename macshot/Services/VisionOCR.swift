@@ -14,17 +14,6 @@ struct QRCodePayload: Equatable, Sendable {
     }
 }
 
-struct OCRScanResult: Sendable {
-    let text: String
-    let qrCodes: [QRCodePayload]
-
-    var copyText: String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty { return text }
-        return qrCodes.map(\.value).joined(separator: "\n")
-    }
-}
-
 // Compiled into both the app and the macshotOCR XPC service. The entry points
 // that choose between them (performTextRecognition and friends) are app-only,
 // in VisionOCR+Routing.swift.

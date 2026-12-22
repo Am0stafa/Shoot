@@ -58,6 +58,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var saveActionPopup: NSPopUpButton!
     private var copyPathAfterSaveCheckbox: NSButton!
     private var ocrActionPopup: NSPopUpButton!
+    private var ocrJoinLinesCheckbox: NSButton!
     private var pinPlacementPopup: NSPopUpButton!
     private var copySoundCheckbox: NSButton!
     private let soundVolumeSlider = NSSlider()
@@ -856,6 +857,9 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         ocrActionPopup.action = #selector(ocrActionChanged(_:))
 
         stack.addArrangedSubview(labeledRow(L("OCR & QR Capture:"), controls: [ocrActionPopup]))
+        stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
+        ocrJoinLinesCheckbox = NSButton(checkboxWithTitle: L("Join lines of the same paragraph"), target: self, action: #selector(ocrJoinLinesChanged(_:)))
+        stack.addArrangedSubview(indented(ocrJoinLinesCheckbox))
         stack.setCustomSpacing(12, after: stack.arrangedSubviews.last!)
 
         // Checkboxes
@@ -2861,6 +2865,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             UserDefaults.standard.set(legacyAutoCopy ? 0 : 1, forKey: "ocrAction")
         }
         ocrActionPopup.selectItem(at: UserDefaults.standard.integer(forKey: "ocrAction"))
+        ocrJoinLinesCheckbox.state = OCRScanResult.joinsLines ? .on : .off
         pinPlacementPopup.selectItem(at: pinPlacementPopup.indexOfItem(withRepresentedObject: PinPlacement.current.rawValue))
         captureMenuOrder = CaptureMenuItemID.orderedItems()
         rebuildCaptureMenuOrderRows()
@@ -3077,6 +3082,9 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
     @objc private func ocrActionChanged(_ sender: NSPopUpButton) {
         UserDefaults.standard.set(sender.indexOfSelectedItem, forKey: "ocrAction")
+    }
+    @objc private func ocrJoinLinesChanged(_ sender: NSButton) {
+        OCRScanResult.joinsLines = sender.state == .on
     }
     @objc private func saveActionChanged(_ sender: NSPopUpButton) {
         guard let raw = sender.selectedItem?.representedObject as? Int,

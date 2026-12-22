@@ -286,7 +286,7 @@ final class VisionOCRTests: XCTestCase {
             done.fulfill()
         }
         wait(for: [done], timeout: 12)
-        XCTAssertEqual(OCRScanResult(text: "", qrCodes: [QRCodePayload(value: "https://example.com")]).copyText,
+        XCTAssertEqual(OCRScanResult(lines: [], qrCodes: [QRCodePayload(value: "https://example.com")]).copyText,
                        "https://example.com")
     }
 }

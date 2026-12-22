@@ -273,7 +273,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         controller.overlayViewDidRequestOCR()
         XCTAssertNotNil(finish)
 
-        finish?(OCRScanResult(text: "hello", qrCodes: []))
+        finish?(OCRScanResult(lines: [OCRTextLine(text: "hello", frame: nil)], qrCodes: []))
         drainMainQueue()
         XCTAssertFalse(controller.hasSelection, "the result closes the overlay it was started from")
     }
@@ -296,7 +296,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         controller.setScreenshot(try screenshot(of: controller.screen))
         controller.applySelection(next)
 
-        finish?(OCRScanResult(text: "late", qrCodes: []))
+        finish?(OCRScanResult(lines: [OCRTextLine(text: "late", frame: nil)], qrCodes: []))
         drainMainQueue()
         XCTAssertEqual(controller.selectionRect, next, "a stale result must not dismiss the next capture")
     }

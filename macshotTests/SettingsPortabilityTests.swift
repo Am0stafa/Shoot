@@ -91,7 +91,7 @@ final class SettingsPortabilityTests: XCTestCase {
             "currentStrokeWidth", "filenameTemplate", "appLanguage", "autoCopyToClipboard",
             "overlayToolShortcuts", "hotkeyKeyCode", "hotkeyModifiers",
             "presetColors",
-            DoubleClickAction.userDefaultsKey,
+            DoubleClickAction.userDefaultsKey, "ocrJoinLines",
         ]
         for key in settings {
             XCTAssertTrue(SettingsPortability.isPortable(key), "`\(key)` is a normal setting and should transfer")

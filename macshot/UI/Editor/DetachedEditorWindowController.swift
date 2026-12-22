@@ -836,7 +836,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
                     }
                     if shouldShowWindow {
                         self.ocrController?.close()
-                        let ocr = OCRResultController(text: result.text, image: image, qrCodes: result.qrCodes)
+                        let ocr = OCRResultController(result: result, image: image)
                         ocr.onClose = { [weak self, weak ocr] in
                             if self?.ocrController === ocr { self?.ocrController = nil }
                         }

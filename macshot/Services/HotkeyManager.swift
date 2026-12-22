@@ -273,13 +273,14 @@ class HotkeyManager {
                     return noErr
                 }
                 if let slot = HotkeySlot(rawValue: Int(hotkeyID.id)), let callback = mgr.callbacks[slot] {
-                    Log.hotkeys.info("CARBON HANDLER ENTERED slot=\(slot.rawValue) abs=\(CFAbsoluteTimeGetCurrent(), format: .fixed(precision: 6)) isMain=\(Thread.isMainThread)")
+                    let isTimed = CaptureTimingTrace.isEnabled()
+                    if isTimed { Log.hotkeys.info("CARBON HANDLER ENTERED slot=\(slot.rawValue) abs=\(CFAbsoluteTimeGetCurrent(), format: .fixed(precision: 6)) isMain=\(Thread.isMainThread)") }
                     if NSApp.modalWindow != nil {
                         NSApp.stopModal()
                         NSApp.modalWindow?.close()
                     }
                     callback()
-                    Log.hotkeys.info("CARBON HANDLER RETURNED slot=\(slot.rawValue) abs=\(CFAbsoluteTimeGetCurrent(), format: .fixed(precision: 6))")
+                    if isTimed { Log.hotkeys.info("CARBON HANDLER RETURNED slot=\(slot.rawValue) abs=\(CFAbsoluteTimeGetCurrent(), format: .fixed(precision: 6))") }
                 }
                 return noErr
             },

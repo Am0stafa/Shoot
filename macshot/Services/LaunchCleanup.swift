@@ -137,6 +137,7 @@ enum LaunchCleanup {
         ScratchDirectoryCleaner(),
         LegacyClipboardBackingDirectoryCleaner(),
         LegacyClipboardTmpDirectoryCleaner(),
+        TimingLogCleaner(),
     ]
 
     /// Those that run again while macshot stays open, for days or weeks. Under

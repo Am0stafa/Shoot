@@ -65,6 +65,9 @@ enum SettingsPortability {
         // The copy of macshot (path + signature) last registered as a login item
         // (LoginItemPolicy.registeredCopyKey, macOS 13+ only).
         "launchAtLoginRegisteredCopy",
+        // Hidden, for hunting a slow capture on one Mac. Nothing in Settings shows
+        // it, so nobody would find out that an import had turned it on.
+        CaptureTimingTrace.enabledKey,
         // Account PII / history that isn't credential-named but shouldn't leave the machine.
         "gdriveUserEmail",
         "imgbbUploads",   // uploaded image links + delete URLs

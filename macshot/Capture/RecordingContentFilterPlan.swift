@@ -51,8 +51,16 @@ nonisolated struct RecordingContent: Equatable, Sendable {
         let layer: Int
     }
 
-    var apps: [App] = []
+    var apps: Set<App> = []
     var windows: [Window] = []
+
+    /// Adds what was found at another moment, which is newer.
+    mutating func add(_ other: RecordingContent) {
+        apps.formUnion(other.apps)
+        let found = Set(other.windows.map(\.id))
+        windows.removeAll { found.contains($0.id) }
+        windows += other.windows
+    }
 }
 
 /// Whether a take may show a window. It answers for any window, also one that
@@ -72,7 +80,7 @@ nonisolated struct RecordingExclusionRules: Equatable, Sendable {
     var neverRecordedProcesses: Set<pid_t> = []
 
     private static let finder = "com.apple.finder"
-    private static let notificationCenter = "com.apple.notificationcenterui"
+    static let notificationCenter = "com.apple.notificationcenterui"
     /// These draw the wallpaper, the Dock and the menu bar on one macOS or
     /// another. A take without them would lose those, so nothing can name them.
     static let alwaysRecorded: Set<String> = [
@@ -129,15 +137,17 @@ nonisolated struct RecordingContentFilterPlan: Equatable, Sendable {
     /// The exceptions, in both directions: hidden windows of recorded apps,
     /// and shown windows of excluded apps.
     let exceptingWindows: Set<CGWindowID>
+    /// A window of macshot's that has to stay out wasn't in the content, for
+    /// instance because it opened a moment ago. No filter can name it then, so
+    /// macshot is left out as a whole, and the exceptions name the windows of
+    /// its that may be seen. The next plan can do better.
+    let leavesOutMacshotForNow: Bool
     private let ownAppIsExcluded: Bool
 
     init(content: RecordingContent, rules: RecordingExclusionRules) {
-        var excluded = Set(content.apps.filter(rules.hidesNewWindows))
-        // A window of macshot's that has to stay out can be missing from the
-        // content, for instance because it opened a moment ago. No filter can
-        // name it then, so macshot is left out as a whole, and the exceptions
-        // name the windows of its that may be seen.
-        if !rules.hiddenWindows.isSubset(of: content.windows.map(\.id)) {
+        var excluded = content.apps.filter(rules.hidesNewWindows)
+        leavesOutMacshotForNow = !rules.hiddenWindows.isSubset(of: content.windows.map(\.id))
+        if leavesOutMacshotForNow {
             excluded.formUnion(content.apps.filter { $0.pid == rules.ownPID })
         }
         excludedApps = excluded

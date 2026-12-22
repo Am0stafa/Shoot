@@ -1116,3 +1116,10 @@
 "Mark this moment for the editor" = "Mark this moment for the editor";
 /* Next to the recording bar for a second, after Mark Moment. */
 "Moment marked" = "Moment marked";
+/* r2-clean-recordings */
+/* The next three are next to the recording bar while recording. %@ is the names of apps the user never records. */
+"Paused: %@ can't be left out of the recording. Hide it, then resume." = "Paused: %@ can't be left out of the recording. Hide it, then resume.";
+"The sound of %@ can be in this recording." = "The sound of %@ can be in this recording.";
+"Notification banners can be in this recording." = "Notification banners can be in this recording.";
+/* Why a recording didn't start. %@ is the names of apps the user never records. */
+"%@ can't be left out of the recording. Quit it or try again." = "%@ can't be left out of the recording. Quit it or try again.";

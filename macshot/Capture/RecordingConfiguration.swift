@@ -17,7 +17,12 @@ struct RecordingConfiguration {
     let microphone: Bool
     let systemAudio: Bool
     let microphoneDeviceID: String?
+    /// Overlays the editor redraws from recorded data.
     let excludedWindows: [CGWindowID]
+    /// Overlays that are part of the picture.
+    var keptWindows: [CGWindowID] = []
+    /// What the user keeps out of recordings.
+    var cleanRecording = CleanRecordingOptions()
     let filename: String
     /// Recorded area in global Core Graphics coordinates, for pointer data.
     var pointerRegion: CGRect?

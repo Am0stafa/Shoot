@@ -425,11 +425,19 @@ final class PinWindowController: NSObject {
     }
 
     @objc private func saveImage() {
-        ImageSaveService.save(image, panelLevel: .floating) { [weak self] in if $0 { self?.playCopySound() } }
+        ImageSaveService.save(image, panelLevel: .floating, completion: afterSaving())
     }
 
     @objc private func saveImageAs() {
-        ImageSaveService.showSavePanel(for: image, panelLevel: .floating) { [weak self] in if $0 { self?.playCopySound() } }
+        ImageSaveService.showSavePanel(for: image, panelLevel: .floating, completion: afterSaving())
+    }
+
+    private func afterSaving() -> (Bool) -> Void {
+        let returnFocus = AppDelegate.borrowFocus()
+        return { [weak self] success in
+            returnFocus()
+            if success { self?.playCopySound() }
+        }
     }
 
     private func playCopySound() {

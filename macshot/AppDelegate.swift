@@ -1460,6 +1460,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
     }
 
+    /// A save panel that a preview or a pin opens needs the keyboard. Run the
+    /// result when it is gone: the app that had the keyboard gets it back.
+    static func borrowFocus() -> () -> Void {
+        guard !NSApp.isActive, let app = NSWorkspace.shared.frontmostApplication else { return {} }
+        return { if NSApp.isActive { activateApp(app) } }
+    }
+
     /// Activate another app using the modern cooperative activation API.
     static func activateApp(_ app: NSRunningApplication) {
         if #available(macOS 14.0, *) {
@@ -2859,7 +2866,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     private func saveThumbnailImage(_ image: NSImage) {
+        let returnFocus = Self.borrowFocus()
         ImageSaveService.save(image, panelLevel: .floating, activateApp: true) { [weak self] success in
+            returnFocus()
             if success {
                 self?.playCopySound()
             }
@@ -2867,7 +2876,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     private func saveThumbnailImageAs(_ image: NSImage) {
+        let returnFocus = Self.borrowFocus()
         ImageSaveService.showSavePanel(for: image, panelLevel: .floating, activateApp: true) { [weak self] success in
+            returnFocus()
             if success {
                 self?.playCopySound()
             }

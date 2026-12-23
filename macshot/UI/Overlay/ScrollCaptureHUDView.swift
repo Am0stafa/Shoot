@@ -14,7 +14,7 @@ final class ScrollCaptureHUDView: NSView {
         var autoScroll = L("Auto Scroll")
         var scrolling = L("Scrolling...")
         var done = L("Done")
-        var message: @MainActor (ScrollCaptureStatus.Message) -> String = ScrollCaptureHUDView.text
+        var message: @MainActor (ScrollCaptureStatus.Message) -> String = { ScrollCaptureHUDView.text(for: $0) }
     }
     var texts = Texts() { didSet { refresh() } }
 

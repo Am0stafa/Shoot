@@ -107,13 +107,21 @@ final class VideoDrawingPictureTests: XCTestCase {
             project.annotations = drawings
         }
         let exporter = VideoEditorExporter(document: document)
-        func green(_ picture: CGImage, _ place: CGRect) -> Int {
-            RenderedFrame(picture)[Int(place.midX * CGFloat(picture.width)), Int(place.midY * CGFloat(picture.height))][1]
+        func color(_ picture: CGImage, _ place: CGRect) -> [Int] {
+            RenderedFrame(picture)[Int(place.midX * CGFloat(picture.width)), Int(place.midY * CGFloat(picture.height))]
         }
+        func red(_ picture: CGImage, _ place: CGRect) -> Int { color(picture, place)[0] }
+        func green(_ picture: CGImage, _ place: CGRect) -> Int { color(picture, place)[1] }
         let picture = try await exporter.webcamPicture(at: 1)
         XCTAssertGreaterThan(green(picture, before), 60, "the webcam")
         XCTAssertLessThan(green(picture, there), 10, "hidden")
         let again = try await exporter.webcamPicture(at: 1, reopening: drawings[1].id)
         XCTAssertGreaterThan(green(again, there), 60)
+        // Behind the webcam and after it, both hide a part of the recording.
+        let after = try await exporter.recordingPicture(at: 1.9)
+        for (place, name) in [(before, "before"), (there, "on the webcam")] {
+            XCTAssertLessThan(red(after, place), 10, "what was hidden \(name)")
+            XCTAssertGreaterThan(red(after, place.offsetBy(dx: 0, dy: 0.3)), 60, "the recording")
+        }
     }
 }

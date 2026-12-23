@@ -303,8 +303,10 @@ final class VideoRenderPlanner {
         return followPath(for: document.project, layout: layout, held: options.heldWindow, track: document.readyCursorTrack)
     }
 
-    /// Whether what is selected lies on the webcam instead of the recording.
-    var selectionLiesOnWebcam: Bool {
+    /// Whether what is selected lies on the webcam instead of the recording while
+    /// the playhead is at a source time. What hides something only does while the
+    /// webcam fills the picture.
+    func selectionLiesOnWebcam(at time: Double) -> Bool {
         guard let selection = document.selection else { return false }
         let project = document.project, start: Double?
         switch selection {
@@ -313,15 +315,20 @@ final class VideoRenderPlanner {
         case .annotation(let id): start = project.annotations.first { $0.id == id }?.startTime
         default: start = nil
         }
-        return start.map(liesOnWebcam(startingAt:)) ?? false
+        guard let start, liesOnWebcam(startingAt: start) else { return false }
+        guard case .annotation(let id) = selection, let drawing = annotationCache[id],
+              drawing.bases.allSatisfy(\.isCover), drawing.layers.allSatisfy(\.isCover) else { return true }
+        return cameraLayouts.state(at: time) == .settled(.fullScreen)
     }
 
     /// Whether what starts at a source time lies on the webcam instead of the
     /// recording (`VideoSceneSnapshot.liesOnWebcam`).
     func liesOnWebcam(startingAt time: Double) -> Bool {
         guard cameraAsset != nil, !document.project.cameraLayouts.isEmpty else { return false }
-        return CameraLayoutPath(project: document.project, camera: cameraTime?.range).look(at: time) == .fullScreen
+        return cameraLayouts.look(at: time) == .fullScreen
     }
+
+    private var cameraLayouts: CameraLayoutPath { CameraLayoutPath(project: document.project, camera: cameraTime?.range) }
 
     private func matte(for project: VideoProject, options: Options) -> CameraMatte? {
         let camera = project.look.camera

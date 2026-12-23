@@ -192,18 +192,24 @@ enum TwinFixture {
 
     /// The recording with the secret and the one without, each open in an
     /// editor of its own.
-    /// - Parameter webcam: As takes with a webcam file.
+    /// - Parameters:
+    ///   - webcam: As takes with a webcam file.
+    ///   - drawWebcam: What it shows, in 320 by 200 pixels, instead of one color.
     static func documents(in directory: URL, size: CGSize, fps: Int = 30, times: [Double]? = nil, frames: Int, webcam: Bool = false,
+                          drawWebcam: ((CGContext, Int, Bool) -> Void)? = nil,
                           draw: (CGContext, Int, Bool) -> Void) async throws -> (secret: VideoEditorDocument, clean: VideoEditorDocument) {
         var documents: [VideoEditorDocument] = []
         var camera: URL?
-        if webcam {
+        if webcam, drawWebcam == nil {
             camera = try await RecordingMediaFixture.mixedMovie(in: directory, size: CGSize(width: 192, height: 192), frameCount: frames) {
                 try RecordingMediaFixture.pixels(red: UInt8(40 + $0), green: 90, width: 192, height: 192)
             }
         }
         for showing in [true, false] {
             let recorded = try await movie(in: directory, size: size, fps: fps, times: times, frames: frames) { draw($0, $1, showing) }
+            if let drawWebcam {
+                camera = try await movie(in: directory, size: CGSize(width: 320, height: 200), fps: fps, frames: frames) { drawWebcam($0, $1, showing) }
+            }
             guard let camera else {
                 documents.append(try await ExportFixture.document(recorded, in: directory))
                 continue

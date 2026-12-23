@@ -125,7 +125,7 @@ final class VideoStageView: NSView {
         default: spatial = false
         }
         let suspend = (spatial && !isPlaying) || isCropping
-        let keepsLayouts = suspend && playback.planner.selectionLiesOnWebcam
+        let keepsLayouts = suspend && playback.planner.selectionLiesOnWebcam(at: playback.currentSourceTime)
         let held = suspend ? heldWindow : nil
         if playback.options.suspendCamera != suspend || playback.options.keepsCameraLayouts != keepsLayouts
             || playback.options.heldWindow != held {

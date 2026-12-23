@@ -158,6 +158,54 @@ final class VideoSceneCameraLayoutTests: XCTestCase {
         }
     }
 
+    /// What a drawing hides can be on the camera or on the recording. A cover that
+    /// starts over the camera is on both: on its picture while that comes and goes,
+    /// and on the recording to the end, also when a zoom moves it.
+    func testWhatHidesSomethingLiesOnTheCameraAndOnTheRecording() throws {
+        let white = Color(r: 255, g: 255, b: 255)
+        let cover = EffectsCompositionInstruction.AnnotationLayerSnapshot(segmentID: UUID(), startTime: 5, endTime: 12,
+            rect: CGRect(x: 0.1, y: 0.35, width: 0.1, height: 0.1), image: solid(1, 1, 1, CGRect(x: 0, y: 0, width: 40, height: 20)),
+            layerIndex: 0, fadeIn: 1, fadeOut: 1, entrance: .fade, exit: .fade, stagger: 0, reveal: nil, isCover: true)
+        for background in [VideoCameraStyle.Background.original, .remove] {
+            let project = project(.wide16x9, [VideoCameraLayoutSegment(startTime: 2, endTime: 8, layout: .fullScreen, transition: 1)]) {
+                $0.look.camera.background = background
+                $0.look.camera.shape = .roundedRect
+                $0.look.camera.size = 0.4
+                $0.look.camera.zoom = 1.3
+                $0.look.zoom.motionBlur = 0
+                let zoom = VideoZoomSegment(startTime: 9, endTime: 15, zoomLevel: 2, center: CGPoint(x: 0.2, y: 0.2))
+                zoom.fadeIn = 0.5
+                $0.zooms = [zoom]
+            }
+            let scene = try snapshot(project), style = project.look.camera, canvas = scene.layout.canvasSize
+            func image(at time: Double) -> Bitmap {
+                bitmap(VideoSceneRenderer.render(content: recording, time: time, scene: scene, censors: [], texts: [],
+                                                 annotationLayers: [cover], webcamFrame: cameraFrame))
+            }
+            let drawn = scene.layout.canvasPoint(forContent: CGPoint(x: 0.15, y: 0.4))
+            let whole = VideoSceneRenderer.pictureRect(of: cameraSize, in: CGRect(origin: .zero, size: canvas), style: style, framing: 0)
+            for time in [5.5, 7.3, 7.5, 7.7] {
+                let pose = try XCTUnwrap(scene.cameraMoment(at: time)).pose
+                let picture = VideoSceneRenderer.pictureRect(of: cameraSize, in: pose.camera, style: style, framing: pose.framing)
+                let place = CGPoint(x: picture.minX + (drawn.x - whole.minX) / whole.width * picture.width,
+                                    y: picture.minY + (drawn.y - whole.minY) / whole.height * picture.height)
+                assertColor(image(at: time)[place], white, "on the camera at \(time) s, \(background)")
+            }
+            for time in [8.5, 9.2, 11] {
+                let camera = scene.recordingCamera(at: time, laidOut: false)
+                let picture = image(at: time), place = drawn.applying(camera.transform(canvasSize: canvas))
+                assertColor(picture[place], white, "on the recording at \(time) s")
+                if time == 11 { XCTAssertFalse(picture[drawn].isClose(to: white, 40), "nothing stays behind") }
+                let bubble = VideoSceneRenderer.webcamRect(style: style, placement: nil, layout: scene.layout, zoom: camera.zoom, time: time, pictureAspect: 16.0 / 9)
+                for y in stride(from: bubble.minY + 4, to: bubble.maxY - 4, by: 3) {
+                    for x in stride(from: bubble.minX + 4, to: bubble.maxX - 4, by: 3) {
+                        XCTAssertFalse(picture[CGPoint(x: x, y: canvas.height - y)].isClose(to: white, 40), "the speaker has no box on them")
+                    }
+                }
+            }
+        }
+    }
+
     func testFullScreenHonorsTheMirror() throws {
         let scene = try snapshot(project(.wide16x9, [VideoCameraLayoutSegment(startTime: 2, endTime: 8)]) { $0.look.camera.mirror = true })
         let image = bitmap(render(scene, at: 5))
@@ -497,6 +545,7 @@ final class VideoSceneCameraLayoutTests: XCTestCase {
             let project = project(aspect, [VideoCameraLayoutSegment(startTime: 2, endTime: 8, layout: .sideBySide, transition: 0.5)]) {
                 $0.look.zoom.motionBlur = blur
                 $0.look.frame.shadow = 1
+                $0.look.camera.shape = .roundedRect
                 $0.look.camera.size = 0.4
             }
             let scene = try snapshot(project)

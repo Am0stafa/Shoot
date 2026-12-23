@@ -316,7 +316,8 @@ nonisolated enum VideoSceneRenderer {
         if surrounded != nil { composed = CIImage.empty() }
 
         // 4. Texts, media and drawings. What starts while the webcam fills the
-        // picture lies on the webcam, everything else on the recording.
+        // picture lies on the webcam, everything else on the recording. What hides
+        // something always lies on the recording too, and moves with it.
         // Where the recording fills the canvas, texts and media keep their place in
         // the picture instead: with the recording they would glide out of it.
         let still = layout.fill == nil ? camera : moment?.still(on: layout) ?? .identity
@@ -336,7 +337,8 @@ nonisolated enum VideoSceneRenderer {
         // 6. Webcam and what lies on it, keystrokes, captions — fixed to the screen.
         if let moment, let webcam = scene.webcam, let webcamFrame {
             composed = drawLaidOutRecording(composed, content: frame, moment: moment, scene: scene, time: time)
-            composed = drawLaidOutCamera(webcamFrame, on: composed, layer: webcam, moment: moment, scene: scene)
+            composed = drawLaidOutCamera(webcamFrame, on: composed, layer: webcam, moment: moment, scene: scene,
+                                         covers: coversOnWebcam(annotationLayers, moment: moment, scene: scene, time: time))
         } else if let webcam = scene.webcam, let webcamFrame, webcam.style.show {
             composed = drawWebcam(webcamFrame, on: composed, layer: webcam, layout: layout, camera: camera, time: time)
         }
@@ -349,12 +351,24 @@ nonisolated enum VideoSceneRenderer {
                                          frames: insertFrames, canvas: canvas)
     }
 
+    /// What hides something the webcam shows, where it was drawn: on a canvas that
+    /// the webcam fills. Nobody can tell whether the webcam or the recording was
+    /// meant, so both are covered.
+    private static func coversOnWebcam(_ layers: [EffectsCompositionInstruction.AnnotationLayerSnapshot], moment: CameraMoment,
+                                       scene: VideoSceneSnapshot, time: Double) -> CIImage? {
+        guard moment.state.involves(.fullScreen) else { return nil }
+        let covers = layers.filter { $0.isCover && scene.liesOnWebcam(startingAt: $0.startTime) }.compactMap {
+            placeAnnotationLayer($0, time: time, layout: scene.layout, cameraTransformCI: .identity, H: scene.layout.canvasSize.height)
+        }
+        return covers.isEmpty ? nil : covers.reduce(CIImage.empty()) { $1.composited(over: $0) }
+    }
+
     /// Draws texts, media overlays and drawings on `image`.
     /// - Parameters:
     ///   - camera: Places drawings, which point at something in the recording.
     ///   - still: Places texts and media.
     ///   - onWebcam: Only those that lie on a webcam that fills the picture, or
-    ///     only the others.
+    ///     only the others. What hides something is always with the others.
     private static func draw(texts: [EffectsCompositionInstruction.TextSnapshot], overlayFrames: [UUID: CIImage],
                              annotationLayers: [EffectsCompositionInstruction.AnnotationLayerSnapshot], on image: CIImage,
                              camera: CameraState, still: CameraState, onWebcam: Bool, time: Double, compositionTime: Double,
@@ -362,6 +376,11 @@ nonisolated enum VideoSceneRenderer {
         let layout = scene.layout
         let H = layout.canvasSize.height
         var composed = image
+        var places: [CGRect] = []
+        func add(_ item: CIImage) {
+            composed = item.composited(over: composed)
+            places.append(item.extent.insetBy(dx: -1, dy: -1))
+        }
 
         // Output-space overlays: text boxes follow content through the camera.
         let cameraTransform = still.transform(canvasSize: layout.canvasSize)
@@ -382,7 +401,7 @@ nonisolated enum VideoSceneRenderer {
             guard out.width > 1, out.height > 1, extent.width > 0, extent.height > 0 else { continue }
             let transform = CGAffineTransform(scaleX: out.width / extent.width, y: out.height / extent.height)
                 .concatenating(CGAffineTransform(translationX: out.minX, y: out.minY))
-            composed = withOpacity(placed(text.image, by: transform), opacity).composited(over: composed)
+            add(withOpacity(placed(text.image, by: transform), opacity))
         }
 
         // 4a. Media overlays — placed exactly like text boxes, but timed on
@@ -442,16 +461,20 @@ nonisolated enum VideoSceneRenderer {
                     .concatenating(CGAffineTransform(translationX: center.x, y: center.y))
             }
             transform = transform.concatenating(cameraTransformCI)
-            composed = withOpacity(frame.transformed(by: transform), opacity * CGFloat(keyframeOpacity)).composited(over: composed)
+            add(withOpacity(frame.transformed(by: transform), opacity * CGFloat(keyframeOpacity)))
         }
 
         // 4b. Animated screenshot-annotation layers — placed exactly like
         // text, drawn above it, in drawing (z) order.
         let drawingTransformCI = coreImageTransform(camera.transform(canvasSize: layout.canvasSize), height: H)
-        for layer in annotationLayers where scene.liesOnWebcam(startingAt: layer.startTime) == onWebcam {
+        for layer in annotationLayers where layer.isCover && !onWebcam || scene.liesOnWebcam(startingAt: layer.startTime) == onWebcam {
             guard let placed = placeAnnotationLayer(layer, time: time, layout: layout,
                                                      cameraTransformCI: drawingTransformCI, H: H) else { continue }
-            composed = placed.composited(over: composed)
+            guard onWebcam, layer.isCover else { add(placed); continue }
+            // The webcam's picture has it already (`coversOnWebcam`). What lies on
+            // the webcam can stay longer than the webcam does. The cover stays on
+            // that, not on the recording that comes back around it.
+            for place in places { composed = placed.cropped(to: place).composited(over: composed) }
         }
 
         return composed

@@ -1967,3 +1967,8 @@
 "Drag a capture onto another one to swap them" = "Drag a capture onto another one to swap them";
 "The captures couldn't be combined." = "The captures couldn't be combined.";
 "One of them may be damaged, or there isn't enough memory for all of them." = "One of them may be damaged, or there isn't enough memory for all of them.";
+/* How the bucket is named in the address of an S3 service. */
+"Addressing:" = "Addressing:";
+"Path (host/bucket)" = "Path (host/bucket)";
+"Virtual host (bucket.host)" = "Virtual host (bucket.host)";
+"The bucket can't be part of this endpoint's host. Choose the path instead." = "The bucket can't be part of this endpoint's host. Choose the path instead.";

@@ -340,6 +340,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         // inspector's refresh is cheap, so this is safe unconditionally.
         stage.overlay.needsDisplay = true
         stage.cameraBubble.refresh()
+        // A cover is on the webcam only while that fills the picture.
+        if case .annotation? = editorDocument.selection { stage.updateCameraSuspension() }
         inspector.refreshLiveValues()
     }
 
@@ -682,7 +684,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         let defaults = VideoAnnotationSegment.lastUsedAnimationDefaults()
         let segment = VideoAnnotationSegment(startTime: start, endTime: end, canvasSize: canvasSize, annotationData: data,
                                              fadeIn: defaults.fadeIn, fadeOut: defaults.fadeOut,
-                                             entrance: defaults.entrance, exit: defaults.exit, stagger: defaults.stagger)
+                                             entrance: defaults.entrance, exit: defaults.exit, stagger: defaults.stagger, pictureTime: t)
         editorDocument.edit([.segments, .render]) { $0.annotations.append(segment) }
         editorDocument.select(.annotation(segment.id))
         showFinished(segment)
@@ -707,7 +709,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         guard !isAnnotatorOpen, let segment = editorDocument.project.annotations.first(where: { $0.id == id }) else { return }
         playback.pause()
         isAnnotatorOpen = true
-        let canvasSize = segment.canvasSize
+        let canvasSize = segment.canvasSize, time = segment.startTime
         // An animated drawing's offset is keyframed, not `segment.offset` —
         // baking that (now-irrelevant) static field into the shapes would
         // apply a stale or meaningless shift. Non-animated behavior (offset
@@ -719,7 +721,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
             let delta = VideoAnnotationSegment.canvasDelta(forContentOffset: bakedOffset, canvasSize: canvasSize)
             for annotation in startingAnnotations { annotation.move(dx: delta.x, dy: delta.y) }
         }
-        grabFrame(at: segment.startTime, reopening: id) { [weak self] cgImage in
+        grabFrame(at: time, reopening: id) { [weak self] cgImage in
             guard let self else { return }
             guard let cgImage else {
                 self.isAnnotatorOpen = false
@@ -743,6 +745,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                         // with it, in this same undo step.
                         let oldHold = seg.holdTime
                         seg.annotationData = data
+                        seg.pictureTime = time
                         self.editorDocument.relocateAnnotationFreeze(in: project, from: oldHold, to: seg.holdTime)
                     }
                 }

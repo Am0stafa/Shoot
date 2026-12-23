@@ -13,18 +13,13 @@ final class RecordingLibrary {
     var onChange: () -> Void = {}
 
     let root: URL
-    private let launch: Date
     private let queue = DispatchQueue(label: "macshot.recordings-library", qos: .userInitiated)
     private var watcher: FolderWatcher?
     private var isReading = false
     private var needsAnotherLook = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    /// - Parameter launch: When this macshot started (`RecordingLibraryScan`).
-    init(root: URL = RecordingSessionStore.rootURL, launchedAt launch: Date) {
-        self.root = root
-        self.launch = launch
-    }
+    init(root: URL = RecordingSessionStore.rootURL) { self.root = root }
 
     var byteCount: Int64 { takes.reduce(0) { $0 + $1.byteCount } }
 
@@ -48,10 +43,10 @@ final class RecordingLibrary {
             return
         }
         isReading = true
-        let root = root, launch = launch
+        let root = root
         queue.async { [weak self] in
             TakeReadingJournal.settle(in: root)
-            let result = Result { try RecordingLibraryScan.takes(in: root, launchedAt: launch) }
+            let result = Result { try RecordingLibraryScan.takes(in: root) }
             Task { @MainActor [weak self] in self?.finish(result) }
         }
     }

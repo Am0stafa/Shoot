@@ -224,7 +224,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// keeps Macs awake indefinitely.
     private var appNapAssertion: NSObjectProtocol?
     /// Takes started before this are left by an earlier run of the app.
-    let launchDate = Date()
+    private let launchDate = Date()
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         // Prevent multiple instances — if already running, activate the existing one and quit
@@ -374,7 +374,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         Task { [pinBoard] in
             // An outgoing instance still writes where its pins are.
-            if await RecoveredRecordingsNotice.waitForExit(of: otherPIDs) { await pinBoard.restorePins() }
+            await RunningCopies.system.waitForExit(of: otherPIDs)
+            await pinBoard.restorePins()
         }
 
         // The movie the last run was reading when it went down, if it did, isn't
@@ -385,7 +386,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         RecordingCleanupRunner.shared.report = { [weak self] outcome in
             self?.showNoticeToast { RecordingTexts.cleanup(outcome) }
         }
-        RecordingCleanupRunner.shared.start(launchedAt: launchDate)
+        RecordingCleanupRunner.shared.start()
 
         // Replay requests on the next run-loop turn so AppKit has completely
         // finished its launch lifecycle before an action presents UI or starts

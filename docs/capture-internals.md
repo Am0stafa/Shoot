@@ -149,14 +149,25 @@ Overlays are made once per display and reused (`OverlayPool`).
   hidden in the new one. A quarter turn turns the covers instead.
 - **A picture is resampled with its covers on** (`OverlayView.resizePicture`). Resampling mixes a pixel with
   those around it, so what is hidden would come out into the open beside its cover.
+- **Transparent leaves a hole, and only an output empties it.** A canvas can't show nothing, so
+  `TransparentCover` draws gray and white squares there. Whatever renders an output does it in
+  `TransparentCover.clearing`; one that forgets to has squares in the file, never the original.
+  The hole is made after every other censor (`underDim`) and once more after the spotlight's dim.
+  Resizing uses Erase in its place, or pixels beside it would be mixed with nothing.
+- Every other style is opaque, also over a part of the picture that is see-through: letters may be
+  all that isn't.
 - **`Annotation.isRedaction` decides what history and projects may keep.** A new tool that can
   hide something belongs there: censors, the old blur tool, opaque filled shapes, and the hole of an
   area that was moved out from under one. History stores such a capture flattened
   (`RedactedCapturePolicy`), a project asks (`ProjectRedactions`).
 - **Outputs wait for redactions.** Everything that lets the image leave the overlay or the editor
   starts with `waitsForRedactions`. A held output runs only if every search has covered
-  something. Nothing found, a failed search or a changed selection drops it with a notice, because
-  the user expected a redacted image. Failed is never treated as clean.
+  something. Nothing found, a search that failed or could read a part only roughly, or a changed
+  selection drops it with a notice, because the user expected a redacted image. Failed is never treated
+  as clean.
+- **Round corners cover every pixel their shape touches.** `CGContext.clip(to:roundingCornersOf:by:)`
+  puts the smooth edge past those pixels: one covered in part keeps part of the original. Draw every
+  cover through `Annotation.drawCover`. Text that macshot finds itself always gets square corners.
 - Text that is covered is never sent to the translation service.
 
 ## Automatic redaction
@@ -171,6 +182,9 @@ Overlays are made once per display and reused (`OverlayPool`).
   or push protection blocks the push.
 - Read large captures in pieces. Vision shrinks an image before it reads it: 11-point text is lost
   in a 3456-pixel-wide capture. `AutoRedactor.Region.pieces` cuts the original pixels.
+- Only the accurate text model counts. The fast one misses small text and garbles tokens, so with one
+  piece read by it the search is `incomplete`: the covers stay, and the user is asked to check. Every
+  piece without text gets a second opinion, because that is also what a broken service answers.
 
 ## Moved areas
 

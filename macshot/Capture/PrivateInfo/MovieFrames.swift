@@ -78,11 +78,11 @@ nonisolated struct MovieFrames: @unchecked Sendable {
         guard reader.canAdd(output) else { throw ReadError.unreadable }
         reader.add(output)
         guard reader.startReading() else { throw reader.error ?? ReadError.unreadable }
-        defer { reader.cancelReading() }
+        let samples = WatchedReads(output, of: reader, limit: MediaExportPump.stallLimit, isCancelled: { cancellation.isCancelled })
         while true {
             try cancellation.check()
             let goesOn: Bool? = try autoreleasepool {
-                guard let sample = output.copyNextSampleBuffer() else { return nil }
+                guard let sample = try samples.next() else { return nil }
                 let time = sample.presentationTimeStamp.seconds
                 guard time.isFinite, let pixels = sample.imageBuffer else { return true }
                 return try body(pixels, time)

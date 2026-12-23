@@ -27,7 +27,8 @@ extension VideoEditorExporter {
         project.censors = edit.censors
         // The picture stays when the censor has faded in.
         for censor in project.censors { (censor.fadeIn, censor.fadeOut) = (0, 0) }
-        project.annotations = edit.annotations.filter { $0.id != drawing && planner.liesOnWebcam(startingAt: $0.startTime) == onWebcam }
+        // What hides something on the webcam hides it on the recording as well.
+        project.annotations = edit.annotations.filter { $0.id != drawing && (!onWebcam || planner.liesOnWebcam(startingAt: $0.startTime)) }
         var options = options
         options.coversOnly = true
         guard let layout = planner.layout(for: project, options: options) else { throw ExportError.invalidSetup }

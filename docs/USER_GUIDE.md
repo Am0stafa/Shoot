@@ -193,7 +193,7 @@ Pick a tool from the toolbar or press its key once a region is selected:
 | P | Pencil | M | Marker |
 | R | Rectangle | O | Ellipse |
 | T | Text | N | Number |
-| B | Censor (solid, erase, scramble, pixelate, blur) | H | Highlight (spotlight) |
+| B | Censor (solid, erase, scramble, transparent, pixelate, blur) | H | Highlight (spotlight) |
 | I | Color Sampler | G | Stamp / Emoji |
 | E | Open in Editor | F | Pin |
 | U | Upload | | |
@@ -208,6 +208,9 @@ Shortcuts. Useful habits:
   Arrow keys nudge the selection by 1 point (10 with Shift).
 - Right-click a line or arrow to add a bend point.
 - **Measure** can be calibrated to real units with **Set Scale**.
+- Hold **Option** while you drag selected annotations to drag a copy of them; the
+  originals stay. Let go of the mouse button before the key.
+- **Radius** in the options of **Highlight** rounds the corners of the spotlight.
 - ⌘Z and ⇧⌘Z undo and redo; the chords can be changed in Settings.
 - **Move Area** drags a part of the screenshot somewhere else. Draw a frame,
   then drag what is in it or nudge it with the arrow keys. The gap is filled
@@ -223,10 +226,16 @@ row; point at one to read what it leaves of the original:
 - **Solid** (the default), **Erase** (continues the colors around it) and
   **Scramble** (random tiles in those colors) leave nothing. Use one of them
   for passwords and names.
+- **Transparent** cuts the area out: whatever you put the image on shows through,
+  such as a slide or a web page. Gray and white squares stand for it while you
+  edit, or the background when Beautify is on. A JPEG can't be see-through and
+  gets white there; macshot says so.
 - **Pixelate** and **Blur** look softer, but text under them can sometimes be
   read back.
 
-An opaque filled rectangle or ellipse counts as a redaction too.
+An opaque filled rectangle or ellipse counts as a redaction too. **Radius** rounds
+the corners of a censor; outside the curve the original stays visible, so leave it
+at 0 where the text reaches into the corners.
 
 macshot can find things by itself. In the Censor tool's options, next to
 **Auto**, **PII** covers sensitive text (addresses, card and phone numbers,
@@ -239,6 +248,10 @@ host names and domains are at its end, and off until you check them.
 - You can press ⌘C or Save at once: macshot waits until the search is done.
   **Esc** cancels the search. If it finds nothing you are told, and the capture
   isn't copied; repeat the action to use it as it is.
+- The first search after installing macshot or updating macOS can take a minute,
+  because macOS prepares its text recognition first. If macshot could read some
+  of the text only roughly, it keeps what it covered and asks you to check the
+  result; nothing is copied or saved by itself.
 - Always look at the result. It depends on what macOS can read, and it doesn't
   read pictures you added to a capture. Where nothing may slip through, use All
   Text or draw the censor yourself.
@@ -314,6 +327,11 @@ The editor adds crop, rotate, flip, zoom (0.1×–8×), **Add Capture** to combi
 several regions, and **⌘V** to paste an image as a layer. **Rotate Left** and
 **Rotate Right** turn the picture and everything drawn on it. After a crop the
 tool you had before is active again; **Esc** cancels the crop.
+
+The size in the top bar, such as 2880 × 1800, is a button: it makes the picture
+smaller or larger, with everything drawn on it. To change only a file, leave the picture
+as it is and choose the size in the save panel: 100 %, 50 % or a width of your own. The
+panel shows how large the file will be.
 
 **⇧⌘S** saves an editable `.macshot` project (the image plus every annotation);
 **⌥⇧⌘S** is Save Project As. Double-clicking a `.macshot` file opens it again
@@ -465,7 +483,8 @@ made with macshot shows it.
   stored with the take, and a press on the recording's own controls is no click.
 - Every take is kept in its own folder (menu bar › **Show Recordings in
   Finder**). A take that ends with a problem but still plays is kept and
-  opened as usual. If macshot or the Mac crashes during a take, the next launch
+  opened as usual. When only 256 MB are left on the disk, a take ends by itself
+  and is kept. If macshot or the Mac crashes during a take, the next launch
   offers to open what was recorded. Nothing is deleted automatically, unless
   you turn on the clean-up described below.
 
@@ -494,8 +513,8 @@ not carried over, so join first, then edit. The recordings it is made from stay.
 once a day for recordings older than you choose (30 days at first). It is off
 until you turn it on. What you named, didn't finish or have open always stays, and
 what you edited stays unless you tick **Also move recordings with edits**.
-macshot asks first when recordings would go at once, and says what it moved. You
-can put them back from the Trash.
+macshot asks first when recordings would go at once, and says what it moved. You can
+put a recording back from the Trash, and then it stays.
 
 ## Editing a recording in Studio
 
@@ -505,7 +524,7 @@ separately, and Studio (the video editor) can restyle them instead of having
 them baked into the pixels. Studio opens other movies too (**Open Video...** in
 the menu bar menu); they only lack the pointer, clicks and keys.
 
-The panels on the right set how the whole video looks. What happens at a
+The panels on the left set how the whole video looks. What happens at a
 moment is a block on the timeline: **Add**, under the video, puts one at the
 playhead. Drag a block to move it, drag its ends to change its length, click it
 for its own panel. Edits are saved automatically next to the recording, and
@@ -528,6 +547,34 @@ The basics:
 When the timeline is zoomed in, it follows the playhead until you scroll it
 sideways. Play, or a click on the ruler, makes it follow again.
 
+### Getting through a recording quickly
+
+The timeline has the keys of other video editors. The keyboard button at the
+right end of the bar under the video lists all of them.
+
+| Key | What it does |
+|---|---|
+| Space | Play or pause |
+| L | Play; again for 2× and 4× |
+| J | Back one second; twice quickly plays backwards, again for 2× and 4× |
+| K | Stop |
+| ← → | One frame; with ⇧ one second |
+| ↑ ↓ | Previous or next edit |
+| ⌘L | Loop the selected item, or the whole video |
+| I, O | Start or end the video here |
+| X | Cut: press it where the cut starts and again where it ends. Esc cancels |
+| M, Z, T, C, A | Add a marker, a zoom, a text, a cut of a second; draw |
+| ⌘D | Duplicate the selected item |
+| ⌥← ⌥→ | Move the selected item one frame; with ⇧ ten |
+
+With a picture or drawing selected on the preview, the arrow keys move it by one
+pixel of the recording, with ⇧ by ten.
+
+Select a zoom and use the arrows at the top of its panel to go from one to the next.
+**Use This Level for All Zooms** and **Use This Speed for All Zooms** copy its settings
+to the others. **Remove Automatic Zooms** and **Remove All Zooms** are in the **Zoom**
+panel.
+
 ### Removing pauses
 
 **Captions › Remove Pauses & Filler Words** cuts silences longer than 0.7 s
@@ -540,6 +587,39 @@ and hesitations such as "um", using speech recognition on this Mac:
 - The cuts are marked **Auto** on the timeline. One undo or **Restore Removed
   Pauses** brings everything back.
 
+### Speeding up the parts where nothing happens
+
+Open **Speed & Markers** (the last icon on the left) and click **Speed Up Idle Time**. macshot
+looks for stretches of three seconds or more in which the pointer rests, nothing is
+clicked or typed, nothing moves on the screen, nobody speaks and the Mac plays no
+sound, and plays them faster. In a long recording the search takes a while; the line at
+the top says that it is still looking, and you can go on editing.
+
+- **Speed** sets how much faster: 2, 3, 4, 6 or 8 times. It also changes the ones that
+  are there.
+- **Speed Up Typing** does the same for stretches in which you only type. It needs a
+  recording made with Show Keystrokes.
+- What you placed yourself (texts, zooms, markers, captions, voiceovers, your own speed
+  changes) keeps its pace. Place it first, or run the search again afterwards.
+- One undo takes everything back, and **Remove Automatic Speed-Ups** does so later. To
+  keep one, change its speed or drag its edge: it is yours then.
+
+### Markers and chapters
+
+Click the flag in the recording bar, or press the **Mark Moment** shortcut, whenever
+something worth showing happens. When the recording opens in Studio, the **Speed &
+Markers** panel shows those moments, and they are flags on the ruler.
+
+- **Add Zooms at Markers** places a zoom at every marker that has none yet, looking where
+  the pointer was.
+- **M** adds a marker at the playhead, also while the video plays.
+- Click a marker in the list to go there. Its panel has a name, the time (type another one
+  to move it), **Zoom Here** and **Delete**.
+- **Copy Chapters** copies one line per marker, such as `1:23 Set up the project`, for the
+  description of a YouTube video, in the times of the finished video. YouTube shows
+  chapters only when there are at least three and each lasts ten seconds; the panel says
+  so when that isn't the case.
+
 ### Drawings and pictures over the video
 
 **Add › Annotate** draws an arrow, a box, a number, a highlight or text on the
@@ -548,6 +628,15 @@ entrance of your choice. **Add › Overlay…** lays a movie, also one with
 transparency, or a picture over the recording. Move, scale and rotate both on
 the preview. To animate one, choose **Add Keyframe** in its panel at one moment,
 move the playhead, and change position, size, rotation or opacity there.
+
+- The window for drawing shows the frame as the video has it, with what is blurred or
+  covered there. **⌘V** pastes a picture into its middle, and **Return** or **Done** adds
+  the drawing. **Edit Drawing…** opens it again.
+- What a drawing covers with a solid box, a blur or pixels is covered from the first
+  frame to the last. Entrance and exit are for everything else in it.
+- A magnifier shows its spot as it was when you drew it, as a still picture. In older
+  projects magnifiers are empty until you choose **Edit Drawing…** and **Done** once.
+- Made shorter, an animated item keeps moving as before up to its new end.
 
 ### Clips, pictures and title cards in between
 
@@ -577,6 +666,10 @@ in its own Studio window first, and export it from there.
 Files can be dropped from Finder. On the timeline, movies and pictures play at
 that moment and sounds start there. On the preview, movies and pictures lie over
 the recording where you drop them, and sounds start at the playhead.
+
+Studio keeps its own copy of every file you add, next to the video's project. What you
+have removed from the video is deleted when you close the editor; until then undo brings
+it back.
 
 ### Sound
 
@@ -621,6 +714,33 @@ yourself; **Original** in the Camera panel brings them back.
   uploaded. The first time can take up to a minute while macOS prepares this.
 - **Border** sets its width and color. Off keeps the thin light rim.
 
+### Captions
+
+Open the **Captions** panel, pick the **Language** that is spoken and click **Generate
+Captions**. The words appear while macshot listens; an hour of speech takes a minute or
+two on a Mac with Apple silicon. Everything happens on your Mac. For a language it has no
+speech model for yet, macOS 26 and later download one from Apple first; the panel says so
+before you click.
+
+Everyone gets captions: you, from the microphone, and whoever else is heard in the Mac's
+sound, such as the others in a call. Where two speak at once, you go first. If you want
+only one of them, pick **Microphone** or **System audio** under **Audio**, which is there
+when the recording has both. A sound you turned down to 0% in the Audio panel gets no
+captions. Where a voiceover speaks, its words count, not those under it.
+
+- **Correct them** in the list. Click a caption to go there; click it again, or press
+  **Return**, to change its words. **Tab** goes to the next one, **Esc** puts the old words
+  back. Words you don't touch keep the moment they are said at. The buttons above the list
+  split a caption, join it with the next one and delete it. **Find** and **Replace with**
+  correct a misheard name everywhere at once.
+- **Style them** with **Clean**, **Bold social**, **Karaoke** or **Minimal**, and change
+  what you like: font, weight, size, color, outline, letter case, background, and where
+  they stand. **Spoken word** colors the word that is being said, or puts it on a pill.
+- **Subtitle files**: **Export Subtitles** saves SubRip (.srt), WebVTT (.vtt) or plain
+  text with the times of the finished video. **Import Subtitles…** reads .srt and .vtt
+  files in place of the captions you have. If you have cut or sped up the video, choose
+  whether the file was made for the edited video or for the original recording.
+
 ### Looks, background and color
 
 Set a video up as you like and save it as a look: **Background**, at the top,
@@ -642,6 +762,25 @@ gradient**), sets the padding for each side (below 0% the recording runs off
 that edge), the width and color of the edge highlight, the brightness, contrast
 and saturation of the recording, and the seconds the finished video takes to
 fade in from black and out to black.
+
+### Vertical and square videos
+
+Above the preview, choose the shape, for example **9:16** for a phone or **1:1**. In the
+menu beside it, **Fill and follow pointer** makes the recording fill the picture, and what
+shows glides after your pointer. **Fit on background** shows the whole recording, small.
+Export with the preset **Social vertical** for 1080 × 1920.
+
+- The picture rests while you work in one area and moves on before you click somewhere
+  else. It follows the pointer, not what you type: leave the pointer near the field you
+  are typing in.
+- To choose the part that shows yourself, turn off **Follow pointer** in the Background
+  panel, then drag the picture in the preview or use **Position**. A video without pointer
+  data works this way from the start.
+- Censors, drawings and clicks stay on what they belong to. Titles, added pictures,
+  captions and the webcam keep their place in the picture. Long titles wrap and get
+  smaller until they fit.
+- Automatic zooms are gentler here, because the recording is enlarged already. To get
+  closer, set the zoom's level yourself.
 
 ### Exporting
 
@@ -698,14 +837,16 @@ Good to know:
    deliberately and pause before each click. Use pause rather than stopping
    between sections, **Restart** after a false start, and **Mark Moment** where
    something important happens.
-5. **Edit in Studio.** Cut the dead time (**Remove Pauses & Filler Words**
-   does most of it), let auto zoom follow the clicks and adjust the zooms that
-   matter. Pick your saved look, or add a background and padding and save them
-   as one. Turn on **Clean up audio**, open with a title card or the webcam in
-   full screen, and generate captions if the video will play muted.
+5. **Edit in Studio.** Start in **Speed & Markers**: **Add Zooms at Markers**, then
+   **Speed Up Idle Time**. **Remove Pauses & Filler Words** cuts the rest of the dead
+   time. Let auto zoom follow the clicks where you marked nothing, and adjust the zooms
+   that matter. Pick your saved look, or add a background and padding and save them as
+   one. Turn on **Clean up audio**, open with a title card or the webcam in full screen,
+   and generate captions if the video will play muted.
 6. **Export.** Pick the preset for where it goes. By hand: MP4 at 1920 for
    Slack, docs and presentations; GIF (1280 or smaller) for READMEs and pull
-   requests. **Copy** pastes the file into Slack or Mail directly.
+   requests. **Copy** pastes the file into Slack or Mail directly. For YouTube, **Copy
+   Chapters** writes the chapters for the description.
 
 For screenshots in the same demo, set the beautify style once so every image
 matches. Use the Number tool for numbered steps and Highlight to spotlight the
@@ -757,6 +898,7 @@ while a capture overlay is up).
 | Videos open in macshot when double-clicked | Finder › Get Info on a video › Open with › choose your player › **Change All**. |
 | Launch at login doesn't stick | Settings › General shows the real state. Approve macshot in System Settings › General › Login Items. |
 | A recording seems lost after a crash | Relaunch macshot and use **Open** in the recovery notice, or menu bar › **Show Recordings in Finder**. |
+| Studio says "The saved edits couldn't be used. A copy is kept." | The project file is damaged, or the video has another length than before. The old edits are next to the recording, with `.old` in the name. |
 | Click highlights or keystrokes are missing | Grant Input Monitoring in System Settings › Privacy & Security, then record again. |
 | Something else is wrong | See [Reporting a problem](#reporting-a-problem). |
 

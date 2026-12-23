@@ -97,7 +97,8 @@ nonisolated extension VideoSceneSnapshot {
     /// Whether a text, overlay or drawing that starts at a source time lies on
     /// the webcam. Where it fills the picture nothing else can be meant: a
     /// name under the speaker would be hidden behind them. It keeps its place
-    /// on the canvas until it ends.
+    /// on the canvas until it ends. A drawing that hides something is on the
+    /// webcam only while it fills the picture, and on the recording all the time.
     func liesOnWebcam(startingAt time: Double) -> Bool { cameraLayouts?.path.look(at: time) == .fullScreen }
 
     /// Where the recording is at `time`: the zoom, or a camera layout.
@@ -325,8 +326,10 @@ nonisolated extension VideoSceneRenderer {
     }
 
     /// The camera at its place in a layout.
+    /// - Parameter covers: What hides something on a camera that fills the canvas.
+    ///   It stays on that part of its picture while the camera comes and goes.
     static func drawLaidOutCamera(_ frame: CIImage, on image: CIImage, layer: VideoWebcamLayer, moment: CameraMoment,
-                                  scene: VideoSceneSnapshot) -> CIImage {
+                                  scene: VideoSceneSnapshot, covers: CIImage? = nil) -> CIImage {
         let pose = moment.pose, state = moment.state
         let canvas = CGRect(origin: .zero, size: scene.layout.canvasSize)
         guard pose.cameraOpacity > 0.001 else { return image }
@@ -336,7 +339,7 @@ nonisolated extension VideoSceneRenderer {
                     radius: pose.windowRadius) : nil
         let result = drawCamera(frame, on: image, style: layer.style, rect: rect, radius: radius, canvas: canvas.size,
                                 framing: pose.framing, rim: pose.rim, border: 1 - pose.fullness, opacity: pose.cameraOpacity,
-                                fillsEdges: true, reach: reach)
+                                fillsEdges: true, reach: reach, covers: covers)
         guard layer.style.background != .remove, let tiles = scene.cameraLayouts?.sideBySide else { return result }
         // The frame's border, cut to corners that are rounder on the way.
         var border = bordered(CIImage.empty(), tiles[state.from]?.camera, opacity: state.isSettled ? 0 : 1 - state.weight,
@@ -368,11 +371,11 @@ nonisolated extension VideoSceneRenderer {
     /// begun looks exactly like the bubble it leaves.
     private static func drawCamera(_ frame: CIImage, on image: CIImage, style: VideoCameraStyle, rect: CGRect, radius: CGFloat,
                                    canvas: CGSize, framing: CGFloat = 1, rim: CGFloat = 1, border: CGFloat = 1,
-                                   opacity: CGFloat = 1, fillsEdges: Bool = false, reach: Reach? = nil) -> CIImage {
+                                   opacity: CGFloat = 1, fillsEdges: Bool = false, reach: Reach? = nil, covers: CIImage? = nil) -> CIImage {
         guard rect.width > 1, rect.height > 1 else { return image }
         guard opacity >= 0.999 else {
             let group = drawCamera(frame, on: CIImage.empty(), style: style, rect: rect, radius: radius, canvas: canvas,
-                                   framing: framing, rim: rim, border: border, fillsEdges: fillsEdges, reach: reach)
+                                   framing: framing, rim: rim, border: border, fillsEdges: fillsEdges, reach: reach, covers: covers)
             return withOpacity(group.cropped(to: CGRect(origin: .zero, size: canvas)), opacity).composited(over: image)
         }
         let short = min(canvas.width, canvas.height)
@@ -392,6 +395,10 @@ nonisolated extension VideoSceneRenderer {
         cam = cam.transformed(by: CGAffineTransform(translationX: -fe.minX, y: -fe.minY)
             .concatenating(CGAffineTransform(scaleX: fill, y: fill))
             .concatenating(CGAffineTransform(translationX: picture.minX, y: picture.minY)))
+        if let covers {
+            let whole = pictureRect(of: fe.size, in: CGRect(origin: .zero, size: canvas), style: style, framing: 0)
+            cam = covers.transformed(by: mapping(whole, to: picture)).composited(over: cam)
+        }
         let bubble = reach.map { person(cam, within: $0, from: rect, picture: picture) } ?? rounded(cam, to: rect, radius: radius)
         var output = image
         if style.shadow, rim > 0.001 {

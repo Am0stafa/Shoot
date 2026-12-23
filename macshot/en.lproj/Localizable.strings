@@ -1432,6 +1432,8 @@
 "The sound of the finished file is missing or wrong." = "The sound of the finished file is missing or wrong.";
 /* An export waits for a sound that is still being prepared: noise is removed, or speech is looked for */
 "Getting the sound ready..." = "Getting the sound ready...";
+/* macOS stopped delivering the pictures partway, so the export starts over from the beginning */
+"Got stuck, exporting again..." = "Got stuck, exporting again...";
 /* A size limit was exceeded, so the video is exported once more, smaller */
 "Too large, exporting again..." = "Too large, exporting again...";
 /* Last step of an export, after everything is rendered */
@@ -1558,12 +1560,19 @@
 "There is nothing in this box to follow. Make it a little larger." = "There is nothing in this box to follow. Make it a little larger.";
 /* The next lines are about a blurred, pixelated or solid box in Studio that can follow what is under it. %@ is a time in the video, like 0:12.40. */
 "Put the box over what you want to hide. It then goes along when the page scrolls or the window moves." = "Put the box over what you want to hide. It then goes along when the page scrolls or the window moves.";
-/* A button beside "Follow": the box follows for as long as what it hides can be seen. */
+/* A button beside "Follow": the box is there from the first to the last time that what it hides can be seen. */
 "Follow While Visible" = "Follow While Visible";
 "Also sets when the box appears and disappears." = "Also sets when the box appears and disappears.";
 "Following…" = "Following…";
 "The box follows from %1$@ to %2$@." = "The box follows from %1$@ to %2$@.";
+/* "It" is what the box hides. */
+"The box follows from %1$@ to %2$@. It wasn't found before or after that." = "The box follows from %1$@ to %2$@. It wasn't found before or after that.";
+/* A recording can be joined from several takes. */
+"The box follows from %1$@ to %2$@. Only this take was searched." = "The box follows from %1$@ to %2$@. Only this take was searched.";
 "Couldn't follow it from %@ on. Check the box there." = "Couldn't follow it from %@ on. Check the box there.";
+"Couldn't follow it from %1$@ to %2$@. Check the box there." = "Couldn't follow it from %1$@ to %2$@. Check the box there.";
+/* %d is 2 or more: how many parts of the video there are in which the box may be wrong. */
+"Couldn't follow it in %d places. Check the box there." = "Couldn't follow it in %d places. Check the box there.";
 "The box was changed meanwhile. Follow again." = "The box was changed meanwhile. Follow again.";
 "Check the box from %1$@ to %2$@. What it hides couldn't be followed there, so the box stays where it was." = "Check the box from %1$@ to %2$@. What it hides couldn't be followed there, so the box stays where it was.";
 /* Button: go to that moment of the video. */
@@ -1734,6 +1743,8 @@
 "%d days" = "%d days";
 "Also move recordings with edits" = "Also move recordings with edits";
 "macshot looks once a day. Old recordings only go to the Trash, nothing is deleted. Recordings you named, recordings that were cut off and recordings in use always stay. The days count from the last edit." = "macshot looks once a day. Old recordings only go to the Trash, nothing is deleted. Recordings you named, recordings that were cut off and recordings in use always stay. The days count from the last edit.";
+/* Follows the sentence above, about the automatic clean-up. Put it back: from the Trash, in Finder. */
+"A recording that was moved this way stays after you put it back." = "A recording that was moved this way stays after you put it back.";
 "No recording is old enough to be moved now." = "No recording is old enough to be moved now.";
 /* Followed by "3 recordings" and their size: "1.2 GB". */
 "Old enough to be moved now: %1$@, %2$@" = "Old enough to be moved now: %1$@, %2$@";
@@ -1837,9 +1848,9 @@
 "No idle time found" = "No idle time found";
 "No typing found" = "No typing found";
 /* %@ is a length, such as 0:12 */
-"One part plays faster. The video is %@ shorter." = "One part plays faster. The video is %@ shorter.";
-/* %1$d is a number, %2$@ a length, such as 0:12 */
-"%1$d parts play faster. The video is %2$@ shorter." = "%1$d parts play faster. The video is %2$@ shorter.";
+"The video is %@ shorter. One part plays faster." = "The video is %@ shorter. One part plays faster.";
+/* %1$@ is a length, such as 0:12, %2$d a number */
+"The video is %1$@ shorter. %2$d parts play faster." = "The video is %1$@ shorter. %2$d parts play faster.";
 "Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed." = "Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed.";
 /* Show Keystrokes is a recording setting */
 "Typing is only known in recordings made with Show Keystrokes." = "Typing is only known in recordings made with Show Keystrokes.";
@@ -1944,6 +1955,14 @@
 "There isn't enough memory for an image of this size." = "There isn't enough memory for an image of this size.";
 /* Next to the slider that rounds the corners of a censor, and shown once when they become round. */
 "Outside the rounded corners, the original stays visible." = "Outside the rounded corners, the original stays visible.";
+
+/* r2-redaction-fixes */
+/* Over the screenshot when automatic redaction is done, but macOS could not read some of the text well: private text can be left. */
+"Some text could only be read roughly. Check the result before you share it." = "Some text could only be read roughly. Check the result before you share it.";
+/* The same, when the user had already asked to copy, save or pin the screenshot. That was not done. */
+"Some text could only be read roughly. Check the result, then repeat the last action." = "Some text could only be read roughly. Check the result, then repeat the last action.";
+/* Over the screenshot while automatic redaction takes long. After an update macOS prepares its text recognition first. */
+"Still searching. The first time this can take a minute. Press Esc to cancel." = "Still searching. The first time this can take a minute. Press Esc to cancel.";
 /* Tooltip of the censor style "Transparent". */
 "Leaves nothing: what is behind the image shows through" = "Leaves nothing: what is behind the image shows through";
 "JPEG has no transparency. Transparent areas will be white." = "JPEG has no transparency. Transparent areas will be white.";

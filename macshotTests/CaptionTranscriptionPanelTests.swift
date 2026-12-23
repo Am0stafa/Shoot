@@ -12,11 +12,13 @@ final class CaptionTranscriptionPanelTests: XCTestCase {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         UserDefaults.standard.removeObject(forKey: CaptionTranscription.languageKey)
+        UserDefaults.standard.removeObject(forKey: CaptionTranscription.audioKey)
     }
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
 
-    private func open(_ captions: [VideoCaptionSegment] = [], microphone: Bool = true) async throws -> CaptionPanelFixture {
-        let take = try await StudioAudioFixture.take(in: directory, seconds: 10, fps: 10, microphone: microphone ? { _ in 0 } : nil)
+    private func open(_ captions: [VideoCaptionSegment] = [], microphone: Bool = true, system: Bool = false) async throws -> CaptionPanelFixture {
+        let take = try await StudioAudioFixture.take(in: directory, seconds: 10, fps: 10, microphone: microphone ? { _ in 0 } : nil,
+                                                     system: system ? { _ in 0 } : nil)
         let document = try await StudioAudioFixture.document(for: take, in: directory)
         document.transcription = CaptionTranscription(document: document, speech: speech)
         let shown = try await CaptionPanelFixture.open(captions, of: document, in: directory, for: self)
@@ -77,6 +79,30 @@ final class CaptionTranscriptionPanelTests: XCTestCase {
         try await settle(shown)
         XCTAssertEqual(try languages(shown).titleOfSelectedItem, CaptionTranscription.name(of: Locale(identifier: "tlh")))
         XCTAssertEqual(try languages(shown).numberOfItems, 5)
+    }
+
+    /// Only a recording that keeps the microphone and the Mac's sound apart asks
+    /// whose words are wanted.
+    func testPickingWhoseWordsGetCaptions() async throws {
+        let single = try await open()
+        XCTAssertNil(single.find(NSPopUpButton.self) { $0.accessibilityLabel() == L("Audio") })
+
+        let shown = try await open(system: true)
+        func popup() throws -> NSPopUpButton { try shown.row(InspectorPopupRow.self, L("Audio")).popupButton }
+        XCTAssertEqual(try popup().itemTitles, [L("All"), L("Microphone"), L("System audio")])
+        XCTAssertEqual(try popup().indexOfSelectedItem, 0)
+        for (index, audio) in [(2, CaptionTranscription.Audio.system), (1, .microphone), (0, .all)] {
+            let shownPopup = try popup()
+            shownPopup.selectItem(at: index)
+            shownPopup.sendAction(shownPopup.action, to: shownPopup.target)
+            try await settle(shown)
+            XCTAssertEqual(shown.document.transcription.audio, audio)
+            XCTAssertEqual(try popup().indexOfSelectedItem, index)
+        }
+        // Also when it changes elsewhere.
+        shown.document.transcription.audio = .system
+        try await settle(shown)
+        XCTAssertEqual(try popup().titleOfSelectedItem, L("System audio"))
     }
 
     func testWordsShowInTheListWhileTheyAreHeard() async throws {
@@ -211,9 +237,9 @@ final class CaptionTranscriptionPanelTests: XCTestCase {
         }
         row.show(.init(stage: .downloading))
         XCTAssertEqual(texts(), [L("Downloading the speech model…")], "nobody knows how far it is")
-        row.show(.init(stage: .downloading, share: 0.429))
+        row.show(.init(stage: .downloading, done: 0.429))
         XCTAssertEqual(texts(), [L("Downloading the speech model…"), "42%"])
-        row.show(.init(stage: .listening, share: 0.999))
+        row.show(.init(stage: .listening, done: 0.999))
         XCTAssertEqual(texts(), [L("Transcribing…"), "99%"], "it isn't done")
         func button(in view: NSView) -> NSButton? { view as? NSButton ?? view.subviews.lazy.compactMap(button).first }
         try XCTUnwrap(button(in: row)).performClick(nil)

@@ -47,6 +47,8 @@ enum VideoTranscoder {
         var soundFormat: SoundFormat = .aac
         /// AAC bitrate; nil picks `outputAudioBitrate(trackCount:)`.
         var audioBitrate: Int? = nil
+        /// Longest it goes without a sample.
+        var stallLimit: TimeInterval = MediaExportPump.stallLimit
 
         nonisolated func writing(to url: URL) -> Request {
             var copy = self
@@ -118,7 +120,7 @@ enum VideoTranscoder {
         // startSession(atSourceTime:) makes the selected range start at zero in
         // the resulting file, preserving sample durations and decode timing.
         return MediaExportPump(reader: reader, writer: writer, tracks: tracks,
-                               timeRange: request.timeRange, progress: progress)
+                               timeRange: request.timeRange, stallLimit: request.stallLimit, progress: progress)
     }
 
     nonisolated private static func pictureTrack(_ videoTrack: AVAssetTrack, of request: Request, reader: AVAssetReader,

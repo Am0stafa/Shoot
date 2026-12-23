@@ -54,15 +54,35 @@ final class CaptionTranscription {
         Locale(identifier: LanguageManager.shared.resolvedLanguage).localizedString(forIdentifier: language.identifier) ?? language.identifier
     }
 
+    // MARK: Whose words
+
+    /// Which sounds of a recording get captions, where it keeps the microphone
+    /// and what the Mac played apart.
+    enum Audio: String { case all, microphone, system }
+
+    static let audioKey = "captionAudio"
+
+    /// It stays for the next recording, like the language.
+    var audio: Audio {
+        get { UserDefaults.standard.string(forKey: Self.audioKey).flatMap(Audio.init) ?? .all }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: Self.audioKey)
+            onChange?()
+        }
+    }
+
     // MARK: What is going on
 
     struct Progress {
         enum Stage { case downloading, listening }
         var stage: Stage
-        /// 0 to 1.
-        var share = 0.0
+        /// How much is done, and of how much.
+        var done = 0.0, total = 1.0
         /// What was heard so far.
         var captions: [VideoCaptionSegment] = []
+
+        /// 0 to 1.
+        var share: Double { done < total ? done / total : 1 }
     }
 
     /// While captions are being made.
@@ -97,16 +117,7 @@ final class CaptionTranscription {
         defer { withExtendedLifetime(lease) {} }
 
         let sources = sources(in: document.project)
-        var heard = try await transcripts(of: sources, for: run)
-        // Nobody spoke into the microphone: a talk or a call that was only listened
-        // to is in the Mac's own sound.
-        if let recording = sources.firstIndex(where: { $0.clip == nil }), document.project.audio.systemVolume > 0 {
-            var track = 1
-            while heard[recording].words.isEmpty, track < document.audioTrackCount {
-                if let other = try await transcript(ofTrack: track, for: run) { heard[recording] = other }
-                track += 1
-            }
-        }
+        let heard = try await transcripts(of: sources, for: run)
         try Task.checkCancellation()
         // The edit can have changed meanwhile.
         let captions = Self.captions(from: zip(sources, heard).map { ($0.clip, $1.words) }, in: document.project)
@@ -124,8 +135,9 @@ final class CaptionTranscription {
         let length: Double
     }
 
-    /// The recording's microphone, or its only sound, and every voice-over. A
-    /// recording that was silenced for a voice-over has nothing to say.
+    /// The recording's sounds, or the one that was picked, and every voice-over.
+    /// One whose volume is down isn't listened to, and neither is a recording that
+    /// was silenced for a voice-over. A video that is all silent still gets captions.
     func sources(in project: VideoProject) -> [Source] {
         let clock = VideoSoundClock(project: project)
         let voiceovers = project.audioClips.filter { $0.kind == .voiceover && $0.volume > 0 && clock.plays($0) != nil }
@@ -134,9 +146,15 @@ final class CaptionTranscription {
                 guard let url = document.projectMediaURL(clip.fileName), FileManager.default.fileExists(atPath: url.path) else { return nil }
                 return Source(sound: SpeechSound(url: url, range: clip.mediaStart...clip.mediaStart + clip.duration), clip: clip, length: clip.duration)
             }
-        let isHeard = !project.muted && project.audio.microphoneVolume > 0
-        guard document.audioTrackCount > 0, isHeard || voiceovers.isEmpty else { return voiceovers }
-        return [Source(sound: SpeechSound(url: document.source.mediaURL), length: document.duration)] + voiceovers
+        var tracks = Array(0..<document.audioTrackCount)
+        if tracks.count > 1, audio != .all { tracks = audio == .microphone ? [0] : Array(tracks[1...]) }
+        let audible = tracks.filter { ($0 == 0 ? project.audio.microphoneVolume : project.audio.systemVolume) > 0 }
+        guard voiceovers.isEmpty || !project.muted && !audible.isEmpty else { return voiceovers }
+        return recorded(audible.isEmpty ? tracks : audible) + voiceovers
+    }
+
+    private func recorded(_ tracks: [Int]) -> [Source] {
+        tracks.map { Source(sound: SpeechSound(url: document.source.mediaURL, track: $0), length: document.duration) }
     }
 
     /// What was heard, as captions of the recording. Where a voice-over speaks,
@@ -157,23 +175,30 @@ final class CaptionTranscription {
         for index in spokenOver.indices.dropLast() where spokenOver[index + 1].start < spokenOver[index].end {
             spokenOver[index].end = spokenOver[index + 1].start
         }
-        let recorded = heard.filter { $0.clip == nil }.flatMap(\.words).sorted { $0.start < $1.start }
-        return captions(around: spokenOver.filter { $0.start < $0.end }, of: recorded, end: project.sourceDuration)
+        let turns = SpeechTurns.turns(of: heard.filter { $0.clip == nil }.map(\.words))
+        return captions(around: spokenOver.filter { $0.start < $0.end }, of: turns, end: project.sourceDuration)
     }
 
-    /// Fills the gaps between captions with captions of `words`.
-    private static func captions(around others: [VideoCaptionSegment], of words: [Word], end: Double) -> [VideoCaptionSegment] {
+    /// Fills the gaps between captions with captions of what is said there, each of
+    /// a single turn.
+    private static func captions(around others: [VideoCaptionSegment], of turns: [[Word]], end: Double) -> [VideoCaptionSegment] {
+        let words = turns.enumerated().flatMap { turn, words in words.map { (turn: turn, word: $0) } }
         var result: [VideoCaptionSegment] = []
-        var word = 0, reached = CaptionMoment(source: 0)
-        for next in others.map(Optional.some) + [nil] {
-            let limit = next?.start ?? CaptionMoment(source: .infinity)
-            while word < words.count, CaptionMoment(source: words[word].start) < reached { word += 1 }
-            let first = word
-            while word < words.count, CaptionMoment(source: words[word].end) <= limit { word += 1 }
-            result += CaptionSegmenter.captions(from: Array(words[first..<word]), end: min(limit.source, end))
-            guard let next else { break }
-            result.append(next)
-            reached = next.end
+        var next = 0, reached = CaptionMoment(source: 0)
+        for other in others.map(Optional.some) + [nil] {
+            let limit = other?.start ?? CaptionMoment(source: .infinity)
+            while next < words.count, CaptionMoment(source: words[next].word.start) < reached { next += 1 }
+            let first = next
+            while next < words.count, CaptionMoment(source: words[next].word.end) <= limit { next += 1 }
+            var rest = words[first..<next]
+            while let turn = rest.first?.turn {
+                let said = rest.prefix { $0.turn == turn }
+                rest = rest.dropFirst(said.count)
+                result += CaptionSegmenter.captions(from: said.map(\.word), end: min(rest.first?.word.start ?? limit.source, limit.source, end))
+            }
+            guard let other else { break }
+            result.append(other)
+            reached = other.end
         }
         return result
     }
@@ -188,24 +213,12 @@ final class CaptionTranscription {
         defer { withExtendedLifetime(lease) {} }
         guard document.audioTrackCount > 0 else { throw SpeechSoundError.noSound }
         var whole = Transcript(words: [])
-        for track in 0..<document.audioTrackCount {
-            guard let part = try await transcript(ofTrack: track, for: nil) else { continue }
+        for part in try await transcripts(of: recorded(Array(0..<document.audioTrackCount)), for: nil) {
             whole.words += part.words
             whole.unrecognized += part.unrecognized
             whole.language = whole.language ?? part.language
         }
         return whole
-    }
-
-    /// What is said in one of the recording's tracks; nil when there is nothing
-    /// to hear in it: most of the time a Mac makes no sound of its own.
-    private func transcript(ofTrack track: Int, for run: UUID?) async throws -> Transcript? {
-        let sound = SpeechSound(url: document.source.mediaURL, track: track)
-        if track > 0 {
-            if run != nil { progress = Progress(stage: .listening) }
-            if try await speech.isSilent(sound) { return nil }
-        }
-        return try await transcripts(of: [Source(sound: sound, length: document.duration)], for: run)[0]
     }
 
     // MARK: Listening
@@ -246,7 +259,7 @@ final class CaptionTranscription {
     private func install(_ engine: SpeechEngine, for run: UUID) async throws {
         progress = Progress(stage: .downloading)
         do {
-            try await speech.install(engine) { [weak self] share in self?.report(run) { $0.share = share } }
+            try await speech.install(engine) { [weak self] share in self?.report(run) { $0.done = share } }
         } catch {
             try Task.checkCancellation()
             throw CaptionTranscriptionError.download(error.localizedDescription)
@@ -255,11 +268,23 @@ final class CaptionTranscription {
         await findSupport()
     }
 
+    /// The ones with nothing to hear in them: most of the time a Mac makes no sound
+    /// of its own. Not the microphone, which can be very quiet.
+    private func silent(among sources: [Source], with engine: SpeechEngine, for run: UUID?) async throws -> Set<SpeechSound> {
+        var silent: Set<SpeechSound> = []
+        for source in sources where source.sound.track > 0 && known[Heard(sound: source.sound, engine: engine)] == nil {
+            guard try await speech.isSilent(source.sound) else { continue }
+            silent.insert(source.sound)
+            if run == self.run { progress?.total -= source.length }
+        }
+        return silent
+    }
+
     private func listen(to sources: [Source], with engine: SpeechEngine, for run: UUID?) async throws -> [Transcript] {
-        var engine = engine
-        engine.needsModel = false
-        if run != nil { progress = Progress(stage: .listening) }
-        let total = max(0.001, sources.reduce(0) { $0 + $1.length })
+        let engine = SpeechEngine(kind: engine.kind, locale: engine.locale)
+        if run != nil { progress = Progress(stage: .listening, total: sources.reduce(0) { $0 + $1.length }) }
+        // It takes a while to find out about a long one. Meanwhile the first is heard.
+        async let silent = silent(among: sources, with: engine, for: run)
         var done = 0.0
         var earlier: [VideoCaptionSegment] = []
         var results: [Transcript] = []
@@ -268,12 +293,17 @@ final class CaptionTranscription {
             var transcript = known[key]
             // A part that wasn't recognized may be the next time.
             if run != nil, transcript?.unrecognized.isEmpty == false { transcript = nil }
+            if transcript == nil, source.sound.track > 0, try await silent.contains(source.sound) {
+                known[key] = Transcript(words: [])
+                results.append(Transcript(words: []))
+                continue
+            }
             if transcript == nil {
-                let from = done / total, share = source.length / total, shown = earlier, draft = CaptionDraft()
+                let from = done, length = source.length, shown = earlier, draft = CaptionDraft()
                 transcript = try await speech.transcribe(source.sound, with: engine) { [weak self] words, reached in
                     guard let self, let run else { return }
                     let captions = shown + draft.captions(of: words)
-                    self.report(run) { $0.share = from + share * reached; $0.captions = captions }
+                    self.report(run) { $0.done = from + length * reached; $0.captions = captions }
                 }
                 try Task.checkCancellation()
                 known[key] = transcript

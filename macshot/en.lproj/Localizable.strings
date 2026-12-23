@@ -1954,3 +1954,6 @@
 "Some text could only be read roughly. Check the result, then repeat the last action." = "Some text could only be read roughly. Check the result, then repeat the last action.";
 /* Over the screenshot while automatic redaction takes long. After an update macOS prepares its text recognition first. */
 "Still searching. The first time this can take a minute. Press Esc to cancel." = "Still searching. The first time this can take a minute. Press Esc to cancel.";
+/* Tooltip of the censor style "Transparent". */
+"Leaves nothing: what is behind the image shows through" = "Leaves nothing: what is behind the image shows through";
+"JPEG has no transparency. Transparent areas will be white." = "JPEG has no transparency. Transparent areas will be white.";

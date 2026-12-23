@@ -300,10 +300,11 @@ final class MoveAreaTests: XCTestCase {
         }
     }
 
-    /// Pixelated and blurred text too: what moves is what could be seen.
+    /// Pixelated and blurred text too: what moves is what could be seen. Where a censor left a hole
+    /// there is nothing that could move (`TransparentCoverTests`).
     func testAnAreaMovesAsItLooked() throws {
         try withDefaults(settings) {
-            for mode in CensorMode.allCases {
+            for mode in CensorMode.allCases where mode != .transparent {
                 for view in [canvas(with: [Secrecy.censor(mode, secret)]), canvas(EditorView(), with: [Secrecy.censor(mode, secret)])] {
                     let before = try output(view)
                     let area = move(frame, by: step, on: view)

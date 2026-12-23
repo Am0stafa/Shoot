@@ -599,24 +599,26 @@ class ToolOptionsRowView: NSView {
     private func addCensorModeSegment(at x: CGFloat, ov: OverlayView) -> CGFloat {
         var curX = x
         let seg = NSSegmentedControl()
-        seg.segmentCount = CensorMode.allCases.count
+        let modes = CensorMode.allCases.filter { ov.offers($0) }
+        seg.segmentCount = modes.count
         seg.trackingMode = .selectOne
         seg.target = self
         seg.action = #selector(censorModeChanged(_:))
         seg.font = NSFont.systemFont(ofSize: 10, weight: .medium)
         (seg.cell as? NSSegmentedCell)?.segmentStyle = .roundRect
-        for (i, mode) in CensorMode.allCases.enumerated() {
+        for (i, mode) in modes.enumerated() {
             seg.setLabel(mode.label, forSegment: i)
             seg.setToolTip(mode.explanation, forSegment: i)
             seg.setWidth(0, forSegment: i)
+            seg.setTag(mode.rawValue, forSegment: i)
         }
         let currentMode: CensorMode
         if let ann = editingAnnotation, ann.tool == .pixelate || ann.tool == .blur {
             currentMode = ann.censorMode
         } else {
-            currentMode = CensorMode.current
+            currentMode = ov.currentCensorMode
         }
-        seg.selectedSegment = currentMode.rawValue
+        seg.selectSegment(withTag: currentMode.rawValue)
         seg.sizeToFit()
         seg.frame = NSRect(x: curX, y: (rowHeight - 22) / 2, width: seg.frame.width, height: 22)
         addSubview(seg)
@@ -1791,13 +1793,14 @@ class ToolOptionsRowView: NSView {
     }
 
     @objc private func censorModeChanged(_ sender: NSSegmentedControl) {
-        guard let mode = CensorMode(rawValue: sender.selectedSegment) else { return }
+        guard let mode = CensorMode(rawValue: sender.tag(forSegment: sender.selectedSegment)) else { return }
         UserDefaults.standard.set(mode.rawValue, forKey: "censorMode")
         if let ann = editingAnnotation, ann.tool == .pixelate || ann.tool == .blur {
             ensureSnapshot()
             ann.censorMode = mode
             // A new mode needs a new cover, made from the image on the canvas.
             overlayView?.rebakeEffect(of: ann)
+            if mode == .transparent { overlayView?.warnAboutJPEG() }
             overlayView?.cachedCompositedImage = nil
             overlayView?.needsDisplay = true
         }

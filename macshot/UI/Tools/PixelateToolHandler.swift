@@ -1,7 +1,7 @@
 import Cocoa
 
-/// Handles the unified censor tool (pixelate, blur, solid, erase, scramble).
-/// Mode comes from `CensorMode.current`. Shift-constrains to square.
+/// Handles the unified censor tool, in every `CensorMode`.
+/// Shift-constrains to square.
 /// Captures composited image source for pixelate/blur baking.
 final class PixelateToolHandler: AnnotationToolHandler {
 
@@ -9,7 +9,7 @@ final class PixelateToolHandler: AnnotationToolHandler {
     static let cornerRadiusKey = "censorCornerRadius"
 
     func start(at point: NSPoint, canvas: AnnotationCanvas) -> Annotation? {
-        let mode = CensorMode.current
+        let mode = canvas.currentCensorMode
         let annotation = Annotation(
             tool: .pixelate,
             startPoint: point,
@@ -22,8 +22,8 @@ final class PixelateToolHandler: AnnotationToolHandler {
         if !UserDefaults.standard.bool(forKey: "censorTextOnly") {
             annotation.rectCornerRadius = Annotation.savedCornerRadius(Self.cornerRadiusKey)
         }
-        // Solid mode doesn't need a source image; all others do
-        if mode != .solid {
+        // These two show nothing of the picture; all others are made from it.
+        if mode != .solid, mode != .transparent {
             annotation.sourceImage = canvas.screenshotImage
             annotation.sourceImageBounds = canvas.captureDrawRect
         }

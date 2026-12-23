@@ -119,6 +119,8 @@ enum CensorMode: Int, CaseIterable {
     case solid = 2
     case erase = 3
     case scramble = 4
+    /// See-through in the picture that is saved (`TransparentCover`).
+    case transparent = 5
 
     /// The mode for new censor annotations, "censorMode" in UserDefaults. Solid
     /// by default: pixelated or blurred text can sometimes be read back.
@@ -133,6 +135,7 @@ enum CensorMode: Int, CaseIterable {
         case .solid: return L("Solid")
         case .erase: return L("Erase")
         case .scramble: return L("Scramble")
+        case .transparent: return L("Transparent")
         }
     }
 
@@ -143,6 +146,7 @@ enum CensorMode: Int, CaseIterable {
         case .solid: return L("Covers everything with one color")
         case .erase: return L("Continues the colors around it")
         case .scramble: return L("Random tiles in the colors around it")
+        case .transparent: return L("Leaves nothing: what is behind the image shows through")
         }
     }
 }
@@ -2225,6 +2229,9 @@ class Annotation {
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return nil }
         let scaleX = pixels.width / rect.width, scaleY = pixels.height / rect.height
+        // A cover is opaque, also where the picture isn't: what can be read may be its transparency.
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(origin: .zero, size: pixels))
         context.scaleBy(x: scaleX, y: scaleY)
         context.translateBy(x: -rect.minX, y: -rect.minY)
         context.draw(source, in: bounds)
@@ -2262,6 +2269,11 @@ class Annotation {
         let mode = censorMode
         let rect = boundingRect
 
+        // Nothing of the picture is in these.
+        if mode == .transparent {
+            bakedBlurNSImage = TransparentCover.storedCover(size: rect.size)
+            return
+        }
         // Solid mode: no source image needed — just a filled rect
         if mode == .solid {
             bakedBlurNSImage = solidCover()
@@ -2351,6 +2363,10 @@ class Annotation {
         let rect = boundingRect
         guard rect.width > 0, rect.height > 0 else { return }
 
+        if censorMode == .transparent {
+            let graphics = context.cgContext
+            return drawCover(in: graphics) { TransparentCover.fill($0, of: graphics) }
+        }
         let baked = censorMode == .solid ? nil : bakedBlurNSImage
         if censorMode == .solid || baked != nil {
             drawCover(in: context.cgContext) { pixels in
@@ -2379,8 +2395,8 @@ class Annotation {
         case .blur:
             NSColor.white.withAlphaComponent(0.35).setFill()
             shape.fill()
-        case .solid:
-            return  // handled before the baked image
+        case .solid, .transparent:
+            return  // handled above
         case .erase:
             // Subtle crosshatch pattern to indicate erase area
             NSColor(white: 0.5, alpha: 0.2).setFill()
@@ -2429,12 +2445,22 @@ class Annotation {
         let opacity = highlights.map(\.dimOpacity).max() ?? 0
         let bright = highlights.map { (highlight: $0, visible: $0.boundingRect.intersection(bounds)) }
             .filter { $0.visible.width > 1 && $0.visible.height > 1 }
-        guard !bright.isEmpty, bounds.width > 0, bounds.height > 0, opacity > 0,
-              let ctx = NSGraphicsContext.current?.cgContext else { return }
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let seeThrough = list.filter(\.isTransparentCover)
+        // Again, and after everything a censor may be drawn on: an output that puts the censors
+        // on in a layer of their own can't empty the picture under it from there.
+        defer {
+            if TransparentCover.isClearing {
+                for cover in seeThrough { cover.drawCover(in: ctx) { TransparentCover.fill($0, of: ctx) } }
+            }
+        }
+        guard !bright.isEmpty, bounds.width > 0, bounds.height > 0, opacity > 0 else { return }
 
         ctx.saveGState()
         // Clip to the bounds so the dim never spills outside the canvas/selection.
         ctx.clip(to: bounds)
+        // It makes the picture darker. Where there is none, nothing becomes black.
+        if TransparentCover.isClearing { ctx.setBlendMode(.sourceAtop) }
         // Build the dim in an isolated transparency layer so the destination-out
         // punch-through only clears the DIM, not the screenshot already drawn
         // beneath it in this context.
@@ -2448,6 +2474,8 @@ class Annotation {
         for (highlight, visible) in bright {
             if highlight.rectCornerRadius > 0 { highlight.roundedShape.fill() } else { ctx.fill(visible) }
         }
+        // The squares that stand for see-through areas are none of the picture either.
+        for cover in seeThrough { cover.drawCover(in: ctx) { ctx.fill($0) } }
         ctx.endTransparencyLayer()
         ctx.restoreGState()
     }

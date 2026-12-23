@@ -398,7 +398,7 @@ final class TakeJoinTests: XCTestCase {
             XCTAssertGreaterThan(needed, TakeJoiner.reserve)
         }
         try assertNothingWasLeft(takes, before)
-        XCTAssertGreaterThan(try XCTUnwrap(TakeJoiner.freeBytes(at: library)), 0)
+        XCTAssertGreaterThan(try XCTUnwrap(FreeDiskSpace.afterClearing(at: library)), 0)
         // Copied: what is there. Drawn: at most what the encoder is asked for. Both are written twice.
         XCTAssertEqual(TakeJoiner.bytesNeeded(movies: [300, 200], cameras: [50], encodedAt: nil, duration: 10), 1100 + TakeJoiner.reserve)
         XCTAssertEqual(TakeJoiner.bytesNeeded(movies: [300, 200], cameras: [50], encodedAt: 7_616_000, duration: 10), 3100 + TakeJoiner.reserve)

@@ -51,13 +51,7 @@ final class FollowedCensorTests: XCTestCase {
         let open = try TwinFixture.differences(documents[0], documents[1], settings: settings)
         XCTAssertGreaterThan(open.all.count, 20, "\(name): the secret shows without the cover")
         for document in documents { document.edit([.segments, .render]) { $0.censors = [cover] } }
-        var covered = try TwinFixture.differences(documents[0], documents[1], settings: settings)
-        // The first time a process draws a film, two or three of its frames are
-        // one level of 255 off, compared with the very same film too, and never
-        // again. What shows through a cover shows every time.
-        if !covered.all.isEmpty, covered.all.allSatisfy({ $0.most <= 1 }) {
-            covered = try TwinFixture.differences(documents[0], documents[1], settings: settings)
-        }
+        let covered = try TwinFixture.differences(documents[0], documents[1], settings: settings)
         XCTAssertEqual(covered.frames, open.frames)
         XCTAssertTrue(covered.all.isEmpty, "\(name): \(covered.all.count) of \(covered.frames) frames show some of it: \(covered.all.prefix(4))")
     }
@@ -122,5 +116,18 @@ final class FollowedCensorTests: XCTestCase {
         var gifs: [Data] = []
         for document in documents { gifs.append(try Data(contentsOf: await InsertFixture.export(document, "gif", to: directory))) }
         XCTAssertEqual(gifs[0], gifs[1], "the same file, byte for byte")
+    }
+
+    /// A loupe keeps the frame it was drawn on. By the time the drawing shows, which
+    /// was moved in the timeline since, the page has scrolled on.
+    func testALoupeHidesItWhereItWasWhenItWasDrawn() async throws {
+        let page = SecretPage(), documents = try await documents(page), cover = try cover(page)
+        let drawn = 40, place = page.place(SecretPage.journey(drawn))
+        XCTAssertFalse(place.intersects(page.place(SecretPage.journey(57)).insetBy(dx: -4, dy: -4)))
+        var loupes: [VideoAnnotationSegment] = []
+        for document in documents { loupes.append(try await .magnifying(place, on: document, at: Double(drawn) / 30, from: 1.9, to: 2.8)) }
+        try check("with a loupe", documents, cover) { project in
+            project.annotations = [project === documents[0].project ? loupes[0] : loupes[1]]
+        }
     }
 }

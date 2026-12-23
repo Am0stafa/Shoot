@@ -384,7 +384,9 @@ final class SensitiveTextDetectorTests: XCTestCase {
     }
 
     func testHostileInputDoesNotStallTheScan() {
-        for unit in ["a", "a.", "1", "1.", "1 ", ":", "0:", "-", "=", "curl ", "ssh ", "scp ", "eyJ", "@", "://", "+1 ", "BEGIN ", "abcd1234 ", "Ab1|", "a. "] {
+        for unit in ["a", "a.", "1", "1.", "1 ", ":", "0:", "-", "=", "curl ", "ssh ", "scp ", "eyJ", "@", "://", "+1 ", "BEGIN ", "abcd1234 ", "Ab1|", "a. ",
+                     "\"", "\\\"", "[", "$(", "-a", "a-", "--a_", "pass", "pass: ", "password ", "password for ", "password is ", "password (", "DBPASS=",
+                     "--password ", "mysql -p", "security -p ", "docker login ", "machine a login ", "credentials: ", "<password ", "\"password\" a=\"b\" "] {
             let text = String(repeating: unit, count: 16_000 / unit.count)
             let start = Date()
             _ = everything.matches(in: text)

@@ -50,6 +50,8 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     /// When true, force beautify off on open (image already has beautify baked in).
     private var disableBeautifyOnOpen: Bool = false
     private var initialEditState: CaptureEditState?
+    /// Pixelate or Blur is painted into the picture, and nobody knows where, see `FaintCovers.swift`.
+    private var pictureIsFaintlyCovered = false
     /// The output captured when a drag-out started; recorded only if a destination accepts it.
     private var pendingDragSave: HistorySave?
     /// The `.macshot` project this editor was opened from or last saved to.
@@ -99,7 +101,10 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     /// A history entry has one editor. When it is already open, its window
     /// comes forward with the edits it holds and `image` and `annotations`
     /// are not used.
-    static func open(image: NSImage, tool: AnnotationTool? = nil, color: NSColor? = nil, strokeWidth: CGFloat? = nil, annotations: [Annotation] = [], historyEntryID: String? = nil, fromCapture: Bool = false, disableBeautify: Bool = false, editState: CaptureEditState? = nil, projectURL: URL? = nil, hooks: Hooks = Hooks()) {
+    ///
+    /// `isFaintlyCovered`: Pixelate or Blur is painted into `image`, or nobody knows. Nil asks the
+    /// history about an entry that comes without its annotations, a finished picture.
+    static func open(image: NSImage, tool: AnnotationTool? = nil, color: NSColor? = nil, strokeWidth: CGFloat? = nil, annotations: [Annotation] = [], historyEntryID: String? = nil, fromCapture: Bool = false, disableBeautify: Bool = false, isFaintlyCovered: Bool? = nil, editState: CaptureEditState? = nil, projectURL: URL? = nil, hooks: Hooks = Hooks()) {
         // The preview, the history panel, Recent Captures and "also open in
         // editor" can all ask for one entry. A second window would hold a
         // copy whose save replaces the first one's edits.
@@ -114,6 +119,8 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         controller.identity.capturedAt = fromCapture ? Date() : nil
         controller.hooks = [hooks]
         controller.disableBeautifyOnOpen = disableBeautify
+        controller.pictureIsFaintlyCovered = isFaintlyCovered
+            ?? (annotations.isEmpty && historyEntryID != nil && ScreenshotHistory.shared.isFaintlyCovered(id: historyEntryID))
         controller.initialEditState = editState
         // Only warn about unsaved capture if the image came from a live capture (not a file on disk)
         controller.screenshotNeverOutput = fromCapture && historyEntryID == nil
@@ -132,8 +139,10 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     /// and the outputs run the same code as in a window, without putting one
     /// on screen (tests). The view's current state is the clean baseline.
     /// Given a history entry it is that entry's open editor.
-    convenience init(windowlessFor view: OverlayView, fromCapture: Bool = false, historyEntryID: String? = nil) {
+    convenience init(windowlessFor view: OverlayView, fromCapture: Bool = false, historyEntryID: String? = nil,
+                     isFaintlyCovered: Bool = false) {
         self.init()
+        pictureIsFaintlyCovered = isFaintlyCovered
         screenshotNeverOutput = fromCapture
         view.overlayDelegate = self
         observeContentChanges(of: view)
@@ -395,7 +404,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         guard redactions == .flatten else {
             return try MacshotProjectFile.Snapshot(
                 rawImage: raw, flattenedImage: save.image, annotations: annotations.filter { $0.isMovable },
-                editState: save.editState)
+                editState: save.editState, isFaintlyCovered: pictureIsFaintlyCovered)
         }
         guard let flat = ProjectRedactions.flatten(annotations, into: raw),
               let picture = AnnotationCompositor.render(flat.annotations, over: flat.image) else {
@@ -403,7 +412,8 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         }
         return try MacshotProjectFile.Snapshot(
             rawImage: flat.image, flattenedImage: applyPostProcessing(picture), annotations: flat.annotations,
-            editState: save.editState)
+            editState: save.editState,
+            isFaintlyCovered: pictureIsFaintlyCovered || !annotations.faintCovers.isEmpty)
     }
 
     private func saveProject(choosingLocation: Bool, completion: ((Bool) -> Void)? = nil) {
@@ -574,6 +584,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     func closeNeedsConfirmation() -> Bool {
         guard let view = overlayView else { return false }
         view.commitTextFieldIfNeeded()
+        view.commitOptionChange()
         return isDirty()
     }
 
@@ -653,6 +664,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         // already lifted out of the annotations, written back to history
         // without it.
         overlayView?.commitTextFieldIfNeeded()
+        overlayView?.commitOptionChange()  // no step of its own yet, it would count as a later edit
         guard let view = overlayView, let composited = view.captureSelectedRegion() else { return nil }
         return HistorySave(image: applyPostProcessing(composited), annotationData: currentAnnotationData(),
             undoState: view.undoStateIdentity, editState: view.captureEditState(), revision: contentRevision)
@@ -707,10 +719,12 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         }
         if let id = historyEntryID, history.containsEntry(id: id) {
             history.updateEntry(id: id, compositedImage: finalImage, rawImage: data?.rawImage,
-                annotations: data?.annotations, editState: data?.editState, completion: finished)
+                annotations: data?.annotations, editState: data?.editState,
+                isFaintlyCovered: pictureIsFaintlyCovered, completion: finished)
         } else {
             historyEntryID = history.add(image: finalImage, rawImage: data?.rawImage,
-                annotations: data?.annotations, editState: data?.editState, completion: finished)
+                annotations: data?.annotations, editState: data?.editState,
+                isFaintlyCovered: pictureIsFaintlyCovered, completion: finished)
             if historyEntryID != nil {
                 topBar?.onDone = { [weak self] in self?.commitToHistory() }
             }
@@ -769,11 +783,13 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         guard !annotations.isEmpty || editState.hasEditableState,
               let rawImage = view.captureSelectedRegionRaw() else { return nil }
         annotations.forEach { $0.trimMovedArea(to: NSRect(origin: .zero, size: rawImage.size)) }
-        return CaptureAnnotationData(
+        var data = CaptureAnnotationData(
             rawImage: rawImage,
             annotations: annotations,
             editState: editState.hasEditableState ? editState : nil
         )
+        data.isFaintlyCovered = pictureIsFaintlyCovered
+        return data
     }
 
     /// Apply image effects and beautify to the captured image.
@@ -823,7 +839,8 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
     func overlayViewDidRequestSaveAs() {
         if waitsForRedactions({ $0.overlayViewDidRequestSaveAs() }) { return }
         guard let save = captureHistorySave() else { return }
-        ImageSaveService.showSavePanel(for: save.image, sheetWindow: window) { [weak self] success in
+        ImageSaveService.showSavePanel(for: save.image, sheetWindow: window,
+                                       faintCovers: pictureIsFaintlyCovered ? nil : overlayView?.faintCovers(on: save.image)) { [weak self] success in
             if success {
                 self?.playCopySound()
                 self?.autoSaveToHistoryIfNeeded(save)
@@ -976,7 +993,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
         let app = NSApp.delegate as? AppDelegate
         app?.addCaptureStarts()
 
-        let frozenWindows = FrozenWindow.windowsOnScreen()
+        let windowsBefore = FrozenWindow.windowsOnScreen()
         ScreenCaptureManager.captureAllScreens { [weak self] captures in
             // The overlays are up by then, and hide the pins that come back.
             defer { app?.addCaptureEnded() }
@@ -1000,6 +1017,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
             self.addCaptureHandler = handler
 
             NSApp.activate(ignoringOtherApps: true)
+            let frozenWindows = FrozenWindow.windowsOnScreen(since: windowsBefore)
             for capture in captures {
                 let controller = OverlayWindowController(capture: capture)
                 controller.frozenWindows = frozenWindows
@@ -1030,6 +1048,16 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         window?.makeFirstResponder(view)
+    }
+
+    /// What Copy gives, and captures chosen from the history, become one new picture. This editor
+    /// stays as it is.
+    @objc func combineWithRecentCaptures(_ sender: Any?) {
+        if waitsForRedactions({ $0.combineWithRecentCaptures(nil) }) { return }
+        guard let save = captureHistorySave() else { return }
+        guard var capture = CombinableCapture(image: save.image) else { return }
+        capture.isFaintlyCovered = pictureIsFaintlyCovered || overlayView?.annotations.faintCovers.isEmpty == false
+        (NSApp.delegate as? AppDelegate)?.showHistoryPanel(combiningWith: capture)
     }
 
     private func playCopySound() {

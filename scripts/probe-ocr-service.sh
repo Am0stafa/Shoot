@@ -10,8 +10,12 @@ probe_directory=$(mktemp -d "${TMPDIR:-/tmp}/macshot-ocr-probe.XXXXXX")
 cp -R macshot macshotOCRService macshot.xcodeproj "$probe_directory/"
 cp scripts/probe-ocr-service.swift "$probe_directory/macshot/main.swift"
 echo "PROBE DIRECTORY: $probe_directory"
+# Reuse an existing package checkout instead of fetching the packages again.
+packages=()
+[[ -d build/spm ]] && packages=(-clonedSourcePackagesDirPath "$PWD/build/spm")
 xcodebuild -project "$probe_directory/macshot.xcodeproj" -scheme macshot -configuration Release \
   -derivedDataPath "$probe_directory/build" -destination 'platform=macOS' \
+  ${packages[@]+"${packages[@]}"} -scmProvider system -packageAuthorizationProvider netrc \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
   MACSHOT_BUNDLE_ID=com.macshot.ocr-service-probe \
   'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) OFFLINE OCR_FAULT_INJECTION' \
@@ -19,8 +23,10 @@ xcodebuild -project "$probe_directory/macshot.xcodeproj" -scheme macshot -config
 probe_bundle="$probe_directory/build/Build/Products/Release/macshot.app"
 # Sign like the release workflow: the service keeps its own signature (no
 # sandbox), the app is signed last with its sandbox entitlements, no --deep.
+# The app goes without the hardened runtime: an ad hoc signature has no team, so
+# library validation would keep it from loading Sparkle.
 codesign --force --options runtime --sign - "$probe_bundle/Contents/XPCServices/macshotOCR.xpc"
-codesign --force --options runtime --sign - --entitlements "$probe_directory/macshot/macshot.entitlements" "$probe_bundle"
+codesign --force --sign - --entitlements "$probe_directory/macshot/macshot.entitlements" "$probe_bundle"
 codesign --verify --deep --strict "$probe_bundle"
 echo "PROBE APP: $probe_bundle"
 status=0

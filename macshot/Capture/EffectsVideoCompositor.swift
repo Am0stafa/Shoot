@@ -160,6 +160,8 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         /// `entrance` and `exit` are, because what it hides would show through a
         /// fade. Like Studio's own censors (`VideoCensorSegment`).
         let isCover: Bool
+        /// From when on a cover covers (`VideoRenderPlanner.coverStart`).
+        let coversFrom: Double
 
         /// Explicit (rather than the synthesized memberwise) initializer:
         /// giving a stored `let` a default value drops it from Swift's
@@ -170,7 +172,7 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
              fadeIn: Double, fadeOut: Double, entrance: VideoAnnotationSegment.Animation,
              exit: VideoAnnotationSegment.Animation, stagger: Double, reveal: Reveal?,
              pivot: CGPoint = CGPoint(x: 0.5, y: 0.5), offset: CGPoint = .zero, scale: Double = 1, rotation: Double = 0,
-             keyframes: [VideoKeyframe] = [], isCover: Bool = false) {
+             keyframes: [VideoKeyframe] = [], isCover: Bool = false, coversFrom: Double? = nil) {
             self.segmentID = segmentID
             self.startTime = startTime
             self.endTime = endTime
@@ -189,6 +191,7 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
             self.rotation = rotation
             self.keyframes = keyframes
             self.isCover = isCover
+            self.coversFrom = coversFrom ?? startTime
         }
 
         /// Effective entrance/exit + reveal geometry pre-resolved: `draw`
@@ -197,7 +200,7 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         /// knowledge of which tools have something to trace.
         nonisolated func motionState(at t: Double) -> VideoAnnotationMotion.State {
             guard !isCover else {
-                return .init(opacity: VideoEffectTiming.opacity(at: t, start: startTime, end: endTime, fadeIn: 0, fadeOut: 0, coversEnd: true))
+                return .init(opacity: VideoEffectTiming.opacity(at: t, start: coversFrom, end: endTime, fadeIn: 0, fadeOut: 0, coversEnd: true))
             }
             let effectiveEntrance = (entrance == .draw && reveal == nil) ? .pop : entrance
             let effectiveExit = (exit == .draw && reveal == nil) ? .pop : exit
@@ -281,6 +284,8 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
 
     // MARK: - Rendering context
 
+    /// Read by the editor to know which frame a paused preview shows.
+    let drawn = DrawnTimes()
     private let renderQueue = CancellableRenderQueue()
     private let cameraMatte = CameraMatteFeed()
     private lazy var ciContext: CIContext = {
@@ -328,6 +333,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
                 }
                 self.render(request: request, instruction: instruction,
                             sourceBuffer: sourceBuffer, outBuf: outBuf)
+                self.drawn.add(request.compositionTime)
             }
         }, onCancel: {
             request.finishCancelledRequest()

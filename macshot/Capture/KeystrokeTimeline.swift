@@ -121,27 +121,6 @@ nonisolated enum CaptionTimeline {
         var end: Double
     }
 
-    static func segments(from words: [Word], maxWords: Int, maxGap: Double = 0.9) -> [VideoCaptionSegment] {
-        var result: [VideoCaptionSegment] = []
-        var current: [Word] = []
-        func flush() {
-            guard let first = current.first, let last = current.last else { return }
-            let text = current.map(\.text).joined(separator: " ")
-            result.append(VideoCaptionSegment(startTime: first.start, endTime: max(last.end, first.start + 0.4), text: text))
-            current.removeAll()
-        }
-        for word in words where !word.text.trimmingCharacters(in: .whitespaces).isEmpty {
-            if let last = current.last, word.start - last.end > maxGap || current.count >= maxWords { flush() }
-            current.append(word)
-            if word.text.last.map({ ".!?".contains($0) }) == true { flush() }
-        }
-        flush()
-        for i in result.indices.dropLast() where result[i].endTime > result[i + 1].startTime {
-            result[i].endTime = result[i + 1].startTime
-        }
-        return result
-    }
-
     /// `captions` must be sorted by start time.
     static func active(at t: Double, in captions: [VideoCaptionSegment]) -> (VideoCaptionSegment, CGFloat)? {
         guard let caption = captions.last(where: { $0.startTime <= t && t < $0.endTime }) else { return nil }

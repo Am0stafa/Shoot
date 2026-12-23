@@ -129,7 +129,8 @@ final class OCRServiceTests: XCTestCase {
     func testWithoutAnEmbeddedServiceOCRRunsInProcess() {
         XCTAssertNil(OCRServiceClient.embeddedServiceName(), "the test runner embeds no service")
         let result = recognize(OCRServiceClient(serviceName: nil), textImage("Golden Gate Bridge"))
-        XCTAssertEqual(result.route, .inProcess)
+        // Without a Neural Engine only the fast model answers.
+        XCTAssertTrue([.inProcess, .fastInProcess].contains(result.route), "\(String(describing: result.route))")
         XCTAssertTrue(result.text.contains("Golden Gate"), result.text)
     }
 
@@ -143,11 +144,12 @@ final class OCRServiceTests: XCTestCase {
             routes.append(result.route)
             XCTAssertTrue(result.text.contains("Invoice"), "the user still gets text: \(result.text)")
         }
-        let withoutService: OCRServiceClient.Route =
-            OCRServiceClient.inProcessAccurateIsUnsafe ? .fastWithoutService : .inProcess
-        XCTAssertEqual(routes, [.fastAfterServiceFailure, .fastAfterServiceFailure, withoutService, withoutService],
-                       "the third launch failure stops trying the service: the original in-process path, "
-                       + "or only the fast model on macOS 27 where in-process accurate OCR can hang")
+        let withoutService: [OCRServiceClient.Route] =
+            OCRServiceClient.inProcessAccurateIsUnsafe ? [.fastWithoutService] : [.inProcess, .fastInProcess]
+        XCTAssertEqual(routes.prefix(2), [.fastAfterServiceFailure, .fastAfterServiceFailure])
+        XCTAssertTrue(routes.dropFirst(2).allSatisfy { $0.map(withoutService.contains) == true },
+                      "the third launch failure stops trying the service: the original in-process path, "
+                      + "or only the fast model on macOS 27 where in-process accurate OCR can hang")
     }
 
     func testAReplacedYoungServiceIsNotWaitedOn() {

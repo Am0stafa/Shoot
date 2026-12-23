@@ -74,6 +74,8 @@ struct VideoZoomSnapshot: Sendable {
 struct VideoCensorSnapshot: Sendable {
     let id: UUID
     let startTime: Double
+    /// From when on it covers (`VideoRenderPlanner.coverStart`).
+    let shownFrom: Double
     let endTime: Double
     let rect: CGRect
     let style: VideoCensorSegment.Style
@@ -84,9 +86,12 @@ struct VideoCensorSnapshot: Sendable {
     /// exactly as large as that. One the user has drawn is as it always was.
     let isExact: Bool
 
-    @MainActor init(_ segment: VideoCensorSegment) {
+    @MainActor init(_ segment: VideoCensorSegment) { self.init(segment, shownFrom: segment.startTime) }
+
+    @MainActor init(_ segment: VideoCensorSegment, shownFrom: Double) {
         id = segment.id
         startTime = segment.startTime
+        self.shownFrom = shownFrom
         endTime = segment.endTime
         rect = segment.rect
         style = segment.style
@@ -97,7 +102,7 @@ struct VideoCensorSnapshot: Sendable {
     }
 
     nonisolated func opacity(at time: Double) -> CGFloat {
-        VideoEffectTiming.opacity(at: time, start: startTime, end: endTime,
+        VideoEffectTiming.opacity(at: time, start: shownFrom, end: endTime,
                                   fadeIn: fadeIn, fadeOut: fadeOut, coversEnd: true)
     }
 

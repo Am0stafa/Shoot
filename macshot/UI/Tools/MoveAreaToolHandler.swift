@@ -8,6 +8,8 @@ import Cocoa
 /// moves is gone when something else is selected.
 final class MoveAreaToolHandler: AnnotationToolHandler {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     let tool: AnnotationTool = .moveArea
 
     func start(at point: NSPoint, canvas: AnnotationCanvas) -> Annotation? {

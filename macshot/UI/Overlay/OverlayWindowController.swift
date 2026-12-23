@@ -9,6 +9,8 @@ struct CaptureAnnotationData {
     let rawImage: NSImage       // screenshot without annotations
     let annotations: [Annotation]
     let editState: CaptureEditState?
+    /// `rawImage` has Pixelate or Blur painted into it, see `FaintCovers.swift`.
+    var isFaintlyCovered = false
 
     init(rawImage: NSImage, annotations: [Annotation], editState: CaptureEditState? = nil) {
         self.rawImage = rawImage
@@ -110,6 +112,8 @@ extension OverlayWindowControllerDelegate {
 /// Does NOT subclass NSWindowController to avoid AppKit retain-cycle issues.
 @MainActor
 class OverlayWindowController {
+
+    deinit {}  // as in Annotation
 
     weak var overlayDelegate: OverlayWindowControllerDelegate?
     var capturedWindowTitle: String?
@@ -1215,7 +1219,8 @@ extension OverlayWindowController: OverlayViewDelegate {
             for: image,
             windowTitle: capturedWindowTitle,
             appName: resolvedAppName(),
-            panelLevel: NSWindow.Level(258)
+            panelLevel: NSWindow.Level(258),
+            faintCovers: overlayView?.faintCovers(on: image)
         ) { [weak self] success in
             guard let self = self else { return }
             if success {

@@ -12,6 +12,8 @@ enum ImageEncoder {
         case heic = "heic"
         case webp = "webp"
         case avif = "avif"
+        /// Only for a file that is saved on its own, see `SaveOptionsView`.
+        case pdf = "pdf"
 
         nonisolated var fileExtension: String {
             switch self {
@@ -20,6 +22,7 @@ enum ImageEncoder {
             case .heic: return "heic"
             case .webp: return "webp"
             case .avif: return "avif"
+            case .pdf: return "pdf"
             }
         }
 
@@ -30,12 +33,13 @@ enum ImageEncoder {
             case .heic: return .heic
             case .webp: return .webP
             case .avif: return UTType("public.avif") ?? .image
+            case .pdf: return .pdf
             }
         }
 
         nonisolated var hasQuality: Bool {
             switch self {
-            case .png: return false
+            case .png, .pdf: return false
             case .jpeg, .heic, .webp, .avif: return true
             }
         }
@@ -47,6 +51,7 @@ enum ImageEncoder {
             case .heic: return "HEIC"
             case .webp: return "WebP"
             case .avif: return "AVIF"
+            case .pdf: return "PDF"
             }
         }
     }
@@ -76,6 +81,7 @@ enum ImageEncoder {
     static var fileExtension: String { format.fileExtension }
     static var utType: UTType { format.utType }
 
+    /// The ones an image can have everywhere: in files, uploads and on the clipboard.
     nonisolated static var availableFormats: [Format] {
         Format.allCases.filter { isFormatAvailable($0) }
     }
@@ -84,6 +90,8 @@ enum ImageEncoder {
         switch format {
         case .png, .jpeg, .heic, .webp:
             return true
+        case .pdf:
+            return false
         case .avif:
             // Native ImageIO AVIF encode support is OS-provided. Keep the UI and
             // saved default gated so older supported macOS versions never expose
@@ -98,7 +106,7 @@ enum ImageEncoder {
     /// output. AppKit stays on the main actor; encoding can run on a worker.
     struct PreparedImage: Sendable {
         let image: HistoryImageSnapshot.Image
-        let format: Format
+        var format: Format
         let quality: CGFloat
         let downscaleRetina: Bool
         /// The size picked for this one file in the save panel.
@@ -131,9 +139,10 @@ enum ImageEncoder {
             return try HistoryImageSnapshot.Image.render(pixels, width: size.width, height: size.height)
         }
 
-        nonisolated func encode() -> Data? {
+        /// `words`: what can be selected in a PDF.
+        nonisolated func encode(words: [PDFImage.Word] = []) -> Data? {
             guard let pixels = try? pixelsForEncoding() else { return nil }
-            return encode(pixels: pixels)
+            return encode(pixels: pixels, words: words)
         }
 
         /// Pixel density of `pixels` (the output of `pixelsForEncoding`) at the
@@ -142,7 +151,7 @@ enum ImageEncoder {
             ImageEncoder.dpi(pixelWidth: pixels.width, pixelHeight: pixels.height, pointSize: image.pointSize)
         }
 
-        nonisolated func encode(pixels: CGImage) -> Data? {
+        nonisolated func encode(pixels: CGImage, words: [PDFImage.Word] = []) -> Data? {
             let dpi = dpi(for: pixels)
             // JPEG is the only output format without alpha. Matte every
             // translucent pixel (a shadow on a clear beautify canvas, a
@@ -156,6 +165,7 @@ enum ImageEncoder {
             case .avif: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.avif", lossyQuality: quality, dpi: dpi)
             // libwebp writes no resolution field; WebP readers assume 72.
             case .webp: return ImageEncoder.encodeWebP(cgImage: pixels, quality: quality)
+            case .pdf: return PDFImage.data(pixels, dpi: dpi, words: words)
             }
         }
     }
@@ -228,6 +238,26 @@ enum ImageEncoder {
                 }
             }
             index += 4
+        }
+    }
+
+    static var jpegTransparencyWarning: String { L("JPEG has no transparency. Transparent areas will be white.") }
+
+    /// Whether anything can be seen through `image`, even faintly.
+    nonisolated static func isSeeThrough(_ image: CGImage) -> Bool {
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return false
+        default: break
+        }
+        guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue),
+              let data = context.data else { return false }
+        context.setBlendMode(.copy)
+        context.interpolationQuality = .none
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return (0..<image.height).contains { row in
+            UnsafeRawBufferPointer(start: data + row * context.bytesPerRow, count: image.width).contains { $0 != 255 }
         }
     }
 

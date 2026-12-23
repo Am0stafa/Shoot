@@ -115,6 +115,33 @@ final class CaptionSegmenterTests: XCTestCase {
         XCTAssertEqual(CaptionSegmenter.captions(from: [.init(text: "  ", start: 0, end: 1), .init(text: "a", start: .nan, end: 1)]), [])
     }
 
+    /// While somebody talks, captions come out as they will in the end.
+    func testWordsAsTheyComeIn() {
+        var random = SeededGenerator(seed: 8), time = 0.0
+        var words: [CaptionTimeline.Word] = []
+        for index in 0..<2_000 {
+            let length = Double.random(in: 0.12...0.6, using: &random), isLast = index % 13 == 12
+            words.append(.init(text: "word\(index)" + (isLast ? "." : index % 13 == 6 ? "," : ""), start: time, end: time + length))
+            time += length + (isLast ? Double.random(in: 0.2...1.5, using: &random) : 0)
+        }
+        let draft = CaptionDraft()
+        for count in stride(from: 5, to: words.count, by: 5) {
+            // The latest word is a guess that is corrected later.
+            let heard = Array(words[..<count]) + [.init(text: "gues", start: words[count].start, end: words[count].end)]
+            let captions = draft.captions(of: heard)
+            guard count % 100 == 0 else { continue }
+            XCTAssertEqual(captions.map(\.text), CaptionSegmenter.captions(from: heard).map(\.text), "after \(count) words")
+        }
+        let drafted = draft.captions(of: words), whole = CaptionSegmenter.captions(from: words)
+        XCTAssertGreaterThan(whole.count, 150)
+        XCTAssertEqual(drafted.map(\.text), whole.map(\.text))
+        XCTAssertEqual(drafted.map { [$0.startTime, $0.endTime] }, whole.map { [$0.startTime, $0.endTime] })
+        XCTAssertEqual(drafted.map(\.words), whole.map(\.words))
+        // Something else altogether: another recognizer starts anew.
+        XCTAssertEqual(draft.captions(of: [.init(text: "Hello.", start: 0, end: 1)]).map(\.text), ["Hello."])
+        XCTAssertEqual(draft.captions(of: []), [])
+    }
+
     /// An hour of speech takes no noticeable time: it is split again whenever
     /// more of it is recognized.
     func testAnHourIsSplitAtOnce() {

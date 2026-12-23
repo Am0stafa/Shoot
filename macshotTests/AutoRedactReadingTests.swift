@@ -33,9 +33,15 @@ final class AutoRedactReadingTests: XCTestCase {
         ]
     }
 
-    /// A dark Retina screen with a block of text at each of `corners`, measured
-    /// from the top left.
+    /// A block of text at each of `corners`.
     private func page(_ size: NSSize, corners: [NSPoint]) -> Page {
+        page(size, texts: corners.flatMap { corner in
+            lines().enumerated().map { ($0.element, NSPoint(x: corner.x, y: corner.y + CGFloat($0.offset + 1) * 21)) }
+        })
+    }
+
+    /// A dark Retina screen with each text at its place, measured from the top left.
+    private func page(_ size: NSSize, texts: [(text: String, place: NSPoint)]) -> Page {
         let font = NSFont(name: "Menlo", size: 12) ?? .systemFont(ofSize: 12)
         let red = NSColor(srgbRed: 1, green: 0.45, blue: 0.45, alpha: 1)
         var rows: [(rect: NSRect, text: String)] = []
@@ -45,18 +51,16 @@ final class AutoRedactReadingTests: XCTestCase {
             NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
             NSColor(srgbRed: 0.1, green: 0.1, blue: 0.12, alpha: 1).setFill()
             NSRect(origin: .zero, size: size).fill()
-            for corner in corners {
-                for (index, line) in self.lines().enumerated() {
-                    let text = NSMutableAttributedString()
-                    for (part, string) in line.components(separatedBy: "|").enumerated() {
-                        text.append(NSAttributedString(string: string, attributes: [
-                            .font: font, .foregroundColor: part % 2 == 1 ? red : NSColor(white: 0.85, alpha: 1),
-                        ]))
-                    }
-                    let origin = NSPoint(x: corner.x, y: size.height - corner.y - CGFloat(index + 1) * 21)
-                    text.draw(at: origin)
-                    rows.append((NSRect(origin: origin, size: text.size()).insetBy(dx: -2, dy: -2), line))
+            for (line, place) in texts {
+                let text = NSMutableAttributedString()
+                for (part, string) in line.components(separatedBy: "|").enumerated() {
+                    text.append(NSAttributedString(string: string, attributes: [
+                        .font: font, .foregroundColor: part % 2 == 1 ? red : NSColor(white: 0.85, alpha: 1),
+                    ]))
                 }
+                let origin = NSPoint(x: place.x, y: size.height - place.y)
+                text.draw(at: origin)
+                rows.append((NSRect(origin: origin, size: text.size()).insetBy(dx: -2, dy: -2), line))
             }
             NSGraphicsContext.restoreGraphicsState()
         }
@@ -69,10 +73,7 @@ final class AutoRedactReadingTests: XCTestCase {
     private nonisolated static let accurately: AutoRedactor.TextReader = { image, _, completion in
         _ = VisionOCR.startTextRecognition(cgImage: image, recognitionLevel: .accurate) { result in
             AccurateTextModel.note(result)
-            switch result {
-            case .success(let lines): completion(lines, nil)
-            case .failure(let error): completion([], error)
-            }
+            completion(result.map { OCRReading(lines: $0, isAccurate: true) })
         }
     }
 
@@ -91,7 +92,7 @@ final class AutoRedactReadingTests: XCTestCase {
         switch result {
         case .found(let censors): return try XCTUnwrap(AnnotationCompositor.render(censors, over: page.image))
         case .failed: try AccurateTextModel.reportFailure("Reading the page"); return page.image
-        case .nothing, nil: XCTFail("Nothing was redacted"); return page.image
+        case .nothing, .incomplete, nil: XCTFail("Nothing was redacted"); return page.image
         }
     }
 
@@ -136,5 +137,32 @@ final class AutoRedactReadingTests: XCTestCase {
         for subject in [AutoRedactor.Subject.sensitiveText, .allText] {
             XCTAssertEqual(try readable(page, in: redacted(page, subject)), [], "\(subject)")
         }
+    }
+
+    /// Nothing about these says that they are secrets, only the names beside and
+    /// above them. Where those are, and what counts as one line, is up to Vision.
+    func testNothingSecretIsLeftInFormsAndTables() throws {
+        func column(_ x: CGFloat, _ y: CGFloat, spacing: CGFloat = 21, _ texts: String...) -> [(text: String, place: NSPoint)] {
+            texts.enumerated().map { ($0.element, NSPoint(x: x, y: y + CGFloat($0.offset) * spacing)) }
+        }
+        let texts = [
+            column(20, 30, spacing: 24, "Email", "jane", "Password", "|swordfish|", "Remember me"),
+            column(300, 30, spacing: 26, "Server", "Database password", "API key", "Port"),
+            column(470, 30, spacing: 26, "db1", "|hunter2|", "|k3y-9f22-ab|", "5432"),
+            column(640, 30, spacing: 26, "    User:", "Password:"), column(730, 30, spacing: 26, "jane", "|Winter 2024!|"),
+            column(20, 190, spacing: 24, "User", "jane", "joe", "anna"),
+            column(180, 190, spacing: 24, "Password", "|hunter2|", "|swordfish|", "|Winter2024!|"),
+            column(340, 190, spacing: 24, "Role", "Admin", "Editor", "Viewer"),
+            column(20, 330, spacing: 17, " id │ email │ password", "────┼───────┼───────────", "  1 │ jane  │ |swordfish|",
+                   "  2 │ joe   │ |open sesame|"),
+            column(500, 190, "- name: DB_PASSWORD", "  value: |swordfish|"),
+            column(500, 260, "machine api.test", "  login jane", "  password |swordfish|"),
+            column(500, 350, "$ docker login -u jane --password |hunter2|", "$ mysql -h db1 -u root -p|hunter2| shop",
+                   "$ sshpass -p |hunter2| ssh db1"),
+        ].flatMap { $0 }
+        let page = page(NSSize(width: 860, height: 440), texts: texts)
+        let secrets = texts.filter { $0.text.contains("|") }.map(\.text)
+        XCTAssertEqual(try readable(page, in: page.image), secrets)
+        XCTAssertEqual(try readable(page, in: redacted(page, .sensitiveText)), [])
     }
 }

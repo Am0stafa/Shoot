@@ -1,9 +1,9 @@
 # How recording works inside
 
-What a take leaves out, its format and sound, the speaker notes, and the library of finished takes:
-the rules behind them, for whoever changes this code. The pipeline itself, its durable folders and its
-controls are described in the project notes at the root of the repository. How to use all of it is in the
-[user guide](USER_GUIDE.md#recording-the-screen).
+What a take leaves out, its format and sound, a disk that fills up, the speaker notes, and the library
+of finished takes: the rules behind them, for whoever changes this code. The pipeline itself, its durable
+folders and its controls are described in the project notes at the root of the repository. How to use all
+of it is in the [user guide](USER_GUIDE.md#recording-the-screen).
 
 ## What a take leaves out
 
@@ -86,6 +86,13 @@ the user's choices (`CleanRecordingOptions`), from its start to its end.
   copied since the recording was stopped (`ClipboardMoment`), the recording isn't copied, and a toast
   offers to.
 
+## Space on the disk
+
+`RecordingDiskGuard` looks every two seconds and ends the take while 256 MB are left: that is room to
+finish the movie. What was recorded is kept and delivered, with a message that says why it ended.
+Every look asks a new URL (`FreeDiskSpace`). A URL keeps the first answer it gets, on a queue for good,
+so with the same one only the space at the start of a take would ever count.
+
 ## Speaker notes
 
 - **They take the keyboard only after a click into their text.** `SpeakerNotesPanel.canBecomeKey`
@@ -117,7 +124,20 @@ the user's choices (`CleanRecordingOptions`), from its start to its end.
   outside Studio holds one for as long as it does.
 - **The clean-up decides in `RecordingCleanup.due` and nowhere else.** It is off by default, leaves
   named, edited, unfinished and used takes alone, looks at each one again right before it moves it,
-  and only ever uses the Trash. Its settings are never exported or imported.
+  and only ever uses the Trash. It writes `cleanedUpAt` into the manifest before the move and never
+  takes such a take again: whoever puts a recording back from the Trash wants to keep it. Its settings
+  are never exported or imported.
+- **Two copies of macshot can work in this folder at once.** "Restart macshot" starts the next one
+  before the last one is gone, and that one may still end a take, read movies or finish an export for
+  minutes. Ask `RecordingSessionStore.isBeingRecorded`, never the manifest's status alone: a take of
+  this process is an `OpenRecording`, one of another copy names its `process`, and after a full disk or
+  a crash the status can say "recording" for good. The journal is a list per process
+  (`recordings-being-read-<pid>.plist`), so no copy writes another's. What has to wait for the other
+  copy (kept pins, the notice about recordings that were cut off) waits without a limit
+  (`RunningCopies.waitForExit`).
+- **Only a movie that was opened and failed counts as unreadable.** A picture that couldn't be made
+  for any other reason, such as a full disk, is just missing (`TakeFactsLoader.NotOpened`) and made
+  when the window comes forward again.
 
 ## Joining takes
 

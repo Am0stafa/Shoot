@@ -5,6 +5,8 @@ import Cocoa
 /// automatic layout puts it. Nothing is saved: the next capture and the next
 /// editor window start with both strips in their automatic places.
 final class ToolbarMover {
+    deinit {}  // as in Annotation: goes with the overlay
+
     /// The corner with the grip of each strip that was moved. That corner
     /// stays when the strip gets more or fewer buttons.
     private var places: [ToolbarStripView.Orientation: NSPoint] = [:]

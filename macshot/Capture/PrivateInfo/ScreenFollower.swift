@@ -36,13 +36,17 @@ nonisolated final class ScreenFollower {
         /// rows of a line of text have so little in them that they count as
         /// nothing, so this can come a few pixels before the end of it.
         case hidden(CGRect)
+        /// In sight again, and nothing says how its page got there. It may have been
+        /// away meanwhile (`isVague`).
+        case found(Found)
         case gone
     }
 
     private struct Block {
         let x: Int, y: Int, width: Int, height: Int
-        /// Where its values start; they have a mean of 0 and a length of 1.
-        let values: Int
+        /// Where its values start; they have a mean of 0 and a length of 1. Before
+        /// that the length was `strength`.
+        let values: Int, strength: Float
         /// 0 for the piece itself, 1 to 4 for what is above, below, left and right.
         let part: Int
         /// It has moved along with the piece.
@@ -72,11 +76,19 @@ nonisolated final class ScreenFollower {
         var changedLines = 0
         /// The same for the lines of the piece itself.
         var ownChangedLines = 0
+        /// How strong the blocks are that are there, and how strong they were.
+        var strong: Float = 0, full: Float = 0
+
+        /// Of what is there, compared with what it was.
+        var strength: Float { full > 0 ? strong / full : 1 }
 
         /// For comparing places, 1 at most. Blocks that would be outside of the
         /// frame count a little against a place, or a corner of the frame would
         /// win with the two blocks that fit.
         var rank: Float { all > 0 ? (weight - 6 * Float(changedLines)) / all : 0 }
+
+        /// What is there is there as it was, and not half of another page already.
+        var isClear: Bool { exact * 10 >= Int(there.wrappedSum()) * 8 && strength > 0.85 }
 
         /// Every single block is there as it was.
         var isExact: Bool { exact >= 8 && exact == Int(possible.wrappedSum()) }
@@ -96,11 +108,34 @@ nonisolated final class ScreenFollower {
             return fits >= 8 && fits * 20 >= around * 9
         }
 
+        /// What was around it in an earlier frame still is.
+        var isAmongTheSame: Bool {
+            var around: Int32 = 0, fits: Int32 = 0
+            for part in 1...4 {
+                around += possible[part]
+                fits += there[part]
+            }
+            return fits >= 5 && fits * 20 >= around * 9 && changedLines * 4 <= max(4, lines)
+        }
+
         /// About half of the piece is there, and nothing in it is different.
         var isMostly: Bool { there[0] >= 3 && there[0] * 20 >= possible[0] * 9 && ownChangedLines == 0 }
 
         /// Nearly all of the piece is there and nothing in it is different.
-        var isWhole: Bool { there[0] >= 3 && there[0] * 10 >= possible[0] * 8 && ownChangedLines == 0 && !isAnotherLine }
+        var showsAll: Bool { there[0] >= 3 && there[0] * 10 >= possible[0] * 8 && ownChangedLines == 0 }
+        var isWhole: Bool { showsAll && !isAnotherLine }
+
+        /// What is around it is what was around the piece, but for one side: a
+        /// toolbar stays when the page scrolls. Left and right of it is often the
+        /// rest of its line, which another page can show as well, so what is above
+        /// or below has to be there. Those rows also give another row of a list
+        /// away, by a letter here and there.
+        var isAtHome: Bool {
+            func fits(_ part: Int) -> Bool? { possible[part] >= 5 ? there[part] * 10 >= possible[part] * 7 : nil }
+            let sides = (1...4).compactMap(fits), rows = (1...2).compactMap(fits)
+            return !sides.isEmpty && sides.filter { $0 }.count >= max(1, sides.count - 1) && (rows.isEmpty || rows.contains(true))
+                && changedLines * 4 <= max(4, lines)
+        }
 
         /// For comparing places: the piece itself before anything that only
         /// resembles it, however much of its surroundings there is.
@@ -108,6 +143,13 @@ nonisolated final class ScreenFollower {
 
         /// A letter here and there, in line after line: these are other lines.
         var isAnotherLine: Bool { changedLines >= 3 && changedLines * 2 >= lines }
+
+        /// The page around it is there. Only what is above and below counts: left and
+        /// right of it is often the desktop, which stays whatever the window shows.
+        var showsPage: Bool {
+            let rows = (1...2).filter { possible[$0] >= 5 }
+            return rows.isEmpty || rows.contains { there[$0] >= 5 && there[$0] * 20 >= possible[$0] * 9 }
+        }
 
         /// Something of the piece is in sight. By chance, one block in fifty of
         /// any text looks like one of the piece.
@@ -122,10 +164,29 @@ nonisolated final class ScreenFollower {
     private(set) var motion = Shift.zero
     /// Whether nothing of it was in sight in the last frame.
     private(set) var isHidden = false
+    /// Whether little was left of its page since it went out of sight. Something
+    /// large may lie on top of it, or there is another page under the same title bar.
+    private(set) var isVague = false
     private var first: Look
     /// The piece itself as it was last, when it no longer looks as it did.
     private var latest: Look?
     private var previous: LumaPlane
+    /// The frame it was first seen in, and where.
+    private let start: (plane: LumaPlane, rect: CGRect)
+    /// What was around it there, in enough blocks to tell the rows of a list
+    /// apart.
+    private lazy var home = Self.look(at: start.rect, margin: margin, in: start.plane, buffer: buffer, aroundLimit: 120)
+    /// Whether nothing else in that frame read the same.
+    private lazy var isOnly = !places(in: start.plane).contains { x, y in
+        (abs(x - Int(start.rect.minX)) > 2 || abs(y - Int(start.rect.minY)) > 2) && vote(first, x, y, in: start.plane).showsAll
+    }
+    /// Short pieces of its own rows, for looking through whole frames.
+    private let seek: Look
+    /// The last frame in which its page was there without a doubt, and where it
+    /// was. The very last one can be half of another page already.
+    private var clear: (plane: LumaPlane, rect: CGRect, isHidden: Bool)
+    /// How its place looked then, once the page has gone.
+    private var left: (look: Look, rect: CGRect, isHidden: Bool)?
     private var originX: Int, originY: Int
     private let margin: (x: Int, y: Int)
     private let buffer: UnsafeMutablePointer<Float>
@@ -140,6 +201,8 @@ nonisolated final class ScreenFollower {
         let piece = rect.integral.intersection(plane.bounds)
         guard !piece.isNull, piece.width >= 2, piece.height >= 2 else { return nil }
         self.rect = piece
+        start = (plane, piece)
+        clear = (plane, piece, false)
         originX = Int(piece.minX)
         originY = Int(piece.minY)
         margin = (min(400, max(140, Int(piece.height * 8))), min(200, max(40, Int(piece.height * 3))))
@@ -147,6 +210,7 @@ nonisolated final class ScreenFollower {
         buffer = .allocate(capacity: Self.bufferSize)
         buffer.initialize(repeating: 0, count: Self.bufferSize)
         first = Self.look(at: piece, margin: margin, in: plane, buffer: buffer)
+        seek = Self.seek(first, height: Int(piece.height))
         guard first.own >= 3 || first.around >= 8 else { return nil }
     }
 
@@ -176,17 +240,17 @@ nonisolated final class ScreenFollower {
         let likely = Set(([motion] + hints).filter { $0 != .zero })
         switch whatMoved(to: plane, likely: likely) {
         case .nothing:
-            if same.isSure { return finish((originX, originY, same), in: plane) }
-            // Something without anything in it lies on top.
-            isHidden = true
-            return .hidden(rect)
+            if same.isSure { return stay((originX, originY, same), in: plane) }
+            // Neither it nor anything around it, although nothing moved: one page
+            // has faded into another, or something empty lies on top of them all.
+            return .gone
         case .page(let shift):
             // If that was the page the piece is on, it is there now, whatever
             // is in its old place. If not, something moved over it, and what is
             // left of the page is where it was.
             let there = votes(originX + shift.x, originY + shift.y, in: plane)
             if there.isSure, !there.isAnotherLine { return finish((originX + shift.x, originY + shift.y, there), in: plane) }
-            if same.isSure, same.changedLines == 0 { return finish((originX, originY, same), in: plane) }
+            if same.isSure, same.changedLines == 0 { return stay((originX, originY, same), in: plane) }
         case .unclear:
             if same.isSure, same.rank >= 0.6, same.changedLines == 0 { return finish(refined(same, in: plane), in: plane) }
         }
@@ -227,14 +291,25 @@ nonisolated final class ScreenFollower {
             if isFound(0.6) { break }
         }
         let isSame = abs(best.x - originX) <= 2 && abs(best.y - originY) <= 2
-        // Nothing but its looks speaks for another place, so they have to be
-        // its own.
-        if best.votes.isSure, !best.votes.isAnotherLine, isSame || best.votes.isMostly { return finish(best, orAt: second, in: plane) }
+        if best.votes.isSure, !best.votes.isAnotherLine {
+            if isSame { return stay(best, orAt: second, in: plane) }
+            // Nothing but its looks speaks for another place, so they have to be
+            // its own, and what is around it has to be what was there in the last
+            // frame or in the first.
+            if best.votes.isMostly {
+                let before = Self.look(at: rect, margin: margin, in: previous, buffer: buffer, aroundLimit: 60)
+                if vote(before, best.x, best.y, in: plane).isAmongTheSame { return finish(best, orAt: second, in: plane) }
+                if isAtHome(best.x, best.y, in: plane) {
+                    if isVague { return .found(.init(rect: CGRect(x: CGFloat(best.x), y: CGFloat(best.y), width: rect.width, height: rect.height), isAtHome: true)) }
+                    return finish(best, orAt: second, in: plane)
+                }
+            }
+        }
         // Only the last rows of it are left, and they go on as before.
         if likely.contains(Shift(x: best.x - originX, y: best.y - originY)), best.votes.changedLines == 0,
            best.votes.exact >= 5 || best.votes.there.wrappedSum() >= 10 { return finish(best, in: plane) }
         // A corner of the page still looks out from under what lies on it.
-        if same.exact >= 5, same.changedLines == 0 { return finish((originX, originY, same), in: plane) }
+        if same.exact >= 5, same.changedLines == 0 { return stay((originX, originY, same), in: plane) }
         return .gone
     }
 
@@ -250,8 +325,20 @@ nonisolated final class ScreenFollower {
         return best
     }
 
+    /// Nothing says that its page has moved. What is still there may only be the
+    /// desktop, or another page around the same place.
+    private func stay(_ place: Place, orAt second: Place? = nil, in plane: LumaPlane) -> Step {
+        guard place.votes.showsPiece || place.votes.showsPage else { return .gone }
+        if !place.votes.showsPiece, !isVague {
+            let before = Self.look(at: clear.rect, margin: margin, in: clear.plane, buffer: buffer, aroundLimit: 60)
+            isVague = !vote(before, place.x, place.y, in: plane).isAmongTheSame
+        }
+        return finish(place, orAt: second, in: plane)
+    }
+
     private func finish(_ place: Place, orAt second: Place? = nil, in plane: LumaPlane) -> Step {
         accept(place, in: plane)
+        if place.votes.isClear, !isVague { clear = (plane, rect, isHidden) }
         guard place.votes.showsPiece else { return .hidden(rect) }
         // Two places that are as good: it is in both.
         if place.votes.rank < 0.97, let second, second.votes.isWhole, second.votes.rank > place.votes.rank - 0.02 {
@@ -260,27 +347,144 @@ nonisolated final class ScreenFollower {
         return .here(rect)
     }
 
-    /// Whether the piece as it first looked is where it was last.
-    func isBack(in plane: LumaPlane) -> Bool {
-        guard vote(first, originX, originY, in: plane).isWhole else { return false }
-        isHidden = false
-        previous = plane
-        return true
+    // MARK: Finding it again
+
+    struct Found: Equatable {
+        let rect: CGRect
+        /// The page around it is the one it was on. Otherwise it can be another
+        /// one that reads the same.
+        let isAtHome: Bool
+        /// The page is as it was left, and nothing of the piece was in sight
+        /// then.
+        var isHidden = false
+        /// How strong it is, compared with the first frame. Less than 1 while it
+        /// fades in, or as long as something half transparent lies on it.
+        var strength: Float = 1
     }
 
-    /// Looks for the piece in the whole frame, as it first looked.
-    /// - Returns: Its place, only when there is hardly any doubt.
-    func find(in plane: LumaPlane) -> CGRect? {
+    /// Where `isBack` looks.
+    var homeArea: CGRect { left.map { area.union($0.rect.insetBy(dx: -CGFloat(margin.x), dy: -CGFloat(margin.y))) } ?? area }
+
+    /// The page goes away. To know it again, however little of the piece is to
+    /// be seen on it.
+    func leave() {
+        left = (Self.look(at: clear.rect, margin: margin, in: clear.plane, buffer: buffer, aroundLimit: 60), clear.rect, clear.isHidden)
+    }
+
+    /// Whether the piece is where it was last, or the page is as it was left.
+    func isBack(in plane: LumaPlane) -> Found? {
+        let votes = vote(first, originX, originY, in: plane)
+        if votes.isWhole, let found = found(originX, originY, votes, in: plane) { return found }
+        guard let left else { return nil }
+        let same = vote(left.look, Int(left.rect.minX), Int(left.rect.minY), in: plane)
+        guard same.exact >= 12, same.exact * 10 >= Int(same.possible.wrappedSum()) * 9, same.changedLines == 0 else { return nil }
+        return Found(rect: left.rect, isAtHome: true, isHidden: left.isHidden, strength: same.strength)
+    }
+
+    /// What was found in the frame before, in this one.
+    func again(_ before: Found, in plane: LumaPlane) -> Found? {
+        let x = Int(before.rect.minX), y = Int(before.rect.minY), votes = vote(first, x, y, in: plane)
+        return votes.isWhole ? found(x, y, votes, in: plane) : nil
+    }
+
+    /// One that was there several times counts only on its own page.
+    private func found(_ x: Int, _ y: Int, _ votes: Votes, in plane: LumaPlane) -> Found? {
+        let isAtHome = isAtHome(x, y, in: plane)
+        guard isAtHome || isOnly else { return nil }
+        return Found(rect: CGRect(x: CGFloat(x), y: CGFloat(y), width: rect.width, height: rect.height), isAtHome: isAtHome, strength: votes.strength)
+    }
+
+    /// Looks for all of the piece in the whole frame, as it first looked.
+    /// - Parameters:
+    ///   - rows: Where the frame is another one than when it was last searched.
+    ///   - current: What is followed now. Only something better counts.
+    func find(in plane: LumaPlane, rows: Range<Int>? = nil, betterThan current: CGRect? = nil) -> Found? {
         guard first.own >= 6 else { return nil }
-        var best: Place?
-        for (x, y) in [(originX, originY)] + peaks(first, xs: -8...plane.width, ys: -8...plane.height, in: plane, count: 12, rows: 2, ownRowsOnly: true) {
+        var best: (found: Found, rank: Float)?
+        for (x, y) in places(in: plane, rows: rows) {
+            if let current, abs(CGFloat(x) - current.minX) <= 2, abs(CGFloat(y) - current.minY) <= 2 { continue }
             let votes = vote(first, x, y, in: plane)
-            if votes.isWhole, votes.there[0] >= 6, votes.rank > best?.votes.rank ?? 0 { best = (x, y, votes) }
+            guard votes.isWhole, votes.there[0] >= 6, votes.rank > best?.rank ?? 0, let found = found(x, y, votes, in: plane) else { continue }
+            best = (found, votes.rank)
         }
         guard let best else { return nil }
-        accept(best, in: plane)
+        if let current, vote(first, Int(current.minX), Int(current.minY), in: plane).rank + 0.05 > best.rank { return nil }
+        return best.found
+    }
+
+    /// Goes on from where it was found again.
+    func resume(_ found: Found, in plane: LumaPlane) {
+        let x = Int(found.rect.minX), y = Int(found.rect.minY)
+        if x != originX || y != originY { accept((x, y, vote(first, x, y, in: plane)), in: plane) }
+        isHidden = found.isHidden
+        isVague = false
+        clear = (plane, rect, isHidden)
         previous = plane
-        return rect
+    }
+
+    /// Whether what is at `rect` is on the page it was on in the first frame.
+    func isAtHome(_ rect: CGRect, in plane: LumaPlane) -> Bool { isAtHome(Int(rect.minX), Int(rect.minY), in: plane) }
+
+    private func isAtHome(_ x: Int, _ y: Int, in plane: LumaPlane) -> Bool {
+        // With nothing around it there is nothing to compare.
+        guard home.around >= 5 else { return isOnly }
+        // The first frame may have shown only a part of what is around it.
+        return vote(home, x, y, in: plane).isAtHome || left.map { vote($0.look, x, y, in: plane).isAtHome } == true
+    }
+
+    /// Everywhere in a frame where a short piece of one of its rows fits.
+    private func places(in plane: LumaPlane, rows: Range<Int>? = nil) -> [(Int, Int)] {
+        let xs = -8...plane.width
+        let top = max(-8, (rows?.lowerBound ?? 0) - Int(rect.height)), bottom = min(plane.height, rows?.upperBound ?? plane.height)
+        guard top <= bottom, xs.count < Self.bufferSize / 4 else { return [] }
+        var found: [(x: Int, y: Int, score: Float)] = []
+        var scores = [Float](repeating: 0, count: xs.count)
+        for row in seek.rows {
+            for y in top...bottom where (0..<plane.height).contains(y + row.y) {
+                guard correlate(row, seek, xs: xs, y: y + row.y, in: plane, into: &scores) else { continue }
+                var most: Float = 0
+                vDSP_maxv(scores, 1, &most, vDSP_Length(scores.count))
+                guard most > 0.7 else { continue }
+                var index = 0
+                while index < scores.count {
+                    guard scores[index] > 0.7 else { index += 1; continue }
+                    while index + 1 < scores.count, scores[index + 1] > scores[index] { index += 1 }
+                    found.append((xs.lowerBound + index, y, scores[index]))
+                    index += 3
+                }
+            }
+        }
+        // What fits everywhere, like a dotted line, can't be found again.
+        var places: [(Int, Int)] = []
+        for place in found.sorted(by: { $0.score > $1.score }).prefix(4_000) {
+            guard !places.contains(where: { abs($0.0 - place.x) <= 2 && abs($0.1 - place.y) <= 2 }) else { continue }
+            places.append((place.x, place.y))
+            if places.count == 64 { break }
+        }
+        return places
+    }
+
+    /// The part of its best rows with the most in it.
+    private static func seek(_ look: Look, height: Int) -> Look {
+        var seek = Look()
+        for row in look.rows.filter({ (0..<height).contains($0.y) }).prefix(2) {
+            let width = min(row.width, 96)
+            var values = Array(look.values[row.values..<row.values + row.width]), best = 0, most: Float = -1
+            for offset in stride(from: 0, through: row.width - width, by: 8) {
+                var squares: Float = 0
+                values.withUnsafeBufferPointer { vDSP_svesq($0.baseAddress! + offset, 1, &squares, vDSP_Length(width)) }
+                if squares > most { (best, most) = (offset, squares) }
+            }
+            values = Array(values[best..<best + width])
+            var mean: Float = 0, squares: Float = 0
+            vDSP_meanv(values, 1, &mean, vDSP_Length(width))
+            values = vDSP.add(-mean, values)
+            vDSP_svesq(values, 1, &squares, vDSP_Length(width))
+            values = vDSP.multiply(1 / max(squares.squareRoot(), 0.000_1), values)
+            seek.rows.append(Row(x: row.x + best, y: row.y, width: width, values: seek.values.count))
+            seek.values += values
+        }
+        return seek
     }
 
     private func accept(_ place: Place, in plane: LumaPlane) {
@@ -293,6 +497,7 @@ nonisolated final class ScreenFollower {
         originY = place.y
         rect = CGRect(x: CGFloat(place.x), y: CGFloat(place.y), width: rect.width, height: rect.height)
         isHidden = !place.votes.showsPiece
+        if !isHidden { isVague = false }
         // The next frame may look like this one and no longer like the first.
         // Only the piece itself: what is around it now may be a window that has
         // been moved next to it and goes on. As long as it does look like the
@@ -375,8 +580,12 @@ nonisolated final class ScreenFollower {
             if best.came[index], !stayed[index] { onlyCame += 1 }
             if !best.came[index], !stayed[index] { isNew += 1 }
         }
-        if !isHidden, own >= 4 { return ownCame * 2 >= own && ownCame > ownStayed ? .page(best.shift) : .unclear }
-        // Its place is empty now, or was under something: what is around it
+        if !isHidden, own >= 4 {
+            if ownCame * 2 < own || ownCame < ownStayed { return .unclear }
+            if ownCame > ownStayed { return .page(best.shift) }
+        }
+        // Its place is empty now, or was under something, or the same text is there
+        // again: what is around it
         // tells, but for what stands still there, like a title bar. In a list most
         // of the letters are the same as before, and only a few give it away.
         let changed = changedLines(now, best.came).all
@@ -390,7 +599,7 @@ nonisolated final class ScreenFollower {
             look.blocks.map { block in
                 let left = x + block.x, top = y + block.y
                 guard left >= 0, top >= 0, left + block.width <= plane.width, top + block.height <= plane.height else { return false }
-                return Self.correlation(values.baseAddress! + block.values, plane, left, top, block.width, block.height, buffer) > Self.exactMatch
+                return Self.compare(values.baseAddress! + block.values, plane, left, top, block.width, block.height, buffer).match > Self.exactMatch
             }
         }
     }
@@ -415,7 +624,7 @@ nonisolated final class ScreenFollower {
                 }
                 votes.all += worth
                 votes.possible[block.part] += 1
-                let match = Self.correlation(values.baseAddress! + block.values, plane, left, top, block.width, block.height, buffer)
+                let (match, strength) = Self.compare(values.baseAddress! + block.values, plane, left, top, block.width, block.height, buffer)
                 if match > Self.exactMatch {
                     votes.exact += 1
                     same[index] = true
@@ -426,6 +635,8 @@ nonisolated final class ScreenFollower {
                 }
                 votes.there[block.part] += 1
                 votes.weight += worth * min(1, (match - 0.5) * 2.2)
+                votes.strong += strength
+                votes.full += block.strength
                 if block.part == 0, match > 0.9 { votes.clear += 1 }
             }
         }
@@ -463,9 +674,10 @@ nonisolated final class ScreenFollower {
     }
 
     /// How much alike two blocks are in shape, whatever their brightness and
-    /// contrast; dark on light counts like light on dark.
-    private static func correlation(_ values: UnsafePointer<Float>, _ plane: LumaPlane, _ x: Int, _ y: Int, _ width: Int, _ height: Int,
-                                    _ buffer: UnsafeMutablePointer<Float>) -> Float {
+    /// contrast, and how strong that shape is; dark on light counts like light on
+    /// dark.
+    private static func compare(_ values: UnsafePointer<Float>, _ plane: LumaPlane, _ x: Int, _ y: Int, _ width: Int, _ height: Int,
+                                _ buffer: UnsafeMutablePointer<Float>) -> (match: Float, strength: Float) {
         for row in 0..<height { vDSP_vfltu8(plane.bytes + (y + row) * plane.width + x, 1, buffer + row * width, 1, vDSP_Length(width)) }
         let count = vDSP_Length(width * height)
         var sum: Float = 0, squares: Float = 0, dot: Float = 0
@@ -474,8 +686,8 @@ nonisolated final class ScreenFollower {
         vDSP_dotpr(buffer, 1, values, 1, &dot, count)
         let spread = squares - sum * sum / Float(count)
         // Flat but for noise: whatever was in the block isn't here.
-        guard spread > Float(count) * minimumSpread else { return 0 }
-        return abs(dot) / spread.squareRoot()
+        guard spread > Float(count) * minimumSpread else { return (0, 0) }
+        return (abs(dot) / spread.squareRoot(), abs(dot))
     }
 
     /// Variance below which a block is empty. The noise of a compressed movie
@@ -487,9 +699,8 @@ nonisolated final class ScreenFollower {
     /// The places where a few rows of the piece fit best, best first. Rows are
     /// compared along their whole length, which one pass over a row of the frame
     /// does for every distance at once.
-    private func peaks(_ look: Look, xs: ClosedRange<Int>, ys: ClosedRange<Int>, in plane: LumaPlane, count: Int, rows limit: Int = 8,
-                       ownRowsOnly: Bool = false) -> [(Int, Int)] {
-        let rows = (ownRowsOnly ? look.rows.filter { (0..<Int(rect.height)).contains($0.y) } : look.rows).prefix(limit)
+    private func peaks(_ look: Look, xs: ClosedRange<Int>, ys: ClosedRange<Int>, in plane: LumaPlane, count: Int, rows limit: Int = 8) -> [(Int, Int)] {
+        let rows = look.rows.prefix(limit)
         guard !rows.isEmpty, xs.count < Self.bufferSize / 4 else { return [] }
         var found: [(x: Int, y: Int, score: Float)] = []
         var scores = [Float](repeating: 0, count: xs.count), part = scores
@@ -592,8 +803,8 @@ nonisolated final class ScreenFollower {
         for index in 0..<min(limit, candidates.count) {
             let at = candidates[min(candidates.count - 1, Int(Double(index) * step))]
             let start = look.values.count
-            append(plane, x + at.x, y + at.y, size.0, size.1, to: &look.values, buffer: buffer)
-            look.blocks.append(Block(x: at.x, y: at.y, width: size.0, height: size.1, values: start, part: part))
+            let strength = append(plane, x + at.x, y + at.y, size.0, size.1, to: &look.values, buffer: buffer)
+            look.blocks.append(Block(x: at.x, y: at.y, width: size.0, height: size.1, values: start, strength: strength, part: part))
         }
     }
 
@@ -656,8 +867,10 @@ nonisolated final class ScreenFollower {
         return (squares - sum * sum / Float(count)) / Float(count)
     }
 
+    /// - Returns: How long the values were.
+    @discardableResult
     private static func append(_ plane: LumaPlane, _ x: Int, _ y: Int, _ width: Int, _ height: Int, to values: inout [Float],
-                               buffer: UnsafeMutablePointer<Float>) {
+                               buffer: UnsafeMutablePointer<Float>) -> Float {
         for row in 0..<height { vDSP_vfltu8(plane.bytes + (y + row) * plane.width + x, 1, buffer + row * width, 1, vDSP_Length(width)) }
         let count = vDSP_Length(width * height)
         var mean: Float = 0, squares: Float = 0
@@ -665,8 +878,10 @@ nonisolated final class ScreenFollower {
         var offset = -mean
         vDSP_vsadd(buffer, 1, &offset, buffer, 1, count)
         vDSP_svesq(buffer, 1, &squares, count)
-        var scale = 1 / max(squares.squareRoot(), 0.000_1)
+        let length = squares.squareRoot()
+        var scale = 1 / max(length, 0.000_1)
         vDSP_vsmul(buffer, 1, &scale, buffer, 1, count)
         values.append(contentsOf: UnsafeBufferPointer(start: buffer, count: width * height))
+        return length
     }
 }

@@ -22,6 +22,22 @@ final class GIFExporterTests: XCTestCase {
         XCTAssertEqual(result.loopCount, 0)
     }
 
+    /// A take always has even sides, but half of them can be odd. The check of
+    /// the finished file accepts exactly the size that was planned.
+    func testTheHotkeyConverterWritesOddSizesAsTheyArePlanned() async throws {
+        for (take, gif) in [(CGSize(width: 302, height: 202), CGSize(width: 151, height: 101)),
+                            (CGSize(width: 302, height: 200), CGSize(width: 151, height: 100)),
+                            (CGSize(width: 300, height: 202), CGSize(width: 150, height: 101))] {
+            let movie = try await RecordingMediaFixture.mixedMovie(in: directory, size: take, frameCount: 12)
+            let output = directory.appendingPathComponent("\(Int(gif.width))x\(Int(gif.height)).gif")
+            try await RecordingGIFConverter.convert(source: movie, to: output, fps: 15, scale: 0.5,
+                cancellation: MediaExportCancellation(), progress: { _ in })
+            let file = try XCTUnwrap(GIFFile(contentsOf: output))
+            XCTAssertEqual(CGSize(width: file.width, height: file.height), gif)
+            XCTAssertEqual(try GIFTestMedia.decode(output).size, gif)
+        }
+    }
+
     /// The count in a file is of repeats after the first play, 0 for ever,
     /// and a file that has none plays once.
     @MainActor func testTheFileSaysHowOftenItPlays() async throws {

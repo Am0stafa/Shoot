@@ -18,10 +18,14 @@ class GradientPickerView: NSView {
     private var hasCustomImage: Bool {
         UserDefaults.standard.data(forKey: "beautifyCustomBgImageData") != nil
     }
-    init(selectedIndex: Int) {
+    private let addsImages: Bool
+
+    /// `addsImages` is for whoever sets `onCustomImage`.
+    init(selectedIndex: Int, addsImages: Bool = true) {
         self.selectedIndex = selectedIndex
+        self.addsImages = addsImages
         let hasCustom = UserDefaults.standard.data(forKey: "beautifyCustomBgImageData") != nil
-        let total = BeautifyRenderer.styles.count + (hasCustom ? 1 : 0) + 1
+        let total = BeautifyRenderer.styles.count + (hasCustom ? 1 : 0) + (addsImages ? 1 : 0)
         let rows = (total + 5) / 6
         let w = 8 * 2 + CGFloat(6) * 28 + CGFloat(5) * 4
         let h = 8 * 2 + CGFloat(rows) * 28 + CGFloat(max(0, rows - 1)) * 4
@@ -82,7 +86,8 @@ class GradientPickerView: NSView {
             idx += 1
         }
 
-        // "+" button — always present, always opens file picker
+        // "+" button — opens the file picker
+        guard addsImages else { return }
         let pr = rectForIndex(idx)
         let plusPath = NSBezierPath(roundedRect: pr, xRadius: 6, yRadius: 6)
         ToolbarLayout.iconColor.withAlphaComponent(0.15).setFill()
@@ -134,7 +139,7 @@ class GradientPickerView: NSView {
 
         // Check "+" button
         let pr = rectForIndex(idx)
-        if pr.insetBy(dx: -2, dy: -2).contains(pt) {
+        if addsImages, pr.insetBy(dx: -2, dy: -2).contains(pt) {
             onCustomImage?()
         }
     }

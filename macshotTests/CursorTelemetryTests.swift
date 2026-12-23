@@ -648,13 +648,11 @@ final class KeystrokeAndCaptionTimelineTests: XCTestCase {
         XCTAssertLessThan(KeystrokeTimeline.active(at: 1.95, in: labels)?.1 ?? 1, 1)
     }
 
-    func testCaptionSegmentationAndSubRip() {
-        let words = ["Hello", "there.", "This", "is", "a", "long", "caption", "line"].enumerated().map { i, w in
-            CaptionTimeline.Word(text: w, start: Double(i) * 0.4, end: Double(i) * 0.4 + 0.3)
-        }
-        let segments = CaptionTimeline.segments(from: words, maxWords: 4)
-        XCTAssertEqual(segments.map(\.text), ["Hello there.", "This is a long", "caption line"])
-        let srt = CaptionTimeline.srt(segments) { $0 }
+    func testCaptionsAsSubRip() {
+        let captions = [VideoCaptionSegment(startTime: 0, endTime: 0.7, text: "Hello there."),
+                        VideoCaptionSegment(startTime: 0.8, endTime: 2.3, text: "This is a long"),
+                        VideoCaptionSegment(startTime: 2.4, endTime: 3.1, text: "caption line")]
+        let srt = CaptionTimeline.srt(captions) { $0 }
         XCTAssertTrue(srt.hasPrefix("1\n00:00:00,000 --> 00:00:00,700\nHello there.\n"))
         XCTAssertTrue(srt.contains("3\n"))
     }

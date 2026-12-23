@@ -33,11 +33,22 @@ final class TakeRemovalTests: XCTestCase {
     }
 
     func testARunningTakeStays() throws {
-        let folder = try LibraryFixture.take(in: root, createdAt: Date(), status: RecordingSessionStore.Status.recording)
+        let store = try RecordingSessionStore(filename: "Take", root: root), folder = store.directoryURL
+        try Data("movie".utf8).write(to: store.mediaURL)
         XCTAssertEqual(use(folder), .recording)
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
-        try RecordingSessionStore.setStatus(RecordingSessionStore.Status.complete, note: nil, in: folder)
+        store.close(status: RecordingSessionStore.Status.complete, error: nil)
         XCTAssertNil(use(folder))
+    }
+
+    /// Its manifest still says "recording", because its last change came to a
+    /// full disk or its macshot is gone. Another copy that runs keeps its take.
+    func testATakeThatOnlySeemsToRunGoes() throws {
+        let folder = try LibraryFixture.take(in: root, status: RecordingSessionStore.Status.recording, fields: ["process": 4711])
+        XCTAssertEqual(TakeRemoval.use(of: folder, copies: RunningCopies { [815, 4711] }), .recording)
+        XCTAssertNil(TakeRemoval.use(of: folder, copies: RunningCopies { [815] }))
+        XCTAssertNil(use(folder))
+        XCTAssertEqual(trashed, [folder])
     }
 
     /// An export goes on after its editor closed, and reads Studio's copy in

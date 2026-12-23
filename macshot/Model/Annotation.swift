@@ -119,6 +119,8 @@ enum CensorMode: Int, CaseIterable {
     case solid = 2
     case erase = 3
     case scramble = 4
+    /// See-through in the picture that is saved (`TransparentCover`).
+    case transparent = 5
 
     /// The mode for new censor annotations, "censorMode" in UserDefaults. Solid
     /// by default: pixelated or blurred text can sometimes be read back.
@@ -133,6 +135,7 @@ enum CensorMode: Int, CaseIterable {
         case .solid: return L("Solid")
         case .erase: return L("Erase")
         case .scramble: return L("Scramble")
+        case .transparent: return L("Transparent")
         }
     }
 
@@ -143,6 +146,7 @@ enum CensorMode: Int, CaseIterable {
         case .solid: return L("Covers everything with one color")
         case .erase: return L("Continues the colors around it")
         case .scramble: return L("Random tiles in the colors around it")
+        case .transparent: return L("Leaves nothing: what is behind the image shows through")
         }
     }
 }
@@ -157,6 +161,10 @@ enum ArrowStyle: Int, CaseIterable {
 }
 
 class Annotation {
+    // Avoid the synthesized isolated deinitializer crashing on older Swift runtimes
+    // when discarding annotations (swiftlang/swift#88036, reproduced on macOS 15).
+    deinit {}
+
     let tool: AnnotationTool
     var startPoint: NSPoint
     var endPoint: NSPoint
@@ -443,12 +451,17 @@ class Annotation {
     /// decides what history and project files may keep of the original.
     var isRedaction: Bool {
         switch tool {
-        case .pixelate, .blur, .filledRectangle: return true
+        case .pixelate, .blur: return true
+        case .filledRectangle: return color.alphaComponent > 0.9
         case .rectangle, .ellipse: return rectFillStyle == .fill && color.alphaComponent > 0.9
         case .moveArea: return hidesOriginal
         default: return false
         }
     }
+
+    /// What a filled shape is painted with: one that counts as a redaction is opaque. Under
+    /// 97 % black a text is gone to the eye, but back after a change of the levels.
+    private var fillColor: NSColor { isRedaction ? color.withAlphaComponent(1) : color }
 
     /// Whether nothing at all of what is under it can be seen: everything that
     /// counts as a redaction but Pixelate and Blur.
@@ -1716,7 +1729,7 @@ class Annotation {
                 oc.setStroke()
                 outlinePath.stroke()
             }
-            color.setFill()
+            fillColor.setFill()
             NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius).fill()
 
         case .strokeAndFill:
@@ -1862,7 +1875,7 @@ class Annotation {
                 oc.setStroke()
                 outlinePath.stroke()
             }
-            color.setFill()
+            fillColor.setFill()
             NSBezierPath(ovalIn: rect).fill()
 
         case .strokeAndFill:
@@ -2033,7 +2046,8 @@ class Annotation {
                 let disc = b * b - 4 * a * c
                 guard a > 0, disc >= 0 else { return innerBase }
                 let root = sqrt(disc)
-                let candidates = [(-b - root) / (2 * a), (-b + root) / (2 * a)]
+                let roots: [CGFloat] = [(-b - root) / (2 * a), (-b + root) / (2 * a)]
+                let candidates = roots
                     .filter { $0 >= 0 && $0 <= 1 }
                     .sorted()
                 guard let t = candidates.first else { return innerBase }
@@ -2225,6 +2239,9 @@ class Annotation {
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return nil }
         let scaleX = pixels.width / rect.width, scaleY = pixels.height / rect.height
+        // A cover is opaque, also where the picture isn't: what can be read may be its transparency.
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(origin: .zero, size: pixels))
         context.scaleBy(x: scaleX, y: scaleY)
         context.translateBy(x: -rect.minX, y: -rect.minY)
         context.draw(source, in: bounds)
@@ -2262,6 +2279,11 @@ class Annotation {
         let mode = censorMode
         let rect = boundingRect
 
+        // Nothing of the picture is in these.
+        if mode == .transparent {
+            bakedBlurNSImage = TransparentCover.storedCover(size: rect.size)
+            return
+        }
         // Solid mode: no source image needed — just a filled rect
         if mode == .solid {
             bakedBlurNSImage = solidCover()
@@ -2351,49 +2373,57 @@ class Annotation {
         let rect = boundingRect
         guard rect.width > 0, rect.height > 0 else { return }
 
+        if censorMode == .transparent {
+            let graphics = context.cgContext
+            return drawCover(in: graphics) { TransparentCover.fill($0, of: graphics) }
+        }
         let baked = censorMode == .solid ? nil : bakedBlurNSImage
         if censorMode == .solid || baked != nil {
-            context.saveGraphicsState()
-            let cover = context.cgContext.wholePixels(touchedBy: rect)
-            context.cgContext.setShouldAntialias(false)
-            if let baked {
-                // The result replaces what is under it. Drawn over it instead, any
-                // pixel that isn't fully opaque (a window capture's shadow, a cover
-                // baked by an older version) would let the original through.
-                if censorMode == .scramble { context.imageInterpolation = .none }  // crisp tiles at any zoom
-                baked.draw(in: cover, from: .zero, operation: .copy, fraction: 1.0)
-            } else {
-                // Opaque even when an older project contains a translucent baked
-                // image or the swatch has an alpha value.
-                color.withAlphaComponent(1).setFill()
-                cover.fill()
+            drawCover(in: context.cgContext) { pixels in
+                if let baked {
+                    // The result replaces what is under it. Drawn over it instead, any
+                    // pixel that isn't fully opaque (a window capture's shadow, a cover
+                    // baked by an older version) would let the original through.
+                    if censorMode == .scramble { context.imageInterpolation = .none }  // crisp tiles at any zoom
+                    baked.draw(in: pixels, from: .zero, operation: .copy, fraction: 1.0)
+                } else {
+                    // Opaque even when an older project contains a translucent baked
+                    // image or the swatch has an alpha value.
+                    color.withAlphaComponent(1).setFill()
+                    pixels.fill()
+                }
             }
-            context.restoreGraphicsState()
             return
         }
 
         // Live preview while drawing
+        let shape = roundedShape
         switch censorMode {
         case .pixelate, .scramble:
             NSColor.black.withAlphaComponent(0.3).setFill()
-            NSBezierPath(rect: rect).fill()
+            shape.fill()
         case .blur:
             NSColor.white.withAlphaComponent(0.35).setFill()
-            NSBezierPath(rect: rect).fill()
-        case .solid:
-            return  // handled before the baked image
+            shape.fill()
+        case .solid, .transparent:
+            return  // handled above
         case .erase:
             // Subtle crosshatch pattern to indicate erase area
             NSColor(white: 0.5, alpha: 0.2).setFill()
-            NSBezierPath(rect: rect).fill()
+            shape.fill()
         }
 
-        let border = NSBezierPath(rect: rect)
-        border.lineWidth = 1.5
+        shape.lineWidth = 1.5
         let pattern: [CGFloat] = [4, 4]
-        border.setLineDash(pattern, count: 2, phase: 0)
+        shape.setLineDash(pattern, count: 2, phase: 0)
         NSColor.white.withAlphaComponent(censorMode == .blur ? 0.7 : 0.5).setStroke()
-        border.stroke()
+        shape.stroke()
+    }
+
+    /// The edge of a censor or a spotlight, with its corners as round as its shorter side allows.
+    private var roundedShape: NSBezierPath {
+        let rect = boundingRect, radius = min(rectCornerRadius, rect.width / 2, rect.height / 2)
+        return radius > 0 ? NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius) : NSBezierPath(rect: rect)
     }
 
     /// Highlight (spotlight) only draws its own thin border — the dimming of the
@@ -2402,7 +2432,7 @@ class Annotation {
     private func drawHighlight() {
         let rect = boundingRect
         guard rect.width > 1, rect.height > 1 else { return }
-        let border = NSBezierPath(rect: rect)
+        let border = roundedShape
         border.lineWidth = 1.5
         // Border style follows lineStyle: .solid = clean rect, .dashed = dashes.
         if lineStyle == .dashed {
@@ -2412,27 +2442,35 @@ class Annotation {
         border.stroke()
     }
 
-    /// Draw a single dim layer covering `bounds` MINUS the union of all
-    /// `highlightRects` (so a pixel inside ANY highlight stays bright). Drawn
-    /// once per render pass — AFTER the screenshot/censor effects and BEFORE the
-    /// regular shape annotations, so shapes stay readable over the dimming.
-    /// No-op when there are no highlight rects.
+    /// Dims `bounds` around all spotlights in `list` and `extra`, one that is still being
+    /// drawn, so what is in ANY of them stays bright. The strongest dim counts, which makes a
+    /// stack read as one. Drawn once per render pass: AFTER the screenshot and the censors and
+    /// BEFORE the other annotations, so those stay readable over it.
     ///
-    /// Uses fill + destination-out punch-through (not an even-odd combined path):
-    /// even-odd would re-dim the OVERLAP of two highlights (a point inside the
-    /// outer rect + two inner rects has odd winding). Clearing each rect from an
-    /// already-dimmed layer is idempotent, giving a true union of bright regions.
-    static func drawHighlightDim(highlightRects: [NSRect], in bounds: NSRect, opacity: CGFloat) {
-        let rects = highlightRects.compactMap { r -> NSRect? in
-            let i = r.intersection(bounds)
-            return (i.width > 1 && i.height > 1) ? i : nil
+    /// Fills, then punches holes, instead of an even-odd path: that would dim the OVERLAP of
+    /// two spotlights again. A hole in a layer that is already dim is one however often it is
+    /// made.
+    static func drawHighlightDim(for list: [Annotation], extra: Annotation? = nil, in bounds: NSRect) {
+        let highlights = (list + [extra].compactMap { $0 }).filter { $0.tool == .highlight }
+        let opacity = highlights.map(\.dimOpacity).max() ?? 0
+        let bright = highlights.map { (highlight: $0, visible: $0.boundingRect.intersection(bounds)) }
+            .filter { $0.visible.width > 1 && $0.visible.height > 1 }
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let seeThrough = list.filter(\.isTransparentCover)
+        // Again, and after everything a censor may be drawn on: an output that puts the censors
+        // on in a layer of their own can't empty the picture under it from there.
+        defer {
+            if TransparentCover.isClearing {
+                for cover in seeThrough { cover.drawCover(in: ctx) { TransparentCover.fill($0, of: ctx) } }
+            }
         }
-        guard !rects.isEmpty, bounds.width > 0, bounds.height > 0, opacity > 0,
-              let ctx = NSGraphicsContext.current?.cgContext else { return }
+        guard !bright.isEmpty, bounds.width > 0, bounds.height > 0, opacity > 0 else { return }
 
         ctx.saveGState()
         // Clip to the bounds so the dim never spills outside the canvas/selection.
         ctx.clip(to: bounds)
+        // It makes the picture darker. Where there is none, nothing becomes black.
+        if TransparentCover.isClearing { ctx.setBlendMode(.sourceAtop) }
         // Build the dim in an isolated transparency layer so the destination-out
         // punch-through only clears the DIM, not the screenshot already drawn
         // beneath it in this context.
@@ -2443,29 +2481,13 @@ class Annotation {
         // 2) Punch the bright holes (union — overlaps clear once, idempotent).
         ctx.setBlendMode(.destinationOut)
         ctx.setFillColor(CGColor(gray: 0, alpha: 1))
-        for r in rects { ctx.fill(r) }
+        for (highlight, visible) in bright {
+            if highlight.rectCornerRadius > 0 { highlight.roundedShape.fill() } else { ctx.fill(visible) }
+        }
+        // The squares that stand for see-through areas are none of the picture either.
+        for cover in seeThrough { cover.drawCover(in: ctx) { ctx.fill($0) } }
         ctx.endTransparencyLayer()
         ctx.restoreGState()
-    }
-
-    /// Convenience: draw the union highlight dim for all `.highlight` annotations
-    /// in `list` (optionally including an in-progress one) over `bounds`. The dim
-    /// opacity is taken from the strongest (max) highlight so a stack reads as one
-    /// consistent dim. No-op when there are no highlights. Call this AFTER the
-    /// screenshot/censor effects and BEFORE the regular shape annotations.
-    static func drawHighlightDim(for list: [Annotation], extra: Annotation? = nil, in bounds: NSRect) {
-        var rects: [NSRect] = []
-        var opacity: CGFloat = 0
-        for a in list where a.tool == .highlight {
-            rects.append(a.boundingRect)
-            opacity = max(opacity, a.dimOpacity)
-        }
-        if let extra, extra.tool == .highlight {
-            rects.append(extra.boundingRect)
-            opacity = max(opacity, extra.dimOpacity)
-        }
-        guard !rects.isEmpty else { return }
-        drawHighlightDim(highlightRects: rects, in: bounds, opacity: opacity)
     }
 
     private static let ciContext = CIContext()

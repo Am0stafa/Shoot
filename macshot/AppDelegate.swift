@@ -122,6 +122,7 @@ private let sigtermHandler: @convention(c) (Int32) -> Void = { _ in
 /// Tracks whether the first (cursor-display) overlay has already been shown,
 /// so only that one marks the capture INTERACTIVE.
 private final class ProgressiveOverlayState {
+    deinit {}  // as in Annotation: goes when a capture is on screen
     var shownAny = false
     /// Controllers already showing their display's capture.
     var installed = Set<ObjectIdentifier>()
@@ -223,7 +224,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// keeps Macs awake indefinitely.
     private var appNapAssertion: NSObjectProtocol?
     /// Takes started before this are left by an earlier run of the app.
-    let launchDate = Date()
+    private let launchDate = Date()
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         // Prevent multiple instances — if already running, activate the existing one and quit
@@ -373,7 +374,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         Task { [pinBoard] in
             // An outgoing instance still writes where its pins are.
-            if await RecoveredRecordingsNotice.waitForExit(of: otherPIDs) { await pinBoard.restorePins() }
+            await RunningCopies.system.waitForExit(of: otherPIDs)
+            await pinBoard.restorePins()
         }
 
         // The movie the last run was reading when it went down, if it did, isn't
@@ -384,7 +386,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         RecordingCleanupRunner.shared.report = { [weak self] outcome in
             self?.showNoticeToast { RecordingTexts.cleanup(outcome) }
         }
-        RecordingCleanupRunner.shared.start(launchedAt: launchDate)
+        RecordingCleanupRunner.shared.start()
 
         // Replay requests on the next run-loop turn so AppKit has completely
         // finished its launch lifecycle before an action presents UI or starts
@@ -813,6 +815,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             action: #selector(DetachedEditorWindowController.saveMacshotProjectAs(_:)), keyEquivalent: "s")
         saveProjectAsItem.keyEquivalentModifierMask = [.command, .shift, .option]
         fileMenu.addItem(saveProjectAsItem)
+        fileMenu.addItem(NSMenuItem.separator())
+        fileMenu.addItem(withTitle: L("Combine with Recent Captures..."),
+            action: #selector(DetachedEditorWindowController.combineWithRecentCaptures(_:)), keyEquivalent: "")
         fileMenuItem.submenu = fileMenu
 
         let editMenuItem = NSMenuItem()
@@ -1488,11 +1493,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             historyOverlayController = nil
             return
         }
+        showHistoryPanel()
+    }
+
+    /// With `picture`, which an editor shows, to choose the captures that go beside it.
+    func showHistoryPanel(combiningWith picture: CombinableCapture? = nil) {
         let controller = HistoryOverlayController()
-        controller.onDismiss = { [weak self] in
-            self?.historyOverlayController = nil
+        controller.onDismiss = { [weak self, weak controller] in
+            // It slides away for a moment, and another one can be open by then.
+            if self?.historyOverlayController === controller { self?.historyOverlayController = nil }
         }
-        controller.show()
+        controller.show(combiningWith: picture)
         historyOverlayController = controller
     }
 
@@ -2168,6 +2179,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 measureCaptureTiming("set screenshot") {
                     controller.setScreenshot(image)
                 }
+                // What came up while the display was captured, such as a notification, is on it.
+                controller.frozenWindows = FrozenWindow.windowsOnScreen(since: controller.frozenWindows)
             }
             measureCaptureTiming("show overlay") {
                 controller.showOverlay()
@@ -2573,11 +2586,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         controller.onSave = { [weak self, weak controller] in
             guard let self = self, let image = controller?.image else { return }
-            self.saveThumbnailImage(image)
+            self.saveThumbnailImage(image, historyEntryID: controller?.historyEntryID)
         }
         controller.onSaveAs = { [weak self, weak controller] in
             guard let self = self, let image = controller?.image else { return }
-            self.saveThumbnailImageAs(image)
+            self.saveThumbnailImageAs(image, historyEntryID: controller?.historyEntryID)
         }
         controller.onPin = { [weak self, weak controller] in
             guard let self = self, let controller = controller else { return }
@@ -2604,6 +2617,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                     image: data.rawImage,
                     annotations: data.annotations,
                     historyEntryID: id,
+                    isFaintlyCovered: data.isFaintlyCovered,
                     editState: data.editState,
                     hooks: hooks
                 )
@@ -2616,13 +2630,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                     image: editable.rawImage,
                     annotations: editable.annotations,
                     historyEntryID: id,
+                    isFaintlyCovered: editable.isFaintlyCovered,
                     editState: editable.editState,
                     hooks: hooks
                 )
                 return
             }
             // Image already has beautify/effects baked in — disable to avoid double-applying
-            DetachedEditorWindowController.open(image: image, historyEntryID: id, disableBeautify: true, hooks: hooks)
+            DetachedEditorWindowController.open(image: image, historyEntryID: id, disableBeautify: true,
+                                                isFaintlyCovered: id == nil ? true : nil, hooks: hooks)
         }
         #if !OFFLINE
         controller.onUpload = { [weak self, weak controller] in
@@ -2825,9 +2841,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
     }
 
-    private func saveThumbnailImage(_ image: NSImage) {
+    private func saveThumbnailImage(_ image: NSImage, historyEntryID: String?) {
         let returnFocus = Self.borrowFocus()
-        ImageSaveService.save(image, panelLevel: .floating, activateApp: true) { [weak self] success in
+        ImageSaveService.save(image, panelLevel: .floating, activateApp: true,
+                              faintCovers: ScreenshotHistory.shared.isFaintlyCovered(id: historyEntryID) ? nil : []) { [weak self] success in
             returnFocus()
             if success {
                 self?.playCopySound()
@@ -2835,9 +2852,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
     }
 
-    private func saveThumbnailImageAs(_ image: NSImage) {
+    private func saveThumbnailImageAs(_ image: NSImage, historyEntryID: String?) {
         let returnFocus = Self.borrowFocus()
-        ImageSaveService.showSavePanel(for: image, panelLevel: .floating, activateApp: true) { [weak self] success in
+        ImageSaveService.showSavePanel(for: image, panelLevel: .floating, activateApp: true,
+                                       faintCovers: ScreenshotHistory.shared.isFaintlyCovered(id: historyEntryID) ? nil : []) { [weak self] success in
             returnFocus()
             if success {
                 self?.playCopySound()
@@ -3105,10 +3123,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 switch contents {
                 case .editable(let rawImage, let annotations, let editState):
                     DetachedEditorWindowController.open(
-                        image: rawImage, annotations: annotations, editState: editState, projectURL: url)
+                        image: rawImage, annotations: annotations,
+                        isFaintlyCovered: (try? decoded.get())?.isFaintlyCovered, editState: editState, projectURL: url)
                     NSDocumentController.shared.noteNewRecentDocumentURL(url)
                 case .flattened(let image):
-                    DetachedEditorWindowController.open(image: image, disableBeautify: true)
+                    DetachedEditorWindowController.open(image: image, disableBeautify: true, isFaintlyCovered: true)
                     self.showFailureToast(L("Some annotations in this project could not be restored, so it opened flattened. The original file is unchanged."))
                 }
             }
@@ -3153,6 +3172,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 image: editable.rawImage,
                 annotations: editable.annotations,
                 historyEntryID: id,
+                isFaintlyCovered: editable.isFaintlyCovered,
                 editState: editable.editState
             )
             return
@@ -3407,6 +3427,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                         image: data.rawImage,
                         annotations: data.annotations,
                         historyEntryID: entryID,
+                        isFaintlyCovered: data.isFaintlyCovered,
                         editState: data.editState
                     )
                 } else {

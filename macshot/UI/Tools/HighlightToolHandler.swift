@@ -9,11 +9,14 @@ import Cocoa
 /// annotation only carries its rect + `dimOpacity`.
 final class HighlightToolHandler: AnnotationToolHandler {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     let tool: AnnotationTool = .highlight
 
     static let dimOpacityKey = "highlightDimOpacity"
     /// Whether the highlight rect border is dashed (true, default) or solid.
     static let dashedBorderKey = "highlightBorderDashed"
+    static let cornerRadiusKey = "highlightCornerRadius"
 
     func start(at point: NSPoint, canvas: AnnotationCanvas) -> Annotation? {
         let annotation = Annotation(
@@ -31,6 +34,7 @@ final class HighlightToolHandler: AnnotationToolHandler {
         // switched to solid.
         let dashed = UserDefaults.standard.object(forKey: Self.dashedBorderKey) as? Bool ?? true
         annotation.lineStyle = dashed ? .dashed : .solid
+        annotation.rectCornerRadius = Annotation.savedCornerRadius(Self.cornerRadiusKey)
         return annotation
     }
 

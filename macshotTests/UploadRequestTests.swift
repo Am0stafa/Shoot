@@ -57,10 +57,11 @@ final class UploadRequestTests: XCTestCase {
     private func respond(_ handler: @escaping (URLRequest, Data) throws -> UploadFixtureProtocol.Reply) {
         UploadFixtureProtocol.lock.lock(); UploadFixtureProtocol.handler = handler; UploadFixtureProtocol.lock.unlock()
     }
-    private func s3(pathPrefix: String = "folder+name") -> S3Uploader {
-        S3Uploader(session: session, config: .init(endpoint: "https://upload.example:9443/proxy path", region: "us-east-1",
-            bucket: "shots", accessKeyID: "fixture-key", secretAccessKey: "fixture-secret",
-            publicURLBase: "https://cdn.example", pathPrefix: pathPrefix, publicRead: true))
+    private func s3(pathPrefix: String = "folder+name", endpoint: String = "https://upload.example:9443/proxy path",
+                    bucket: String = "shots", publicURL: String = "https://cdn.example", usesVirtualHost: Bool = false) -> S3Uploader {
+        S3Uploader(session: session, config: .init(endpoint: endpoint, region: "us-east-1",
+            bucket: bucket, accessKeyID: "fixture-key", secretAccessKey: "fixture-secret",
+            publicURLBase: publicURL, pathPrefix: pathPrefix, publicRead: true, usesVirtualHost: usesVirtualHost))
     }
     private func drive(expired: Bool = false) throws -> GoogleDriveUploader {
         let tokens = directory.appendingPathComponent("tokens.json")
@@ -100,6 +101,73 @@ final class UploadRequestTests: XCTestCase {
         XCTAssertEqual(link, "https://cdn.example/folder%2Bname/a%2Bb%25%3F.mp4")
         await fulfillment(of: [received], timeout: 5)
         await MediaExportCoordinator.shared.waitUntilIdle()
+    }
+
+    /// The signature a server computes from what it receives.
+    private func signature(of request: URLRequest) throws -> String {
+        func header(_ name: String) -> String { request.value(forHTTPHeaderField: name) ?? "" }
+        func hex(_ bytes: some Sequence<UInt8>) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
+        let names = try XCTUnwrap(header("Authorization").components(separatedBy: "SignedHeaders=").last?.components(separatedBy: ",").first)
+        let path = try XCTUnwrap(URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)).percentEncodedPath
+        let headers = names.components(separatedBy: ";").map { "\($0):\(header($0))" }
+        let canonical = ["PUT", path, ""] + headers + ["", names, header("X-Amz-Content-Sha256")]
+        let date = header("X-Amz-Date"), scope = [String(date.prefix(8)), "us-east-1", "s3", "aws4_request"]
+        let text = ["AWS4-HMAC-SHA256", date, scope.joined(separator: "/"),
+                    hex(SHA256.hash(data: Data(canonical.joined(separator: "\n").utf8)))].joined(separator: "\n")
+        let key = scope.reduce(Data("AWS4fixture-secret".utf8)) { key, part in
+            Data(HMAC<SHA256>.authenticationCode(for: Data(part.utf8), using: SymmetricKey(data: key)))
+        }
+        return hex(HMAC<SHA256>.authenticationCode(for: Data(text.utf8), using: SymmetricKey(data: key)))
+    }
+
+    func testS3PutsTheBucketIntoTheHostWhenAsked() async throws {
+        for (endpoint, bucket, address, host) in [
+            ("https://upload.example:9443/proxy path", "shots", "https://shots.upload.example:9443/proxy%20path/", "shots.upload.example:9443"),
+            ("https://s3.eu-central-1.example", "my.shots-2", "https://my.shots-2.s3.eu-central-1.example/", "my.shots-2.s3.eu-central-1.example"),
+            // Copied from a service that shows it like that.
+            ("https://shots.objects.example/", "shots", "https://shots.objects.example/", "shots.objects.example"),
+        ] {
+            let received = expectation(description: "S3 request to \(host)")
+            respond { request, _ in
+                XCTAssertEqual(request.url?.absoluteString, address + "folder%2Bname/a%2Bb%25%3F.mp4")
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Host"), host)
+                let signature = try self.signature(of: request)
+                XCTAssertTrue(request.value(forHTTPHeaderField: "Authorization")?.hasSuffix("Signature=" + signature) == true,
+                              "the host that is asked is the one that is signed")
+                received.fulfill()
+                return .init(status: 200, body: Data())
+            }
+            let uploader = s3(endpoint: endpoint, bucket: bucket, publicURL: "", usesVirtualHost: true)
+            let link = try await upload(uploader, .data(Data([1])), name: "a+b%?.mp4")
+            XCTAssertEqual(link, address + "folder%2Bname/a%2Bb%25%3F.mp4")
+            await fulfillment(of: [received], timeout: 5)
+        }
+        await MediaExportCoordinator.shared.waitUntilIdle()
+    }
+
+    /// An address has no names under it, and a host no capitals or underscores: such a request
+    /// would go nowhere, or somewhere else.
+    func testS3SaysWhenTheBucketCannotBePartOfTheHost() async throws {
+        respond { request, _ in
+            XCTAssertTrue(request.url?.path.contains("hots/folder") == true, "only the bucket in the path is sent")
+            return .init(status: 200, body: Data())
+        }
+        for (endpoint, bucket) in [("http://192.168.1.20:9000", "shots"), ("http://[::1]:9000", "shots"),
+                                   ("https://s3.example", "Shots"), ("https://s3.example", "my_shots")] {
+            do {
+                _ = try await upload(s3(endpoint: endpoint, bucket: bucket, usesVirtualHost: true), .data(Data([1])), name: "a.mp4")
+                XCTFail("\(bucket) at \(endpoint)")
+            } catch {
+                XCTAssertEqual(error.localizedDescription, L("The bucket can't be part of this endpoint's host. Choose the path instead."))
+            }
+            _ = try await upload(s3(endpoint: endpoint, bucket: bucket), .data(Data([1])), name: "a.mp4")
+        }
+        await MediaExportCoordinator.shared.waitUntilIdle()
+    }
+
+    func testS3KeepsTheBucketInThePathByDefault() {
+        withDefaults(["s3VirtualHostAddressing": nil]) { XCTAssertFalse(S3Uploader.shared.config.usesVirtualHost) }
+        withDefaults(["s3VirtualHostAddressing": true]) { XCTAssertTrue(S3Uploader.shared.config.usesVirtualHost) }
     }
 
     func testS3ExpandsDatePrefixInRequestAndPublicLink() async throws {

@@ -6,6 +6,8 @@ struct RecordingSessionStore: Sendable {
     let directoryURL: URL
     let mediaURL: URL
     private let createdAt: Date
+    /// Lasts as long as the take is recorded or finished.
+    private let recording: OpenRecording
 
     #if VIDEO_EDITOR_PROBE
     /// The isolated UI probe points the recording library at its fixtures.
@@ -34,6 +36,7 @@ struct RecordingSessionStore: Sendable {
         let name = cleaned.isEmpty ? "Recording" : cleaned
         mediaURL = directoryURL.appendingPathComponent(name + ".mp4")
         createdAt = Date()
+        recording = OpenRecording(directoryURL)
         try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
         do { try update(status: Status.recording, error: nil) }
         catch {
@@ -71,6 +74,8 @@ struct RecordingSessionStore: Sendable {
     /// Fields that aren't about how the take ended, such as the name the user
     /// gave it, stay as they are.
     nonisolated func update(status: String, error: Error?) throws {
+        // Over, also when a full disk doesn't take it.
+        defer { if status != Status.recording { recording.end() } }
         // The engine ends a take as interrupted beside its movie only when it
         // hands that movie over with a warning (`Status.ending`): the writer
         // finished it.
@@ -82,6 +87,7 @@ struct RecordingSessionStore: Sendable {
             fields["filename"] = mediaURL.lastPathComponent
             fields["status"] = status
             fields["error"] = error?.localizedDescription
+            fields["process"] = Int(getpid())
             if finishedWithAWarning { fields["playable"] = true }
         }
     }
@@ -111,6 +117,7 @@ struct RecordingSessionStore: Sendable {
     /// camera file, the camera placement track, pointer data or marked
     /// moments keep the folder, even when the movie itself is missing.
     nonisolated func removeIfEmpty() {
+        defer { recording.end() }
         let fileManager = FileManager.default
         guard let names = try? fileManager.contentsOfDirectory(atPath: directoryURL.path),
               names.allSatisfy({ $0 == Self.manifestFilename }) else { return }
@@ -133,6 +140,11 @@ struct RecordingSessionStore: Sendable {
         /// Whether the movie is known to open: true once it has, false when
         /// macshot went down while reading it. Nil says nothing either way.
         var isPlayable: Bool? = nil
+        /// The process that records it. Only there until it ends.
+        var process: pid_t? = nil
+        /// When the clean-up moved it to the Trash. It is only read once the
+        /// user has put the take back.
+        var cleanedUpAt: Date? = nil
 
         /// The take's movie, if the manifest names a plain file in `directory`.
         func mediaURL(in directory: URL) -> URL? {
@@ -159,7 +171,9 @@ struct RecordingSessionStore: Sendable {
         return Manifest(status: status, filename: plist["filename"] as? String,
                         createdAt: plist["createdAt"] as? Date,
                         name: (plist["name"] as? String).flatMap(cleanedName),
-                        isPlayable: plist["playable"] as? Bool)
+                        isPlayable: plist["playable"] as? Bool,
+                        process: (plist["process"] as? Int).flatMap { pid_t(exactly: $0) },
+                        cleanedUpAt: plist["cleanedUpAt"] as? Date)
     }
 
     /// Rewrites only the status (and an explanatory note, and that the movie
@@ -185,12 +199,23 @@ struct RecordingSessionStore: Sendable {
         try changeManifest(in: directory) { $0["playable"] = playable }
     }
 
+    /// Records that the clean-up moves the take to the Trash, or with nil that
+    /// it didn't (`Manifest.cleanedUpAt`).
+    nonisolated static func setCleanedUp(_ date: Date?, in directory: URL) throws {
+        try changeManifest(in: directory) { $0["cleanedUpAt"] = date }
+    }
+
     /// The movie of a take opened: macshot may read it on its own from now on.
     nonisolated static func noteMovieOpened(_ movie: URL, root: URL = Self.rootURL) {
         let folder = movie.deletingLastPathComponent()
         guard owns(movie, root: root), let manifest = manifest(in: folder), !manifest.mayOpenMovie,
-              manifest.status != Status.recording, manifest.filename == movie.lastPathComponent else { return }
-        try? setPlayable(true, in: folder)
+              manifest.filename == movie.lastPathComponent, !isBeingRecorded(folder) else { return }
+        try? changeManifest(in: folder) { fields in
+            // Its end was never written down. The user has seen it now, so no
+            // launch has to offer it.
+            if fields["status"] as? String == Status.recording { fields["status"] = Status.interrupted }
+            fields["playable"] = true
+        }
     }
 
     /// What a take is called: the name the user gave it, else its movie's.
@@ -244,6 +269,7 @@ struct RecordingSessionStore: Sendable {
             fields = [:]
         }
         change(&fields)
+        if fields["status"] as? String != Status.recording { fields["process"] = nil }
         let data = try PropertyListSerialization.data(fromPropertyList: fields, format: .xml, options: 0)
         try data.write(to: url, options: .atomic)
     }

@@ -173,7 +173,7 @@ final class VideoAudioCleanupTests: XCTestCase {
             cleaner.update()
         }
         let job = try VideoEditorExporter(document: document).mp4Job(VideoExportSettings(), outputURL: directory.appendingPathComponent("export.mp4"))
-        XCTAssertTrue(job.isWaiting)
+        XCTAssertEqual(job.waitsFor, L("Getting the sound ready..."))
         let export = Task { try await job.export(to: directory.appendingPathComponent("export.mp4")) }
         let limit = Task { try await Task.sleep(nanoseconds: 60_000_000_000); export.cancel() }
         _ = try await export.value

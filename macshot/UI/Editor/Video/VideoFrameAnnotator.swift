@@ -148,6 +148,7 @@ final class VideoFrameAnnotator: NSObject, NSWindowDelegate {
     func closeNeedsConfirmation() -> Bool {
         guard !resolved, let view = overlayView else { return false }
         view.commitTextFieldIfNeeded()
+        view.commitOptionChange()
         return view.undoStateIdentity != baselineUndoState || view.redactions.isBusy
     }
 

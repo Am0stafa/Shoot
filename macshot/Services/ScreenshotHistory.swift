@@ -111,9 +111,11 @@ final class ScreenshotHistory {
 
     /// Return the reserved identifier directly. It must never be inferred from
     /// entries.first: saving is asynchronous, and history may be disabled.
+    /// `isFaintlyCovered`: Pixelate or Blur is painted into the picture below `annotations`.
     @discardableResult
     func add(image: NSImage, rawImage: NSImage? = nil, annotations: [Annotation]? = nil,
-             editState: CaptureEditState? = nil, completion: ((Bool) -> Void)? = nil) -> String? {
+             editState: CaptureEditState? = nil, isFaintlyCovered: Bool = false,
+             completion: ((Bool) -> Void)? = nil) -> String? {
         let limit = maxEntries
         guard limit > 0 else { completion?(false); return nil }
         do {
@@ -122,7 +124,8 @@ final class ScreenshotHistory {
                                                     annotations: annotations, editState: editState)
             let record = HistoryRecord(id: UUID().uuidString, fileExtension: "png", timestamp: Date(),
                 pixelWidth: snapshot.composited.pixels.width, pixelHeight: snapshot.composited.pixels.height,
-                hasAnnotations: snapshot.isEditable ? true : nil, lastEditedAt: nil, revision: UUID().uuidString)
+                hasAnnotations: snapshot.isEditable ? true : nil, lastEditedAt: nil, revision: UUID().uuidString,
+                faintCovers: Self.faintCovers(annotations, isPaintedIn: isFaintlyCovered, isEditable: snapshot.isEditable))
             try save(record, snapshot: snapshot, maximum: limit, completion: completion)
             return record.id
         } catch {
@@ -132,8 +135,10 @@ final class ScreenshotHistory {
         }
     }
 
+    /// `isFaintlyCovered`: as for `add`. Nil when the finished picture itself was changed, with all
+    /// that is painted into it.
     func updateEntry(id: String, compositedImage: NSImage, rawImage: NSImage?, annotations: [Annotation]?,
-                     editState: CaptureEditState? = nil, completion: ((Bool) -> Void)? = nil) {
+                     editState: CaptureEditState? = nil, isFaintlyCovered: Bool? = nil, completion: ((Bool) -> Void)? = nil) {
         guard maxEntries > 0, hiddenIDs[id] == nil,
               let previous = pendingRecords[id] ?? recordsByID[id] else {
             completion?(false); return
@@ -142,9 +147,11 @@ final class ScreenshotHistory {
             try checkSaveCapacity()
             let snapshot = try HistoryImageSnapshot(image: compositedImage, rawImage: rawImage,
                                                     annotations: annotations, editState: editState)
+            let isPaintedIn = isFaintlyCovered ?? (faintCovers(of: previous) != .none)
             let record = HistoryRecord(id: id, fileExtension: "png", timestamp: previous.timestamp,
                 pixelWidth: snapshot.composited.pixels.width, pixelHeight: snapshot.composited.pixels.height,
-                hasAnnotations: snapshot.isEditable ? true : nil, lastEditedAt: Date(), revision: UUID().uuidString)
+                hasAnnotations: snapshot.isEditable ? true : nil, lastEditedAt: Date(), revision: UUID().uuidString,
+                faintCovers: Self.faintCovers(annotations, isPaintedIn: isPaintedIn, isEditable: snapshot.isEditable))
             try save(record, snapshot: snapshot, maximum: maxEntries, completion: completion)
         } catch { report(error); completion?(false) }
     }
@@ -270,6 +277,26 @@ final class ScreenshotHistory {
         ImageEncoder.copyToClipboard(image)
     }
     func loadImage(for entry: HistoryEntry) -> NSImage? { image(at: fileURL(for: entry)) }
+    /// Whether something in the finished picture is covered that can still be made out, see
+    /// `FaintCovers.swift`. Also true for one that isn't here any more, as nobody knows.
+    func isFaintlyCovered(id: String?) -> Bool {
+        guard let id, let record = pendingRecords[id] ?? recordsByID[id] else { return true }
+        return faintCovers(of: record) != .none
+    }
+    private func faintCovers(of record: HistoryRecord) -> HistoryRecord.FaintCovers {
+        if let faintCovers = record.faintCovers { return faintCovers }
+        // Older versions didn't say what they painted into a picture that they turned.
+        guard record.hasAnnotations == true else { return record.lastEditedAt == nil ? .none : .picture }
+        let url = record.url(in: historyDir, suffix: "_annotations.json")
+        guard FileManager.default.fileExists(atPath: url.path) else { return .none }
+        guard let annotations = (try? Data(contentsOf: url)).flatMap({ AnnotationSerializer.decode($0, requireAll: true) }) else { return .picture }
+        return Self.faintCovers(annotations, isPaintedIn: false, isEditable: true)
+    }
+    private static func faintCovers(_ annotations: [Annotation]?, isPaintedIn: Bool, isEditable: Bool) -> HistoryRecord.FaintCovers {
+        if isPaintedIn { return .picture }
+        guard annotations?.faintCovers.isEmpty == false else { return .none }
+        return isEditable ? .annotations : .picture
+    }
     func loadRawImage(for entry: HistoryEntry) -> NSImage? {
         guard record(for: entry).hasAnnotations == true else { return nil }
         return image(at: sidecarURL(for: entry, suffix: "_raw.png"))
@@ -288,6 +315,8 @@ final class ScreenshotHistory {
         let rawImage: NSImage
         let annotations: [Annotation]
         let editState: CaptureEditState?
+        /// `rawImage` has Pixelate or Blur painted into it.
+        let isFaintlyCovered: Bool
     }
 
     /// Reopen the editable parts together. Missing optional legacy sidecars are
@@ -312,7 +341,8 @@ final class ScreenshotHistory {
             if restored.customBeautifyBackgroundPNG != nil && restored.customBeautifyBackground == nil { return nil }
             editState = restored
         } else { editState = nil }
-        return EditableCapture(rawImage: rawImage, annotations: annotations, editState: editState)
+        return EditableCapture(rawImage: rawImage, annotations: annotations, editState: editState,
+                               isFaintlyCovered: faintCovers(of: record(for: entry)) == .picture)
     }
     /// The small image Recent Captures shows. Reopening the menu reads no file
     /// again: an edit is written to a new folder, so what is cached for a file

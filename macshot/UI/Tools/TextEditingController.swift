@@ -17,37 +17,28 @@ protocol TextEditingCanvas: AnyObject {
 /// Owns ALL text state: style, NSTextView lifecycle, formatting, commit, cancel.
 @MainActor
 class TextEditingController {
+    // Avoid the macOS 15 back-deployment crash in swift_task_deinitOnExecutor
+    // when releasing the owning overlay (see also OverlayView.PresetSession).
+    deinit {}
 
     // MARK: - Text style state
 
-    var fontSize: CGFloat = UserDefaults.standard.object(forKey: "textFontSize") as? CGFloat ?? 20
-    var bold: Bool = false
-    var italic: Bool = false
-    var underline: Bool = false
-    var strikethrough: Bool = false
+    // What a new view starts with is read from the settings: see `reloadSavedStyle`.
+    var fontSize: CGFloat = 20
+    var bold = false
+    var italic = false
+    var underline = false
+    var strikethrough = false
     var alignment: NSTextAlignment = .left
-    var fontFamily: String = UserDefaults.standard.string(forKey: "textFontFamily") ?? "System"
-    var bgEnabled: Bool = UserDefaults.standard.bool(forKey: "textBgEnabled")
-    var outlineEnabled: Bool = UserDefaults.standard.bool(forKey: "textOutlineEnabled")
-    var glyphStrokeEnabled: Bool = UserDefaults.standard.bool(forKey: "textGlyphStrokeEnabled")
+    var fontFamily = "System"
+    var bgEnabled = false
+    var outlineEnabled = false
+    var glyphStrokeEnabled = false
+    var bgColor = NSColor.black.withAlphaComponent(0.5)
+    var outlineColor = NSColor.white
+    var glyphStrokeColor = NSColor.white
 
-    var bgColor: NSColor = {
-        if let data = UserDefaults.standard.data(forKey: "textBgColor"),
-           let color = try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSColor.self, from: data) { return color }
-        return NSColor.black.withAlphaComponent(0.5)
-    }()
-
-    var outlineColor: NSColor = {
-        if let data = UserDefaults.standard.data(forKey: "textOutlineColor"),
-           let color = try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSColor.self, from: data) { return color }
-        return NSColor.white
-    }()
-
-    var glyphStrokeColor: NSColor = {
-        if let data = UserDefaults.standard.data(forKey: "textGlyphStrokeColor"),
-           let color = try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSColor.self, from: data) { return color }
-        return NSColor.white
-    }()
+    init() { reloadSavedStyle() }
 
     // MARK: - NSTextView
 
@@ -149,6 +140,13 @@ class TextEditingController {
     }
 
     // MARK: - Style toggles
+
+    /// Only a part of the text being typed is selected: a change of its letters is for these words.
+    var formatsOnlyPart: Bool {
+        guard let tv = textView else { return false }
+        let selected = tv.selectedRange().length
+        return selected > 0 && selected < (tv.textStorage?.length ?? 0)
+    }
 
     private func selectedOrAllRange() -> NSRange {
         guard let tv = textView else { return NSRange(location: 0, length: 0) }
@@ -523,6 +521,7 @@ class TextEditingController {
         removeTextView()
         editingAnnotation = nil
         editingAnnotationIndex = nil
+        showRememberedStyle()
     }
 
     private func removeTextView() {
@@ -554,6 +553,12 @@ class TextEditingController {
         let topEdge = sv.frame.maxY
         sv.frame = NSRect(x: sv.frame.minX, y: topEdge - newHeight, width: width, height: newHeight)
         tv.frame.size = NSSize(width: width, height: newHeight)
+    }
+
+    /// A label shows its own style while it is selected or open. After that the next new one
+    /// starts with the style that was picked last, not with that of a label only looked at.
+    func showRememberedStyle() {
+        if !isEditing, editingAnnotation == nil { reloadSavedStyle() }
     }
 
     /// Restore formatting state from an existing annotation for re-editing.

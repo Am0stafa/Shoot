@@ -447,8 +447,8 @@ final class PinWindowController: NSObject {
     }
 
     @objc func edit() {
-        // The picture has its frame and its effects already.
-        DetachedEditorWindowController.open(image: image, disableBeautify: true)
+        // The picture has its frame and its effects already, and perhaps Pixelate or Blur.
+        DetachedEditorWindowController.open(image: image, disableBeautify: true, isFaintlyCovered: true)
         close()
     }
 

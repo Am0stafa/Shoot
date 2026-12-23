@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import CoreImage
 import ImageIO
@@ -64,8 +65,14 @@ final class VideoRenderPlanner {
         /// pivot for the segment's stage transform. `nil` (falls back to the
         /// canvas center) when there are no per-annotation layers.
         let pivot: CGPoint
+        /// See `VideoAnnotationRasterizer.RenderResult`.
+        let magnified: [CGRect]
+        let hides: [VideoAnnotationRasterizer.HiddenPlace]
     }
     private var annotationCache: [UUID: AnnotationCacheEntry] = [:]
+    private var coverStarts: [Double: Double] = [:]
+    /// Seconds.
+    private static let longestUnnoticed = 0.1
     private var cameraAsset: AVAsset?
     private let cameraArt = CameraLayoutArt()
     /// Finds the person for the camera's background effect. The preview and
@@ -214,7 +221,7 @@ final class VideoRenderPlanner {
                              overlayPlacements: processed.overlayPlacements, overlaysUnderWay: processed.overlaysUnderWay,
                              onTrackReady: onTrackReady)
         scene.inserts = inserts.layers(for: project, layout: layout, placements: processed.insertPlacements, options: options)
-        let censors = VideoCensorSnapshot.ordered(project.censors.filter { $0.endTime > $0.startTime }.map(VideoCensorSnapshot.init))
+        let censors = censorSnapshots(project)
         let texts = textSnapshots(project: project, layout: layout, hidden: options.hiddenTextID, camera: scene.camera)
         let annotations = annotationLayers(project: project, layout: layout, hidden: options.hiddenAnnotationID, camera: scene.camera)
             .filter { $0.isCover || !options.coversOnly }
@@ -237,7 +244,7 @@ final class VideoRenderPlanner {
         }
         let scene = snapshot(project: project, layout: layout, options: options, webcamTrackID: nil,
                              timeMap: timeMap, onTrackReady: onTrackReady)
-        let censors = VideoCensorSnapshot.ordered(project.censors.filter { $0.endTime > $0.startTime }.map(VideoCensorSnapshot.init))
+        let censors = censorSnapshots(project)
         let texts = textSnapshots(project: project, layout: layout, hidden: options.hiddenTextID, camera: scene.camera)
         let annotations = annotationLayers(project: project, layout: layout, hidden: options.hiddenAnnotationID, camera: scene.camera)
             .filter { $0.isCover || !options.coversOnly }
@@ -303,8 +310,10 @@ final class VideoRenderPlanner {
         return followPath(for: document.project, layout: layout, held: options.heldWindow, track: document.readyCursorTrack)
     }
 
-    /// Whether what is selected lies on the webcam instead of the recording.
-    var selectionLiesOnWebcam: Bool {
+    /// Whether what is selected lies on the webcam instead of the recording while
+    /// the playhead is at a source time. What hides something only does while the
+    /// webcam fills the picture.
+    func selectionLiesOnWebcam(at time: Double) -> Bool {
         guard let selection = document.selection else { return false }
         let project = document.project, start: Double?
         switch selection {
@@ -313,15 +322,20 @@ final class VideoRenderPlanner {
         case .annotation(let id): start = project.annotations.first { $0.id == id }?.startTime
         default: start = nil
         }
-        return start.map(liesOnWebcam(startingAt:)) ?? false
+        guard let start, liesOnWebcam(startingAt: start) else { return false }
+        guard case .annotation(let id) = selection, let drawing = annotationCache[id],
+              drawing.bases.allSatisfy(\.isCover), drawing.layers.allSatisfy(\.isCover) else { return true }
+        return cameraLayouts.state(at: time) == .settled(.fullScreen)
     }
 
     /// Whether what starts at a source time lies on the webcam instead of the
     /// recording (`VideoSceneSnapshot.liesOnWebcam`).
     func liesOnWebcam(startingAt time: Double) -> Bool {
         guard cameraAsset != nil, !document.project.cameraLayouts.isEmpty else { return false }
-        return CameraLayoutPath(project: document.project, camera: cameraTime?.range).look(at: time) == .fullScreen
+        return cameraLayouts.look(at: time) == .fullScreen
     }
+
+    private var cameraLayouts: CameraLayoutPath { CameraLayoutPath(project: document.project, camera: cameraTime?.range) }
 
     private func matte(for project: VideoProject, options: Options) -> CameraMatte? {
         let camera = project.look.camera
@@ -442,7 +456,6 @@ final class VideoRenderPlanner {
     func annotationLayers(project: VideoProject, layout: VideoSceneLayout,
                          hidden: UUID?, camera: CameraPath = .empty) -> [EffectsCompositionInstruction.AnnotationLayerSnapshot] {
         var result: [EffectsCompositionInstruction.AnnotationLayerSnapshot] = []
-        var live = Set<UUID>()
         let full = CGRect(x: 0, y: 0, width: 1, height: 1)
         let pixelRect = layout.canvasRect(forContent: full)
         // Guard against pathological sizes: a very tight crop (down to
@@ -453,39 +466,43 @@ final class VideoRenderPlanner {
         // multi-gigabyte CGContext; only that extreme-crop edge case loses
         // sharpness.
         let cap = max(VideoSceneGeometry.maxDimension, layout.canvasSize.width, layout.canvasSize.height)
-        for segment in project.annotations
-            where segment.endTime > segment.startTime && segment.id != hidden && !segment.annotationData.isEmpty {
-            live.insert(segment.id)
+        let drawings = project.annotations.filter { $0.endTime > $0.startTime && $0.id != hidden && !$0.annotationData.isEmpty }
+        let live = Set(drawings.map(\.id))
+        for key in Array(annotationCache.keys) where !live.contains(key) { annotationCache.removeValue(forKey: key) }
+        func rasterize(_ segment: VideoAnnotationSegment, hiding places: [VideoAnnotationRasterizer.HiddenPlace]) {
             // Enlarged by the camera, by hand on the stage, or by a keyframe.
             let own = max(segment.scale, segment.keyframes.map(\.value.scale).max() ?? segment.scale, 1)
             let sharpness = Self.rasterScale(
                 zoom: camera.maximumZoom(from: segment.startTime, to: segment.endTime) * CGFloat(own), size: pixelRect.size)
             let pixelSize = CGSize(width: min(cap, max(2, (pixelRect.width * sharpness).rounded())),
                                    height: min(cap, max(2, (pixelRect.height * sharpness).rounded())))
-            let spec = VideoAnnotationRasterizer.spec(for: segment, pixelSize: pixelSize)
-            let entry: AnnotationCacheEntry
-            if let cached = annotationCache[segment.id], cached.spec == spec {
-                entry = cached
-            } else {
-                guard let rendered = VideoAnnotationRasterizer.render(segment, spec) else {
-                    annotationCache.removeValue(forKey: segment.id)
-                    continue
-                }
-                let bases = rendered.bases.map { (image: CIImage(cgImage: $0.image), isCover: $0.isCover) }
-                let layers = rendered.layers.map {
-                    AnnotationLayerCache(image: CIImage(cgImage: $0.image), rect: $0.contentRect, reveal: $0.reveal, isCover: $0.isCover)
-                }
-                let pivot = rendered.pivot ?? CGPoint(x: 0.5, y: 0.5)
-                entry = AnnotationCacheEntry(spec: spec, bases: bases, layers: layers, pivot: pivot)
-                annotationCache[segment.id] = entry
+            let spec = VideoAnnotationRasterizer.spec(for: segment, pixelSize: pixelSize, hidden: places)
+            guard annotationCache[segment.id]?.spec != spec else { return }
+            guard let rendered = VideoAnnotationRasterizer.render(segment, spec) else {
+                annotationCache.removeValue(forKey: segment.id)
+                return
             }
+            let bases = rendered.bases.map { (image: CIImage(cgImage: $0.image), isCover: $0.isCover) }
+            let layers = rendered.layers.map {
+                AnnotationLayerCache(image: CIImage(cgImage: $0.image), rect: $0.contentRect, reveal: $0.reveal, isCover: $0.isCover)
+            }
+            let pivot = rendered.pivot ?? CGPoint(x: 0.5, y: 0.5)
+            annotationCache[segment.id] = AnnotationCacheEntry(spec: spec, bases: bases, layers: layers, pivot: pivot,
+                                                               magnified: rendered.magnified, hides: rendered.hides)
+        }
+        for segment in drawings { rasterize(segment, hiding: annotationCache[segment.id]?.spec.hidden ?? []) }
+        // What each of them hides is known now, and a loupe in another may show it.
+        for segment in drawings { rasterize(segment, hiding: hiddenPlaces(in: segment, of: project)) }
+        for segment in drawings {
+            guard let entry = annotationCache[segment.id] else { continue }
+            let coversFrom = coverStart(segment.startTime)
             for base in entry.bases {
                 result.append(.init(segmentID: segment.id, startTime: segment.startTime, endTime: segment.endTime,
                                     rect: full, image: base.image, layerIndex: 0, fadeIn: segment.fadeIn, fadeOut: segment.fadeOut,
                                     entrance: segment.entrance == .none ? .none : .fade, exit: segment.exit == .none ? .none : .fade,
                                     stagger: 0, reveal: nil,
                                     pivot: entry.pivot, offset: segment.offset, scale: segment.scale, rotation: segment.rotation,
-                                    keyframes: segment.keyframes, isCover: base.isCover))
+                                    keyframes: segment.keyframes, isCover: base.isCover, coversFrom: coversFrom))
             }
             for (index, layer) in entry.layers.enumerated() {
                 result.append(.init(segmentID: segment.id, startTime: segment.startTime, endTime: segment.endTime,
@@ -494,11 +511,56 @@ final class VideoRenderPlanner {
                                     entrance: segment.entrance, exit: segment.exit, stagger: segment.stagger,
                                     reveal: layer.reveal,
                                     pivot: entry.pivot, offset: segment.offset, scale: segment.scale, rotation: segment.rotation,
-                                    keyframes: segment.keyframes, isCover: layer.isCover))
+                                    keyframes: segment.keyframes, isCover: layer.isCover, coversFrom: coversFrom))
             }
         }
-        for key in Array(annotationCache.keys) where !live.contains(key) { annotationCache.removeValue(forKey: key) }
         return result
+    }
+
+    private func censorSnapshots(_ project: VideoProject) -> [VideoCensorSnapshot] {
+        VideoCensorSnapshot.ordered(project.censors.filter { $0.endTime > $0.startTime }.map {
+            VideoCensorSnapshot($0, shownFrom: coverStart($0.startTime))
+        })
+    }
+
+    /// When a cover that starts at `time` is first there: with the frame that is up
+    /// then. The playhead or a dragged edge is often in the middle of a frame, and
+    /// the file would show what the cover hides for the rest of it, too short to
+    /// notice when looking through the video. A frame that has been up for longer
+    /// can be seen by everyone, so there the cover starts where it was put.
+    private func coverStart(_ time: Double) -> Double {
+        if let known = coverStarts[time] { return known }
+        // A drag asks for many.
+        if coverStarts.count > 1_000 { coverStarts.removeAll() }
+        let shown = document.asset.tracks(withMediaType: .video).first.flatMap {
+            try? VideoCompositionBuilder.frameRange(at: CMTime(seconds: time, preferredTimescale: 1_000_000_000), in: $0,
+                                                    fallbackDuration: document.frameDuration)
+        }?.start.seconds ?? time
+        let start = time - shown <= Self.longestUnnoticed ? min(shown, time) : time
+        coverStarts[time] = start
+        return start
+    }
+
+    /// What something else in the video hides of what the drawing's loupes show, where
+    /// it was when their pictures were taken: a page may have scrolled since.
+    private func hiddenPlaces(in segment: VideoAnnotationSegment, of project: VideoProject) -> [VideoAnnotationRasterizer.HiddenPlace] {
+        typealias HiddenPlace = VideoAnnotationRasterizer.HiddenPlace
+        guard let magnified = annotationCache[segment.id]?.magnified, !magnified.isEmpty else { return [] }
+        let taken = segment.pictureTime ?? segment.startTime
+        /// The time of the pictures, or the closest to it at which a cover is there. Nil
+        /// for one that isn't there then nor while the drawing shows.
+        func moment(from start: Double, to end: Double) -> Double? {
+            guard start < segment.endTime && end > segment.startTime || start <= taken && taken <= end else { return nil }
+            return min(max(taken, start), end)
+        }
+        var places = project.censors.compactMap { censor in
+            moment(from: censor.startTime, to: censor.endTime).map { HiddenPlace(rect: censor.place(at: $0), color: censor.style == .solid ? .black : nil) }
+        }
+        for drawing in project.annotations where drawing.id != segment.id {
+            guard let entry = annotationCache[drawing.id], let time = moment(from: drawing.startTime, to: drawing.endTime) else { continue }
+            places += entry.hides.map { HiddenPlace(rect: drawing.place(of: $0.rect, about: entry.pivot, at: time), color: $0.color) }
+        }
+        return places.filter { place in magnified.contains { $0.intersects(place.rect) } }
     }
 
     /// The drawing's pivot (center of the union of its layers' tight content

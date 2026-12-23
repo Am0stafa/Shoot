@@ -114,7 +114,7 @@ extension OverlayView {
         guard state == .selected, let source = redactionSource else { return }
         let area = source.area
         var request = AutoRedactor.Request(subject: subject, image: source.image, imageBounds: source.imageBounds,
-                                           area: area, cover: RedactionPreferences.cover, color: currentColor)
+                                           area: area, cover: offered(RedactionPreferences.cover), color: currentColor)
         // Of a selection over several displays this one has only a part.
         if let stitched = overlayDelegate?.overlayViewStitchedSelection() {
             request.image = stitched
@@ -155,12 +155,14 @@ extension OverlayView {
         }
     }
 
-    /// Adds the censors, or says why there are none. True when the capture can
-    /// be shared as it is now.
+    /// Adds the censors, or says why there are none or could be too few. True
+    /// when the capture can be shared as it is now.
     private func apply(_ outcome: AutoRedactor.Outcome, of subject: AutoRedactor.Subject,
                        selectionIsSearched: Bool) -> Bool {
-        if case .found(let censors) = outcome { addFoundCensors(censors) }
-        if case .failed = outcome {
+        switch outcome {
+        case .found(let censors), .incomplete(let censors): addFoundCensors(censors)
+        case .nothing: break
+        case .failed:
             showOverlayError(subject.failureNotice)
             return false
         }
@@ -168,8 +170,14 @@ extension OverlayView {
             showOverlayError(L("The selection changed during the search. Redact it again before you share it."))
             return false
         }
-        guard case .nothing = outcome else { return true }
         // Said before anything leaves, not after: the overlay would be gone.
+        if case .incomplete = outcome {
+            showOverlayError(redactions.holdsOutput
+                ? L("Some text could only be read roughly. Check the result, then repeat the last action.")
+                : L("Some text could only be read roughly. Check the result before you share it."))
+            return false
+        }
+        guard case .nothing = outcome else { return true }
         showOverlayError(redactions.holdsOutput
             ? String(format: L("%@. Repeat the last action to use the capture as it is."), subject.emptyNotice)
             : subject.emptyNotice, isError: false)
@@ -178,6 +186,7 @@ extension OverlayView {
 
     /// One undo step, in every place that shows or renders annotations.
     private func addFoundCensors(_ censors: [Annotation]) {
+        guard !censors.isEmpty else { return }
         annotations.append(contentsOf: censors)
         undoStack.append(contentsOf: censors.map { .added($0) })
         redoStack.removeAll()
@@ -202,7 +211,17 @@ extension OverlayView {
 
     func makeRedactionGate() -> RedactionGate {
         let gate = RedactionGate()
-        gate.onChange = { [weak self] in self?.updateRecognitionIndicator() }
+        let searching = { L("Still searching. The first time this can take a minute. Press Esc to cancel.") }
+        gate.onChange = { [weak self] in
+            guard let self else { return }
+            updateRecognitionIndicator()
+            if !redactions.isBusy, overlayErrorMessage == searching() { hideOverlayError() }
+        }
+        gate.onLongSearch = { [weak self] in
+            // Another notice has its time first.
+            guard let self, overlayErrorMessage == nil || overlayErrorMessage == searching() else { return }
+            showOverlayError(searching(), isError: false)
+        }
         return gate
     }
 

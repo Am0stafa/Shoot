@@ -87,6 +87,18 @@ struct FilledTakeFixture {
         try await Self.picture(of: document, at: time, settings: settings)
     }
 
+    /// The same frame in a file of the size that `settings` ask for, before anything
+    /// compresses it. `picture` always has the canvas's own pixels.
+    func frame(ofFileWith settings: VideoExportSettings, at time: Double) throws -> RenderedFrame {
+        let exporter = VideoEditorExporter(document: document)
+        let prepared = try exporter.prepare(exporter.options(for: settings), includeAudio: false, frameDuration: document.frameDuration)
+        let generator = AVAssetImageGenerator(asset: prepared.processed.composition)
+        generator.videoComposition = prepared.composition
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        return RenderedFrame(try generator.copyCGImage(at: CMTime(value: CMTimeValue((time * 30).rounded()), timescale: 30), actualTime: nil))
+    }
+
     private static func picture(of document: VideoEditorDocument, at time: Double,
                                 settings: VideoExportSettings = VideoExportSettings()) async throws -> RenderedFrame {
         let end = VideoRenderPlanner.outputDuration(project: document.project)

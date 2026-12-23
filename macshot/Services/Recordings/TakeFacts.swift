@@ -37,6 +37,10 @@ nonisolated struct TakeFacts: @unchecked Sendable {
 final class TakeFactsLoader {
     typealias Read = @Sendable (RecordedTake) throws -> TakeFacts
 
+    /// The movie wasn't opened, so nothing is known about it. Any other error
+    /// is what became of opening it.
+    nonisolated struct NotOpened: Error {}
+
     private struct Request {
         let id: UUID
         let take: RecordedTake
@@ -50,13 +54,17 @@ final class TakeFactsLoader {
     /// A movie that takes longer than this has given its place to the next one.
     private let patience: TimeInterval
     private var waiting: [Request] = []
+    /// The movies being read, each with everybody who asked for it. None is read
+    /// twice at a time: a movie that is stuck would hold one more thread
+    /// whenever somebody asks again.
+    private var reading: [RecordedTake.FileVersion: [Request]] = [:]
     private var running = 0
     private var known: [RecordedTake.FileVersion: TakeFacts] = [:]
     private var failed: Set<RecordedTake.FileVersion> = []
     /// Versions whose picture is kept, the latest last.
     private var recent: [RecordedTake.FileVersion] = []
 
-    init(limit: Int = 2, picturesKept: Int = 100, patience: TimeInterval = 15, read: @escaping Read = TakeFactsLoader.readNoted) {
+    init(limit: Int = 2, picturesKept: Int = 100, patience: TimeInterval = 15, read: @escaping Read = { try TakeFactsLoader.readNoted($0) }) {
         self.limit = limit
         self.picturesKept = picturesKept
         self.patience = patience
@@ -64,14 +72,13 @@ final class TakeFactsLoader {
     }
 
     /// The movie is opened for macshot's own purposes, so it is noted first.
-    nonisolated static func readNoted(_ take: RecordedTake) throws -> TakeFacts {
-        let journal = TakeReadingJournal.shared
+    nonisolated static func readNoted(_ take: RecordedTake, journal: TakeReadingJournal = .shared) throws -> TakeFacts {
         // Asked again: the journal may just have found out that the movie took an
         // earlier launch down, and the list is older than that.
-        guard let movie = take.movie, RecordingSessionStore.manifest(in: take.folder)?.mayOpenMovie == true else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        return try journal.noting(take.folder) { try TakeFacts.read(movie) }
+        guard let movie = take.movie, RecordingSessionStore.manifest(in: take.folder)?.mayOpenMovie == true,
+              // A full disk takes no note.
+              let result = try? journal.noting(take.folder, { Result { try TakeFacts.read(movie) } }) else { throw NotOpened() }
+        return try result.get()
     }
 
     /// What is known already. The picture may have been let go of meanwhile.
@@ -80,7 +87,8 @@ final class TakeFactsLoader {
     /// Whether its movie turned out not to open.
     func hasFailed(_ take: RecordedTake) -> Bool { take.version.map(failed.contains) ?? false }
 
-    /// Delivers the facts, now or later, or nil when the movie doesn't open.
+    /// Delivers the facts, now or later, or nil when the movie doesn't open
+    /// (`hasFailed`) or couldn't be tried. Then the next call tries it.
     /// - Returns: What `cancel` takes, nil when there is nothing to wait for.
     @discardableResult
     func load(_ take: RecordedTake, completion: @escaping (TakeFacts?) -> Void) -> UUID? {
@@ -94,14 +102,19 @@ final class TakeFactsLoader {
             return nil
         }
         let request = Request(id: UUID(), take: take, version: version, completion: completion)
-        waiting.append(request)
-        startNext()
+        if reading[version] != nil {
+            reading[version]?.append(request)
+        } else {
+            waiting.append(request)
+            startNext()
+        }
         return request.id
     }
 
     func cancel(_ id: UUID?) {
         guard let id else { return }
         waiting.removeAll { $0.id == id }
+        for version in Array(reading.keys) { reading[version]?.removeAll { $0.id == id } }
     }
 
     /// Movies that opened but gave no picture. Asking again wouldn't help.
@@ -109,20 +122,19 @@ final class TakeFactsLoader {
 
     private func startNext() {
         while running < limit, let next = waiting.popLast() {
-            if let facts = known[next.version], facts.picture != nil {
-                next.completion(facts)
-                continue
-            }
             running += 1
+            reading[next.version] = [next] + waiting.filter { $0.version == next.version }
+            waiting.removeAll { $0.version == next.version }
             let read = read, place = Place()
             Task { [weak self] in
-                let result = await withCheckedContinuation { (continuation: CheckedContinuation<TakeFacts?, Never>) in
-                    DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: try? read(next.take)) }
+                let result = await withCheckedContinuation { (continuation: CheckedContinuation<Result<TakeFacts, Error>, Never>) in
+                    DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: Result { try read(next.take) }) }
                 }
                 guard let self else { return }
                 if place.leave() { self.running -= 1 }
                 self.keep(result, of: next.version)
-                next.completion(result)
+                let facts = try? result.get()
+                for request in self.reading.removeValue(forKey: next.version) ?? [] { request.completion(facts) }
                 self.startNext()
             }
             Task { [weak self, patience] in
@@ -144,9 +156,10 @@ final class TakeFactsLoader {
         }
     }
 
-    private func keep(_ facts: TakeFacts?, of version: RecordedTake.FileVersion) {
-        guard let facts else {
-            failed.insert(version)
+    private func keep(_ result: Result<TakeFacts, Error>, of version: RecordedTake.FileVersion) {
+        let facts: TakeFacts
+        do { facts = try result.get() } catch {
+            if !(error is NotOpened) { failed.insert(version) }
             return
         }
         known[version] = facts

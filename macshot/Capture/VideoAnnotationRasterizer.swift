@@ -25,11 +25,22 @@ enum VideoAnnotationRasterizer {
         let dataHash: Int
         let pixelWidth: Int
         let pixelHeight: Int
+        /// What the rest of the video hides, where the drawing's loupes show it.
+        let hidden: [HiddenPlace]
     }
 
-    static func spec(for segment: VideoAnnotationSegment, pixelSize: CGSize) -> Spec {
+    /// A place on the recording where something in the video hides what is there.
+    struct HiddenPlace: Hashable {
+        /// Normalized, from the top left.
+        var rect: CGRect
+        /// What is seen there instead. Nil for Pixelate and Blur, which show
+        /// something of what they cover.
+        var color: NSColor?
+    }
+
+    static func spec(for segment: VideoAnnotationSegment, pixelSize: CGSize, hidden: [HiddenPlace] = []) -> Spec {
         Spec(dataCount: segment.annotationData.count, dataHash: segment.annotationData.hashValue,
-             pixelWidth: max(1, Int(pixelSize.width.rounded())), pixelHeight: max(1, Int(pixelSize.height.rounded())))
+             pixelWidth: max(1, Int(pixelSize.width.rounded())), pixelHeight: max(1, Int(pixelSize.height.rounded())), hidden: hidden)
     }
 
     /// One rendered layer: a small cropped image, where it sits in the
@@ -57,6 +68,10 @@ enum VideoAnnotationRasterizer {
         let bases: [Base]
         /// Per-annotation layers, in drawing (z) order.
         let layers: [Layer]
+        /// The parts of the recording that its loupes show, and what the drawing
+        /// hides. Both as it was drawn, before the segment moves it.
+        let magnified: [CGRect]
+        let hides: [HiddenPlace]
 
         /// Center of the union of `layers`' tight content bounds — the
         /// pivot the stage rotates/scales the whole drawing about. `bases`
@@ -93,7 +108,8 @@ enum VideoAnnotationRasterizer {
     ///   (matches `bakePixelate()`'s contract).
     /// - loupe: draws what its lens showed when the drawing was made, which
     ///   the segment stores (`VideoAnnotationSegment.data(for:)`). One from
-    ///   before it did has a white lens until its drawing is edited.
+    ///   before it did has a white lens until its drawing is edited. What the video
+    ///   hides of it, now or later, is painted over.
     static func render(_ segment: VideoAnnotationSegment, _ spec: Spec) -> RenderResult? {
         guard spec.pixelWidth > 0, spec.pixelHeight > 0 else { return nil }
 
@@ -104,6 +120,11 @@ enum VideoAnnotationRasterizer {
         // here too is a cheap defensive match to that convention.
         let annotations = segment.annotations.filter(\.isMovable)
         guard !annotations.isEmpty else { return nil }
+        let hides = annotations.filter(\.isRedaction).map {
+            HiddenPlace(rect: segment.contentRect(forCanvas: $0.hiddenArea), color: $0.hidingColor)
+        }
+        let loupes = annotations.filter { $0.tool == .loupe && $0.bakedBlurNSImage != nil }
+        for loupe in loupes { hide(spec.hidden + hides, in: loupe, of: segment) }
 
         let layerTools = annotations.filter { !($0.isCensor || $0.tool == .highlight) }
 
@@ -168,7 +189,57 @@ enum VideoAnnotationRasterizer {
         }
 
         guard !bases.isEmpty || !layers.isEmpty else { return nil }
-        return RenderResult(bases: bases, layers: layers)
+        let magnified = loupes.compactMap(\.loupeSampleRect).map { segment.contentRect(forCanvas: $0.insetBy(dx: -edge, dy: -edge)) }
+        return RenderResult(bases: bases, layers: layers, magnified: magnified, hides: hides)
+    }
+
+    // MARK: - Loupes
+
+    /// Canvas points around what is hidden. A lens is drawn smoothly, so the pixels
+    /// next to it have some of it in them.
+    private static let edge: CGFloat = 3
+
+    /// Paints over the places in the picture that a loupe has of the recording. One
+    /// that can't be painted is dropped, which leaves the lens empty.
+    private static func hide(_ places: [HiddenPlace], in loupe: Annotation, of segment: VideoAnnotationSegment) {
+        guard let picture = loupe.bakedBlurNSImage, let spot = loupe.loupeSampleRect, !places.isEmpty else { return }
+        guard let pixels = picture.backingCGImage, let context = bitmap(like: pixels, width: pixels.width, height: pixels.height) else {
+            loupe.bakedBlurNSImage = nil
+            return
+        }
+        let whole = CGRect(x: 0, y: 0, width: pixels.width, height: pixels.height)
+        context.interpolationQuality = .none
+        context.draw(pixels, in: whole)
+        // The lens shows the spot. Places count from the top left, pixels from the bottom.
+        let canvas = segment.canvasSize, scale = whole.width / spot.width
+        let toPixels = CGAffineTransform(a: canvas.width * scale, b: 0, c: 0, d: -canvas.height * scale,
+                                         tx: -spot.minX * scale, ty: (canvas.height - spot.minY) * scale)
+        // The blurred ones first: a cover on top of them, or under them, hides those too.
+        for place in places.filter({ $0.color == nil }) + places.filter({ $0.color != nil }) {
+            let part = place.rect.applying(toPixels).insetBy(dx: -edge * scale, dy: -edge * scale).integral.intersection(whole)
+            guard !part.isEmpty else { continue }
+            if place.color == nil, let color = average(of: pixels, in: part) {
+                context.draw(color, in: part)
+            } else {
+                context.setFillColor((place.color ?? .black).cgColor)
+                context.fill(part)
+            }
+        }
+        loupe.bakedBlurNSImage = context.makeImage().map { NSImage(cgImage: $0, size: picture.size) }
+    }
+
+    /// One pixel with the color that a part of `image` has as a whole.
+    private static func average(of image: CGImage, in part: CGRect) -> CGImage? {
+        let rows = CGRect(x: part.minX, y: CGFloat(image.height) - part.maxY, width: part.width, height: part.height)
+        guard let piece = image.cropping(to: rows), let context = bitmap(like: image, width: 1, height: 1) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(piece, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return context.makeImage()
+    }
+
+    private static func bitmap(like image: CGImage, width: Int, height: Int) -> CGContext? {
+        CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: image.rgbaContextColorSpace,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
     }
 
     // MARK: - Context helpers
@@ -232,5 +303,14 @@ enum VideoAnnotationRasterizer {
         }
         guard maxCol >= 0 else { return nil }
         return (minCol, maxCol, minRow, maxRow)
+    }
+}
+
+private extension Annotation {
+    /// See `VideoAnnotationRasterizer.HiddenPlace`.
+    var hidingColor: NSColor? {
+        guard hidesCompletely else { return nil }
+        // What Erase and Scramble make fits their own place only.
+        return isCensor && censorMode != .solid ? .black : color.withAlphaComponent(1)
     }
 }

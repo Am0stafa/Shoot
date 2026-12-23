@@ -57,8 +57,8 @@ extension VideoEditorWindowController {
         let time = VideoChapters.timestamp(Int(saved.rounded()), showsHours: saved >= 3600)
         switch count {
         case 0: showStatus(kind == .idle ? L("No idle time found") : L("No typing found"))
-        case 1: showStatus(String(format: L("One part plays faster. The video is %@ shorter."), time))
-        default: showStatus(String(format: L("%1$d parts play faster. The video is %2$@ shorter."), count, time))
+        case 1: showStatus(String(format: L("The video is %@ shorter. One part plays faster."), time))
+        default: showStatus(String(format: L("The video is %1$@ shorter. %2$d parts play faster."), time, count))
         }
     }
 

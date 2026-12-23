@@ -13,10 +13,15 @@ extension VideoEditorWindowController {
         case "trim":
             doc.edit([.timing, .segments, .render]) { $0.trimStart = number(0); $0.trimEnd = number(1) }
         case "drawing":
-            // drawing <seconds> <box|spotlight|arrow> [x y width height]: what Done adds,
-            // without the Annotate window, which would take the focus.
+            // drawing <seconds> <box|spotlight|arrow|loupe> [x y width height]: what Done adds,
+            // without the Annotate window, which would take the focus. A loupe magnifies the
+            // middle of that place, with its lens in the lower right corner.
             let canvas = VideoAnnotationSegment.canvasSize(forContent: doc.contentSize)
             let place = args.count > 5 ? CGRect(x: number(2), y: number(3), width: number(4), height: number(5)) : CGRect(x: 0.3, y: 0.3, width: 0.3, height: 0.3)
+            if args.count > 1, args[1] == "loupe" {
+                addLoupe(over: CGPoint(x: place.midX * canvas.width, y: (1 - place.midY) * canvas.height), canvasSize: canvas, at: number(0))
+                break
+            }
             let kinds: [String: (tool: AnnotationTool, color: NSColor)] = ["box": (.filledRectangle, .black), "spotlight": (.highlight, .black),
                                                                           "arrow": (.arrow, .systemRed)]
             guard args.count > 1, let kind = kinds[args[1]] else { return "no such drawing" }
@@ -41,6 +46,20 @@ extension VideoEditorWindowController {
         default: return nil
         }
         return "ok \(command) \(args.joined(separator: " "))"
+    }
+
+    private func addLoupe(over spot: CGPoint, canvasSize canvas: CGSize, at time: Double) {
+        let size: CGFloat = 200, corner = NSPoint(x: canvas.width - size - 10, y: 10)
+        let loupe = Annotation(tool: .loupe, startPoint: corner, endPoint: NSPoint(x: corner.x + size, y: corner.y + size), color: .black, strokeWidth: size)
+        loupe.loupeMagnification = 2
+        loupe.loupeSourceRect = NSRect(x: spot.x - size / 4, y: spot.y - size / 4, width: size / 2, height: size / 2)
+        Task {
+            guard let frame = try? await exporter.recordingPicture(at: time) else { return print("no picture for the loupe") }
+            loupe.sourceImage = NSImage(cgImage: frame, size: canvas)
+            loupe.sourceImageBounds = NSRect(origin: .zero, size: canvas)
+            loupe.bakedBlurNSImage = loupe.loupePicture(pixelsPerPoint: CGFloat(frame.width) / canvas.width)
+            appendAnnotationSegment([loupe], canvasSize: canvas, at: time)
+        }
     }
 }
 #endif

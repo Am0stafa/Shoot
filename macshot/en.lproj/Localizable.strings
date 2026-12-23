@@ -1451,6 +1451,8 @@
 "The sound of the finished file is missing or wrong." = "The sound of the finished file is missing or wrong.";
 /* An export waits for a sound that is still being prepared: noise is removed, or speech is looked for */
 "Getting the sound ready..." = "Getting the sound ready...";
+/* macOS stopped delivering the pictures partway, so the export starts over from the beginning */
+"Got stuck, exporting again..." = "Got stuck, exporting again...";
 /* A size limit was exceeded, so the video is exported once more, smaller */
 "Too large, exporting again..." = "Too large, exporting again...";
 /* Last step of an export, after everything is rendered */
@@ -1577,13 +1579,23 @@
 "There is nothing in this box to follow. Make it a little larger." = "There is nothing in this box to follow. Make it a little larger.";
 /* The next lines are about a blurred, pixelated or solid box in Studio that can follow what is under it. %@ is a time in the video, like 0:12.40. */
 "Put the box over what you want to hide. It then goes along when the page scrolls or the window moves." = "Put the box over what you want to hide. It then goes along when the page scrolls or the window moves.";
-/* A button beside "Follow": the box follows for as long as what it hides can be seen. */
+/* A button beside "Follow": the box is there from the first to the last time that what it hides can be seen. */
 "Follow While Visible" = "Follow While Visible";
 "Also sets when the box appears and disappears." = "Also sets when the box appears and disappears.";
 "Following…" = "Following…";
 "The box follows from %1$@ to %2$@." = "The box follows from %1$@ to %2$@.";
-"Couldn't follow it from %@ on. Check the box there." = "Couldn't follow it from %@ on. Check the box there.";
+"The box follows from %1$@ to %2$@. What it hides wasn't found before or after that." = "The box follows from %1$@ to %2$@. What it hides wasn't found before or after that.";
+/* A recording can be joined from several takes. */
+"The box follows from %1$@ to %2$@. Only this take was searched." = "The box follows from %1$@ to %2$@. Only this take was searched.";
+"The box couldn't follow from %@ on. Check it there." = "The box couldn't follow from %@ on. Check it there.";
+"The box couldn't follow from %1$@ to %2$@. Check it there." = "The box couldn't follow from %1$@ to %2$@. Check it there.";
+/* %d is 2 or more: how many parts of the video there are in which the box may be wrong. */
+"The box couldn't follow in %d places. Check it there." = "The box couldn't follow in %d places. Check it there.";
 "The box was changed meanwhile. Follow again." = "The box was changed meanwhile. Follow again.";
+/* Shown while a video is saved, copied or uploaded, and has to wait: a box that hides something still finds out where that goes. */
+"Following a box first..." = "Following a box first...";
+/* Why such a video wasn't saved. */
+"Following a box was stopped. Follow it again, or export with the box as it is." = "Following a box was stopped. Follow it again, or export with the box as it is.";
 "Check the box from %1$@ to %2$@. What it hides couldn't be followed there, so the box stays where it was." = "Check the box from %1$@ to %2$@. What it hides couldn't be followed there, so the box stays where it was.";
 /* Button: go to that moment of the video. */
 "Show Me" = "Show Me";
@@ -1753,6 +1765,8 @@
 "%d days" = "%d days";
 "Also move recordings with edits" = "Also move recordings with edits";
 "macshot looks once a day. Old recordings only go to the Trash, nothing is deleted. Recordings you named, recordings that were cut off and recordings in use always stay. The days count from the last edit." = "macshot looks once a day. Old recordings only go to the Trash, nothing is deleted. Recordings you named, recordings that were cut off and recordings in use always stay. The days count from the last edit.";
+/* Follows the sentence above, about the automatic clean-up. Put it back: from the Trash, in Finder. */
+"A recording that was moved this way stays after you put it back." = "A recording that was moved this way stays after you put it back.";
 "No recording is old enough to be moved now." = "No recording is old enough to be moved now.";
 /* Followed by "3 recordings" and their size: "1.2 GB". */
 "Old enough to be moved now: %1$@, %2$@" = "Old enough to be moved now: %1$@, %2$@";
@@ -1856,9 +1870,9 @@
 "No idle time found" = "No idle time found";
 "No typing found" = "No typing found";
 /* %@ is a length, such as 0:12 */
-"One part plays faster. The video is %@ shorter." = "One part plays faster. The video is %@ shorter.";
-/* %1$d is a number, %2$@ a length, such as 0:12 */
-"%1$d parts play faster. The video is %2$@ shorter." = "%1$d parts play faster. The video is %2$@ shorter.";
+"The video is %@ shorter. One part plays faster." = "The video is %@ shorter. One part plays faster.";
+/* %1$@ is a length, such as 0:12, %2$d a number */
+"The video is %1$@ shorter. %2$d parts play faster." = "The video is %1$@ shorter. %2$d parts play faster.";
 "Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed." = "Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed.";
 /* Show Keystrokes is a recording setting */
 "Typing is only known in recordings made with Show Keystrokes." = "Typing is only known in recordings made with Show Keystrokes.";
@@ -1933,6 +1947,15 @@
 "Replaced %d" = "Replaced %d";
 /* Tooltip of a caption whose moment is cut out of the video. */
 "This edit never shows this caption." = "This edit never shows this caption.";
+/* First choice of the captions' language; then come the languages themselves. %@ is a language: English (United States). */
+"System: %@" = "System: %@";
+/* The recognizer's model for a language, a download by macOS. %@ is a language. */
+"macOS first downloads the speech model for %@ from Apple." = "macOS first downloads the speech model for %@ from Apple.";
+"Downloading the speech model…" = "Downloading the speech model…";
+/* What went wrong follows. */
+"The speech model could not be downloaded." = "The speech model could not be downloaded.";
+/* When Remove Pauses is used for a language macOS has no model for yet. %@ is a language. */
+"Generate captions first. macOS then downloads the speech model for %@." = "Generate captions first. macOS then downloads the speech model for %@.";
 
 /* r2-editor-extras */
 /* Drawing tool: drag a frame around a part of the screenshot, then drag what is in it somewhere else. */
@@ -1952,3 +1975,41 @@
 "That is too large." = "That is too large.";
 "Enter a number." = "Enter a number.";
 "There isn't enough memory for an image of this size." = "There isn't enough memory for an image of this size.";
+/* Next to the slider that rounds the corners of a censor, and shown once when they become round. */
+"Outside the rounded corners, the original stays visible." = "Outside the rounded corners, the original stays visible.";
+
+/* r2-redaction-fixes */
+/* Over the screenshot when automatic redaction is done, but macOS could not read some of the text well: private text can be left. */
+"Some text could only be read roughly. Check the result before you share it." = "Some text could only be read roughly. Check the result before you share it.";
+/* The same, when the user had already asked to copy, save or pin the screenshot. That was not done. */
+"Some text could only be read roughly. Check the result, then repeat the last action." = "Some text could only be read roughly. Check the result, then repeat the last action.";
+/* Over the screenshot while automatic redaction takes long. After an update macOS prepares its text recognition first. */
+"Still searching. The first time this can take a minute. Press Esc to cancel." = "Still searching. The first time this can take a minute. Press Esc to cancel.";
+/* Tooltip of the censor style "Transparent". */
+"Leaves nothing: what is behind the image shows through" = "Leaves nothing: what is behind the image shows through";
+"JPEG has no transparency. Transparent areas will be white." = "JPEG has no transparency. Transparent areas will be white.";
+/* Title of a window that puts several screenshots into one picture. "Captures" are screenshots. */
+"Combine Captures" = "Combine Captures";
+/* Menu item of one screenshot in the history: begins choosing others that go into one picture with it. */
+"Combine..." = "Combine...";
+/* Button. The number is how many screenshots were chosen. */
+"Combine %d..." = "Combine %d...";
+"Choose captures to combine" = "Choose captures to combine";
+"Combine with Recent Captures..." = "Combine with Recent Captures...";
+"Add Capture. Right-click to combine with recent captures." = "Add Capture. Right-click to combine with recent captures.";
+/* Next to "Side by Side": one screenshot below the other. */
+"Stacked" = "Stacked";
+/* Next to "Side by Side" and "Stacked": screenshots in rows and columns. */
+"Grid" = "Grid";
+"Spacing" = "Spacing";
+/* Checkboxes: the larger screenshots are made as small as the smallest one. */
+"Same height" = "Same height";
+"Same width" = "Same width";
+"Drag a capture onto another one to swap them" = "Drag a capture onto another one to swap them";
+"The captures couldn't be combined." = "The captures couldn't be combined.";
+"One of them may be damaged, or there isn't enough memory for all of them." = "One of them may be damaged, or there isn't enough memory for all of them.";
+/* How the bucket is named in the address of an S3 service. */
+"Addressing:" = "Addressing:";
+"Path (host/bucket)" = "Path (host/bucket)";
+"Virtual host (bucket.host)" = "Virtual host (bucket.host)";
+"The bucket can't be part of this endpoint's host. Choose the path instead." = "The bucket can't be part of this endpoint's host. Choose the path instead.";

@@ -64,7 +64,9 @@ extension Annotation {
             $0.tool == .translateOverlay || $0.changesPixels(in: part.rect)
                 || $0.isRedaction && $0.hiddenArea.intersects(part.rect)
         }
-        guard let moved = AnnotationCompositor.paint(covers, over: part.image, in: part.rect) else { return }
+        guard let moved = TransparentCover.clearing({
+            AnnotationCompositor.paint(covers, over: part.image, in: part.rect)
+        }) else { return }
         stampImage = moved
         startPoint = part.rect.origin
         endPoint = NSPoint(x: part.rect.maxX, y: part.rect.maxY)
@@ -79,8 +81,8 @@ extension Annotation {
         let place = movedPixelsRect
         let covers = covers.filter { $0.hiddenArea.intersects(place) }
         guard isMovedArea, !covers.isEmpty else { return }
-        stampImage = stampImage?.backingCGImage.flatMap {
-            AnnotationCompositor.paint(covers.map { $0.holeCover ?? $0 }, over: $0, in: place)
+        stampImage = stampImage?.backingCGImage.flatMap { pixels in
+            TransparentCover.clearing { AnnotationCompositor.paint(covers.map { $0.holeCover ?? $0 }, over: pixels, in: place) }
         } ?? NSImage(size: place.size)
         if covers.contains(where: \.isRedaction) { isCutFromRedaction = true }
     }
@@ -120,7 +122,6 @@ extension Annotation {
         let place = movedPixelsRect
         if let hole, !hole.intersects(bounds.insetBy(dx: 1e-3, dy: 1e-3)) {
             moveSourceRect = nil
-            isCutFromRedaction = false
             bakedBlurNSImage = nil
             coverSurroundings = CensorFill.Surroundings()
         }

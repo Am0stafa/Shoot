@@ -181,8 +181,9 @@ final class ScrambleCensorTests: XCTestCase {
     // MARK: - Files of other versions
 
     func testStoredModesKeepTheirMeaning() throws {
-        XCTAssertEqual(CensorMode.allCases.map(\.rawValue), [0, 1, 2, 3, 4])
+        XCTAssertEqual(CensorMode.allCases.map(\.rawValue), [0, 1, 2, 3, 4, 5])
         XCTAssertEqual(CensorMode(rawValue: 4), .scramble)
+        XCTAssertEqual(CensorMode(rawValue: 5), .transparent)
         let legacy = Data("""
         [{"tool":\(AnnotationTool.pixelate.rawValue),"startX":10,"startY":12,"endX":50,"endY":32,\
         "colorRGBA":[0,0,0,1],"strokeWidth":2}]

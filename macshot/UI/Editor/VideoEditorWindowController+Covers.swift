@@ -25,18 +25,16 @@ extension VideoEditorWindowController {
         guard let coverFollower, coverFollower.coverID == nil,
               let cover = editorDocument.project.censors.first(where: { $0.id == id }) else { return }
         playback.pause()
-        let time = playback.currentSourceTime
-        let isInside = playback.currentInsert == nil && time >= cover.startTime && time < cover.endTime
+        let time = playback.startOfFollowing(cover, takeStarts: editorDocument.takeStarts)
         showStatus(L("Following…"), persist: true)
-        coverFollower.follow(id, from: isInside ? time : cover.startTime, reach: reach)
+        coverFollower.follow(id, from: time, reach: reach)
     }
 
     private func showFollowed(_ outcome: VideoCoverFollower.Outcome) {
         switch outcome {
-        case .followed(_, let lostAt?):
-            showStatus(String(format: L("Couldn't follow it from %@ on. Check the box there."), coverTime(lostAt)), isError: true)
-        case .followed(let span, nil):
-            showStatus(String(format: L("The box follows from %1$@ to %2$@."), coverTime(span.lowerBound), coverTime(span.upperBound)))
+        case .followed(let found):
+            showStatus(found.message(of: editorDocument.duration, isOneOfSeveralTakes: !editorDocument.takeStarts.isEmpty, time: coverTime),
+                       isError: !found.unsure.isEmpty)
         case .changedMeanwhile:
             showStatus(L("The box was changed meanwhile. Follow again."), isError: true)
         case .cancelled:
@@ -66,7 +64,7 @@ extension VideoEditorWindowController {
 
     /// The box stays where it is in the frame that shows.
     func stopFollowing(_ id: UUID) {
-        let time = playback.currentSourceTime
+        let time = playback.shownSourceTime ?? playback.currentSourceTime
         editorDocument.edit([.segments, .render]) { project in
             guard let cover = project.censors.first(where: { $0.id == id }) else { return }
             let spot = cover.spot(at: cover.nearest(to: time))

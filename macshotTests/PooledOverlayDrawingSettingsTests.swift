@@ -25,7 +25,8 @@ final class PooledOverlayDrawingSettingsTests: XCTestCase {
         "pencilSmoothMode": 0, "pencilPressureEnabled": true, "smartMarkerEnabled": true,
         "measureInPoints": true, "measureClampToSelection": false,
         "loupeSize": 200.0, "loupeMagnification": 3.0, "loupeOutlineEnabled": true, "loupeOutlineColor": archived(.blue),
-        "textFontSize": 33.0, "textFontFamily": "Helvetica", "textBgEnabled": true, "textBgColor": archived(.green),
+        "textFontSize": 33.0, "textFontFamily": "Helvetica", "textBold": true, "textItalic": true, "textUnderline": true,
+        "textStrikethrough": true, "textAlignment": "center", "textBgEnabled": true, "textBgColor": archived(.green),
         "textOutlineEnabled": true, "textOutlineColor": archived(.red),
         "textGlyphStrokeEnabled": true, "textGlyphStrokeColor": archived(.blue),
         "beautifyEnabled": true, "beautifyStyleIndex": 3, "beautifyMode": 1, "beautifyPadding": 20.0,
@@ -62,6 +63,31 @@ final class PooledOverlayDrawingSettingsTests: XCTestCase {
             pooled.prepareForSession()
             let cleared = properties(of: pooled)
             for name in remembered { XCTAssertEqual(cleared[name], atLaunch[name], name) }
+        }
+    }
+
+    /// It is chosen in an editor window, or comes with imported settings, while
+    /// the overlay waits with the one before.
+    func testACaptureHasTheBeautifyPictureChosenLast() throws {
+        func picture(red: CGFloat, blue: CGFloat) -> Data {
+            ImageProbe.solidImage(color: CGColor(srgbRed: red, green: 0, blue: blue, alpha: 1)).tiffRepresentation!
+        }
+        try withDefaults(Self.noSettings.merging([
+            "beautifyStyleIndex": -1, "beautifyCustomBgImageData": picture(red: 1, blue: 0),
+        ]) { $1 }) {
+            let pooled = OverlayView(frame: Self.canvas)
+            func startCapture() throws -> NSImage {
+                pooled.prepareForSession()
+                pooled.screenshotImage = ImageProbe.solidImage(width: 40, height: 30)
+                return try XCTUnwrap(pooled.beautifyConfig.customBackgroundImage)
+            }
+            pooled.reset()  // the end of a capture
+            let first = try startCapture()
+            XCTAssertTrue(try startCapture() === first, "the same picture isn't read again")
+
+            UserDefaults.standard.set(picture(red: 0, blue: 1), forKey: "beautifyCustomBgImageData")
+            let color = try XCTUnwrap(ImageProbe.pixelColor(try startCapture(), x: 1, y: 1))
+            XCTAssertEqual([color.redComponent, color.blueComponent], [0, 1])
         }
     }
 

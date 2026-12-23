@@ -5619,14 +5619,15 @@ class OverlayView: NSView {
             }
         }
 
+        // Also for a tool without options: a selected annotation shows its own there.
+        if toolOptionsRowView == nil {
+            let row = ToolOptionsRowView()
+            row.overlayView = self
+            parent.addSubview(row)
+            toolOptionsRowView = row
+        }
         // Rebuild options row content
         if toolHasOptionsRow {
-            if toolOptionsRowView == nil {
-                let row = ToolOptionsRowView()
-                row.overlayView = self
-                parent.addSubview(row)
-                toolOptionsRowView = row
-            }
             // Don't overwrite annotation-specific options when editing a selected annotation
             if let ann = selectedAnnotation, toolOptionsRowView?.editingAnnotation === ann {
                 // Already showing this annotation's options — skip rebuild
@@ -8984,14 +8985,15 @@ class OverlayView: NSView {
         guard !labels.isEmpty else { return }
         toolOptionsRowView?.willChangeLabels(labels)
         for ann in labels {
-            ann.fontSize = textEditor.fontSize
-            ann.isBold = textEditor.bold
-            ann.isItalic = textEditor.italic
-            ann.isUnderline = textEditor.underline
-            ann.isStrikethrough = textEditor.strikethrough
-            ann.fontFamilyName = textEditor.fontFamily == "System" ? nil : textEditor.fontFamily
-            ann.textAlignment = textEditor.alignment
-            ann.reRenderTextImage()
+            ann.changeLetters {
+                ann.fontSize = textEditor.fontSize
+                ann.isBold = textEditor.bold
+                ann.isItalic = textEditor.italic
+                ann.isUnderline = textEditor.underline
+                ann.isStrikethrough = textEditor.strikethrough
+                ann.fontFamilyName = textEditor.fontFamily == "System" ? nil : textEditor.fontFamily
+                ann.textAlignment = textEditor.alignment
+            }
         }
         cachedCompositedImage = nil
         needsDisplay = true

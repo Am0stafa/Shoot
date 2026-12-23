@@ -29,12 +29,32 @@ nonisolated enum PDFImage {
             return nil
         }
         context.beginPDFPage(nil)
-        context.draw(picture, in: page)
+        context.draw(whiteWhereNothingIsSeen(picture), in: page)
         context.setTextDrawingMode(.invisible)
         for word in words { draw(word, on: page.size, in: context) }
         context.endPDFPage()
         context.closePDF()
         return data as Data
+    }
+
+    /// A PDF keeps colors and alpha apart, and some readers mix the colors of neighboring pixels
+    /// without asking for their alpha. Black, as it is in a bitmap, was a dark line around a hole.
+    private static func whiteWhereNothingIsSeen(_ picture: CGImage) -> CGImage {
+        guard picture.bitsPerComponent == 8, ImageEncoder.isSeeThrough(picture),
+              let context = PictureResampler.bitmap(PictureSize(width: picture.width, height: picture.height), like: picture),
+              let space = context.colorSpace, let data = context.data else { return picture }
+        context.interpolationQuality = .none
+        context.draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
+        let bytes = UnsafeMutableBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: context.bytesPerRow * context.height)
+        ImageEncoder.unpremultiplyRGBA(bytes)
+        for alpha in stride(from: 3, to: bytes.count, by: 4) where bytes[alpha] == 0 {
+            (bytes[alpha - 3], bytes[alpha - 2], bytes[alpha - 1]) = (255, 255, 255)
+        }
+        return CGDataProvider(data: Data(buffer: bytes) as CFData).flatMap {
+            CGImage(width: picture.width, height: picture.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: context.bytesPerRow,
+                    space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: $0, decode: nil,
+                    shouldInterpolate: picture.shouldInterpolate, intent: picture.renderingIntent)
+        } ?? picture
     }
 
     /// As wide and as high as the word in the picture, so that a selection lies over it.

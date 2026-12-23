@@ -1,4 +1,5 @@
 import Cocoa
+import PDFKit
 import UniformTypeIdentifiers
 
 /// Installed as main.swift only in the launcher's private source copy.
@@ -6,8 +7,8 @@ import UniformTypeIdentifiers
 /// windows (never the screen) to PNGs in the probe's output folder:
 ///   Select tool + marquee, editing a pasted image past the canvas edge,
 ///   measure scale (draw reference, enter "90 mm", undo/redo), a .macshot
-///   project round trip (save, reopen, save in place), and text still being
-///   typed (re-edit undo, close prompt).
+///   project round trip (save, reopen, save in place), text still being
+///   typed (re-edit undo, close prompt), and the editor extras, see below.
 @MainActor
 final class AnnotationWorkflowsProbe: NSObject, NSApplicationDelegate {
     /// Inside the sandbox container, so the probe runs with the shipping entitlements.
@@ -21,13 +22,14 @@ final class AnnotationWorkflowsProbe: NSObject, NSApplicationDelegate {
     private var failures = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Every run starts with the settings macshot ships with.
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
         UserDefaults.standard.set(false, forKey: "beautifyEnabled")
         UserDefaults.standard.set(0, forKey: "historySize")
-        UserDefaults.standard.removeObject(forKey: "enabledTools")
-        UserDefaults.standard.removeObject(forKey: "knownToolRawValues")
         log("OUTPUT \(output.path)")
         Task { @MainActor in
             await run()
+            for scenario in [runCoverScenario, runCanvasScenario, runRatioScenario, runCombineScenario] { await scenario() }
             log("DONE failures=\(failures)")
             NSApp.terminate(nil)
         }
@@ -244,7 +246,9 @@ final class AnnotationWorkflowsProbe: NSObject, NSApplicationDelegate {
         check(reopened.isDocumentEdited, "edited project shows the dirty dot")
         let mtime = (try? projectURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
         await pause(1.1)
-        NSApp.sendAction(#selector(DetachedEditorWindowController.saveMacshotProject(_:)), to: nil, from: nil)
+        // The File menu's way, to the key window. There is none while the screen is locked.
+        NSApp.sendAction(#selector(DetachedEditorWindowController.saveMacshotProject(_:)),
+                         to: reopened.isKeyWindow ? nil : reopened.delegate, from: nil)
         await pause(1.5)
         let newMtime = (try? projectURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
         check(newMtime > mtime, "Save Project (⇧⌘S) wrote the file in place")
@@ -419,13 +423,18 @@ final class AnnotationWorkflowsProbe: NSObject, NSApplicationDelegate {
         popoverView(NSButton.self, where: { $0.title == title })
     }
 
-    private func mouse(_ type: NSEvent.EventType, _ view: NSView, _ canvasPoint: NSPoint, clickCount: Int = 1) async {
-        guard let window = view.window else { return }
-        let point = view.convert(canvasPoint, to: nil)
-        guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                                             timestamp: ProcessInfo.processInfo.systemUptime,
-                                             windowNumber: window.windowNumber, context: nil,
-                                             eventNumber: 0, clickCount: clickCount, pressure: 1) else { return }
+    private func mouseEvent(_ type: NSEvent.EventType, _ view: NSView, _ point: NSPoint, clickCount: Int = 1,
+                            flags: NSEvent.ModifierFlags = []) -> NSEvent? {
+        guard let window = view.window else { return nil }
+        return NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil), modifierFlags: flags,
+                                  timestamp: ProcessInfo.processInfo.systemUptime,
+                                  windowNumber: window.windowNumber, context: nil,
+                                  eventNumber: 0, clickCount: clickCount, pressure: 1)
+    }
+
+    private func mouse(_ type: NSEvent.EventType, _ view: NSView, _ canvasPoint: NSPoint, clickCount: Int = 1,
+                       flags: NSEvent.ModifierFlags = []) async {
+        guard let event = mouseEvent(type, view, canvasPoint, clickCount: clickCount, flags: flags) else { return }
         if clickCount > 1 {
             // Through the queue: double-click handling reads NSApp.currentEvent,
             // which sendEvent doesn't set.
@@ -436,23 +445,34 @@ final class AnnotationWorkflowsProbe: NSObject, NSApplicationDelegate {
         await pause(0.03)
     }
 
-    private func drag(_ view: NSView, from: NSPoint, to: NSPoint, steps: Int, release: Bool = true) async {
-        await mouse(.leftMouseDown, view, from)
+    private func drag(_ view: NSView, from: NSPoint, to: NSPoint, steps: Int, release: Bool = true,
+                      flags: NSEvent.ModifierFlags = []) async {
+        await mouse(.leftMouseDown, view, from, flags: flags)
         for i in 1...steps {
             let t = CGFloat(i) / CGFloat(steps)
-            await mouse(.leftMouseDragged, view, NSPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t))
+            await mouse(.leftMouseDragged, view, NSPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t), flags: flags)
         }
-        if release { await mouse(.leftMouseUp, view, to) }
+        if release { await mouse(.leftMouseUp, view, to, flags: flags) }
     }
 
     private func pause(_ seconds: Double) async {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
 
-    private func write(_ view: NSView, _ name: String) {
+    /// `background` is for a view that is drawn over a window of the system.
+    private func write(_ view: NSView, _ name: String, on background: NSColor? = nil) {
         view.layoutSubtreeIfNeeded()
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
+        if let background {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                background.setFill()
+                view.bounds.fill(using: .destinationOver)
+            }
+            NSGraphicsContext.restoreGraphicsState()
+        }
         let url = output.appendingPathComponent(name + ".png")
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
         log("SNAP \(url.path)")
@@ -498,6 +518,369 @@ final class AnnotationWorkflowsProbe: NSObject, NSApplicationDelegate {
         for i in 0..<6 {
             context.fill(CGRect(x: 30 + i * width / 7, y: height / 3, width: width / 9, height: height / 3))
         }
+        return NSImage(cgImage: context.makeImage()!, size: NSSize(width: width, height: height))
+    }
+}
+
+// MARK: - Editor extras
+
+/// Censors and spotlights with round corners, a cover that leaves nothing there, a resized picture,
+/// a moved area, copies made with Option, a locked ratio, captures combined into one, and a PDF
+/// with its text.
+extension AnnotationWorkflowsProbe {
+
+    private func runCoverScenario() async {
+        DetachedEditorWindowController.open(image: makePage())
+        await pause(0.8)
+        guard let (window, editor) = findEditor() else { return fail("the page did not open") }
+        window.makeKeyAndOrderFront(nil)
+        editor.handleToolbarAction(.tool(.pixelate))
+        for look in [Look.light, .custom, .dark] {
+            show(look)
+            await pause(0.3)
+            snap(window, "25-censor-options-\(look)")
+        }
+        let size = window.contentLayoutRect.size
+        window.setContentSize(NSSize(width: 800, height: size.height))
+        await pause(0.3)
+        for look in [Look.custom, .light, .dark] {
+            show(look)
+            await pause(0.3)
+            snap(window, "26-censor-options-in-two-lines-\(look)")
+        }
+        window.setContentSize(size)
+        await pause(0.3)
+
+        func setRadius(_ radius: Double) {
+            guard let slider = find(NSSlider.self, in: window.contentView!, where: {
+                $0.maxValue == Double(Annotation.maximumCornerRadius) && $0.action == Selector(("cornerRadiusChanged:"))
+            }) else { return fail("no corner radius slider") }
+            slider.doubleValue = radius
+            slider.sendAction(slider.action, to: slider.target)
+        }
+        func choose(_ mode: CensorMode) {
+            guard let modes = find(NSSegmentedControl.self, in: window.contentView!, where: {
+                $0.action == Selector(("censorModeChanged:"))
+            }) else { return fail("no censor styles") }
+            modes.selectSegment(withTag: mode.rawValue)
+            modes.sendAction(modes.action, to: modes.target)
+        }
+
+        setRadius(18)
+        await drag(editor, from: NSPoint(x: 50, y: 400), to: NSPoint(x: 450, y: 446), steps: 6)
+        await pause(0.3)
+        check(editor.annotations.last?.rectCornerRadius == 18, "a censor gets the chosen corners")
+        snap(window, "27-round-censor")
+        setRadius(0)
+        choose(.pixelate)
+        await drag(editor, from: NSPoint(x: 50, y: 220), to: NSPoint(x: 450, y: 266), steps: 6)
+        choose(.transparent)
+        await drag(editor, from: NSPoint(x: 50, y: 340), to: NSPoint(x: 450, y: 386), steps: 6)
+        await pause(0.3)
+        snap(window, "28-see-through-censor")
+        // Last: a drag that begins inside a spotlight moves it.
+        editor.handleToolbarAction(.tool(.highlight))
+        setRadius(30)
+        await drag(editor, from: NSPoint(x: 40, y: 160), to: NSPoint(x: 520, y: 520), steps: 6)
+        await pause(0.3)
+        snap(window, "29-round-spotlight")
+        guard let controller = window.delegate as? DetachedEditorWindowController,
+              let picture = controller.captureHistorySave()?.image else { return fail("the page gives no output") }
+        write(picture, "30-output-with-a-hole")
+        check(alpha(of: picture, at: NSPoint(x: 250, y: 363)) == 0, "nothing is left under the see-through censor")
+        check(alpha(of: picture, at: NSPoint(x: 250, y: 423)) == 1, "the solid one covers")
+        await checkPDF(of: picture, covers: editor.faintCovers(on: picture))
+        await runSaveScenario(picture, covers: editor.faintCovers(on: picture))
+
+        editor.handleToolbarAction(.beautify)
+        await pause(0.3)
+        guard let toggle = find(NSButton.self, in: window.contentView!, where: {
+            $0.action == Selector(("beautifyToggleChanged:"))
+        }) else { return fail("no switch for Beautify") }
+        toggle.setNextState()
+        toggle.sendAction(toggle.action, to: toggle.target)
+        for (segment, frame) in ["window", "rounded"].enumerated() {
+            guard let frames = find(NSSegmentedControl.self, in: window.contentView!, where: {
+                $0.action == Selector(("beautifyModeChanged:"))
+            }) else { return fail("no frames for Beautify") }
+            frames.selectedSegment = segment
+            frames.sendAction(frames.action, to: frames.target)
+            await pause(1)
+            snap(window, "31-see-through-censor-in-beautify-\(frame)")
+            guard let framed = controller.captureHistorySave()?.image else { return fail("no output with Beautify") }
+            write(framed, "32-output-in-beautify-\(frame)")
+            // The window has a body of its own, a light gray one.
+            let padding = editor.beautifyConfig.padding
+            let behind = color(of: framed, at: NSPoint(x: 250 + padding, y: 363 + padding))
+            check(behind?.alphaComponent == 1 && (behind!.saturationComponent > 0.1) == (frame == "rounded"),
+                  "the see-through censor shows what Beautify has behind it (\(frame))")
+        }
+        editor.setBeautifyEnabled(false)
+        window.close()
+    }
+
+    /// What can be selected in a PDF, read by the text service of this app.
+    private func checkPDF(of picture: NSImage, covers: [CGRect]) async {
+        guard var output = try? ImageEncoder.PreparedImage(picture) else { return fail("no picture for a PDF") }
+        output.format = .pdf
+        guard let pixels = try? output.pixelsForEncoding() else { return fail("no pixels for a PDF") }
+        // After an update macOS prepares its text model for up to a minute.
+        let isAccurate = await withCheckedContinuation { continuation in
+            VisionOCR.readText(in: pixels, waitsForAccurateModel: true) { result in
+                continuation.resume(returning: (try? result.get())?.isAccurate == true)
+            }
+        }
+        guard isAccurate else { return log("SKIP the text of a PDF: the accurate text model doesn't answer") }
+        let words = await PDFImage.words(in: output, outside: covers)
+        guard let data = output.encode(words: words) else { return fail("no PDF") }
+        try? data.write(to: self.output.appendingPathComponent("33-page.pdf"))
+        let text = PDFDocument(data: data)?.string ?? ""
+        log("text of the PDF: \(text.split(separator: "\n"))")
+        check(text.contains("Rivertown") && text.contains("Flour"), "the text of a PDF can be selected")
+        check(!["4111", "anna", "182"].contains { text.contains($0) }, "but not what is covered")
+    }
+
+    /// The panel itself is drawn by another process; its options are ours.
+    private func runSaveScenario(_ picture: NSImage, covers: [CGRect]) async {
+        ImageSaveService.showSavePanel(for: picture, suggestedFilename: "Invoice.png", faintCovers: covers)
+        await pause(1.5)
+        guard let panel = NSApp.windows.compactMap({ $0 as? NSSavePanel }).first,
+              let options = panel.accessoryView as? SaveOptionsView else { return fail("no save panel") }
+        await options.measuring?.value
+        write(options, "34-save-options", on: .windowBackgroundColor)
+        for (title, name) in [("PDF", "Invoice.pdf"), ("JPEG", "Invoice.jpg"), ("PNG", "Invoice.png")] {
+            options.formats.selectItem(withTitle: title)
+            options.formats.sendAction(options.formats.action, to: options.formats.target)
+            await options.measuring?.value
+            await pause(0.5)
+            log("\(title): the panel's name is \(panel.nameFieldStringValue), its file \(panel.url?.lastPathComponent ?? "nil")")
+            check((panel.nameFieldStringValue as NSString).pathExtension.prefix(2) == (name as NSString).pathExtension.prefix(2),
+                  "the name in the panel follows \(title)")
+            write(options, "35-save-options-\(title.lowercased())", on: .windowBackgroundColor)
+        }
+        options.sizes.selectItem(at: 2)
+        options.sizes.sendAction(options.sizes.action, to: options.sizes.target)
+        await pause(0.3)
+        write(options, "36-save-options-custom-size", on: .windowBackgroundColor)
+        panel.cancel(nil)
+        await pause(0.5)
+    }
+
+    private func runCanvasScenario() async {
+        DetachedEditorWindowController.open(image: makePage())
+        await pause(0.8)
+        guard let (window, editor) = findEditor() else { return fail("the page did not open again") }
+        window.makeKeyAndOrderFront(nil)
+        guard let sizeButton = find(NSButton.self, in: window.contentView!, where: { $0.toolTip == L("Resize Image") })
+        else { return fail("no size in the top bar") }
+        for look in [Look.light, .custom, .dark] {
+            show(look)
+            sizeButton.performClick(nil)
+            await pause(0.6)
+            snapPopover("37-resize-\(look)")
+            if look != .dark { PopoverHelper.dismiss() }
+            await pause(0.4)
+        }
+        guard let resize = popoverView(ResizeImagePopoverView.self, where: { _ in true }) else { return fail("no resize popover") }
+        resize.percentField.stringValue = "50"
+        resize.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: resize.percentField))
+        await pause(0.2)
+        snapPopover("38-resize-to-half")
+        resize.resizeButton.performClick(nil)
+        await pause(0.5)
+        check(editor.pictureSize == PictureSize(width: 900, height: 560), "half the size (\(String(describing: editor.pictureSize)))")
+        snap(window, "39-resized")
+        editor.undo()
+        await pause(0.3)
+        check(editor.pictureSize == PictureSize(width: 1800, height: 1120), "one undo returns the size")
+
+        // Move Area: a frame, then the pixels in it.
+        editor.handleToolbarAction(.tool(.moveArea))
+        await drag(editor, from: NSPoint(x: 50, y: 460), to: NSPoint(x: 460, y: 506), steps: 6)
+        await pause(0.2)
+        snap(window, "40-area-marked")
+        let steps = editor.undoStack.count
+        await drag(editor, from: NSPoint(x: 200, y: 483), to: NSPoint(x: 560, y: 100), steps: 8)
+        await pause(0.3)
+        check(editor.undoStack.count == steps + 1, "moving the area is one step")
+        snap(window, "41-area-moved")
+
+        // Option makes a copy of what is dragged.
+        editor.handleToolbarAction(.tool(.select))
+        let count = editor.annotations.count
+        await drag(editor, from: NSPoint(x: 560, y: 100), to: NSPoint(x: 560, y: 40), steps: 6, release: false, flags: .option)
+        snap(window, "42-copy-being-dragged")
+        await mouse(.leftMouseUp, editor, NSPoint(x: 560, y: 40), flags: .option)
+        await pause(0.2)
+        check(editor.annotations.count == count + 1, "an Option-drag leaves a copy")
+
+        // The style of a selected label, and of the next one.
+        editor.handleToolbarAction(.tool(.text))
+        await click(editor, NSPoint(x: 560, y: 420))
+        editor.textEditView?.insertText("Selected", replacementRange: NSRange(location: 0, length: 0))
+        editor.commitTextFieldIfNeeded()
+        editor.handleToolbarAction(.tool(.select))
+        await click(editor, NSPoint(x: 590, y: 410))
+        await pause(0.3)
+        for look in [Look.light, .custom, .dark] {
+            show(look)
+            await pause(0.2)
+            snap(window, "43-options-of-a-label-\(look)")
+        }
+        if let bold = window.contentView.flatMap({ find(NSButton.self, in: $0, where: { $0.tag == 980 }) }) {
+            bold.performClick(nil)
+        } else { fail("no options for a selected label") }
+        editor.handleToolbarAction(.tool(.text))
+        await click(editor, NSPoint(x: 560, y: 340))
+        editor.textEditView?.insertText("Next", replacementRange: NSRange(location: 0, length: 0))
+        editor.commitTextFieldIfNeeded()
+        await pause(0.2)
+        check(editor.annotations.last?.isBold == true, "the next label starts like the one styled last")
+        snap(window, "44-next-label")
+        window.close()
+    }
+
+    /// A locked ratio while the first selection is dragged, and afterwards.
+    private func runRatioScenario() async {
+        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 1000, height: 640),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        for look in [Look.light, .custom, .dark] {
+            show(look)
+            let overlay = OverlayView(frame: NSRect(x: 0, y: 0, width: 1000, height: 640))
+            window.contentView = overlay
+            overlay.screenshotImage = makeImage(width: 1000, height: 640, hue: 0.6)
+            window.makeKeyAndOrderFront(nil)
+            overlay.setPreSelectionPreset(.ratio(16.0 / 9))
+            await drag(overlay, from: NSPoint(x: 200, y: 520), to: NSPoint(x: 700, y: 260), steps: 6, release: false)
+            await pause(0.2)
+            snap(window, "45-ratio-while-selecting-\(look)")
+            await mouse(.leftMouseUp, overlay, NSPoint(x: 700, y: 260))
+            await pause(0.3)
+            snap(window, "46-ratio-of-the-selection-\(look)")
+            let selection = overlay.selectionRect
+            check(abs(selection.width / selection.height - 16.0 / 9) < 0.02, "the selection keeps the ratio (\(selection))")
+        }
+        window.close()
+    }
+
+    /// Captures marked in the history panel become one picture.
+    private func runCombineScenario() async {
+        UserDefaults.standard.set(10, forKey: "historySize")
+        let history = ScreenshotHistory.shared
+        for picture in [makeImage(width: 420, height: 300, hue: 0.02), makePage(), makeImage(width: 640, height: 400, hue: 0.4)] {
+            _ = history.add(image: picture)
+        }
+        await history.waitUntilIdle()
+        let panel = HistoryOverlayController()
+        panel.show()
+        await pause(1)
+        func panelView() -> NSView? {
+            for window in NSApp.windows where window.isVisible {
+                if let view = find(NSView.self, in: window.contentView ?? NSView(), where: {
+                    String(describing: type(of: $0)) == "HistoryPanelView"
+                }) { return view }
+            }
+            return nil
+        }
+        guard let cards = panelView() else { return fail("no history panel") }
+        write(cards, "47-history-panel")
+        // To the view itself. The window of an app that isn't active, as while the screen is
+        // locked, takes a plain click only to come forward.
+        func press(_ point: NSPoint, flags: NSEvent.ModifierFlags = []) {
+            if let down = mouseEvent(.leftMouseDown, cards, point, flags: flags) { cards.mouseDown(with: down) }
+            if let up = mouseEvent(.leftMouseUp, cards, point, flags: flags) { cards.mouseUp(with: up) }
+        }
+        // The cards are 200 points wide with 14 between them.
+        press(NSPoint(x: 338, y: 138), flags: .command)
+        press(NSPoint(x: 124, y: 138))
+        press(NSPoint(x: 552, y: 138))
+        await pause(0.3)
+        write(cards, "48-captures-marked")
+        guard let combine = find(NSButton.self, in: cards, where: { $0.title == String(format: L("Combine %d..."), 3) })
+        else { return fail("the marked captures can't be combined") }
+        combine.performClick(nil)
+        await pause(1)
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.title == L("Combine Captures") }),
+              let view = window.contentView as? CombineView else { return fail("no combine window") }
+        await view.loading?.value
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: name)
+            await pause(0.3)
+            write(view.superview ?? view, "49-combine-\(name == .aqua ? "light" : "dark")")
+        }
+        view.arrangement.selectedSegment = 2
+        view.arrangement.sendAction(view.arrangement.action, to: view.arrangement.target)
+        view.background.selectItem(at: 2)
+        view.background.sendAction(view.background.action, to: view.background.target)
+        await pause(0.4)
+        write(view.superview ?? view, "50-combine-grid-in-beautify")
+        view.openButton.performClick(nil)
+        await view.rendering?.value
+        await pause(1)
+        guard let (combined, editor) = findEditor() else { return fail("the combined picture did not open") }
+        check(!window.isVisible, "the combine window is gone")
+        check(editor.pictureSize != nil && editor.annotations.isEmpty, "one picture (\(String(describing: editor.pictureSize)))")
+        snap(combined, "51-combined")
+        combined.close()
+        history.clear()
+        await history.waitUntilIdle()
+        UserDefaults.standard.set(0, forKey: "historySize")
+    }
+
+    // MARK: Helpers
+
+    private enum Look: String { case dark, light, custom }
+
+    private func show(_ look: Look) {
+        ToolbarLayout.resetColors()
+        UserDefaults.standard.set(look == .light ? "light" : "dark", forKey: "hudAppearance")
+        if look == .custom {
+            ToolbarLayout.saveBgColor(NSColor(srgbRed: 0.97, green: 0.91, blue: 0.78, alpha: 1))
+            ToolbarLayout.saveIconColor(NSColor(srgbRed: 0.24, green: 0.16, blue: 0.05, alpha: 1))
+            ToolbarLayout.saveAccentColor(NSColor(srgbRed: 0.76, green: 0.25, blue: 0.05, alpha: 1))
+        }
+        NotificationCenter.default.post(name: .toolbarColorsDidChange, object: nil)
+    }
+
+    private func click(_ view: NSView, _ point: NSPoint, flags: NSEvent.ModifierFlags = []) async {
+        await mouse(.leftMouseDown, view, point, flags: flags)
+        await mouse(.leftMouseUp, view, point, flags: flags)
+    }
+
+    private func write(_ picture: NSImage, _ name: String) {
+        guard let pixels = picture.backingCGImage else { return fail("\(name) has no pixels") }
+        let url = output.appendingPathComponent(name + ".png")
+        try? NSBitmapImageRep(cgImage: pixels).representation(using: .png, properties: [:])?.write(to: url)
+        log("SNAP \(url.path)")
+    }
+
+    private func alpha(of picture: NSImage, at point: NSPoint) -> CGFloat? {
+        color(of: picture, at: point)?.alphaComponent
+    }
+
+    private func color(of picture: NSImage, at point: NSPoint) -> NSColor? {
+        guard let pixels = picture.backingCGImage else { return nil }
+        let scale = CGFloat(pixels.width) / picture.size.width
+        return NSBitmapImageRep(cgImage: pixels).colorAt(x: Int(point.x * scale), y: pixels.height - 1 - Int(point.y * scale))
+    }
+
+    /// Text that can be read, at two pixels per point.
+    private func makePage(width: Int = 900, height: Int = 560) -> NSImage {
+        let context = CGContext(data: nil, width: width * 2, height: height * 2, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.scaleBy(x: 2, y: 2)
+        context.setFillColor(.white)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        for (index, line) in ["Invoice for Rivertown Bakery", "Card 4111 1111 1111 1111", "Email anna@example.com",
+                              "Flour, sugar and butter", "Total 182.40 euros", "Thank you for your order"].enumerated() {
+            NSAttributedString(string: line, attributes: [.font: NSFont.systemFont(ofSize: 22), .foregroundColor: NSColor.black])
+                .draw(at: NSPoint(x: 60, y: height - 90 - index * 60))
+        }
+        NSGraphicsContext.restoreGraphicsState()
         return NSImage(cgImage: context.makeImage()!, size: NSSize(width: width, height: height))
     }
 }

@@ -1,8 +1,9 @@
 import Cocoa
 
-/// Prepares a snapped window's own capture for the overlay. Pure and free of
-/// app state, so it runs off the main actor. Rects are in the overlay's view
-/// coordinates (points, bottom-left origin) unless said otherwise.
+/// Makes the picture of a snapped window from its own capture and the frozen
+/// screen. Pure and free of app state, so it runs off the main actor. Rects are
+/// in the overlay's view coordinates (points, bottom-left origin) unless said
+/// otherwise.
 nonisolated enum SnappedWindowCompositor {
 
     /// A snapped window as the overlay shows and exports it.
@@ -13,7 +14,7 @@ nonisolated enum SnappedWindowCompositor {
         /// Pixels per point of `image`.
         let scale: CGFloat
         /// The frozen screen with the window's own capture in the selection.
-        /// Nil when no overlay shows it.
+        /// Nil when no overlay shows it, or the frozen screen shows it already.
         let screen: CGImage?
     }
 
@@ -29,6 +30,11 @@ nonisolated enum SnappedWindowCompositor {
         let selection: CGRect
         let frozenScreen: CGImage?
 
+        /// The display in CG global coordinates (top-left origin).
+        var display: CGRect {
+            CGRect(x: origin.x, y: primaryHeight - origin.y - bounds.height, width: bounds.width, height: bounds.height)
+        }
+
         /// A CG global rect (top-left origin) in the overlay's view.
         func viewRect(_ rect: CGRect) -> CGRect {
             CGRect(x: rect.minX - origin.x, y: primaryHeight - rect.maxY - origin.y,
@@ -36,90 +42,80 @@ nonisolated enum SnappedWindowCompositor {
         }
     }
 
-    /// `attached` are the frames of the windows that belong to the captured
-    /// one (`attachedWindows`), like its own frame in CG global coordinates.
+    /// The picture of a window that was `listed` when the screen was frozen. What
+    /// it shows comes from that screen, so it is what the user saw, popovers and
+    /// menus included. Its own capture was taken later and only adds the clear
+    /// corners and the shadow.
+    ///
+    /// Its own capture is the whole picture when another window covered it, or
+    /// when the two don't fit together, like for a window that hangs off the
+    /// display. Its sheets, popovers and menus still come from the frozen screen,
+    /// unless it isn't where it was.
+    static func window(
+        from capture: ScreenCaptureManager.WindowCapture, as listed: FrozenWindow?, in overlay: Overlay
+    ) -> Window {
+        guard let listed, listed.isStill(at: capture.frame) else {
+            return window(from: capture, attached: [], in: overlay)
+        }
+        let frozen = listed.part(on: overlay.display)
+        let frame = overlay.viewRect(capture.frame), content = FrozenContent(of: capture, frame: frame, in: overlay)
+        func showsOnlyTheWindow(_ rect: CGRect, inShadow: Bool) -> Bool {
+            content?.showsOnlyTheWindow(in: overlay.viewRect(rect), inShadow: inShadow) ?? false
+        }
+        let covers = frozen.covers(showsOnlyTheWindow)
+        let attached = frozen.attachedAreas(without: covers, showsOnlyTheWindow)
+        guard let content, covers.isEmpty, content.isWhole, !content.hasClearParts,
+              // A menu that lies on a corner continues in its smooth edge.
+              let picture = content.picture(around: image(of: capture, with: attached, in: overlay))
+        else { return window(from: capture, attached: attached, in: overlay) }
+        return Window(image: picture, frame: frame, shadowInsets: capture.shadowInsets,
+                      scale: capture.scale, screen: nil)
+    }
+
+    /// The window's own capture as its picture. `attached` is where its sheets,
+    /// popovers and menus show, in CG global coordinates like its own frame.
     static func window(
         from capture: ScreenCaptureManager.WindowCapture, attached: [CGRect], in overlay: Overlay
     ) -> Window {
         let frame = overlay.viewRect(capture.frame)
-        let imageRect = capture.shadowInsets.outset(frame)
-        var image = capture.image
-        var screen: CGImage?
-        if let frozen = overlay.frozenScreen {
-            image = adding(attached.map(overlay.viewRect), from: frozen, covering: overlay.bounds,
-                           to: image, at: imageRect, windowFrame: frame) ?? image
-            if !overlay.selection.isEmpty {
-                screen = showing(image, at: imageRect, on: frozen, covering: overlay.bounds, within: overlay.selection)
-            }
+        let image = image(of: capture, with: attached, in: overlay)
+        let screen = overlay.selection.isEmpty ? nil : overlay.frozenScreen.flatMap {
+            showing(image, at: capture.shadowInsets.outset(frame), on: $0, covering: overlay.bounds,
+                    within: overlay.selection)
         }
         return Window(image: image, frame: frame, shadowInsets: capture.shadowInsets,
                       scale: capture.scale, screen: screen)
     }
 
-    // MARK: - Attached windows
-
-    static func attachedWindowsOnScreen(to windowID: CGWindowID) -> [CGRect] {
-        let windows = CGWindowListCopyWindowInfo(
-            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-        return attachedWindows(to: windowID, in: windows ?? [])
-    }
-
-    /// Frames (CG global) of the windows that belong to a window and lie over
-    /// it: its sheets, popovers and menus. ScreenCaptureKit leaves them out of
-    /// a single-window capture. They are its app's windows in front of it that
-    /// are centered on it (sheets), untitled (alerts, popovers) or above the
-    /// normal level (menus). A second document window is none of these and
-    /// stays out, like any other app's. So does a window over the whole frame,
-    /// an app's clear helper window rather than a sheet. `windows` is the
-    /// window list, front to back.
-    static func attachedWindows(to windowID: CGWindowID, in windows: [[String: Any]]) -> [CGRect] {
-        guard let index = windows.firstIndex(where: { $0[kCGWindowNumber as String] as? Int == Int(windowID) }),
-              let frame = frame(of: windows[index]),
-              let owner = windows[index][kCGWindowOwnerPID as String] as? Int
-        else { return [] }
-        return windows[..<index].compactMap { info in
-            guard info[kCGWindowOwnerPID as String] as? Int == owner,
-                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
-                  let rect = self.frame(of: info), rect.intersects(frame), !rect.contains(frame)
-            else { return nil }
-            let isCentered = abs(rect.midX - frame.midX) <= 1
-            let isUntitled = (info[kCGWindowName as String] as? String ?? "").isEmpty
-            let isRaised = (info[kCGWindowLayer as String] as? Int ?? 0) > 0
-            return isCentered || isUntitled || isRaised ? rect : nil
-        }
-    }
-
-    private static func frame(of info: [String: Any]) -> CGRect? {
-        guard let bounds = info[kCGWindowBounds as String] as? NSDictionary else { return nil }
-        return CGRect(dictionaryRepresentation: bounds)
-    }
-
     // MARK: - Pixels
 
-    /// How far around an attached window its shadow darkens the window below.
-    private static let attachedShadowReach: CGFloat = 80
-
-    /// The window's capture with its attached windows as the frozen screen
-    /// shows them, never past the window's own outline. Nil without any.
-    static func adding(
-        _ attached: [CGRect], from frozenScreen: CGImage, covering bounds: CGRect,
-        to capture: CGImage, at imageRect: CGRect, windowFrame: CGRect
-    ) -> CGImage? {
+    /// The window's capture with its sheets, popovers and menus as the frozen
+    /// screen shows them, never past the window's own outline.
+    private static func image(
+        of capture: ScreenCaptureManager.WindowCapture, with attached: [CGRect], in overlay: Overlay
+    ) -> CGImage {
+        let frame = overlay.viewRect(capture.frame)
         let areas = attached
-            .map {
-                $0.insetBy(dx: -attachedShadowReach, dy: -attachedShadowReach)
-                    .intersection(windowFrame).intersection(bounds)
-            }
+            .map { overlay.viewRect($0).intersection(frame).intersection(overlay.bounds) }
             .filter { !$0.isEmpty }
-        guard !areas.isEmpty, imageRect.width > 0,
-              let mask = WindowShadowGeometry.windowMask(of: capture),
-              let context = bitmapContext(holding: capture, covering: imageRect)
-        else { return nil }
+        let imageRect = capture.shadowInsets.outset(frame)
+        guard !areas.isEmpty, imageRect.width > 0, let frozenScreen = overlay.frozenScreen,
+              let context = bitmapContext(holding: capture.image, covering: imageRect)
+        else { return capture.image }
+        // A popover is small, the window needn't be: only the part that changes is masked.
+        let changed = areas.reduce(CGRect.null) { $0.union($1) }, scale = CGFloat(capture.image.width) / imageRect.width
+        let pixels = CGRect(x: (changed.minX - imageRect.minX) * scale, y: (imageRect.maxY - changed.maxY) * scale,
+                            width: changed.width * scale, height: changed.height * scale).integral
+            .intersection(CGRect(x: 0, y: 0, width: capture.image.width, height: capture.image.height))
+        guard let mask = capture.image.cropping(to: pixels).flatMap(WindowShadowGeometry.windowMask)
+        else { return capture.image }
+        context.setShouldAntialias(false)  // half a pixel of another window would show
         context.clip(to: areas)
-        context.clip(to: imageRect, mask: mask)
+        context.clip(to: CGRect(x: imageRect.minX + pixels.minX / scale, y: imageRect.maxY - pixels.maxY / scale,
+                                width: pixels.width / scale, height: pixels.height / scale), mask: mask)
         context.setBlendMode(.sourceAtop)
-        context.draw(frozenScreen, in: bounds)
-        return context.makeImage()
+        context.draw(frozenScreen, in: overlay.bounds)
+        return context.makeImage() ?? capture.image
     }
 
     /// The frozen screen with the window's own capture over the selection, so

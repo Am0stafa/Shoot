@@ -202,7 +202,8 @@ enum AutoRedactor {
 
     private nonisolated static func detected(by request: VNImageBasedRequest, in region: Region) async -> [CGRect]? {
         // Vision blocks its thread, which must not be one of Swift's own few.
-        await withCheckedContinuation { continuation in
+        nonisolated(unsafe) let request = request
+        return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
                     try VNImageRequestHandler(cgImage: region.image, options: [:]).perform([request])

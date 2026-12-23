@@ -62,8 +62,10 @@ enum UndoEntry {
     /// back together. `previousSnappedWindowImage` is non-nil only for
     /// transforms that also changed the separately-captured window image
     /// beautify's window-snap mode draws from.
+    /// `previousMeasureCalibration` is set only by resizing, which changes the scale.
     case imageTransform(previousImage: NSImage, previousSnappedWindowImage: NSImage?,
-                        annotationSnapshots: [(Annotation, Annotation)])
+                        annotationSnapshots: [(Annotation, Annotation)],
+                        previousMeasureCalibration: MeasureCalibration?? = nil)
     /// Property change: stores the annotation and a snapshot taken before the edit.
     case propertyChange(annotation: Annotation, snapshot: Annotation)
     /// Measure scale change: the image-wide scale before it, and the measure
@@ -72,12 +74,15 @@ enum UndoEntry {
     /// Several annotations changed together (a multi-selection dragged or
     /// nudged): one undo step restores all of their snapshots.
     case annotationsChange(annotationSnapshots: [(Annotation, Annotation)])
+    /// The second took the place of the first. Deleting an area that was cut from
+    /// under a redaction leaves a censor there.
+    case replaced(Annotation, by: Annotation)
 
     var annotation: Annotation {
         switch self {
         case .added(let a), .deleted(let a, _): return a
         case .propertyChange(let a, _): return a
-        case .imageTransform, .measureCalibration, .annotationsChange:
+        case .imageTransform, .measureCalibration, .annotationsChange, .replaced:
             return Annotation(
                 tool: .measure, startPoint: .zero, endPoint: .zero, color: .clear, strokeWidth: 0)  // dummy
         }
@@ -128,7 +133,9 @@ class OverlayView: NSView {
     /// When true, NSScrollView handles zoom/pan/centering. Coordinate transforms become identity.
     var isInsideScrollView: Bool { false }
     /// When in scroll view mode, toolbar strips are added to this view (window content) instead of self.
-    weak var chromeParentView: NSView?
+    weak var chromeParentView: NSView? {
+        didSet { toolbarMover.container = chromeParentView }
+    }
 
     var screenshotImage: NSImage? {
         didSet {
@@ -304,6 +311,7 @@ class OverlayView: NSView {
             NumberToolHandler(),
             StampToolHandler(),
             HighlightToolHandler(),
+            MoveAreaToolHandler(),
         ]
         return Dictionary(uniqueKeysWithValues: handlers.map { ($0.tool, $0) })
     }()
@@ -348,7 +356,7 @@ class OverlayView: NSView {
             if currentTool == .crop, oldValue != .crop { toolBeforeCrop = oldValue }
             if currentTool != .measure { isAwaitingMeasureReference = false }
             // Persist drawing tool choices; skip transient/mode tools
-            if OverlayView.shouldRememberLastTool && currentTool != .select && currentTool != .loupe && currentTool != .crop {
+            if OverlayView.shouldRememberLastTool && ![.select, .loupe, .crop, .moveArea].contains(currentTool) {
                 OverlayView.lastUsedTool = currentTool
                 UserDefaults.standard.set(currentTool.rawValue, forKey: "lastUsedTool")
             }
@@ -408,6 +416,7 @@ class OverlayView: NSView {
     /// All currently selected annotations (supports multi-select via Shift+Click).
     private var selectedAnnotations: [Annotation] = [] {
         didSet {
+            dropFrames(except: selectedAnnotations)
             let oldSingle = oldValue.first
             let newSingle = selectedAnnotations.first
             if newSingle !== oldSingle || oldValue.count != selectedAnnotations.count {
@@ -524,6 +533,23 @@ class OverlayView: NSView {
     private var bottomStripView: ToolbarStripView?
     private var rightStripView: ToolbarStripView?
     private var toolOptionsRowView: ToolOptionsRowView?
+    /// Moves both strips by their grips, for this capture or editor only.
+    private lazy var toolbarMover: ToolbarMover = {
+        let mover = ToolbarMover()
+        mover.onBegin = { PopoverHelper.dismiss() }
+        mover.onLayoutChange = { [weak self] in
+            self?.repositionToolbars()
+            self?.updateResolutionBox()
+            self?.needsDisplay = true
+        }
+        mover.onHover = { [weak self] grip in
+            guard let self, !self.isToolbarMoveDragActive else { return }
+            self.hoveredTooltip = grip == nil ? nil : ToolbarDragHandleView.explanation
+            self.hoveredTooltipButtonView = grip
+            self.needsDisplay = true
+        }
+        return mover
+    }()
 
     /// Intended overlay-space rect of the options row. .zero when the row is hidden.
     private var optionsRowRect: NSRect = .zero
@@ -820,7 +846,8 @@ class OverlayView: NSView {
 
     // Instant tooltip for hovered toolbar button
     private var hoveredTooltip: String?
-    private var hoveredTooltipButtonView: ToolbarButtonView?
+    /// The button, or the grip of a strip, that the tooltip explains.
+    private var hoveredTooltipButtonView: NSView?
     private var isToolbarMoveDragActive = false
     private var isKeyboardMoveSelectionActive = false
     private var keyboardMoveSelectionOffset: NSPoint = .zero
@@ -975,8 +1002,11 @@ class OverlayView: NSView {
     private static let preSelectionPresetAspectKey = "preSelectionResolutionPresetAspect"
     private static let preSelectionPresetWidthKey = "preSelectionResolutionPresetWidth"
     private static let preSelectionPresetHeightKey = "preSelectionResolutionPresetHeight"
+    /// The windows on the screen when it was frozen, front to back. A snapped
+    /// window is taken as it was then (`FrozenWindow`).
+    var frozenWindows: [WindowSelectionCandidate] = []
     var snappedWindowID: CGWindowID? = nil
-    /// The snapped window captured on its own: transparent outside its rounded
+    /// The snapped window's own picture: transparent outside its rounded
     /// corners, with its system shadow when Settings includes it. Every output
     /// of a window snap is rendered from this, not from the frozen screen.
     /// The rest of a window snap lives in OverlayView+SnappedWindow.
@@ -1387,6 +1417,12 @@ class OverlayView: NSView {
             return
         }
 
+        // A hand over the grip of a toolbar strip, and while one is held.
+        if let cursor = toolbarMover.cursor(at: convert(point, to: nil)) {
+            cursor.set()
+            return
+        }
+
         // Over the resolution box: let its own cursor rects (I-beam over fields,
         // arrow over the presets button) decide — don't override here.
         if resolutionBoxRect != .zero && resolutionBoxRect.contains(point) {
@@ -1524,7 +1560,7 @@ class OverlayView: NSView {
                     NSCursor.openHand.set()
                     return
                 }
-                if annotations.reversed().contains(where: { $0.isMovable && $0.hitTest(point: canvasPoint) }) {
+                if annotationToPick(at: canvasPoint) != nil {
                     NSCursor.openHand.set()
                     return
                 }
@@ -1548,7 +1584,7 @@ class OverlayView: NSView {
 
     /// Re-evaluate the cursor for the current tool (e.g. after toggling smart marker).
     /// Find the EditorTopBarView in the chrome parent (for updating zoom label from keyboard shortcuts).
-    private func findTopBar() -> EditorTopBarView? {
+    func findTopBar() -> EditorTopBarView? {
         chromeParentView?.subviews.compactMap { $0 as? EditorTopBarView }.first
     }
 
@@ -1694,6 +1730,23 @@ class OverlayView: NSView {
 
     // MARK: - Subclass override points
 
+    /// What this canvas offers. Its toolbars show nothing else, and the keys of
+    /// the rest do nothing.
+    func offers(_ action: ToolbarButtonAction) -> Bool { true }
+
+    /// In the editor Crop has a key of its own. Where there is no Crop, a key it
+    /// shares belongs to the other tool, as in the capture overlay.
+    var hasCrop: Bool { isEditorMode && offers(.tool(.crop)) }
+
+    /// Editor only: whether the canvas grows to hold what lies past its edges.
+    var canvasGrows: Bool { true }
+
+    /// Editor only: where an added picture goes. Below the canvas, left-aligned;
+    /// the canvas then grows to hold it.
+    func placeForAddedImage(of size: NSSize) -> NSRect {
+        NSRect(x: 0, y: -size.height, width: size.width, height: size.height)
+    }
+
     /// Override to handle cursor for editor chrome (top bar). Base returns false.
     func updateCursorForChrome(at point: NSPoint) -> Bool { return false }
 
@@ -1725,7 +1778,7 @@ class OverlayView: NSView {
     /// plus image stamps (the canvas grows to fit those when a drag ends).
     private func clipToEditorCanvasContent() {
         guard isEditorMode else { return }
-        let imageStamps = annotations.filter { $0.tool == .stamp && $0.stampImage != nil }
+        let imageStamps = canvasGrows ? annotations.filter { $0.tool == .stamp && $0.stampImage != nil } : []
         // With an image stamp the canvas grows to fit everything once a drag
         // ends, so whatever is being dragged must not look cut off meanwhile.
         if !imageStamps.isEmpty && (isDraggingAnnotation || isResizingAnnotation || isRotatingAnnotation) { return }
@@ -1762,7 +1815,7 @@ class OverlayView: NSView {
                 return true
             }
         }
-        return annotations.contains { $0.isMovable && $0.hitTest(point: canvasPoint) }
+        return annotationToPick(at: canvasPoint) != nil
     }
 
     func pointIsInSelection(_ viewPoint: NSPoint) -> Bool {
@@ -1829,6 +1882,11 @@ class OverlayView: NSView {
         super.draw(dirtyRect)
 
         guard let context = NSGraphicsContext.current else { return }
+        // The covers the outputs will have, but not during a drag: a dragged censor is
+        // only a tint until it is dropped, so that the user sees what they aim at.
+        let isDragging = isDraggingAnnotation || isResizingAnnotation || isRotatingAnnotation
+            || isDraggingSelection || isResizingSelection
+        if screenshotImage != nil, !isDragging { sealCensors() }
 
         // In editor mode: dark background, draw image centered at natural size (no stretch).
         // selectionRect stays at (0, 0, imgW, imgH) — annotations always use image-relative coords.
@@ -1878,22 +1936,14 @@ class OverlayView: NSView {
         drawSnapHighlight()
 
         // Helper text (capture instructions). Suppressed when the user has
-        // enabled "Hide capture instructions" in Settings (issue #226).
-        if UserDefaults.standard.bool(forKey: "hideCaptureInstructions") {
-            hidePreSelectionPresetButton()
+        // enabled "Hide capture instructions" in Settings (issue #226), but not
+        // what a drag keeps to: without that it looks broken (#581).
+        let showsInstructions = !UserDefaults.standard.bool(forKey: "hideCaptureInstructions")
+        if state == .idle, screenshotImage != nil {
+            if showsInstructions { drawIdleHelperText() } else { drawActivePreset() }
         } else {
-            if state == .idle {
-                if screenshotImage != nil {
-                    drawIdleHelperText()
-                } else {
-                    hidePreSelectionPresetButton()
-                }
-            } else if state == .selecting {
-                hidePreSelectionPresetButton()
-                drawSelectingHelperText()
-            } else {
-                hidePreSelectionPresetButton()
-            }
+            hidePreSelectionPresetButton()
+            if state == .selecting { drawSelectingHelperText(showsInstructions: showsInstructions) }
         }
 
         // Draw remote selection region (cross-screen drag from another overlay)
@@ -1954,7 +2004,14 @@ class OverlayView: NSView {
                 // being drawn, so re-iterating them every frame wastes CPU and causes
                 // event coalescing (fewer mouse events → over-smoothed strokes).
                 if !annotations.isEmpty && !isEditorMode {
-                    if (isDraggingAnnotation || isResizingAnnotation || isRotatingAnnotation),
+                    if isDraggingAnnotation, selectedAnnotations.contains(where: \.isMovedArea) {
+                        // Moved pixels lie under everything else, so all of it is drawn.
+                        context.saveGraphicsState()
+                        applyCanvasTransform(to: context)
+                        for annotation in annotations.underDim { annotation.draw(in: context) }
+                        Annotation.drawHighlightDim(for: annotations, in: highlightDimBounds)
+                        for annotation in annotations.overDim { annotation.draw(in: context) }
+                    } else if (isDraggingAnnotation || isResizingAnnotation || isRotatingAnnotation),
                        let staticLayer = cachedAnnotationLayerExcludingSelected {
                         // During drag/resize: draw cached static annotations + selected ones live
                         context.saveGraphicsState()
@@ -1990,7 +2047,8 @@ class OverlayView: NSView {
                     context.saveGraphicsState()
                     applyCanvasTransform(to: context)
                     NSBezierPath(rect: selectionRect).setClip()
-                    for annotation in annotations where annotation.tool == .translateOverlay {
+                    // Moved areas are part of the image, in the order they were made.
+                    for annotation in annotations.underDim where annotation.tool != .pixelate {
                         annotation.draw(in: context)
                     }
                     context.restoreGraphicsState()
@@ -2005,7 +2063,7 @@ class OverlayView: NSView {
                     // selection controls drawn later in this outer state.
                     context.saveGraphicsState()
                     clipToEditorCanvasContent()
-                    for annotation in annotations where annotation.tool != .translateOverlay && annotation.tool == .pixelate {
+                    for annotation in annotations where annotation.tool == .pixelate {
                         annotation.draw(in: context)
                     }
                     // Skip the committed-highlight dim while a new highlight is
@@ -2443,9 +2501,7 @@ class OverlayView: NSView {
     private static let helperSmallBoldFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
     // The capture hint pills keep their translucent black look in the dark
     // palette and switch to the light toolbar palette only when it is active.
-    private var helperPrimaryColor: NSColor {
-        ToolbarLayout.usesLightPalette ? ToolbarLayout.iconColor : .white
-    }
+    private var helperPrimaryColor: NSColor { ToolbarLayout.hintTextColor }
     private var helperDimColor: NSColor { helperPrimaryColor.withAlphaComponent(0.7) }
     private var helperPillColor: NSColor {
         ToolbarLayout.usesLightPalette
@@ -2496,7 +2552,7 @@ class OverlayView: NSView {
 
         let lineSpacing: CGFloat = 6
         let padding: CGFloat = 14
-        let buttonSize = NSSize(width: 34, height: 28)
+        let buttonSize = PreSelectionPresetButton.size(for: preSelectionPresetDisplayLabel)
         let buttonGap: CGFloat = 10
         let showPresetButton = shouldShowPreSelectionPresetButton
         let buttonBlockHeight = showPresetButton ? buttonSize.height + buttonGap : 0
@@ -2540,19 +2596,39 @@ class OverlayView: NSView {
             withAttributes: attrs2suffix)
     }
 
-    private func drawSelectingHelperText() {
+    /// With the instructions hidden an active preset still shows, and can be changed here.
+    private func drawActivePreset() {
+        guard shouldShowPreSelectionPresetButton, let preset = preSelectionPresetDisplayLabel else {
+            hidePreSelectionPresetButton()
+            return
+        }
+        let size = PreSelectionPresetButton.size(for: preset)
+        let frame = NSRect(x: (bounds.midX - size.width / 2).rounded(), y: bounds.minY + 24,
+                           width: size.width, height: size.height)
+        helperPillColor.setFill()
+        NSBezierPath(roundedRect: frame.insetBy(dx: -3, dy: -3), xRadius: 8, yRadius: 8).fill()
+        showPreSelectionPresetButton(frame: frame)
+    }
+
+    private func drawSelectingHelperText(showsInstructions: Bool) {
         guard selectionRect.width >= 1, selectionRect.height >= 1 else { return }
 
-        let text = autoQuickSaveMode
+        // What the drag keeps to comes first, then how to go on.
+        let preset = preSelectionPresetDisplayLabel
+        let instructions = autoQuickSaveMode
             ? L("Hold Space to move. Release to finish")
             : L("Hold Space to move. Release to annotate and edit")
+        let text = [preset, showsInstructions ? instructions : nil].compactMap { $0 }.joined(separator: "  ·  ")
+        guard !text.isEmpty else { return }
+        let lock = preset == nil ? nil : ToolbarLayout.hintSymbol("lock.fill")
+        let lockWidth = lock.map { $0.size.width + 5 } ?? 0
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 12, weight: .medium),
             .foregroundColor: helperPrimaryColor,
         ]
         let size = (text as NSString).size(withAttributes: attrs)
         let padding: CGFloat = 10
-        let bgWidth = size.width + padding * 2
+        let bgWidth = lockWidth + size.width + padding * 2
         let bgHeight = size.height + padding
 
         // Position below the selection, centered
@@ -2563,15 +2639,20 @@ class OverlayView: NSView {
         if labelY < bounds.minY + 4 {
             labelY = selectionRect.maxY + 8
         }
-        // Clamp horizontal
+        // Keep it on the screen, inside a selection as tall as that
         labelX = max(bounds.minX + 4, min(labelX, bounds.maxX - bgWidth - 4))
+        labelY = min(labelY, bounds.maxY - bgHeight - 4)
 
         let bgRect = NSRect(x: labelX, y: labelY, width: bgWidth, height: bgHeight)
         helperPillColor.setFill()
         NSBezierPath(roundedRect: bgRect, xRadius: 6, yRadius: 6).fill()
 
+        if let lock {
+            lock.draw(in: NSRect(x: bgRect.minX + padding, y: bgRect.midY - lock.size.height / 2,
+                                 width: lock.size.width, height: lock.size.height))
+        }
         (text as NSString).draw(
-            at: NSPoint(x: bgRect.minX + padding, y: bgRect.minY + padding / 2),
+            at: NSPoint(x: bgRect.minX + padding + lockWidth, y: bgRect.minY + padding / 2),
             withAttributes: attrs)
     }
 
@@ -2754,11 +2835,11 @@ class OverlayView: NSView {
             box.onPresets = { [weak self] anchor in self?.showResolutionPresets(from: anchor) }
             resolutionBox = box
         }
+        box.setActivePresetLabel(preSelectionPresetDisplayLabel)
         let frame = resolutionBoxFrame(size: box.preferredSize, dimsCenterX: box.dimensionsCenterX)
         resolutionBoxRect = frame  // overlay-space rect (for chrome/cursor/zoom anchor)
         let px = selectionDisplaySize
         box.setDimensions(w: px.w, h: px.h)
-        box.setActivePresetLabel(preSelectionPresetDisplayLabel)
 
         // Inline: a solid-bg overlay subview at the overlay-space frame.
         if box.superview !== self { box.removeFromSuperview(); addSubview(box) }
@@ -3004,9 +3085,7 @@ class OverlayView: NSView {
 
         preSelectionPresetButtonRect = frame
         button.frame = frame
-        let label = preSelectionPresetDisplayLabel
-        let title = L("Aspect ratio & resolution presets")
-        button.update(active: label != nil, tooltip: label.map { "\(title): \($0)" } ?? title)
+        button.update(label: preSelectionPresetDisplayLabel)
         button.isHidden = false
     }
 
@@ -3046,11 +3125,6 @@ class OverlayView: NSView {
         if state == .selected {
             refreshResolutionAndToolbarLayout()
         }
-        preSelectionPresetButton?.update(
-            active: preSelectionPresetDisplayLabel != nil,
-            tooltip: preSelectionPresetDisplayLabel.map {
-                "\(L("Aspect ratio & resolution presets")): \($0)"
-            } ?? L("Aspect ratio & resolution presets"))
         needsDisplay = true
     }
 
@@ -3243,7 +3317,8 @@ class OverlayView: NSView {
 
     // MARK: - Custom Color Persistence
     private func saveCustomColors() {
-        UserDefaults.standard.set(customColors.map { $0.flatMap(PresetColorPalette.hex) ?? "" }, forKey: "customColors")
+        let stored = customColors.map { color in color.flatMap { PresetColorPalette.hex($0) } ?? "" }
+        UserDefaults.standard.set(stored, forKey: "customColors")
     }
     /// The expanded rect including beautify padding (for live preview).
 
@@ -3567,6 +3642,7 @@ class OverlayView: NSView {
     /// Whether the current tool should show the options row
     var toolHasOptionsRow: Bool {
         if startsInSelectionMoveMode && !showBeautifyInOptionsRow { return false }
+        if selectedAnnotation?.tool == .moveArea { return showBeautifyInOptionsRow }  // it has no options
         // Show options row for a selected annotation's tool even when currentTool is .select
         if selectedAnnotation != nil && toolOptionsRowView?.editingAnnotation != nil {
             return true
@@ -3699,6 +3775,7 @@ class OverlayView: NSView {
         // A label still being typed (or lifted out for re-editing) has to be
         // on the canvas to move with it and be part of the undo snapshot.
         commitTextFieldIfNeeded()
+        commitOptionChange()
         guard let original = screenshotImage,
             let cgImage = original.backingCGImage
         else { return }
@@ -3749,8 +3826,10 @@ class OverlayView: NSView {
                 ann.loupeSourceRect = NSRect(x: selectionRect.minX + (selectionRect.maxX - source.maxX),
                                              y: source.minY, width: source.width, height: source.height)
             }
+            ann.mirrorMovedPixels(horizontally: true, in: selectionRect)
         }
         rebindEffectSourcesToCanvas()
+        remakeCovers()
 
         cachedCompositedImage = nil
         needsDisplay = true
@@ -3758,6 +3837,7 @@ class OverlayView: NSView {
 
     func flipImageVertically() {
         commitTextFieldIfNeeded()
+        commitOptionChange()
         guard let original = screenshotImage,
             let cgImage = original.backingCGImage
         else { return }
@@ -3802,8 +3882,10 @@ class OverlayView: NSView {
                 ann.loupeSourceRect = NSRect(x: source.minX, y: selectionRect.minY + (selectionRect.maxY - source.maxY),
                                              width: source.width, height: source.height)
             }
+            ann.mirrorMovedPixels(horizontally: false, in: selectionRect)
         }
         rebindEffectSourcesToCanvas()
+        remakeCovers()
 
         cachedCompositedImage = nil
         needsDisplay = true
@@ -3815,6 +3897,7 @@ class OverlayView: NSView {
     func rotateImage(_ turn: QuarterTurn) {
         guard isEditorMode else { return }
         commitTextFieldIfNeeded()
+        commitOptionChange()
         guard let original = screenshotImage, let turned = original.turned(turn) else { return }
 
         undoStack.append(.imageTransform(previousImage: original.copy() as! NSImage,
@@ -3823,32 +3906,32 @@ class OverlayView: NSView {
         redoStack.removeAll()
 
         let oldSize = selectionRect.size
-        for ann in annotations {
-            ann.turn(turn, on: oldSize)
-        }
+        annotations.turn(turn, on: oldSize)
         screenshotImage = turned
         selectionRect = NSRect(origin: .zero, size: turned.size)
         rebindEffectSourcesToCanvas()
         layoutEditorDocument(forImageSize: turned.size)
-        keepImageInView(afterTurnFrom: oldSize)
+        keepImageInView(afterChangeFrom: oldSize)
 
         cachedCompositedImage = nil
         needsDisplay = true
     }
 
-    /// Add a captured image as a draggable stamp annotation, placed below the current canvas.
+    /// The editor's canvas is exactly as large as its picture.
+    func setPicture(_ picture: NSImage) {
+        screenshotImage = picture
+        selectionRect = NSRect(origin: .zero, size: picture.size)
+    }
+
+    /// Add a captured image as a draggable stamp annotation (`placeForAddedImage`).
     /// The canvas auto-expands to fit. Used by "Add Capture" in the editor.
     func addCaptureImage(_ newImage: NSImage) {
-        let imgW = newImage.size.width
-        let imgH = newImage.size.height
-
-        // Place below the current canvas, left-aligned
-        let placeY = -imgH  // just below origin (canvas will expand)
+        let place = placeForAddedImage(of: newImage.size)
 
         let ann = Annotation(
             tool: .stamp,
-            startPoint: NSPoint(x: 0, y: placeY),
-            endPoint: NSPoint(x: imgW, y: placeY + imgH),
+            startPoint: place.origin,
+            endPoint: NSPoint(x: place.maxX, y: place.maxY),
             color: NSColor.white.withAlphaComponent(0),
             strokeWidth: 0)
         ann.stampImage = newImage
@@ -3880,7 +3963,7 @@ class OverlayView: NSView {
     /// Grows or shrinks as needed. Shifts everything so origin stays at (0,0).
     /// Only runs the expensive pixel scan when add-capture stamps are present.
     func expandCanvasToFitAnnotations() {
-        guard isEditorMode, let original = screenshotImage,
+        guard isEditorMode, canvasGrows, let original = screenshotImage,
               let oldCG = original.backingCGImage
         else { return }
 
@@ -4083,16 +4166,23 @@ class OverlayView: NSView {
         // everything around it flipped (#88).
         let previousSnapped = snappedWindowImage
         let invertedSnapped = snappedWindowImage.flatMap { Self.invertedCopy(of: $0) }
+        // Moved areas are part of the picture. Undo puts everything back as it was,
+        // with the covers made from them.
+        let areas = annotations.filter(\.isMovedArea)
 
         undoStack.append(.imageTransform(
             previousImage: original.copy() as? NSImage ?? original,
             previousSnappedWindowImage: previousSnapped,
-            annotationSnapshots: []))
+            annotationSnapshots: areas.isEmpty ? [] : annotations.map { ($0, $0.clone()) }))
         redoStack.removeAll()
 
+        for area in areas {
+            area.stampImage = area.stampImage.map { Self.invertedCopy(of: $0) ?? $0 }
+        }
         screenshotImage = invertedScreenshot
         if invertedSnapped != nil { snappedWindowImage = invertedSnapped }
         rebindEffectSourcesToCanvas()
+        remakeCovers()
         cachedCompositedImage = nil
         cachedEffectsScreenshot = nil
         needsDisplay = true
@@ -4425,17 +4515,18 @@ class OverlayView: NSView {
 
     /// Move the selected annotations by `delta` canvas points (arrow keys).
     func nudgeSelectedAnnotations(by delta: NSPoint) {
-        let targets = selectedAnnotations.filter { $0.isMovable }
+        let targets = selectedAnnotations.filter { $0.isMovable || $0.isUncutArea }
         guard !targets.isEmpty else { return }
+        commitOptionChange()
         let ids = targets.map { ObjectIdentifier($0) }
         let now = ProcessInfo.processInfo.systemUptime
         let continuing = nudgeSession.map {
             $0.ids == ids && $0.undoDepth == undoStack.count && now - $0.time < 1.5
         } ?? false
         if !continuing {
-            undoStack.append(targets.count == 1
-                ? .propertyChange(annotation: targets[0], snapshot: targets[0].clone())
-                : .annotationsChange(annotationSnapshots: targets.map { ($0, $0.clone()) }))
+            let snapshots = targets.map { ($0, $0.clone()) }
+            liftAreas(in: targets)
+            recordMove(of: snapshots)
             redoStack.removeAll()
         } else {
             // The run stays one undo step, but the document did change: a save
@@ -4443,8 +4534,9 @@ class OverlayView: NSView {
             undoStateIdentities[undoStack.count] = UUID()
             onContentChanged?()
         }
+        let step = areaDragStep(delta, for: targets)
         for ann in targets {
-            ann.move(dx: delta.x, dy: delta.y)
+            ann.move(dx: step.x, dy: step.y)
             // A moved censor or loupe shows what is under its new position.
             if ann.isCensor { rebakeEffect(of: ann) }
             if ann.tool == .loupe { ann.bakeLoupe() }
@@ -4530,6 +4622,18 @@ class OverlayView: NSView {
         } else {
             row.rebuild(for: .measure)
         }
+        repositionToolbars()
+    }
+
+    /// The options row changes the selected annotation at once, and makes one undo step of it
+    /// when another one is selected. What is undone separately needs that step before its own.
+    func commitOptionChange() { toolOptionsRowView?.commitEditingSnapshot() }
+
+    /// Shows the selected annotation's options as they are now.
+    func refreshAnnotationOptions() {
+        guard let row = toolOptionsRowView, let annotation = row.editingAnnotation else { return }
+        if annotation.tool == .text, !textEditor.isEditing { textEditor.restoreState(from: annotation) }
+        row.rebuild(forAnnotation: annotation)
         repositionToolbars()
     }
 
@@ -4838,19 +4942,16 @@ class OverlayView: NSView {
         // Update selectionRect to match new image size
         selectionRect = NSRect(origin: .zero, size: croppedPointSize)
         rebindEffectSourcesToCanvas()
+        for annotation in annotations { annotation.trimMovedArea(to: selectionRect) }
+        remakeCovers()
 
         cachedCompositedImage = nil
 
         // Resize view frame to match new image size (scroll view re-centers automatically)
         if isInsideScrollView {
             layoutEditorDocument(forImageSize: croppedPointSize)
-            enclosingScrollView?.magnification = 1.0
-            // Update top bar size label
-            if let topBar = chromeParentView?.subviews.compactMap({ $0 as? EditorTopBarView }).first
-            {
-                topBar.updateSizeLabel(width: croppedCG.width, height: croppedCG.height)
-                topBar.updateZoom(1.0)
-            }
+            // What is left is what is edited now. A detail isn't blown up to fill the window.
+            fitEditorCanvasToWindow(maxMagnification: max(1, enclosingScrollView?.magnification ?? 1))
         } else {
             resetZoom()
         }
@@ -5016,12 +5117,14 @@ class OverlayView: NSView {
             baseRect = annotation.boundingRect.insetBy(dx: -strokePad, dy: -strokePad)
         }
 
-        let padded = baseRect.insetBy(dx: -4, dy: -4)
+        // A moved area's border shows exactly which pixels move.
+        let isArea = annotation.tool == .moveArea
+        let padded = baseRect.insetBy(dx: isArea ? -0.75 : -4, dy: isArea ? -0.75 : -4)
 
         // Text: a glyph-tracing glow looks noisy. Show a plain solid selection
         // rectangle connecting the handles instead. Other annotations keep the
         // shape-following outline glow.
-        if annotation.tool == .text {
+        if annotation.tool == .text || isArea {
             let rotated = annotation.rotation != 0 && annotation.supportsRotation
             if rotated {
                 // Draw the rect rotated about the box center to match the text.
@@ -5059,8 +5162,9 @@ class OverlayView: NSView {
             xform.concat()
         }
 
-        // Draw resize handles (8 positions) — pencil/marker don't support rectangular resize.
-        if annotation.tool != .pencil && annotation.tool != .marker {
+        // Draw resize handles (8 positions) — pencil/marker don't support rectangular resize,
+        // and pixels that moved stay as they were.
+        if annotation.tool != .pencil && annotation.tool != .marker && !isArea {
             let handles = annotationAllHandleRects(for: padded)
             annotationResizeHandleRects = handles
             for (_, rect) in handles {
@@ -5251,7 +5355,7 @@ class OverlayView: NSView {
         if hypot(dx, dy) > 4 {
             return annotation.endPoint
         }
-        let radius = 8 + annotation.strokeWidth * 3
+        let radius = annotation.numberRadius
         return NSPoint(x: annotation.startPoint.x + radius + 16, y: annotation.startPoint.y)
     }
 
@@ -5562,6 +5666,8 @@ class OverlayView: NSView {
             hasAnnotations: movableAnnotations, translateEnabled: translateEnabled,
             isRecording: isRecording,
             isEditorMode: isEditorMode)
+        bottomButtons.removeAll { !offers($0.action) }
+        rightButtons.removeAll { !offers($0.action) }
         if startsInSelectionMoveMode {
             for i in rightButtons.indices {
                 if case .moveSelection = rightButtons[i].action {
@@ -5576,11 +5682,13 @@ class OverlayView: NSView {
             let strip = ToolbarStripView(orientation: .horizontal)
             parent.addSubview(strip)
             bottomStripView = strip
+            toolbarMover.attach(to: strip)
         }
         if rightStripView == nil {
             let strip = ToolbarStripView(orientation: .vertical)
             parent.addSubview(strip)
             rightStripView = strip
+            toolbarMover.attach(to: strip)
         }
 
         // Update existing buttons if count matches, rebuild only if structure changed
@@ -5635,6 +5743,14 @@ class OverlayView: NSView {
         updateResolutionBox()
     }
 
+    /// Where a strip can be moved: anywhere on the display, or in the part
+    /// of an editor window below its top bar.
+    private var toolbarArea: NSRect {
+        guard let parent = chromeParentView else { return bounds }
+        guard let scrollView = enclosingScrollView else { return parent.bounds }
+        return parent.convert(scrollView.frame, from: scrollView.superview)
+    }
+
     /// Reposition toolbar strips based on current selection/bounds. Cheap — safe to call from draw().
     private func repositionToolbars() {
         guard let bottomStrip = bottomStripView, let rightStrip = rightStripView else { return }
@@ -5686,6 +5802,8 @@ class OverlayView: NSView {
 
         let rightSize = rightStrip.frame.size
 
+        bottomStrip.maximumLength = (isEditorMode ? chromeParentView ?? self : self).bounds.width
+            - 2 * ToolbarPlacement.margin
         // A hidden bottom bar must not push the right bar out of its way.
         let bottomSize = bottomHasButtons ? bottomStrip.frame.size : .zero
 
@@ -5877,35 +5995,34 @@ class OverlayView: NSView {
             rightStrip.frame.origin = NSPoint(x: rx, y: ry)
         }
 
+        // The options row goes above the bottom bar in the editor, below it in
+        // the overlay. It is as wide as the bar, or wider if it needs to be.
+        let optionsRow = toolOptionsRowView.flatMap { $0.isHidden ? nil : $0 }
+        let optionsSize = optionsRow.map {
+            NSSize(width: max(bottomStrip.frame.width, $0.contentWidth), height: $0.frame.height)
+        } ?? .zero
+
+        // A strip the user moved stays there, whatever the automatic layout says.
+        let notch = isEditorMode ? [] : screenTopObstructionRects()
+        let movedTools = toolbarMover.group(for: bottomStrip, optionsSize: optionsSize,
+                                            optionsAbove: isEditorMode, bounds: toolbarArea, obstructions: notch)
+        if let movedTools { bottomStrip.frame.origin = movedTools.bar.origin }
+        if let movedActions = toolbarMover.group(for: rightStrip, bounds: toolbarArea, obstructions: notch) {
+            rightStrip.frame.origin = movedActions.bar.origin
+        }
+
         // bottomBarRect is the intended OVERLAY-space rect. Build it from the
         // strip's size + the origin we just set (rather than reading back the
         // live frame, which is panel-local when the strip is glass-panel-hosted).
         bottomBarRect = NSRect(origin: bottomStrip.frame.origin, size: bottomStrip.frame.size)
         rightBarRect = rightStrip.frame
 
-        // Position options row — above bottom bar in editor, below in overlay
-        if let row = toolOptionsRowView, !row.isHidden {
-            // Use the wider of the bottom bar and the row's natural content width
-            let rowW = max(bottomBarRect.width, row.contentWidth)
-            row.frame.size.width = rowW
-            let rowY: CGFloat
-            if isEditorMode {
-                // In editor mode, center the options row the same way as the bottom bar
-                let cb = chromeParentView?.bounds ?? bounds
-                let rowX = max(4, cb.midX - rowW / 2)
-                row.frame.origin = NSPoint(x: rowX, y: bottomBarRect.maxY + 2)
-                row.autoresizingMask = [.minXMargin, .maxXMargin, .maxYMargin]
-            } else {
-                // Center the options row relative to the bottom bar, clamped to view bounds
-                var rowX = bottomBarRect.midX - rowW / 2
-                rowX = max(4, min(rowX, bounds.maxX - rowW - 4))
-                rowY = bottomBarRect.minY - row.frame.height - 2
-                row.frame.origin = NSPoint(x: rowX, y: rowY)
-            }
-            optionsRowRect = NSRect(origin: row.frame.origin, size: row.frame.size)
-        } else {
-            optionsRowRect = .zero
+        if let optionsRow {
+            optionsRow.frame = movedTools?.options ?? ToolbarPlacement.optionsFrame(
+                size: optionsSize, bar: bottomBarRect, above: isEditorMode, bounds: chromeParentView?.bounds ?? bounds)
+            if isEditorMode { optionsRow.autoresizingMask = [.minXMargin, .maxXMargin, .maxYMargin] }
         }
+        optionsRowRect = optionsRow?.frame ?? .zero
     }
 
     /// Liquid Glass: lift each toolbar surface (bottom strip, right strip, tool
@@ -6399,7 +6516,7 @@ class OverlayView: NSView {
             let orig = textBoxOrigFrame
             var newFrame = orig
             let minW: CGFloat = 60
-            let minH: CGFloat = max(28, textEditor.fontSize + 12)
+            let minH = textEditor.minimumHeight
 
             switch textBoxResizeHandle {
             case .right: newFrame.size.width = max(minW, orig.width + dx)
@@ -6503,7 +6620,7 @@ class OverlayView: NSView {
                     // (ascent+descent+leading ≈ 1.2–1.3× font size), not just the
                     // point size, or the text clips at the bottom and floats with
                     // a gap at the top. Measure it from the string when available.
-                    let textInset: CGFloat = 4
+                    let textInset = 4 * annotation.drawScale
                     let lineHeight: CGFloat
                     if let attrStr = annotation.attributedText, attrStr.length > 0 {
                         lineHeight = ceil(attrStr.boundingRect(
@@ -6552,10 +6669,7 @@ class OverlayView: NSView {
                     annotation.textDrawRect = newRect
                     // Re-render textImage at new size through the outline layout
                     // manager so a per-glyph outline stays outside the fill (#257).
-                    if let attrStr = annotation.attributedText {
-                        annotation.textImage = OutlineTextRenderer.renderImage(
-                            attrStr, size: newRect.size, inset: 4)
-                    }
+                    annotation.layOutLabel()
                     cachedCompositedImage = nil
                     needsDisplay = true
                     break
@@ -6898,26 +7012,21 @@ class OverlayView: NSView {
                 // makes "move existing shape" register as an edit).
                 if !didMoveAnnotation {
                     preMoveSnapshots = selectedAnnotations.map { ($0, $0.clone()) }
+                    liftAreas(in: selectedAnnotations)
                 }
-                let rawDx = canvasPoint.x - annotationDragStart.x
-                let rawDy = canvasPoint.y - annotationDragStart.y
+                var step = NSPoint(x: canvasPoint.x - annotationDragStart.x, y: canvasPoint.y - annotationDragStart.y)
                 // For single selection, apply snap; for multi, just move raw
-                let finalDx: CGFloat
-                let finalDy: CGFloat
                 if selectedAnnotations.count == 1, let annotation = selectedAnnotations.first {
-                    let movedRect = annotation.boxOnCanvas.offsetBy(dx: rawDx, dy: rawDy)
+                    let movedRect = annotation.boxOnCanvas.offsetBy(dx: step.x, dy: step.y)
                     let snap = snapRectDelta(rect: movedRect, excluding: annotation)
-                    finalDx = rawDx + snap.dx
-                    finalDy = rawDy + snap.dy
-                    annotationDragStart = NSPoint(
-                        x: canvasPoint.x + snap.dx, y: canvasPoint.y + snap.dy)
-                } else {
-                    finalDx = rawDx
-                    finalDy = rawDy
-                    annotationDragStart = canvasPoint
+                    step.x += snap.dx
+                    step.y += snap.dy
                 }
+                step = areaDragStep(step, for: selectedAnnotations)
+                annotationDragStart.x += step.x
+                annotationDragStart.y += step.y
                 for annotation in selectedAnnotations {
-                    annotation.move(dx: finalDx, dy: finalDy)
+                    annotation.move(dx: step.x, dy: step.y)
                     if annotation.tool == .loupe {
                         annotation.bakedBlurNSImage = nil
                         annotation.bakeLoupe()
@@ -7098,7 +7207,7 @@ class OverlayView: NSView {
                 isLassoSelecting = false
                 // Select all annotations whose bounding rect intersects the lasso
                 if lassoRect.width > 2 && lassoRect.height > 2 {
-                    let selected = annotations.filter { $0.isMovable && $0.boxOnCanvas.intersects(lassoRect) }
+                    let selected = annotations.filter { lasso(lassoRect, takes: $0) }
                     if !selected.isEmpty {
                         selectedAnnotations = selected
                     }
@@ -8314,23 +8423,13 @@ class OverlayView: NSView {
         }
         // The button is hosted in a strip; find which strip via the panel chain.
         let isBottomBar = isButton(btn, inStrip: bottomStripView)
-        let tipRect: NSRect
-
-        if isBottomBar {
-            // Above bottom bar, or below if no room
-            var tipY = bottomBarRect.maxY + 4
-            if tipY + tipH > bounds.maxY - 2 { tipY = bottomBarRect.minY - tipH - 4 }
-            tipRect = NSRect(x: btnFrame.midX - tipW / 2, y: tipY, width: tipW, height: tipH)
-        } else {
-            // Left of right bar
-            tipRect = NSRect(x: btnFrame.minX - tipW - 6, y: btnFrame.midY - tipH / 2, width: tipW, height: tipH)
-        }
-
-        // Clamp to bounds
-        let clamped = NSRect(
-            x: max(bounds.minX + 2, min(tipRect.minX, bounds.maxX - tipW - 2)),
-            y: max(bounds.minY + 2, min(tipRect.minY, bounds.maxY - tipH - 2)),
-            width: tipW, height: tipH)
+        // Drawn below every strip, so it has to keep clear of the other one too.
+        let tools = optionsRowRect.isEmpty ? bottomBarRect : bottomBarRect.union(optionsRowRect)
+        let own = isBottomBar ? tools : rightBarRect
+        let others = resolutionBoxAvoidanceRects().filter { !$0.intersects(own) }
+        let clamped = ToolbarPlacement.tooltipFrame(
+            size: NSSize(width: tipW, height: tipH), item: btnFrame, strip: own, isVertical: !isBottomBar,
+            bounds: bounds, obstructions: screenTopObstructionRects() + others)
 
         ToolbarLayout.bgColor.setFill()
         NSBezierPath(roundedRect: clamped, xRadius: 4, yRadius: 4).fill()
@@ -8366,21 +8465,9 @@ class OverlayView: NSView {
 
         let btnFrame = btn.convert(btn.bounds, to: parent)
         let isBottomBar = btn.superview === bottomStripView
-        let tipRect: NSRect
-
-        if isBottomBar {
-            let stripFrame = bottomStripView?.frame ?? .zero
-            var tipY = stripFrame.maxY + 4
-            if tipY + tipH > parent.bounds.maxY - 2 { tipY = stripFrame.minY - tipH - 4 }
-            tipRect = NSRect(x: btnFrame.midX - tipW / 2, y: tipY, width: tipW, height: tipH)
-        } else {
-            tipRect = NSRect(x: btnFrame.minX - tipW - 6, y: btnFrame.midY - tipH / 2, width: tipW, height: tipH)
-        }
-
-        let clamped = NSRect(
-            x: max(parent.bounds.minX + 2, min(tipRect.minX, parent.bounds.maxX - tipW - 2)),
-            y: max(parent.bounds.minY + 2, min(tipRect.minY, parent.bounds.maxY - tipH - 2)),
-            width: tipW, height: tipH)
+        let clamped = ToolbarPlacement.tooltipFrame(
+            size: NSSize(width: tipW, height: tipH), item: btnFrame, strip: btn.superview?.frame ?? btnFrame,
+            isVertical: !isBottomBar, bounds: parent.bounds)
 
         let tip: TooltipBackgroundView
         if let existing = editorTooltipView as? TooltipBackgroundView {
@@ -8663,15 +8750,7 @@ class OverlayView: NSView {
     }
 
     private func showCameraPermissionAlert() {
-        let alert = NSAlert()
-        alert.messageText = L("Camera Access Required")
-        alert.informativeText = L("macshot needs camera permission for the webcam overlay. Open System Settings to grant access.")
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: L("Open Settings"))
-        alert.addButton(withTitle: L("Cancel"))
-        handleRecordingPermissionAlert(
-            runAlertAboveOverlay(alert),
-            settingsURL: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera"))
+        showPermissionAlert(.webcam)
     }
 
     private func showWebcamDeviceMenu(anchorView: NSView) {
@@ -8729,6 +8808,7 @@ class OverlayView: NSView {
     }
 
     func handleToolbarAction(_ action: ToolbarButtonAction, mousePoint: NSPoint = .zero) {
+        guard offers(action) else { return }
         // A text box still being typed in is not an annotation yet. Toolbar
         // buttons are their own views, so clicking one never reaches the
         // canvas's mouseDown, which is where typing used to get committed:
@@ -9071,16 +9151,8 @@ class OverlayView: NSView {
 
         // Multi-select delete button — check before single-select controls
         if !drawThrough && selectedAnnotations.count > 1 && multiSelectDeleteButtonRect.contains(point) {
-            for ann in selectedAnnotations {
-                if let idx = annotations.firstIndex(where: { $0 === ann }) {
-                    annotations.remove(at: idx)
-                    undoStack.append(.deleted(ann, idx))
-                }
-            }
-            redoStack.removeAll()
+            deleteAnnotations(selectedAnnotations)
             selectedAnnotations = []
-            cachedCompositedImage = nil
-            needsDisplay = true
             return
         }
 
@@ -9104,13 +9176,13 @@ class OverlayView: NSView {
         let outsideCanvas = currentTool != .colorSampler && !selectionRect.contains(point)
         let pencilHasMultiSelection = isPencilOrMarker && selectedAnnotations.count > 1
         let textHitsAnnotation = currentTool == .text
-            && annotations.reversed().contains(where: { $0.isMovable && $0.hitTest(point: point) })
+            && annotationToPick(at: point) != nil
         let useInstantSelect = !drawThrough
             && currentTool != .colorSampler
             && (currentTool != .text || ctrlHeld || textHitsAnnotation || outsideCanvas)
             && (!isPencilOrMarker || ctrlHeld || pencilHasMultiSelection || outsideCanvas)
         if useInstantSelect {
-            if let clicked = annotations.reversed().first(where: { $0.isMovable && $0.hitTest(point: point) }) {
+            if let clicked = annotationToPick(at: point) {
                 shiftClickPendingDeselect = nil
                 if ctrlHeld {
                     if isSelected(clicked) {
@@ -9174,7 +9246,7 @@ class OverlayView: NSView {
         // still for 300ms on an annotation, select it. Otherwise drawing starts
         // normally (the timer is cancelled in mouseDragged when movement exceeds 3px).
         if isPencilOrMarker && !ctrlHeld && !drawThrough {
-            let hasAnnotationUnder = annotations.reversed().contains(where: { $0.isMovable && $0.hitTest(point: point) })
+            let hasAnnotationUnder = annotationToPick(at: point) != nil
             if hasAnnotationUnder {
                 longPressPoint = point
                 longPressTriggered = false
@@ -9184,7 +9256,7 @@ class OverlayView: NSView {
                     self.longPressTriggered = true
                     self.longPressTimer = nil
                     // Select the annotation under the long-press point
-                    if let clicked = self.annotations.reversed().first(where: { $0.isMovable && $0.hitTest(point: point) }) {
+                    if let clicked = self.annotationToPick(at: point) {
                         self.shiftClickPendingDeselect = nil
                         if NSEvent.modifierFlags.contains(.control) {
                             if self.isSelected(clicked) {
@@ -9370,13 +9442,8 @@ class OverlayView: NSView {
         }
         // Check delete button
         if annotationDeleteButtonRect.contains(point) {
-            if let idx = annotations.firstIndex(where: { $0 === selected }) {
-                annotations.remove(at: idx)
-                undoStack.append(.deleted(selected, idx))
-                redoStack.removeAll()
-            }
+            deleteAnnotations([selected])
             selectedAnnotation = nil
-            needsDisplay = true
             return true
         }
         // Double-click on text annotation — enter edit mode
@@ -9541,16 +9608,11 @@ class OverlayView: NSView {
     }
 
     private func showMicPermissionAlert() {
-        let alert = NSAlert()
-        alert.messageText = L("Microphone Access Required")
-        alert.informativeText =
-            L("macshot needs microphone permission to record voice audio. Open System Settings to grant access.")
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: L("Open Settings"))
-        alert.addButton(withTitle: L("Cancel"))
-        handleRecordingPermissionAlert(
-            runAlertAboveOverlay(alert),
-            settingsURL: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"))
+        showPermissionAlert(.microphone)
+    }
+
+    private func showPermissionAlert(_ missing: MissingPermission) {
+        handleRecordingPermissionAlert(runAlertAboveOverlay(missing.alert()), settingsURL: missing.permission.settingsURL)
     }
 
     /// Runs an alert where the user can see and answer it. The overlay sits
@@ -9942,7 +10004,7 @@ class OverlayView: NSView {
             // The reposition feature only owns Space during an active drag, so an
             // idle press must go through the same dispatch as every other key (#292).
             if !event.isARepeat, state == .selected,
-               let action = ToolShortcutManager.lookupAction(for: " ", inEditor: isEditorMode) {
+               let action = ToolShortcutManager.lookupAction(for: " ", inEditor: hasCrop) {
                 switch action {
                 case .moveSelection:
                     if !isKeyboardMoveSelectionActive {
@@ -10014,16 +10076,8 @@ class OverlayView: NSView {
             }
         case 51, 117:  // Backspace / Forward-Delete — remove selected annotation(s)
             guard textEditView == nil, state == .selected, !selectedAnnotations.isEmpty else { break }
-            for ann in selectedAnnotations {
-                if let idx = annotations.firstIndex(where: { $0 === ann }) {
-                    annotations.remove(at: idx)
-                    undoStack.append(.deleted(ann, idx))
-                }
-            }
-            redoStack.removeAll()
+            deleteAnnotations(selectedAnnotations)
             selectedAnnotations = []
-            cachedCompositedImage = nil
-            needsDisplay = true
         default:
             // Auto-measure: hold "1" = vertical preview, hold "2" = horizontal preview
             if state == .selected && currentTool == .measure && textEditView == nil
@@ -10046,7 +10100,7 @@ class OverlayView: NSView {
             {
                 let action = KeyboardShortcutMatcher.toolCharacters(for: event)
                     .lazy
-                    .compactMap { [isEditorMode] in ToolShortcutManager.lookupAction(for: $0, inEditor: isEditorMode) }
+                    .compactMap { [hasCrop] in ToolShortcutManager.lookupAction(for: $0, inEditor: hasCrop) }
                     .first
                 if let action {
                     if case .tool(.crop) = action, event.isARepeat { return }
@@ -10105,16 +10159,7 @@ class OverlayView: NSView {
                         return
                     }
                     if isCommandCharacter && commandCharacter == "1" {
-                        if let sv = enclosingScrollView, let doc = sv.documentView {
-                            let unscaledW = doc.frame.width / sv.magnification
-                            let unscaledH = doc.frame.height / sv.magnification
-                            guard unscaledW > 0, unscaledH > 0 else { return }
-                            let clipSize = sv.contentView.bounds.size
-                            let fitMag = min(clipSize.width / unscaledW, clipSize.height / unscaledH)
-                            let clamped = max(sv.minMagnification, min(sv.maxMagnification, fitMag))
-                            sv.magnification = clamped
-                            findTopBar()?.updateZoom(clamped)
-                        }
+                        fitEditorCanvasToWindow()
                         return
                     }
                 }
@@ -10161,7 +10206,7 @@ class OverlayView: NSView {
     func copySelectedAnnotations() {
         let toCopy = selectedAnnotations.isEmpty ? [] : selectedAnnotations
         guard !toCopy.isEmpty else { return }
-        guard let data = AnnotationSerializer.encode(toCopy) else { return }
+        guard let data = AnnotationSerializer.encode(toCopy.map(detachedCopy)) else { return }
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setData(data, forType: Self.annotationPasteboardType)
@@ -10203,13 +10248,14 @@ class OverlayView: NSView {
     func duplicateSelectedAnnotations() {
         let toDuplicate = selectedAnnotations
         guard !toDuplicate.isEmpty else { return }
+        commitOptionChange()
         // Fresh groupID per action: a multi-duplicate undoes as one step, and the
         // clone doesn't inherit the source's groupID (which would batch its undo
         // with unrelated entries, e.g. auto-redact groups).
         let groupID = toDuplicate.count > 1 ? UUID() : nil
         var newAnnotations: [Annotation] = []
         for ann in toDuplicate {
-            let copy = ann.clone()
+            let copy = detachedCopy(of: ann)
             copy.groupID = groupID
             copy.move(dx: 15, dy: -15)
             rebakeEffect(of: copy)
@@ -10242,18 +10288,12 @@ class OverlayView: NSView {
     /// a change (so the editor shows "Done" and prompts on close).
     private func commitAnnotationManipulationUndo() {
         guard !preMoveSnapshots.isEmpty else { return }
+        commitOptionChange()
+        for (area, snapshot) in preMoveSnapshots { area.putBackIfUnmoved(since: snapshot) }
         let changed = preMoveSnapshots.filter { Self.annotationGeometryChanged($0.0, $0.1) }
         preMoveSnapshots = []
-        var pushed = false
-        if changed.count > 1 {
-            // A multi-selection moved together undoes together.
-            undoStack.append(.annotationsChange(annotationSnapshots: changed))
-            pushed = true
-        } else if let (ann, snapshot) = changed.first {
-            undoStack.append(.propertyChange(annotation: ann, snapshot: snapshot))
-            pushed = true
-        }
-        if pushed {
+        if !changed.isEmpty {
+            recordMove(of: changed)
             redoStack.removeAll()
             cachedCompositedImage = nil
         }
@@ -10276,6 +10316,7 @@ class OverlayView: NSView {
     // MARK: - Undo/Redo
 
     func undo() {
+        commitOptionChange()
         guard let entry = undoStack.last else { return }
         undoStack.removeLast()
         switch entry {
@@ -10311,23 +10352,28 @@ class OverlayView: NSView {
             ann.copyProperties(from: snapshot)
             redoStack.append(.propertyChange(annotation: ann, snapshot: currentSnapshot))
             cachedCompositedImage = nil
-        case .imageTransform(let previousImage, let previousSnapped, let snapshots):
+        case .imageTransform(let previousImage, let previousSnapped, let snapshots, let previousScale):
             // Undo crop/flip — swap the current image with the saved one, and the
             // annotations the transform moved with their saved geometry.
             let currentImage = screenshotImage?.copy() as? NSImage ?? previousImage
             let currentSnapped = previousSnapped != nil ? snappedWindowImage : nil
             redoStack.append(.imageTransform(previousImage: currentImage,
                                              previousSnappedWindowImage: currentSnapped,
-                                             annotationSnapshots: restoreAnnotationSnapshots(snapshots)))
+                                             annotationSnapshots: restoreAnnotationSnapshots(snapshots),
+                                             previousMeasureCalibration: previousScale == nil ? nil : .some(measureCalibration)))
+            if let previousScale { measureCalibration = previousScale }
             cachedOpaqueRect = nil
             screenshotImage = previousImage
             if previousSnapped != nil { snappedWindowImage = previousSnapped }
             // Update selectionRect to match restored image size
             if isEditorMode {
+                let oldSize = selectionRect.size
                 selectionRect = NSRect(origin: .zero, size: previousImage.size)
                 layoutEditorDocument(forImageSize: previousImage.size)
+                keepImageInView(afterChangeFrom: oldSize)
             }
             rebindEffectSourcesToCanvas()
+            if snapshots.isEmpty { remakeCovers() }
             cachedCompositedImage = nil
             resetZoom()
         case .measureCalibration(let previous, let snapshots):
@@ -10340,8 +10386,12 @@ class OverlayView: NSView {
         case .annotationsChange(let snapshots):
             redoStack.append(.annotationsChange(annotationSnapshots: restoreAnnotationSnapshots(snapshots)))
             cachedCompositedImage = nil
+        case .replaced(let ann, let replacement):
+            exchange(replacement, for: ann)
+            redoStack.append(.replaced(replacement, by: ann))
         }
         needsDisplay = true
+        refreshAnnotationOptions()
     }
 
     /// Put each annotation back to its snapshot; returns snapshots of the state
@@ -10354,7 +10404,7 @@ class OverlayView: NSView {
         }
     }
 
-    private func clearHoverIfNeeded(_ removed: [Annotation]) {
+    func clearHoverIfNeeded(_ removed: [Annotation]) {
         var changed = false
         if let h = hoveredAnnotation, removed.contains(where: { $0 === h }) {
             hoveredAnnotationClearTimer?.invalidate()
@@ -10370,6 +10420,7 @@ class OverlayView: NSView {
     }
 
     func redo() {
+        commitOptionChange()
         guard let entry = redoStack.last else { return }
         isReplayingRedo = true
         defer { isReplayingRedo = false }
@@ -10401,21 +10452,26 @@ class OverlayView: NSView {
             ann.copyProperties(from: snapshot)
             undoStack.append(.propertyChange(annotation: ann, snapshot: currentSnapshot))
             cachedCompositedImage = nil
-        case .imageTransform(let redoImage, let redoSnapped, let snapshots):
+        case .imageTransform(let redoImage, let redoSnapped, let snapshots, let redoScale):
             // Redo crop/flip — swap back
             let currentImage = screenshotImage?.copy() as? NSImage ?? redoImage
             let currentSnapped = redoSnapped != nil ? snappedWindowImage : nil
             undoStack.append(.imageTransform(previousImage: currentImage,
                                              previousSnappedWindowImage: currentSnapped,
-                                             annotationSnapshots: restoreAnnotationSnapshots(snapshots)))
+                                             annotationSnapshots: restoreAnnotationSnapshots(snapshots),
+                                             previousMeasureCalibration: redoScale == nil ? nil : .some(measureCalibration)))
+            if let redoScale { measureCalibration = redoScale }
             cachedOpaqueRect = nil
             screenshotImage = redoImage
             if redoSnapped != nil { snappedWindowImage = redoSnapped }
             if isEditorMode {
+                let oldSize = selectionRect.size
                 selectionRect = NSRect(origin: .zero, size: redoImage.size)
                 layoutEditorDocument(forImageSize: redoImage.size)
+                keepImageInView(afterChangeFrom: oldSize)
             }
             rebindEffectSourcesToCanvas()
+            if snapshots.isEmpty { remakeCovers() }
             cachedCompositedImage = nil
             if !isInsideScrollView { resetZoom() }
         case .measureCalibration(let next, let snapshots):
@@ -10428,8 +10484,12 @@ class OverlayView: NSView {
         case .annotationsChange(let snapshots):
             undoStack.append(.annotationsChange(annotationSnapshots: restoreAnnotationSnapshots(snapshots)))
             cachedCompositedImage = nil
+        case .replaced(let ann, let replacement):
+            exchange(replacement, for: ann)
+            undoStack.append(.replaced(replacement, by: ann))
         }
         needsDisplay = true
+        refreshAnnotationOptions()
     }
 
     // MARK: - Annotation layer cache
@@ -10754,11 +10814,13 @@ class OverlayView: NSView {
             for ann in anns {
                 // Every censor gets a source, not just unbaked ones: moving or
                 // resizing it later re-bakes, and without a source it would drop
-                // to its translucent preview. An existing bake is kept.
+                // to its translucent preview. An existing bake is kept, but not one of
+                // Erase: older versions took some of its colors from what it covers.
                 if ann.tool == .loupe || ann.tool == .pixelate || ann.tool == .blur {
                     ann.sourceImage = img
                     ann.sourceImageBounds = bounds
                     if ann.tool == .loupe { ann.bakeLoupe() }
+                    if ann.tool == .pixelate && ann.censorMode == .erase { ann.bakedBlurNSImage = nil }
                     if ann.tool == .pixelate && ann.bakedBlurNSImage == nil { ann.bakePixelate() }
                 }
             }
@@ -10992,6 +11054,8 @@ class OverlayView: NSView {
         cancelRedactions()
         presetSession = PresetSession()
         frozenScreenUnderSnappedWindow = nil  // the image goes away, don't put it back
+        frozenWindows = []
+        toolbarMover.reset()
         state = .idle
         selectionRect = .zero
         selectionIsWindowSnap = false
@@ -11158,103 +11222,5 @@ private class TooltipBackgroundView: NSView {
         NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
         let pad: CGFloat = 6
         (text as NSString).draw(at: NSPoint(x: pad, y: pad / 2), withAttributes: attrs)
-    }
-}
-
-/// Compact icon-only control shown in the pre-selection helper. It opens the
-/// same ratio/resolution presets as the selected-area size control without
-/// turning the idle helper into a full toolbar.
-private final class PreSelectionPresetButton: NSButton {
-    private var hovered = false
-    private var activePreset = false
-    private var trackingArea: NSTrackingArea?
-
-    init() {
-        super.init(frame: .zero)
-        isBordered = false
-        bezelStyle = .regularSquare
-        imagePosition = .imageOnly
-        imageScaling = .scaleProportionallyDown
-        focusRingType = .none
-        setButtonType(.momentaryChange)
-        if #available(macOS 11.0, *) {
-            let symbol = NSImage(systemSymbolName: "aspectratio", accessibilityDescription: nil)
-                ?? NSImage(systemSymbolName: "rectangle.dashed", accessibilityDescription: nil)
-            symbol?.isTemplate = true
-            image = symbol
-        }
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(hudColorsChanged),
-            name: .toolbarColorsDidChange, object: nil)
-    }
-
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
-
-    @objc private func hudColorsChanged() {
-        contentTintColor = activePreset ? ToolbarLayout.accentColor : ToolbarLayout.iconColor.withAlphaComponent(0.88)
-        needsDisplay = true
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    func update(active: Bool, tooltip: String) {
-        activePreset = active
-        toolTip = tooltip
-        contentTintColor = active ? ToolbarLayout.accentColor : ToolbarLayout.iconColor.withAlphaComponent(0.88)
-        needsDisplay = true
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingArea { removeTrackingArea(trackingArea) }
-        let area = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil)
-        addTrackingArea(area)
-        trackingArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovered = true
-        needsDisplay = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovered = false
-        needsDisplay = true
-    }
-
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .arrow)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let bg: NSColor
-        if isHighlighted {
-            bg = ToolbarLayout.accentColor.withAlphaComponent(0.28)
-        } else if hovered {
-            bg = ToolbarLayout.iconColor.withAlphaComponent(0.14)
-        } else if ToolbarLayout.usesLightPalette {
-            bg = NSColor.black.withAlphaComponent(0.05)
-        } else {
-            bg = NSColor.white.withAlphaComponent(0.07)
-        }
-        bg.setFill()
-        NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
-
-        let stroke = activePreset
-            ? ToolbarLayout.accentColor.withAlphaComponent(0.85)
-            : ToolbarLayout.iconColor.withAlphaComponent(0.18)
-        stroke.setStroke()
-        let border = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
-        border.lineWidth = activePreset ? 1.3 : 1.0
-        border.stroke()
-
-        super.draw(dirtyRect)
     }
 }

@@ -10,20 +10,20 @@ import Cocoa
 @MainActor
 final class StatusMenuHotkeys: NSObject {
 
-    private let run: (HotkeyManager.HotkeySlot) -> Void
+    private let run: @MainActor (HotkeyManager.HotkeySlot) -> Void
     /// The menu that suspended the hotkeys. Not whether the current status
     /// menu closed: it can be rebuilt while the old one is still open, and the
     /// hotkeys would stay off.
     private var suspendingMenu: NSMenu?
 
-    init(run: @escaping (HotkeyManager.HotkeySlot) -> Void = { HotkeyManager.shared.trigger($0) }) {
+    init(run: @escaping @MainActor (HotkeyManager.HotkeySlot) -> Void = { HotkeyManager.shared.trigger($0) }) {
         self.run = run
     }
 
     /// Call once `menu` has all its visible items.
-    func addHiddenItems(to menu: NSMenu, refused: Set<HotkeyManager.HotkeySlot> = HotkeyManager.shared.failedSlots) {
+    func addHiddenItems(to menu: NSMenu, refused: Set<HotkeyManager.HotkeySlot>? = nil) {
         // These act on a running take, which has a menu of its own.
-        let left = refused.union(HotkeyManager.takeSlots.map(\.key))
+        let left = (refused ?? HotkeyManager.shared.failedSlots).union(HotkeyManager.takeSlots.map(\.key))
         for slot in HotkeyManager.HotkeySlot.allCases where !left.contains(slot) {
             let (keyCode, modifiers) = HotkeyManager.readHotkey(for: slot)
             guard modifiers != 0 || HotkeyManager.isFunctionKey(keyCode),

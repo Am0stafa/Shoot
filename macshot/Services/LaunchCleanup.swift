@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // MARK: - DirectorySweeper
 //
@@ -136,6 +137,7 @@ enum LaunchCleanup {
         ScratchDirectoryCleaner(),
         LegacyClipboardBackingDirectoryCleaner(),
         LegacyClipboardTmpDirectoryCleaner(),
+        TimingLogCleaner(),
     ]
 
     /// Those that run again while macshot stays open, for days or weeks. Under
@@ -183,8 +185,8 @@ enum LaunchCleanup {
     /// files it works on can be older than any limit, for example after a
     /// weekend with the lid closed.
     static func sweepWhenIdle(_ cleaners: [LaunchCleaner] = periodic,
-                              work: MediaExportCoordinator = .shared) -> Bool {
-        guard !work.hasActiveJobs else { return false }
+                              work: MediaExportCoordinator? = nil) -> Bool {
+        guard !(work ?? .shared).hasActiveJobs else { return false }
         ClipboardFile.releaseIfReplaced()
         run(cleaners)
         return true
@@ -194,11 +196,9 @@ enum LaunchCleanup {
         DispatchQueue.global(qos: .utility).async {
             for cleaner in cleaners {
                 let result = cleaner.sweep()
-                #if DEBUG
                 if result.removed > 0 {
-                    print("[\(cleaner.name)] removed \(result.removed) files, freed \(result.bytesFreed) bytes")
+                    Log.lifecycle.info("\(cleaner.name, privacy: .public) removed \(result.removed) files, \(result.bytesFreed) bytes")
                 }
-                #endif
             }
         }
     }
@@ -274,6 +274,7 @@ struct TmpFileCleaner: LaunchCleaner {
         // Preserve always-overwritten fixed paths.
         if name == "macshot-clipboard.png" { return false }
         if name.hasPrefix("macshot-clipboard-recording.") { return false }
+        if ScratchHold.isHeld(name) { return false }
 
         if stalePrefixes.contains(where: { name.hasPrefix($0) }) { return true }
         if isUUIDScratchFile(name: name) { return true }

@@ -2,11 +2,12 @@ import AVFoundation
 import Darwin
 
 // Compile from the repository root:
-// swiftc -O -swift-version 5 -parse-as-library macshot/Capture/{VideoEncodingSettings,VideoExportEncodingPlan,SafeNumerics,VideoFrameCadence,VideoTranscoder,MediaExportPump,AudioMixdown}.swift scripts/benchmark-video-export.swift -o /tmp/macshot-export-benchmark
+// swiftc -O -swift-version 5 -parse-as-library macshot/Services/AtomicMediaSave.swift macshot/Capture/{VideoEncodingSettings,VideoExportEncodingPlan,VideoExportSizePlan,VideoExportCheck,GIFFile,SafeNumerics,VideoFrameCadence,VideoTranscoder,MediaExportPump,AudioMixdown,AudioTail,PeakLimiter,SoundReader,SoundResampler}.swift scripts/benchmark-video-export.swift -o /tmp/macshot-export-benchmark
 // /tmp/macshot-export-benchmark /absolute/synthetic-input.mp4 /new/output-directory
 //
 // Read-only input, exclusive output directory. Compare the old live-capture
-// targets, new offline targets, and the existing High preset on upright MP4s.
+// targets, the editor's targets, and the AVFoundation preset that High used
+// to be (which halves the frame rate of 60 fps above 1080p) on upright MP4s.
 // Outputs remain for independent decoding/quality comparison. This measures
 // encoding only, not capture, editor startup, atomic saving or external disks.
 func L(_ key: String) -> String { key }
@@ -39,22 +40,24 @@ struct VideoExportBenchmark {
             codec: formats.first.map { CMFormatDescriptionGetMediaSubType($0) },
             nominalFPS: Double(fps), minimumFrameDuration: period.seconds, frameDuration: cadence)
         var results: [[String: Any]] = []
-        let modes: [(String, VideoQuality, Bool)] = [
-            ("legacy-medium", VideoQuality.medium, true), ("medium", .medium, false),
-            ("legacy-low", .low, true), ("low", .low, false), ("high", .high, false),
+        enum Backend { case legacy, editor, preset }
+        let modes: [(String, VideoQuality, Backend)] = [
+            ("legacy-medium", VideoQuality.medium, .legacy), ("medium", .medium, .editor),
+            ("legacy-low", .low, .legacy), ("low", .low, .editor),
+            ("high-preset", .high, .preset), ("high", .high, .editor),
         ]
         for iteration in 1...3 {
             // Reverse alternate runs so the old path does not always pay startup.
-            for (name, quality, legacy) in iteration.isMultiple(of: 2) ? Array(modes.reversed()) : modes {
+            for (name, quality, backend) in iteration.isMultiple(of: 2) ? Array(modes.reversed()) : modes {
                 guard let plan = VideoExportEncodingPlan.make(source: source, scale: 1, quality: quality,
                     sourceDuration: range.duration.seconds, outputDuration: range.duration.seconds) else {
                     throw CocoaError(.fileReadCorruptFile)
                 }
-                let settings = legacy ? VideoEncodingSettings.outputSettings(width: plan.width, height: plan.height,
+                let settings = backend == .legacy ? VideoEncodingSettings.outputSettings(width: plan.width, height: plan.height,
                     fps: plan.fps, codec: .h264, quality: quality) : plan.outputSettings
                 let outputURL = directory.appendingPathComponent("\(iteration)-\(name).mp4")
                 let started = ProcessInfo.processInfo.systemUptime
-                if quality == .high {
+                if backend == .preset {
                     // As in the editor's full-range composition, explicitly
                     // insert every audio track. A direct-asset export may choose
                     // only the default track, making size comparisons unequal.
@@ -86,9 +89,11 @@ struct VideoExportBenchmark {
                     await session.export()
                     guard session.status == .completed else { throw session.error ?? CocoaError(.fileWriteUnknown) }
                 } else {
-                    try await VideoTranscoder.export(.init(asset: asset, videoTrack: video, audioTracks: audio,
+                    var request = VideoTranscoder.Request(asset: asset, videoTrack: video, audioTracks: audio,
                         composition: nil, timeRange: range, outputURL: outputURL, videoSettings: settings,
-                        decodedSize: nil, outputTransform: .identity, sourceFrameDuration: cadence))
+                        decodedSize: nil, outputTransform: .identity, sourceFrameDuration: cadence)
+                    if backend == .editor { request.encodingPlan = plan }
+                    try await VideoTranscoder.export(request)
                 }
                 let elapsed = ProcessInfo.processInfo.systemUptime - started
                 let resultAsset = AVURLAsset(url: outputURL)
@@ -99,10 +104,10 @@ struct VideoExportBenchmark {
                 }
                 let bytes = try outputURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                 var result: [String: Any] = ["iteration": iteration, "name": name, "seconds": elapsed, "bytes": bytes]
-                if quality != .high {
+                if backend != .preset {
                     let compression = settings[AVVideoCompressionPropertiesKey] as? [String: Any]
                     result["target_video_bps"] = compression?[AVVideoAverageBitRateKey]
-                    if !legacy {
+                    if backend == .editor {
                         result["estimated_bytes"] = plan.estimatedBytes(duration: range.duration.seconds,
                             audioBitrate: VideoTranscoder.outputAudioBitrate(trackCount: audio.count))
                     }

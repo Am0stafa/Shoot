@@ -79,6 +79,10 @@ struct VideoCensorSnapshot: Sendable {
     let style: VideoCensorSegment.Style
     let fadeIn: Double
     let fadeOut: Double
+    let path: VideoCensorPath?
+    /// Covers something that was found or that it follows, so it has to be
+    /// exactly as large as that. One the user has drawn is as it always was.
+    let isExact: Bool
 
     @MainActor init(_ segment: VideoCensorSegment) {
         id = segment.id
@@ -88,10 +92,42 @@ struct VideoCensorSnapshot: Sendable {
         style = segment.style
         fadeIn = segment.fadeIn
         fadeOut = segment.fadeOut
+        path = segment.path
+        isExact = segment.path != nil || segment.finding != nil
     }
 
     nonisolated func opacity(at time: Double) -> CGFloat {
         VideoEffectTiming.opacity(at: time, start: startTime, end: endTime,
                                   fadeIn: fadeIn, fadeOut: fadeOut, coversEnd: true)
+    }
+
+    /// Where the cover is at a moment of the recording, normalized with a
+    /// top-left origin.
+    nonisolated func place(at time: Double) -> CGRect { path?.rect(at: time) ?? rect }
+
+    /// The pixels to cover in a frame of `size` pixels, from its bottom-left
+    /// corner. Whole ones, in pairs, for what was found: half a covered pixel
+    /// shows half of what is under it, and two neighbours share their color in
+    /// a movie.
+    nonisolated func pixels(at time: Double, in size: CGSize) -> CGRect {
+        let r = place(at: time)
+        guard isExact else {
+            return CGRect(x: r.minX * size.width, y: (1 - r.maxY) * size.height, width: r.width * size.width, height: r.height * size.height)
+        }
+        func pairs(_ low: CGFloat, _ high: CGFloat, _ length: CGFloat) -> (CGFloat, CGFloat) {
+            // A hair of a pixel is a rounding error of the stored fraction.
+            let from = ((low * length + 0.01) / 2).rounded(.down) * 2, to = ((high * length - 0.01) / 2).rounded(.up) * 2
+            return (max(0, min(from, length - 2)), min(length, max(to, 2)))
+        }
+        let x = pairs(r.minX, r.maxX, size.width), y = pairs(r.minY, r.maxY, size.height)
+        return CGRect(x: x.0, y: size.height - y.1, width: max(2, x.1 - x.0), height: max(2, y.1 - y.0))
+    }
+
+    /// The order to draw them in. A blur mixes what lies around its edge into
+    /// the picture, so what must not be seen is painted over before anything
+    /// is blurred. Covers without such a reason keep the order they had.
+    nonisolated static func ordered(_ censors: [VideoCensorSnapshot]) -> [VideoCensorSnapshot] {
+        let sorted = censors.sorted { $0.startTime < $1.startTime }
+        return sorted.filter { $0.isExact && $0.style == .solid } + sorted.filter { !($0.isExact && $0.style == .solid) }
     }
 }

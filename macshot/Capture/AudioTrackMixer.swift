@@ -18,7 +18,8 @@ enum AudioTrackMixer {
 
     /// Decode/mix only audio. Compressed video samples and orientation pass
     /// through unchanged, avoiding a second video encode for a long recording.
-    /// Volumes share headroom when their sum exceeds unity to prevent clipping.
+    /// Every source keeps its own level, as in the original and in Studio's
+    /// exports; only a moment that would clip is turned down.
     nonisolated static func export(source: URL, destination: URL, volumes: [Float],
                                   cancellation: MediaExportCancellation = MediaExportCancellation(),
                                   progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
@@ -62,23 +63,15 @@ enum AudioTrackMixer {
         reader.timeRange = range
         let videoOutput = AVAssetReaderTrackOutput(track: video, outputSettings: nil)
         videoOutput.alwaysCopiesSampleData = false
-        let audioOutput = AVAssetReaderAudioMixOutput(audioTracks: audioTracks, audioSettings: [
-            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000,
-            AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 32,
-            AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false,
-        ])
-        audioOutput.alwaysCopiesSampleData = false
         let mix = AVMutableAudioMix()
-        let divisor = max(1, volumes.reduce(0, +))
         mix.inputParameters = zip(audioTracks, volumes).map { track, volume in
             let parameters = AVMutableAudioMixInputParameters(track: track)
-            parameters.setVolume(volume / divisor, at: .zero)
+            parameters.setVolume(volume, at: .zero)
             return parameters
         }
-        audioOutput.audioMix = mix
-        guard reader.canAdd(videoOutput), reader.canAdd(audioOutput) else { throw MediaExportPump.ExportError.invalidSetup }
+        guard reader.canAdd(videoOutput) else { throw MediaExportPump.ExportError.invalidSetup }
         reader.add(videoOutput)
-        reader.add(audioOutput)
+        let audioOutput = try AudioMixdown(tracks: audioTracks, mix: mix, timeRange: range, reader: reader)
 
         let writer = try AVAssetWriter(outputURL: save.stagingURL, fileType: .mp4)
         writer.shouldOptimizeForNetworkUse = true   // fast start (#452)

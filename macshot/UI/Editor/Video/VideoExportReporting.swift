@@ -190,6 +190,11 @@ struct VideoExportToasts: VideoExportNotifying {
         (NSApp.delegate as? AppDelegate)?.showFailureToast(message)
     }
 
+    /// A result with one thing left to do, which the toast's button does.
+    static func offer(_ message: String, actionTitle: String, action: @escaping () -> Void) {
+        present { $0.showMessage(message, actionTitle: actionTitle, action: action) }
+    }
+
     func exportSucceeded(_ message: String, revealing url: URL?) {
         Self.present { toast in
             guard let url else { toast.showMessage(message); return }
@@ -256,16 +261,15 @@ private final class UploadProgressToast: VideoUploadToast {
 enum VideoExportClipboard {
     static let inlineByteLimit: UInt64 = 150_000_000
 
-    /// Returns false, writing nothing, when the clipboard changed since
-    /// `generation` (its `changeCount` when the copy was asked for): a copy
+    /// Returns false, writing nothing, when something was copied since
+    /// `moment` (when this copy was asked for): a copy
     /// that finishes minutes later never replaces what was copied meanwhile.
     @discardableResult
-    static func copy(_ url: URL, isGIF: Bool, to pasteboard: NSPasteboard = .general,
-                     ifUnchangedSince generation: Int? = nil) -> Bool {
-        if let generation, pasteboard.changeCount != generation { return false }
+    static func copy(_ url: URL, type contentType: UTType = .mpeg4Movie, to pasteboard: NSPasteboard = .general,
+                     ifUnchangedSince moment: ClipboardMoment? = nil) -> Bool {
+        if let moment, !moment.isCurrent { return false }
         pasteboard.clearContents()
-        let type = isGIF ? NSPasteboard.PasteboardType("com.compuserve.gif")
-                         : NSPasteboard.PasteboardType(UTType.mpeg4Movie.identifier)
+        let type = NSPasteboard.PasteboardType(contentType.identifier)
         let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64) ?? UInt64.max
         if bytes <= inlineByteLimit, let data = try? Data(contentsOf: url) {
             let item = NSPasteboardItem()

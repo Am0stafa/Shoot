@@ -1,5 +1,6 @@
 import Cocoa
 import CoreImage
+import os
 import UniformTypeIdentifiers
 import Vision
 
@@ -301,6 +302,12 @@ class OverlayWindowController {
     func beginSession(presets session: OverlayView.PresetSession) {
         overlayView?.presetSession = session
         overlayView?.prepareForSession()
+    }
+
+    /// The windows on the screen when it was frozen. Set them before the overlay shows.
+    var frozenWindows: [WindowSelectionCandidate] {
+        get { overlayView?.frozenWindows ?? [] }
+        set { overlayView?.frozenWindows = newValue }
     }
 
     /// Whether the user has started or finished a selection on this display.
@@ -655,6 +662,7 @@ class OverlayWindowController {
         let shifted = annotations.map { ann -> Annotation in
             let c = ann.clone()
             c.moveWithImage(dx: -origin.x, dy: -origin.y)
+            c.trimMovedArea(to: NSRect(origin: .zero, size: rawImage.size))
             return c
         }
         return CaptureAnnotationData(
@@ -998,9 +1006,10 @@ extension OverlayWindowController: OverlayViewDelegate {
         let stitched = view.exportsSnappedWindow ? nil : crossScreenImage
         guard let image = stitched ?? view.captureSelectedRegionRaw() else { return nil }
         let origin = view.capturedRegionRect.origin
-        let annotations = view.annotations.map { annotation -> Annotation in
+        let annotations = view.annotations.filter { !$0.isUncutArea }.map { annotation -> Annotation in
             let copy = annotation.clone()
             copy.moveWithImage(dx: -origin.x, dy: -origin.y)
+            copy.trimMovedArea(to: NSRect(origin: .zero, size: image.size))
             return copy
         }
         return (image, annotations)
@@ -1098,9 +1107,7 @@ extension OverlayWindowController: OverlayViewDelegate {
                     self.overlayDelegate?.overlayDidConfirm(self, capturedImage: finalNSImage, annotationData: nil)
                 }
             } catch {
-                #if DEBUG
-                    print("Vision background removal error: \(error.localizedDescription)")
-                #endif
+                Log.capture.error("The background was not removed: \(Log.describe(error), privacy: .public)")
                 DispatchQueue.main.async {
                     // As for OCR: the capture may be over, and this overlay in use for
                     // the next one.

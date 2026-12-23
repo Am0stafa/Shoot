@@ -112,15 +112,18 @@ enum VideoFrameCadence {
     /// Bound the clock using the selected duration, including sparse video.
     nonisolated static func mediaTimeScale(frameDuration: CMTime, duration: CMTime) -> CMTimeScale {
         let seconds = duration.isNumeric && duration.seconds > 0 ? duration.seconds : 1
-        let ceiling = Int64(max(1, min(120_000, floor(Double(Int32.max) / seconds))))
+        // 90 kHz is the clock movies ordinarily have: Telegram's player turned
+        // files down over an unusual one (#450). Only 120000/1001 needs more.
+        func ceiling(_ limit: Double) -> Int64 { Int64(max(1, min(limit, floor(Double(Int32.max) / seconds)))) }
         guard frameDuration.isNumeric, frameDuration.value > 0, frameDuration.timescale > 0 else {
-            return CMTimeScale(ceiling)
+            return CMTimeScale(ceiling(90_000))
         }
         var a = frameDuration.value
         var b = Int64(frameDuration.timescale)
         while b != 0 { let remainder = a % b; a = b; b = remainder }
         let denominator = Int64(frameDuration.timescale) / a
-        return CMTimeScale(denominator <= ceiling ? (ceiling / denominator) * denominator : ceiling)
+        let limit = ceiling(denominator > 90_000 ? 120_000 : 90_000)
+        return CMTimeScale(denominator <= limit ? (limit / denominator) * denominator : limit)
     }
 
     /// Preserve rational rates such as 30000/1001 rather than rounding them to

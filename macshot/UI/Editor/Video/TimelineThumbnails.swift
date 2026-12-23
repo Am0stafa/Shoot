@@ -16,8 +16,9 @@ final class TimelineThumbnails {
     private let duration: Double
     private let onChange: () -> Void
 
-    /// In time order. `step` is the distance they were loaded at.
-    private var pictures: [(time: Double, step: Double, image: CGImage)] = []
+    /// In time order. `step` is the distance they were loaded at, `shown` the
+    /// moment of the frame that came for `time`.
+    private var pictures: [(time: Double, step: Double, shown: Double, image: CGImage)] = []
     private var pending: Set<Double> = []
     /// Moments without a frame close by, as in a stretch where nothing moved:
     /// the frame that shows there is looked up exactly.
@@ -45,7 +46,11 @@ final class TimelineThumbnails {
     }
 
     /// The loaded picture closest to `time`.
-    func picture(at time: Double) -> CGImage? {
+    func picture(at time: Double) -> CGImage? { frame(at: time)?.image }
+
+    /// The same with the moment it was asked for and the one of the frame that
+    /// came, which can be a second or two away.
+    func frame(at time: Double) -> (image: CGImage, time: Double, shown: Double)? {
         guard !pictures.isEmpty else { return nil }
         var low = 0, high = pictures.count - 1
         while low < high {
@@ -53,7 +58,7 @@ final class TimelineThumbnails {
             if pictures[middle].time < time { low = middle + 1 } else { high = middle }
         }
         if low > 0, abs(pictures[low - 1].time - time) < abs(pictures[low].time - time) { low -= 1 }
-        return pictures[low].image
+        return (pictures[low].image, pictures[low].time, pictures[low].shown)
     }
 
     /// Loads what is missing of the pictures drawn at `times`, which is
@@ -90,16 +95,17 @@ final class TimelineThumbnails {
         generator.requestedTimeToleranceBefore = tolerance
         generator.requestedTimeToleranceAfter = tolerance
         let times = moments.map { NSValue(time: TimelineThumbnailPlan.time(of: $0)) }
-        generator.generateCGImagesAsynchronously(forTimes: times) { [weak self, lease] requested, image, _, result, _ in
+        generator.generateCGImagesAsynchronously(forTimes: times) { [weak self, lease] requested, image, actual, result, _ in
             withExtendedLifetime(lease) {}
-            DispatchQueue.main.async { self?.received(image, for: requested.seconds, step: step, failed: result == .failed) }
+            let shown = actual.isNumeric ? actual.seconds : requested.seconds
+            DispatchQueue.main.async { self?.received(image, for: requested.seconds, shown: shown, step: step, failed: result == .failed) }
         }
     }
 
-    private func received(_ image: CGImage?, for time: Double, step: Double, failed: Bool) {
+    private func received(_ image: CGImage?, for time: Double, shown: Double, step: Double, failed: Bool) {
         pending.remove(time)
         if let image {
-            pictures.insert((time, step, image), at: pictures.firstIndex { $0.time > time } ?? pictures.count)
+            pictures.insert((time, step, shown, image), at: pictures.firstIndex { $0.time > time } ?? pictures.count)
             makeRoom()
             onChange()
         } else if failed, !still.insert(time).inserted {

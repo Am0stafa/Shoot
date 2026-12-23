@@ -59,7 +59,12 @@ an editor window is open, minimized ones included.
 | Microphone | narration in recordings | first recording with the microphone on |
 | Camera | the webcam bubble | first recording with the camera on |
 | Input Monitoring | click highlights and keystroke overlays while recording | first recording that uses them |
+| Accessibility | scroll capture, and snapping to buttons and other parts of a window | the first time you use either |
 | Speech Recognition | captions and removing pauses in Studio, on this Mac only | the first time you use either |
+
+**Settings › Permissions** shows which of them macshot has. The button beside
+each asks macOS, or opens its page in System Settings when only you can turn it
+on there. Only Screen Recording is needed; the others can stay off.
 
 If a capture would only show a gray screen or your wallpaper, macshot
 stops and opens a window that explains how to turn Screen Recording back on:
@@ -102,18 +107,74 @@ something else, pick a different one.
    for your default action. **Esc** cancels, even after you have switched apps
    with ⌘Tab in the middle of a capture.
 
+Double-clicking the selection copies it. To make it do what Return does, choose
+**Same as Enter** in **Settings › Capture › Double-click action**.
+
+A new capture starts with the color, sizes and styles you used last, also when
+you picked them in an editor window.
+
 A capture delay (3, 5, 10 or 30 seconds) is in the menu bar menu. Your app
 stays in front while it counts down, so you can open a menu or hover over
 something for the screenshot. **Esc** calls it off from any app.
 
-With several displays, the one under the pointer is captured first and each
-display's overlay appears as soon as it is ready.
+### Capturing a window
+
+A click on a window captures just that window. Its rounded corners stay
+transparent, nothing that covers it or lies behind it is in the picture, and it
+keeps its macOS shadow. To leave the shadow out, turn off **Settings › Capture ›
+Include shadow in window captures**.
+
+- A JPEG can't be transparent: there the shadow lies on white.
+- The mouse pointer is never in a window's own capture, even with **Capture
+  mouse cursor in screenshot** on.
+- A window that hangs off the screen, or lies on two displays, is captured
+  whole, although the overlay shows only the part on its display. Check the
+  rest with **Open in Editor Window** before you share it. The automatic
+  redactions search the whole window.
+
+### Capturing without selecting
+
+**Capture Active Window** (menu bar menu) takes the window you are working in,
+with its sheet or popover if one is open. **Capture Full Screen Instantly**
+takes the display the pointer is on. Both finish at once, without dimming the
+screen, and do what you chose in **Settings › Capture › Enter / Quick Capture**.
+A capture delay applies to them too.
+
+Give them a shortcut in **Settings › Shortcuts**; none is set. With links
+turned on (Settings › General), `open -g macshot://capture-window` captures the
+active window too. The `-g` keeps your app in front; without it macOS activates
+macshot first, and the window is captured in its inactive look.
+
+### The magnifier: exact pixels and colors
+
+Tap **Option** while capturing: a magnifier shows the pixels around the pointer,
+their color and the position. Tap Option again, or press **Esc**, to close it.
+Holding Option for something else doesn't open it.
+
+- **C** copies the color. If nothing is selected yet, that ends the capture.
+- **Shift** (a tap) changes the format: hex, `rgb(…)`, `hsl(…)` or `hsv(…)`.
+  macshot remembers it.
+- The **arrow keys** move by one pixel, with Shift by ten. A click then starts
+  the selection exactly there.
+
+**Settings › Capture › Color picker magnifier** turns it off or keeps it open
+all the time. If you gave C to a tool, C picks that tool once something is
+selected.
+
+### Several displays
+
+The display under the pointer is captured first, and each display's overlay
+appears as soon as it is ready.
 
 To dim only the display under the pointer, turn on **Show capture overlay
 only on the display under the pointer** in Settings › Capture. The others stay
 usable, and an app you click there keeps the keyboard. Click the dimmed
 display to give the keys, **Esc** included, back to the capture. When the
 capture ends, the app you clicked is still the one in front.
+
+If a display is unplugged, moved or changes its resolution while nothing is
+selected yet, the capture ends; start it again. A selection you already made
+stays.
 
 ## Annotating
 
@@ -126,7 +187,7 @@ Pick a tool from the toolbar or press its key once a region is selected:
 | P | Pencil | M | Marker |
 | R | Rectangle | O | Ellipse |
 | T | Text | N | Number |
-| B | Censor (pixelate, blur, solid, erase) | H | Highlight (spotlight) |
+| B | Censor (solid, erase, scramble, pixelate, blur) | H | Highlight (spotlight) |
 | I | Color Sampler | G | Stamp / Emoji |
 | E | Open in Editor | F | Pin |
 | U | Upload | | |
@@ -140,10 +201,53 @@ Shortcuts. Useful habits:
   style, drag it, resize or rotate it; drag on empty space to select several.
   Arrow keys nudge the selection by 1 point (10 with Shift).
 - Right-click a line or arrow to add a bend point.
-- The **Censor** tool can auto-redact emails, phone numbers, card numbers,
-  API keys and similar text, and detect faces.
 - **Measure** can be calibrated to real units with **Set Scale**.
 - ⌘Z and ⇧⌘Z undo and redo; the chords can be changed in Settings.
+- **Move Area** drags a part of the screenshot somewhere else. Draw a frame,
+  then drag what is in it or nudge it with the arrow keys. The gap is filled
+  with the colors around it. What you had redacted there stays redacted.
+- A toolbar is in the way? Drag it by the dots at its end; double-click them to
+  put it back. The next capture starts with both toolbars in their usual places.
+
+### Hiding something in a capture
+
+Press **B** for the Censor tool and drag over it. The styles are in the options
+row; point at one to read what it leaves of the original:
+
+- **Solid** (the default), **Erase** (continues the colors around it) and
+  **Scramble** (random tiles in those colors) leave nothing. Use one of them
+  for passwords and names.
+- **Pixelate** and **Blur** look softer, but text under them can sometimes be
+  read back.
+
+An opaque filled rectangle or ellipse counts as a redaction too.
+
+macshot can find things by itself. In the Censor tool's options, next to
+**Auto**, **PII** covers sensitive text (addresses, card and phone numbers,
+passwords, keys and tokens), **All Text** every line, **Faces** and **People**
+what they say. The arrow beside PII opens the list of what it looks for. URLs,
+host names and domains are at its end, and off until you check them.
+
+- What is found gets the style chosen in **Settings › Tools › Automatic
+  Redaction** (Solid unless you change it). One ⌘Z takes all of it back.
+- You can press ⌘C or Save at once: macshot waits until the search is done.
+  **Esc** cancels the search. If it finds nothing you are told, and the capture
+  isn't copied; repeat the action to use it as it is.
+- Always look at the result. It depends on what macOS can read, and it doesn't
+  read pictures you added to a capture. Where nothing may slip through, use All
+  Text or draw the censor yourself.
+
+What stays on your Mac afterwards:
+
+- **History** keeps a capture with a redaction as a finished picture, without
+  the original underneath, so it can't be edited again from Recent Captures. If
+  you would rather keep that, turn on **Settings › Capture › Keep redacted
+  captures editable in history**. Captures from before stay as they are; delete
+  them there if they hold something you have since covered.
+- **Save Project** (⇧⌘S) asks when the project contains redactions. **Flatten
+  Redactions** makes them part of the image, for a file you give away. **Keep
+  Editable** keeps the original in the file: anyone who opens it can take the
+  redactions off.
 
 ## Copy, save, pin and share
 
@@ -155,19 +259,55 @@ Shortcuts. Useful habits:
 - **Save** writes PNG, JPEG, HEIC, WebP or AVIF to your save folder. The
   file name template accepts tokens such as `{date}` and `{window}`, and a
   `/` creates subfolders inside the save folder.
-- **Pin** keeps the capture on screen in an always-on-top window.
+- **Pin** keeps the capture on screen above all other windows (see
+  [Pins](#pins)).
 - **Upload** sends it to imgbb, Google Drive or an S3-compatible bucket (not
   in macshot Offline).
 - **Beautify** adds a window frame, shadow and gradient background; **Adjust**
   applies non-destructive brightness, contrast and color presets.
-- After a capture, a preview card offers Copy, Save, Pin, Edit and Upload. Its
+- After a capture, a preview card offers Copy, Save, Pin, Edit and Upload. Rest
+  the pointer on a button to read what it does. Swipe the card towards the edge
+  of the screen to close it; swipe back before you let go if you change your
+  mind. Its
   **Open With** and **Share** menus show app icons on macOS 27.
+
+### Pins
+
+A pin stays above every other window. Drag it with the first click, whatever app
+you are in: it never takes the keyboard. Drag an edge or a corner to resize it,
+or scroll over it to zoom. The percentage compares it with its own size; click
+it for 100 %, where it is sharpest.
+
+Right-click a pin for Copy, Save, **Open in Editor** and:
+
+- **Opacity**, to see what is behind it.
+- **Lock (click-through)**: clicks and scrolling go to the app behind it. To
+  unlock it, choose menu bar › **Pins › Unlock All Pins**. During a recording
+  that menu is at the end of the recording's own.
+- **Hide from Screenshots and Recordings**: for notes that only you should see.
+  macshot never has such a pin in a screenshot or a recording.
+
+**Other apps can show a hidden pin.** macshot asks macOS to keep it out of what
+they capture, but since macOS 15.4 some show it anyway. In a video call share
+one window instead of the whole screen, or put the pin on another display. The
+same goes for ⇧⌘5, QuickTime and OBS.
+
+Menu bar › **Pins** also hides, shows or closes all of them. **Settings › Capture ›
+Keep pins after restart** brings them back where you left them. It is off at
+first, because their pictures are then stored on this Mac until you close them.
 
 ## The editor window and projects
 
 Press **E** during a capture, or **Edit** on a preview card or history entry,
-to open the editor window. It adds crop, flip, zoom (0.1×–8×), **Add Capture**
-to combine several regions, and **⌘V** to paste an image as a layer.
+to open the editor window. **Edit Last Capture** in the menu bar menu opens the
+newest capture, with its arrows and labels still editable; you can give it a
+shortcut in Settings › Shortcuts. Opening a capture that is already open brings
+its window forward, so no two windows save over each other.
+
+The editor adds crop, rotate, flip, zoom (0.1×–8×), **Add Capture** to combine
+several regions, and **⌘V** to paste an image as a layer. **Rotate Left** and
+**Rotate Right** turn the picture and everything drawn on it. After a crop the
+tool you had before is active again; **Esc** cancels the crop.
 
 **⇧⌘S** saves an editable `.macshot` project (the image plus every annotation);
 **⌥⇧⌘S** is Save Project As. Double-clicking a `.macshot` file opens it again
@@ -181,8 +321,19 @@ ordinary images or videos.
   headers and sidebars once, and shows a live preview; click stop when done.
 - **OCR**: ⌃⇧⌘T, select, and the text is copied. The result window can
   translate it; QR codes and barcodes are detected with Open and Copy actions.
-- **History**: ⌃⇧⌘H opens the history panel and the menu bar has **Recent
-  Captures**. Reopening a capture keeps its annotations editable.
+- **Join lines**, at the bottom left of that window, puts every paragraph on
+  one line. Lists, headings, tables, code and terminal output keep their lines;
+  if macshot can't tell whether a break belongs to the text, it leaves it. The
+  choice is remembered, also for text copied without the window (**Settings ›
+  Capture › Join lines of the same paragraph**). With a translation open it
+  translates whole paragraphs again, which usually reads better.
+- **History**: ⌃⇧⌘H opens the history panel. **Recent Captures** in the menu
+  bar lists the newest 20, and **Show History Panel** at its end shows all.
+  Reopening a capture keeps its annotations editable, unless it has a redaction
+  (see [Hiding something in a capture](#hiding-something-in-a-capture)).
+- Saved images are marked as screenshots, as macOS marks its own. In Spotlight
+  or a Finder search, type `kind:screenshot`. To turn it off: **Settings ›
+  Capture › Mark saved images as screenshots**.
 
 ## Recording the screen
 
@@ -241,6 +392,57 @@ two volumes, asks each time instead, or keeps the tracks separate. The original
 with both tracks stays in the recordings folder, and in the editor both are
 always there.
 
+### What a recording leaves out
+
+**Settings › Recording › Clean recording.** A change counts from the next
+recording on. The wallpaper, the Dock and the menu bar always stay.
+
+- **Hide desktop icons and widgets**: off at first.
+- **Hide notification banners**: on. You still see them, and a recording with
+  system audio still has their sounds. Turn on a Focus to silence those too.
+- **Hide macshot previews and pins**: on. Preview cards wait until the recording
+  ends. Pins stay on your screen but not in the video. Turn it off if a pinned
+  screenshot is part of what you show.
+- **Never record these apps**: click **Add…** and choose, for example, your
+  password manager, mail and chat. Their windows and their sound stay out of
+  every recording, also when you open one in the middle of it. What was behind
+  the window is recorded instead. Keys typed into them aren't shown either. The
+  app's icon in the Dock, and its menu bar while it is in front, can be seen.
+
+The crossed-out eye in the recording bar shows how many of these apps are open.
+Point at it to read which. If macOS doesn't let macshot leave one out, nothing
+is recorded while its window is in the area: after 3 seconds the recording
+pauses, beeps and names the app. Hide it (⌘H) or move it away, then click Resume.
+
+### Speaker notes
+
+Menu bar › **Speaker Notes**, or the note button in the recording bar, opens a
+window for your text. It stays above everything, and no recording or screenshot
+made with macshot shows it.
+
+- Click into the text to type or paste. **Esc** gives the keyboard back to the app
+  you are showing. Until you click into the text, the notes never take it.
+- The play button scrolls the text, the slider with the hare sets the speed. The
+  text waits while the pointer is over it, and for a moment after you scrolled it
+  yourself. The two letters change its size, the last slider the background.
+- Drag the strip at the top to move the window, the lower right corner to resize
+  it. ⌘W closes it. Text, size and place are remembered on this Mac and are never
+  part of exported settings.
+- **Other apps can show them.** macshot asks macOS to keep the window out of what
+  other apps capture, but recent versions don't always do that. In a video call
+  share one window instead of the whole screen, or keep the notes on another
+  display. The same goes for ⇧⌘5, QuickTime and OBS.
+
+### Smaller recordings
+
+- **Settings › Recording › Video codec › HEVC (smaller files)**: the original that
+  macshot keeps takes much less room and looks the same. Studio opens it as usual
+  and still exports H.264. Some browsers and apps can't play the original itself:
+  choose H.264 if you send that. A Mac without a hardware encoder for HEVC keeps
+  recording H.264.
+- **Record Retina displays at 1x**: half the width and height, for long recordings
+  that nobody zooms into. Leave it off for videos with zooms.
+
 ### What this fork guarantees while recording
 
 - Area recordings are pixel-exact, so text stays sharp even for odd sizes.
@@ -253,34 +455,74 @@ always there.
   key combinations and special keys are. Choose **All Keystrokes** before
   recording if you want typing shown.
 - Microphone narration has no clicks or buzzing.
-- Preview cards from earlier screenshots stay hidden until the take ends, so
-  they are never in the video.
+- Keys typed into the speaker notes or into an app you never record are not
+  stored with the take, and a press on the recording's own controls is no click.
 - Every take is kept in its own folder (menu bar › **Show Recordings in
   Finder**). A take that ends with a problem but still plays is kept and
   opened as usual. If macshot or the Mac crashes during a take, the next launch
-  offers to open what was recorded. Nothing is deleted automatically.
+  offers to open what was recorded. Nothing is deleted automatically, unless
+  you turn on the clean-up described below.
+
+### All your recordings
+
+Menu bar › **Recordings...** shows everything you recorded, newest first, also
+what you saved or copied somewhere else.
+
+- Type in the search field (⌘F) to find a recording by name or date: "checkout",
+  "yesterday", "22 december".
+- Double-click one, or press Return, to open it in Studio. **Space** shows it in
+  Quick Look. The small icons say what it has: edits, a webcam, an editable
+  pointer, marked moments.
+- **Rename...** (F2) gives it a name, which macshot suggests when you export. The
+  files keep theirs.
+- **Move to Trash** moves the whole recording with its edits. macshot asks first
+  when it is more than one plain recording, and refuses while one is in use.
+
+**Joining recordings.** Select two or more and choose **Join into One...**, drag
+them into the order you want and press **Join**. Studio edits the result like any
+other recording: pointer, clicks, keystrokes, webcam and marked moments are where
+they were in each part. It has the size of the first one. Edits made before are
+not carried over, so join first, then edit. The recordings it is made from stay.
+
+**Cleaning up.** **Settings › Recording › Move old recordings to the Trash** looks
+once a day for recordings older than you choose (30 days at first). It is off
+until you turn it on. What you named, didn't finish or have open always stays, and
+what you edited stays unless you tick **Also move recordings with edits**.
+macshot asks first when recordings would go at once, and says what it moved. You
+can put them back from the Trash.
 
 ## Editing a recording in Studio
 
 Turn on **Settings › Recording › Editable pointer, clicks and keystrokes**
 before recording. macshot then records the pointer, clicks and keys
 separately, and Studio (the video editor) can restyle them instead of having
-them baked into the pixels.
+them baked into the pixels. Studio opens other movies too (**Open Video...** in
+the menu bar menu); they only lack the pointer, clicks and keys.
 
-In Studio you can:
+The panels on the right set how the whole video looks. What happens at a
+moment is a block on the timeline: **Add**, under the video, puts one at the
+playhead. Drag a block to move it, drag its ends to change its length, click it
+for its own panel. Edits are saved automatically next to the recording, and
+every change can be undone.
+
+The basics:
 
 - trim, cut, speed up or freeze parts of the timeline;
 - remove pauses and filler words in one click (below);
 - play the preview at 1×, 1.5× or 2× to review a long take. Exports keep
   their own speed;
 - add zooms by hand or let auto zoom follow your clicks;
-- smooth the pointer, change its size and click ripple. The smoothed pointer
+- smooth the pointer, change its size and its clicks. The smoothed pointer
   still lands exactly on each clicked control;
 - frame the video with padding, rounded corners, shadow and a background;
-- style the keystroke overlay, the webcam bubble and captions generated
-  on-device from your narration;
-- export from the **Export** panel: MP4 at High, Medium or Low quality
-  (Medium and Low show a size estimate), or GIF.
+- style the keystroke overlay, the webcam and captions generated on-device
+  from your narration;
+- export from the **Export** panel (below).
+
+When the timeline is zoomed in, it follows the playhead until you scroll it
+sideways. Play, or a click on the ruler, makes it follow again.
+
+### Removing pauses
 
 **Captions › Remove Pauses & Filler Words** cuts silences longer than 0.7 s
 and hesitations such as "um", using speech recognition on this Mac:
@@ -292,48 +534,172 @@ and hesitations such as "um", using speech recognition on this Mac:
 - The cuts are marked **Auto** on the timeline. One undo or **Restore Removed
   Pauses** brings everything back.
 
-When the timeline is zoomed in, it follows the playhead until you scroll it
-sideways. Play, or a click on the ruler, makes it follow again.
+### Drawings and pictures over the video
 
-Export notes:
+**Add › Annotate** draws an arrow, a box, a number, a highlight or text on the
+frame at the playhead. It appears and disappears with its block, with an
+entrance of your choice. **Add › Overlay…** lays a movie, also one with
+transparency, or a picture over the recording. Move, scale and rotate both on
+the preview. To animate one, choose **Add Keyframe** in its panel at one moment,
+move the playhead, and change position, size, rotation or opacity there.
 
+### Clips, pictures and title cards in between
+
+Put the playhead where it should play and choose **Add › Clip or Picture…** or
+**Add › Title Card**. The recording stops there, the insert plays, and the
+recording goes on; the video gets longer by its length.
+
+- At the very start it is an intro, at the very end an outro (right-click ›
+  **Move to Start**, **Move to End**). Both stay at the ends when you trim the
+  recording. Where you cut something out, an insert plays at the cut.
+- The thin line under the block shows how far it has played. Click or drag
+  there to look at any moment of it.
+- **Fit** puts it into your video's frame, **Fill** covers the whole picture and
+  cuts off what doesn't fit. **Transition** dissolves it in and out.
+- For a clip, choose the part that plays with **Clip start** and **Clip end**,
+  or select it, move the playhead inside it and press **I** (start here) or
+  **O** (end here). Its volume is its own; muting the recording doesn't mute it.
+- If a file is missing, the block shows a warning sign and the recording's
+  picture stays up for that time. **Replace…** swaps the file and keeps the
+  rest.
+
+To join recordings, choose several files at once, or drag them onto the
+timeline together. They play in name order ("Step 2" before "Step 10"). A
+recording joined this way is a finished movie: restyle its pointer and webcam
+in its own Studio window first, and export it from there.
+
+Files can be dropped from Finder. On the timeline, movies and pictures play at
+that moment and sounds start there. On the preview, movies and pictures lie over
+the recording where you drop them, and sounds start at the playhead.
+
+### Sound
+
+The **Audio** panel (the loudspeaker) has a volume for each sound of the
+recording, from 0 to 200%, which you can change while the video plays. **Mute
+the recording** silences the recording, but nothing you added.
+
+- **Clean up audio** takes the noise from behind your voice and evens it out.
+  macshot works on it once, for a few seconds per minute of recording; you can
+  go on editing. Only the microphone is cleaned up, and turning it off brings
+  the original back. It works best on macOS 13 or later.
+- **Music**: **Add › Sound…** starts a sound at the playhead. Its panel has
+  volume, fades, **Skip at the start**, **Loop** and **Lower while speaking**,
+  which makes way while someone speaks. How far it goes down is **Lower music
+  while speaking** in the Audio panel. A sound plays at its own speed, also over
+  cuts and speed changes.
+- **Voiceover**: put the playhead where you want to start and choose **Add ›
+  Voiceover…**. After 3-2-1 the video plays and you speak. **Space** or
+  **Return** stops, **Esc** throws it away. The video is silent meanwhile; tick
+  **Hear the video** if you wear headphones.
+- **Click and key sounds** adds a soft sound to each click, each key press, or
+  both. Key presses are there only if Show Keystrokes was on while recording.
+
+### The webcam
+
+For a take recorded with the camera on. Pause, point at the webcam in the
+preview and drag it; drag a corner to resize it. It catches on the edges, the
+margins and the middle, and Command turns that off. Double-click it to start
+over. If you moved it while recording, those moves are shown until you place it
+yourself; **Original** in the Camera panel brings them back.
+
+- **Add › Camera Layout** changes the webcam for a while: **Full Screen** for a
+  greeting, **Side by Side** next to the recording, or **Hidden**. It glides from
+  one to the next. With **Show camera** off it appears only in its layouts.
+- A text, picture or drawing that starts while the webcam fills the picture lies on
+  the webcam: that is how you put your name under yourself. **Annotate** then shows
+  the webcam to draw on. One that starts before it stays behind the webcam.
+- **Zoom**, **Horizontal** and **Vertical** in the Camera panel choose the part
+  of its picture that shows. Or hold Option and drag the picture.
+- **Background › Blur** softens the room behind you, **Remove** takes it away so
+  you stand in front of the recording. You are found on this Mac, nothing is
+  uploaded. The first time can take up to a minute while macOS prepares this.
+- **Border** sets its width and color. Off keeps the thin light rim.
+
+### Looks, background and color
+
+Set a video up as you like and save it as a look: **Background**, at the top,
+**… › Save as New Look…**. It keeps the background, frame, pointer, clicks, zoom
+style, keystrokes, webcam and captions, never your cuts, zooms, texts, music or
+volumes. Pick it from the **Look** menu in any other video.
+
+- After a change the menu says "(changed)". Pick the look again to go back to
+  it, or choose **Update** with its name to keep the change. Videos that already use
+  it stay as they are.
+- **New recordings** chooses what the next recordings open with: the look used
+  last, or one of yours. **Auto Zoom new recordings** places zooms on your clicks
+  the first time a recording opens. Both are in Settings › Recording too.
+- **… › Export** writes a `.shootlook` file, with the background picture inside,
+  for another Mac or a colleague. **… › Import Look…** adds one.
+
+The same panel makes a gradient of your own (click the swatch beside **Custom
+gradient**), sets the padding for each side (below 0% the recording runs off
+that edge), the width and color of the edge highlight, the brightness, contrast
+and saturation of the recording, and the seconds the finished video takes to
+fade in from black and out to black.
+
+### Exporting
+
+- **Preset** sets everything for a destination: YouTube 1080p or 4K, Social
+  vertical, Slack or email, GitHub, Docs GIF, Final Cut. **Save as Preset…**
+  keeps your own settings under a name.
+- **Format**: MP4 (H.264) plays everywhere. HEVC files are smaller, but older
+  apps and browsers may not play them. ProRes 422 and 4444 are large files for
+  Final Cut and other editing apps; 4444 can leave the canvas around the
+  recording transparent. GIF plays by itself in documents and chats. **Audio
+  only** saves the sound.
 - **Resolution** is exactly what Save, Save As, Copy and Upload write. It is
   remembered as a choice (Original or a fixed long edge such as 1920), not as
-  pixels, so it means the same thing for the next take.
+  pixels, so it means the same thing for the next take. **Custom** takes an exact
+  width and height: the video is fitted, never stretched, and your background
+  fills the rest.
+- **Frame rate**: the recording's own, or 60, 30, 25 or 24.
+- **File size**: under 10, 25 or 50 MB, or a number you type. macshot gives up
+  quality first, then frame rate and resolution. The line at the bottom says
+  what you will get, and warns when small text may be hard to read or the video
+  is too long for the limit.
+- While it exports, the panel and the progress window show frames per second
+  and the time left.
+- The photo button above the preview saves, copies or opens the frame under the
+  playhead.
+
+Good to know:
+
+- Every finished file is compared with the edit before it replaces an earlier
+  one. If something is missing, the export fails and the earlier file stays.
 - GIFs default to the on-screen size, at most 1280 px on the long edge (a
   video only slightly larger, up to 1306 px, keeps its own size), and
   remember their own size.
-- MP4 exports put microphone and system audio in one track, so Slack,
-  Chrome, Discord and GitHub play both.
+- MP4 exports put all sound in one track, so Slack, Chrome, Discord and GitHub
+  play it.
 - You can close Studio during an export. The result still arrives: "Saved
   to …" with **Show in Finder**, the clipboard for Copy, or the link for
   Upload. Failures show an error.
 - **Esc** in Studio never cancels an export. Use **Cancel** in the progress
   panel, which stays in front of the editor.
-- Edits are saved automatically next to the recording.
 
 ## Recording a product demo, step by step
 
-1. **Prepare the screen.** Turn on a Focus mode so notifications don't
-   appear, close unrelated windows, and size the app window to the shape you
-   want (for example 1920×1080 for a 16:9 video).
+1. **Prepare the screen.** Close unrelated windows and size the app window to
+   the shape you want (for example 1920×1080 for a 16:9 video). Put chat, mail
+   and your password manager on **Never record these apps** once.
 2. **Set up once.** In Settings › Recording turn on **Editable pointer,
    clicks and keystrokes**. Set Show Keystrokes to **Shortcuts Only** unless
    the typing is part of the demo, and choose 30 or 60 fps.
 3. **Audio.** Turn on the microphone for narration and system audio if the
    app makes sounds. The meter in the recording bar shows that the microphone
-   hears you.
+   hears you. If you follow a script, put it into the **Speaker Notes**.
 4. **Record.** ⌃⇧⌘R, click the window to snap to it, start. Move the pointer
    deliberately and pause before each click. Use pause rather than stopping
    between sections, **Restart** after a false start, and **Mark Moment** where
    something important happens.
 5. **Edit in Studio.** Cut the dead time (**Remove Pauses & Filler Words**
    does most of it), let auto zoom follow the clicks and adjust the zooms that
-   matter, add a background and padding, and generate captions if the video
-   will play muted.
-6. **Export.** MP4 at 1920 for Slack, docs and presentations; GIF (1280 or
-   smaller) for READMEs and pull requests. **Copy** pastes the file into
-   Slack or Mail directly.
+   matter. Pick your saved look, or add a background and padding and save them
+   as one. Turn on **Clean up audio**, open with a title card or the webcam in
+   full screen, and generate captions if the video will play muted.
+6. **Export.** Pick the preset for where it goes. By hand: MP4 at 1920 for
+   Slack, docs and presentations; GIF (1280 or smaller) for READMEs and pull
+   requests. **Copy** pastes the file into Slack or Mail directly.
 
 For screenshots in the same demo, set the beautify style once so every image
 matches. Use the Number tool for numbered steps and Highlight to spotlight the
@@ -342,11 +708,13 @@ feature being shown.
 ## Privacy checklist
 
 - Keep Show Keystrokes on **Shortcuts Only** for anything involving logins.
-- Censor secrets in screenshots before sharing. Auto-redact finds common
-  patterns, but check the result.
+- Censor secrets in screenshots before sharing, with Solid, Erase or Scramble.
+  Automatic redaction finds a lot, but check the result.
 - `macshot://` links (for Raycast, Alfred or Shortcuts) are off by default,
   because any app or a web page you allow could trigger a capture. Turn them on
   only if you use them: **Settings › General**.
+- In recordings, put apps with private content on **Never record these apps**.
+  Notification banners are left out by default.
 - Uploads go only where you configure them. macshot Offline has none.
 - Take a test screenshot after hiding notification banners and the menu bar
   extras you don't want shown.
@@ -357,13 +725,17 @@ feature being shown.
   macshot at login, with an **Open Login Items** button when approval is
   pending), the menu bar icon, toolbar appearance (Dark, Light or Follow
   System) and `macshot://` links.
-- **Capture**: output format and quality, save folder and file name template.
-- **Tools**: which tools the toolbar shows and their options.
+- **Capture**: output format and quality, save folder and file name template,
+  window shadows, the magnifier, what Return and a double-click do, and what
+  history keeps of a redacted capture.
+- **Tools**: which tools the toolbar shows and their options, and the style of
+  automatic redactions.
 - **Recording**: frame rate, audio, keystrokes, the editable pointer, the
-  recordings folder and what happens after recording.
+  recordings folder, the clean-up and what happens after recording.
 - **Shortcuts**: global hotkeys, tool keys, undo and redo chords.
 - **Uploads**: imgbb, Google Drive and S3 accounts (not in macshot Offline).
-- **About**: the build's version and commit, and **Copy Screen Info** for bug
+- **Permissions**: what macshot may use, and a button to change it.
+- **About**: the build's version and commit, and **Copy Diagnostics** for bug
   reports.
 
 **⌘,** opens Settings from the menu bar app and from editor windows (not
@@ -380,4 +752,27 @@ while a capture overlay is up).
 | Launch at login doesn't stick | Settings › General shows the real state. Approve macshot in System Settings › General › Login Items. |
 | A recording seems lost after a crash | Relaunch macshot and use **Open** in the recovery notice, or menu bar › **Show Recordings in Finder**. |
 | Click highlights or keystrokes are missing | Grant Input Monitoring in System Settings › Privacy & Security, then record again. |
-| Something else is wrong | Settings › About › **Copy Screen Info**, plus [fork.md](fork.md#crash-reports) for crash logs. |
+| Something else is wrong | See [Reporting a problem](#reporting-a-problem). |
+
+### Reporting a problem
+
+1. Look at **Settings › Permissions** first. Is macshot on in System Settings but
+   "not allowed" here? Remove it there with the minus button and allow it again.
+   This can happen after a build that is signed differently.
+2. **Settings › About › Copy Diagnostics**, then paste the text into your message.
+   It takes a few seconds. It has macshot's version, how the last run ended, your
+   Mac's model, macOS and displays, the permissions, your shortcuts, the settings
+   that matter and macshot's last log lines. Your name, file names, folders, links
+   and keys are left out, and so is everything you typed or captured. Read it
+   before you send it anyway.
+3. After a crash, add the report macOS wrote: [fork.md](fork.md#crash-reports).
+
+Do captures appear slowly? Quit macshot and run this in Terminal, open macshot and
+capture a few times:
+
+```bash
+defaults write com.sw33tlie.macshot.macshot debugTimingTrace -bool true
+```
+
+The times are in `~/Library/Containers/com.sw33tlie.macshot.macshot/Data/Library/Application Support/macshot/timing.log`.
+Turn it off again with `defaults delete com.sw33tlie.macshot.macshot debugTimingTrace`.

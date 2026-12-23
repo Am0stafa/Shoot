@@ -63,6 +63,13 @@ nonisolated enum CursorTelemetry {
         /// a mode may: builds before the mode was stored recorded every key.
         var keystrokesIncludeTyping: Bool { keystrokeMode?.includesTyping ?? true }
 
+        /// The takes this one was joined from, in order; nil for a take that
+        /// was recorded in one go. What each picture already shows is said
+        /// here for its own stretch, because takes can disagree. The two
+        /// flags above are then true only when they are for every part, so a
+        /// version that doesn't know this list never draws a second pointer.
+        var parts: [Part]? = nil
+
         init(sourcePointSize: CGSize, pixelSize: CGSize, frameRate: Int, createdAt: Date = Date(),
              cursorHiddenInVideo: Bool, overlaysInTelemetry: Bool, keystrokeMode: KeystrokeMode? = nil) {
             self.sourcePointSize = sourcePointSize
@@ -76,7 +83,7 @@ nonisolated enum CursorTelemetry {
 
         private enum CodingKeys: String, CodingKey {
             case sourcePointSize, pixelSize, frameRate, createdAt, cursorHiddenInVideo, overlaysInTelemetry
-            case keystrokeMode
+            case keystrokeMode, parts
         }
 
         init(from decoder: Decoder) throws {
@@ -88,6 +95,35 @@ nonisolated enum CursorTelemetry {
             cursorHiddenInVideo = c.decode(.cursorHiddenInVideo, or: false)
             overlaysInTelemetry = c.decode(.overlaysInTelemetry, or: false)
             keystrokeMode = c.decodeOptional(.keystrokeMode)
+            parts = c.decodeOptional(.parts)
+        }
+    }
+
+    /// One take of a joined one: from `start` until the next part starts.
+    struct Part: Codable, Equatable, Sendable {
+        /// Seconds into the movie.
+        var start: Double
+        var cursorHiddenInVideo: Bool
+        var overlaysInTelemetry: Bool
+        /// Video pixels per screen point, for the size of the pointer.
+        var pixelsPerPoint: Double?
+
+        init(start: Double, cursorHiddenInVideo: Bool, overlaysInTelemetry: Bool, pixelsPerPoint: Double? = nil) {
+            self.start = start
+            self.cursorHiddenInVideo = cursorHiddenInVideo
+            self.overlaysInTelemetry = overlaysInTelemetry
+            self.pixelsPerPoint = pixelsPerPoint
+        }
+
+        private enum CodingKeys: String, CodingKey { case start, cursorHiddenInVideo, overlaysInTelemetry, pixelsPerPoint }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            // Not finite is no start: `CursorRecording.stretches` leaves it out.
+            start = c.decode(.start, or: .nan)
+            cursorHiddenInVideo = c.decode(.cursorHiddenInVideo, or: false)
+            overlaysInTelemetry = c.decode(.overlaysInTelemetry, or: false)
+            pixelsPerPoint = c.decodeOptional(.pixelsPerPoint)
         }
     }
 
@@ -183,14 +219,7 @@ nonisolated enum CursorTelemetry {
     /// unusable; damaged trailing records are dropped.
     static func decode(_ data: Data) throws -> (header: Header, events: [Event]) {
         var reader = ByteReader(data: data)
-        guard let magicBytes = reader.bytes(4), Array(magicBytes) == magic else { throw FormatError.notTelemetry }
-        guard let fileVersion = reader.u32() else { throw FormatError.invalidHeader }
-        guard fileVersion == version else { throw FormatError.unsupportedVersion }
-        guard let headerLength = reader.u32(), headerLength <= maxHeaderBytes,
-              let headerBytes = reader.bytes(Int(headerLength)),
-              let header = try? JSONDecoder().decode(Header.self, from: headerBytes) else {
-            throw FormatError.invalidHeader
-        }
+        let header = try readHeader(&reader)
         var events: [Event] = []
         events.reserveCapacity(max(0, (data.count - reader.offset) / 17))
         while !reader.isAtEnd {
@@ -202,6 +231,26 @@ nonisolated enum CursorTelemetry {
             if let event { events.append(event) }
         }
         return (header, events)
+    }
+
+    /// What a file says about itself, without the events behind it.
+    static func header(ofFileAt url: URL) -> Header? {
+        // Mapped: only the pages that are looked at are read.
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        var reader = ByteReader(data: data)
+        return try? readHeader(&reader)
+    }
+
+    private static func readHeader(_ reader: inout ByteReader) throws -> Header {
+        guard let magicBytes = reader.bytes(4), Array(magicBytes) == magic else { throw FormatError.notTelemetry }
+        guard let fileVersion = reader.u32() else { throw FormatError.invalidHeader }
+        guard fileVersion == version else { throw FormatError.unsupportedVersion }
+        guard let headerLength = reader.u32(), headerLength <= maxHeaderBytes,
+              let headerBytes = reader.bytes(Int(headerLength)),
+              let header = try? JSONDecoder().decode(Header.self, from: headerBytes) else {
+            throw FormatError.invalidHeader
+        }
+        return header
     }
 
     /// Returns nil when the record is truncated or unrecognizable (stop
@@ -282,6 +331,10 @@ nonisolated struct CursorRecording: Sendable {
 
     var isEmpty: Bool { times.isEmpty }
 
+    /// Longer than any take. A time beyond it comes from a damaged file, and what
+    /// is made of the times is as long as the last of them.
+    static let longest = 48 * 60 * 60.0
+
     /// Builds the media-clock view of raw events.
     init(header: CursorTelemetry.Header, events: [CursorTelemetry.Event]) {
         self.header = header
@@ -322,6 +375,12 @@ nonisolated struct CursorRecording: Sendable {
             }
             guard pausedSince == nil else { continue }
             func media(_ host: Double) -> Double { host - origin - pausedTotal }
+            switch event {
+            case let .move(time, _, _), let .button(time, _, _, _, _), let .shape(time, _), let .key(time, _, _, _, _):
+                guard media(time) <= Self.longest else { continue }
+            default:
+                break
+            }
             switch event {
             case let .move(time, x, y):
                 let t = media(time)

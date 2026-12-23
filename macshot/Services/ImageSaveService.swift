@@ -220,6 +220,8 @@ enum ImageSaveService {
         guard let prepared = prepare(image, completion: completion) else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [prepared.format.utType]
+        let options = SaveOptionsView(prepared)
+        panel.accessoryView = options
         panel.nameFieldStringValue = suggestedFilename
             ?? (defaultRelativePath(windowTitle: windowTitle, appName: appName, format: prepared.format) as NSString).lastPathComponent
         panel.directoryURL = SaveDirectoryAccess.directoryHint()
@@ -236,7 +238,7 @@ enum ImageSaveService {
                 return
             }
             let accessing = url.startAccessingSecurityScopedResource()
-            writePreparedImage(prepared, to: url, chooseAvailableName: false,
+            writePreparedImage(options.output, to: url, chooseAvailableName: false,
                                lease: SaveDirectoryLease(alreadyAccessing: accessing ? url : nil),
                                copyPathToClipboard: copyPathToClipboard, completion: completion)
         }

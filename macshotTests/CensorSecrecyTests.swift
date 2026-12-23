@@ -28,17 +28,23 @@ final class CensorSecrecyTests: XCTestCase {
         ("over everything", NSRect(x: -5, y: -5, width: 110, height: 80)),
     ]
 
-    /// Random pixels everywhere. The seed only decides those that `rect` touches.
     static func capture(scale: Int, seed: UInt64, under rect: NSRect) -> NSImage {
+        capture(scale: scale, seed: seed, underAnyOf: [rect])
+    }
+
+    /// Random pixels everywhere. The seed only decides those that a rectangle touches.
+    static func capture(scale: Int, seed: UInt64, underAnyOf rects: [NSRect]) -> NSImage {
         let width = Int(size.width) * scale, height = Int(size.height) * scale, s = CGFloat(scale)
-        let columns = Int((rect.minX * s).rounded(.down))..<Int((rect.maxX * s).rounded(.up))
-        let rows = Int(((size.height - rect.maxY) * s).rounded(.down))..<Int(((size.height - rect.minY) * s).rounded(.up))
+        let touched = rects.map { rect -> (x: Range<Int>, y: Range<Int>) in
+            (Int((rect.minX * s).rounded(.down))..<Int((rect.maxX * s).rounded(.up)),
+             Int(((size.height - rect.maxY) * s).rounded(.down))..<Int(((size.height - rect.minY) * s).rounded(.up)))
+        }
         var outside = SeededGenerator(seed: 1), inside = SeededGenerator(seed: seed)
         var bytes = [UInt8](repeating: 255, count: width * height * 4)
         for y in 0..<height {
             for x in 0..<width {
                 let around = outside.next(), covered = inside.next()
-                let random = columns.contains(x) && rows.contains(y) ? covered : around
+                let random = touched.contains { $0.x.contains(x) && $0.y.contains(y) } ? covered : around
                 for channel in 0..<3 {
                     bytes[(y * width + x) * 4 + channel] = UInt8(truncatingIfNeeded: random >> UInt64(8 * channel + 8))
                 }
@@ -111,6 +117,23 @@ final class CensorSecrecyTests: XCTestCase {
                     XCTAssertEqual(covers[0], covers[1], "\(mode.label) \(name) at \(scale)x")
                 }
             }
+        }
+    }
+
+    /// Older versions took some of the colors of Erase from the pixels it covers,
+    /// and their covers are in the projects and captures they saved.
+    func testAStoredEraseCoverIsNotTrusted() throws {
+        let rect = Self.places[0].1
+        try withDefaults(Self.settings) {
+            let outputs = try [UInt64(7), 8].map { seed -> PixelGrid in
+                let image = Self.capture(scale: 2, seed: seed, under: rect)
+                let view = Self.canvas(EditorView(), image)
+                let censor = Self.censor(.erase, rect)
+                censor.bakedBlurNSImage = image  // as telling as a cover can be
+                view.setAnnotations([censor])
+                return try PixelGrid(try XCTUnwrap(view.captureSelectedRegion()))
+            }
+            XCTAssertEqual(outputs[0].differences(from: outputs[1]), 0)
         }
     }
 }

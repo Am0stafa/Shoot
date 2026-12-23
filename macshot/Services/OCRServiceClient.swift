@@ -1,4 +1,5 @@
 import Foundation
+import os
 @preconcurrency import Vision
 
 /// Sends text recognition to the macshotOCR XPC service and keeps the app
@@ -112,6 +113,7 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
             completion = nil
             lock.unlock()
             guard let callback else { return }
+            if route != .service { Log.ocr.notice("Text was not read by the service: \(route.rawValue, privacy: .public)") }
             DispatchQueue.global(qos: .userInitiated).async { callback(lines, error, route) }
         }
     }

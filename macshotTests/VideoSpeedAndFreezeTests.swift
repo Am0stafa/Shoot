@@ -51,6 +51,28 @@ final class VideoSpeedAndFreezeTests: XCTestCase {
         XCTAssertFalse(segment.overlaps(startTime: 10, endTime: 12))
     }
 
+    // MARK: - Speed segments a run placed
+
+    func testWhoPlacedASegmentIsSavedWithIt() throws {
+        func reopened(_ json: String) throws -> VideoSpeedSegment { try JSONDecoder().decode(VideoSpeedSegment.self, from: Data(json.utf8)) }
+        for kind in [nil, .idle, .typing] as [VideoSpeedSegment.Automatic?] {
+            let segment = VideoSpeedSegment(startTime: 1, endTime: 5, speedFactor: 4, automatic: kind)
+            XCTAssertEqual(try JSONDecoder().decode(VideoSpeedSegment.self, from: JSONEncoder().encode(segment)).automatic, kind)
+        }
+        // A project from before, and one from a version that knows more kinds.
+        XCTAssertNil(try reopened(#"{"startTime":1,"endTime":5,"speedFactor":2}"#).automatic)
+        let later = try reopened(#"{"startTime":1,"endTime":5,"speedFactor":3,"automatic":"scrolling"}"#)
+        XCTAssertNil(later.automatic)
+        XCTAssertEqual(later.speedFactor, 3, "the rest of it stays")
+    }
+
+    func testASpeedChosenByHandIsTheUsers() {
+        let segment = VideoSpeedSegment(startTime: 1, endTime: 5, speedFactor: 4, automatic: .idle)
+        segment.chooseFactor(50)
+        XCTAssertEqual(segment.speedFactor, VideoSpeedSegment.maxFactor)
+        XCTAssertNil(segment.automatic, "the next run leaves it alone")
+    }
+
     // MARK: - Freeze segments
 
     func testFreezeDurationIsClamped() {

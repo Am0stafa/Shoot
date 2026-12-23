@@ -2,11 +2,9 @@ import CoreGraphics
 import XCTest
 
 /// `VideoKeyframeEditing` is the pure logic behind the video editor's
-/// keyframing UI: local-time mapping (drawing/overlay, and the overlay's
-/// inverse used to seek), auto-keying (folding a partial edit into whatever's
-/// already sampled), the keyframe navigator (prev/next/toggle), and the
-/// trim-shift rules that keep keyframes anchored to the same absolute moment
-/// when a segment's start edge moves. No AppKit, no `VideoEditorDocument`.
+/// keyframing UI: a drawing's local time, auto-keying (folding a partial edit
+/// into whatever's already sampled) and the keyframe navigator
+/// (prev/next/toggle). No AppKit, no `VideoEditorDocument`.
 final class VideoKeyframeEditingTests: XCTestCase {
 
     private func kf(_ time: Double, offset: CGPoint = .zero, scale: Double = 1, rotation: Double = 0,
@@ -38,39 +36,6 @@ final class VideoKeyframeEditingTests: XCTestCase {
     func testDrawingLocalTimeIsZeroForNonFiniteOrZeroDuration() {
         XCTAssertEqual(VideoKeyframeEditing.drawingLocalTime(sourceTime: .nan, startTime: 0, duration: 5), 0)
         XCTAssertEqual(VideoKeyframeEditing.drawingLocalTime(sourceTime: 3, startTime: 0, duration: 0), 0)
-    }
-
-    // MARK: - Overlay local time (output/composition clock) and its inverse
-
-    func testOverlayLocalTimeUsesCompositionTimeDifference() {
-        // A 2x speed-up between the overlay's start and the playhead: 4
-        // composition seconds elapse for every 2 source seconds.
-        let compositionTime: (Double) -> Double = { source in source * 2 }
-        let local = VideoKeyframeEditing.overlayLocalTime(sourceTime: 13, overlayStartTime: 10, duration: 20,
-                                                          compositionTime: compositionTime)
-        XCTAssertEqual(local, 6, accuracy: 1e-9)
-    }
-
-    func testOverlayLocalTimeClampsToDuration() {
-        let identity: (Double) -> Double = { $0 }
-        XCTAssertEqual(VideoKeyframeEditing.overlayLocalTime(sourceTime: 9, overlayStartTime: 10, duration: 5,
-                                                             compositionTime: identity), 0, "before it appears clamps to 0")
-        XCTAssertEqual(VideoKeyframeEditing.overlayLocalTime(sourceTime: 1000, overlayStartTime: 10, duration: 5,
-                                                             compositionTime: identity), 5, "past its play time clamps to duration")
-    }
-
-    func testOverlaySourceTimeInvertsOverlayLocalTime() {
-        // An affine (speed-ramped) source↔composition mapping — exact
-        // inverses of each other — round-trips through both directions.
-        func compositionTime(_ source: Double) -> Double { source * 1.5 + 2 }
-        func sourceTime(_ composition: Double) -> Double { (composition - 2) / 1.5 }
-        let overlayStart = 4.0
-        let local = 3.0
-        let seekTarget = VideoKeyframeEditing.overlaySourceTime(forLocal: local, overlayStartTime: overlayStart,
-                                                                compositionTime: compositionTime, sourceTime: sourceTime)
-        let roundTrip = VideoKeyframeEditing.overlayLocalTime(sourceTime: seekTarget, overlayStartTime: overlayStart,
-                                                              duration: 100, compositionTime: compositionTime)
-        XCTAssertEqual(roundTrip, local, accuracy: 1e-9)
     }
 
     // MARK: - Timeline diamond position (mixes source `start` with the
@@ -190,33 +155,6 @@ final class VideoKeyframeEditingTests: XCTestCase {
         let result = VideoKeyframeEditing.settingEasing(.hold, forKeyframeAtOrBefore: 2, in: [a, b])
         XCTAssertEqual(result.first { $0.id == a.id }?.easing, .hold)
         XCTAssertEqual(result.first { $0.id == b.id }?.easing, .linear, "the later keyframe is untouched")
-    }
-
-    // MARK: - Trim shift
-
-    func testShiftedForStartTrimKeepsKeysAtTheSameAbsoluteMoment() {
-        // Trimming the start edge 3s later: a keyframe that was 5s in is now
-        // only 2s from the (later) start, since it sits at the same moment.
-        let result = VideoKeyframeEditing.shiftedForStartTrim([kf(5)], delta: 3)
-        XCTAssertEqual(result.first!.time, 2, accuracy: 1e-9)
-    }
-
-    func testShiftedForStartTrimDropsKeysBeforeTheNewStart() {
-        let result = VideoKeyframeEditing.shiftedForStartTrim([kf(1), kf(5)], delta: 3)
-        XCTAssertEqual(result.count, 1)
-        XCTAssertEqual(result.first!.time, 2, accuracy: 1e-9)
-    }
-
-    func testShiftedForStartTrimHandlesTrimmingEarlier() {
-        // A negative delta (dragging the start handle earlier) moves every
-        // keyframe later by the same absolute amount.
-        let result = VideoKeyframeEditing.shiftedForStartTrim([kf(2)], delta: -3)
-        XCTAssertEqual(result.first!.time, 5, accuracy: 1e-9)
-    }
-
-    func testTrimmedForEndTrimDropsKeysPastTheNewDuration() {
-        let result = VideoKeyframeEditing.trimmedForEndTrim([kf(1), kf(4), kf(8)], newDuration: 5)
-        XCTAssertEqual(result.map(\.time), [1, 4])
     }
 
     // MARK: - Animated-overlay placement geometry

@@ -1,5 +1,5 @@
 import Foundation
-import os.log
+import os
 
 /// Collects the moments the user marks while recording.
 ///
@@ -56,7 +56,7 @@ nonisolated final class RecordingMarkerRecorder: @unchecked Sendable {
         } catch {
             // Tried again with the next marker and when the take ends.
             isSaved = false
-            os_log(.error, "The recording's markers could not be written: %{public}@", error.localizedDescription)
+            Log.recording.error("The recording's markers could not be written: \(Log.describe(error), privacy: .public)")
         }
     }
 }

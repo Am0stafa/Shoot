@@ -478,6 +478,24 @@ final class KeystrokeTapEventTests: XCTestCase {
         }
     }
 
+    /// What goes into the speaker notes is in no recording, not even as keys.
+    func testKeysForAWindowNoRecordingShowsLeaveNothing() async throws {
+        let overlay = KeystrokeOverlay(screen: try XCTUnwrap(NSScreen.screens.first))
+        var recorded: [String] = []
+        overlay.onKey = { _, _, text in recorded.append(text) }
+        overlay.isPrivate = { $0 <= 100 }
+        // The last one was made by another app, without a time: it is a key of now.
+        for (text, seconds) in [("a", 99), ("b", 101), ("c", 0)] {
+            let event = try keyDown(kVK_ANSI_A, typing: text)
+            event.timestamp = CGEventTimestamp(seconds) * NSEC_PER_SEC
+            overlay.handleCGEvent(type: .keyDown, event: event, mode: .allKeystrokes, ownChords: [])
+        }
+        let delivered = expectation(description: "keys delivered")
+        DispatchQueue.main.async { delivered.fulfill() }
+        await fulfillment(of: [delivered], timeout: 10)
+        XCTAssertEqual(recorded, ["b", "c"])
+    }
+
     func testBareModifierKeysAreNeverRecorded() throws {
         let result = press(try keyDown(kVK_Shift, .maskShift), .allKeystrokes, pillShowsAll: true)
         XCTAssertNil(result.recorded)

@@ -44,6 +44,12 @@ final class MP4WriterSession: @unchecked Sendable {
     /// writer had failed: AVFoundation ignores the call then and leaves the
     /// file where it is.
     var cancelWritingIgnoredForTesting = false
+    /// Test seam: one maintenance turn. Returns how many seconds of sound
+    /// still wait for the encoder.
+    func maintainForTesting() -> Double {
+        drainAudio()
+        return max(pendingAudioSamples.bufferedSeconds, pendingMicSamples.bufferedSeconds)
+    }
     #endif
     private var maintenanceTimer: DispatchSourceTimer?
     private var startupDeadline: TimeInterval?
@@ -66,6 +72,8 @@ final class MP4WriterSession: @unchecked Sendable {
     private var microphoneFormat: CMAudioFormatDescription?
     private var silenceFormat: CMAudioFormatDescription?
     private var systemAudioFinished = false
+    /// Frames and maintenance turns since the last system audio arrived.
+    private var turnsWithoutSystemAudio = 0
     /// Set on resume: each source's next buffer starts a new stretch of
     /// audio, so its overlap is a discontinuity rather than clock jitter.
     private var systemAudioResumed = false
@@ -99,6 +107,7 @@ final class MP4WriterSession: @unchecked Sendable {
 
     /// Build on `queue` so the writer/inputs are created where they're used.
     static func make(queue: DispatchQueue, url: URL, width: Int, height: Int, fps: Int,
+                     codec: VideoCodec = .h264,
                      recordSystemAudio: Bool, recordMicAudio: Bool,
                      finalizationTimeout: TimeInterval = MP4WriterSession.defaultFinalizationTimeout,
                      onFailure: @escaping (Error) -> Void = { _ in },
@@ -107,7 +116,7 @@ final class MP4WriterSession: @unchecked Sendable {
         queue.sync {
             result = Result {
                 try MP4WriterSession(queue: queue, url: url, width: width, height: height,
-                                     fps: fps, recordSystemAudio: recordSystemAudio,
+                                     fps: fps, codec: codec, recordSystemAudio: recordSystemAudio,
                                      recordMicAudio: recordMicAudio, finalizationTimeout: finalizationTimeout,
                                      onFailure: onFailure, onSessionStart: onSessionStart)
             }
@@ -115,7 +124,7 @@ final class MP4WriterSession: @unchecked Sendable {
         return try result.get()
     }
 
-    private init(queue: DispatchQueue, url: URL, width: Int, height: Int, fps: Int,
+    private init(queue: DispatchQueue, url: URL, width: Int, height: Int, fps: Int, codec: VideoCodec,
                  recordSystemAudio: Bool, recordMicAudio: Bool, finalizationTimeout: TimeInterval,
                  onFailure: @escaping (Error) -> Void, onSessionStart: ((CMTime) -> Void)?) throws {
         self.queue = queue
@@ -136,9 +145,14 @@ final class MP4WriterSession: @unchecked Sendable {
         // take somewhere else and moves it here only when finishing, so a
         // crash mid-recording would leave nothing at all. Fast start is applied
         // to exports instead (#452).
-        let settings = VideoEncodingSettings.outputSettings(
-            width: width, height: height, fps: fps, codec: .h264, quality: .high)
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        let encoding = RecordingVideoFormat.encoding(preferring: codec, width: width, height: height, fps: fps) {
+            writer.canApply(outputSettings: $0, forMediaType: .video)
+                && RecordingVideoFormat.hasHardwareHEVCEncoder(width: width, height: height)
+        }
+        if encoding.codec != codec {
+            Self.log.notice("No HEVC encoder takes \(width)x\(height) at \(fps) fps: recording H.264")
+        }
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: encoding.settings)
         input.mediaTimeScale = VideoFrameCadence.captureTimeScale
         input.expectsMediaDataInRealTime = true
         let sourceAttr: [String: Any] = [
@@ -309,7 +323,7 @@ final class MP4WriterSession: @unchecked Sendable {
         do {
             try FileManager.default.removeItem(at: url)
         } catch {
-            Self.log.error("A take without frames left its file: \(error.localizedDescription, privacy: .public)")
+            Self.log.error("A take without frames left its file: \(Log.describe(error), privacy: .public)")
         }
     }
 
@@ -452,7 +466,7 @@ final class MP4WriterSession: @unchecked Sendable {
     private func complete(_ result: Result<Finished, Error>) {
         guard finalResult == nil else { return }
         finalResult = result
-        Self.log.notice("Recording audio: trimmed=\(self.audioStats.trimmed, privacy: .public) joined=\(self.audioStats.joined, privacy: .public) driftFrames=\(self.audioStats.driftFrames, privacy: .public) retimed=\(self.audioStats.retimed, privacy: .public) dropped=\(self.audioStats.droppedBeforeBoundary, privacy: .public) invalid=\(self.audioStats.invalid, privacy: .public) ignored=\(self.audioStats.ignored, privacy: .public) received=\(self.audioStats.received, privacy: .public) overflowSeconds=\(self.audioStats.overflowSeconds, privacy: .public) systemEnd=\(self.lastAudioEnd.seconds - self.startTime.seconds, privacy: .public) micEnd=\(self.lastMicEnd.seconds - self.startTime.seconds, privacy: .public)")
+        Self.log.notice("Recording audio: trimmed=\(self.audioStats.trimmed, privacy: .public) joined=\(self.audioStats.joined, privacy: .public) driftFrames=\(self.audioStats.driftFrames, privacy: .public) retimed=\(self.audioStats.retimed, privacy: .public) dropped=\(self.audioStats.droppedBeforeBoundary, privacy: .public) invalid=\(self.audioStats.invalid, privacy: .public) ignored=\(self.audioStats.ignored, privacy: .public) received=\(self.audioStats.received, privacy: .public) overflowSeconds=\(self.audioStats.overflowSeconds, privacy: .public) quietSeconds=\(self.audioStats.quietSeconds, privacy: .public) repeated=\(self.audioStats.repeatedFrames, privacy: .public) systemEnd=\(self.lastAudioEnd.seconds - self.startTime.seconds, privacy: .public) micEnd=\(self.lastMicEnd.seconds - self.startTime.seconds, privacy: .public)")
         mode = .finished
         maintenanceTimer?.cancel()
         maintenanceTimer = nil
@@ -562,7 +576,12 @@ final class MP4WriterSession: @unchecked Sendable {
             fail(WriterError.audioFormatChanged)
             return
         }
-        if isMic { microphoneFormat = format } else { systemAudioFormat = format }
+        if isMic {
+            microphoneFormat = format
+        } else {
+            systemAudioFormat = format
+            turnsWithoutSystemAudio = 0
+        }
         if sessionStarted {
             if !appendPending(adjusted, isMic: isMic) {
                 // Queue incoming system audio before inferring a silence gap;
@@ -634,6 +653,7 @@ final class MP4WriterSession: @unchecked Sendable {
     private static let preRollSeconds = 5.0
 
     private func drainAudio() {
+        turnsWithoutSystemAudio += 1
         drainAudio(isMic: false)
         drainAudio(isMic: true)
     }
@@ -653,18 +673,22 @@ final class MP4WriterSession: @unchecked Sendable {
               let input = isMic ? micAudioInput : audioInput else { return }
         var silenceBuffers = 0
         while accepts(input) {
-            if !isMic, let target = systemSilenceTarget() {
-                // Yield after ten small buffers. The maintenance timer or
-                // next captured sample continues on the next turn.
-                guard silenceBuffers < 10 else { return }
-                if silenceFormat == nil { silenceFormat = RecordingAudioSilence.systemFormat() }
-                guard let format = systemAudioFormat ?? silenceFormat,
-                      let silence = RecordingAudioSilence.buffer(from: systemAudioBoundary, to: target, format: format)
-                else { fail(WriterError.appendFailed); return }
-                guard input.append(silence) else { fail(assetWriter?.error ?? WriterError.appendFailed); return }
-                lastAudioEnd = CMTimeAdd(silence.presentationTimeStamp, silence.duration)
-                silenceBuffers += 1
-                continue // Recheck readiness before appending real audio.
+            let queued = isMic ? pendingMicSamples.first : pendingAudioSamples.first
+            if let target = silenceTarget(isMic: isMic, before: queued) {
+                // Yield after a few small buffers. The maintenance timer or
+                // next captured sample continues on the next turn. Sound that
+                // waits behind a long interval has to fit its queue meanwhile.
+                guard silenceBuffers < (queued == nil ? 10 : 100) else { return }
+                if let silence = silence(upTo: target, isMic: isMic) {
+                    guard input.append(silence) else { fail(assetWriter?.error ?? WriterError.appendFailed); return }
+                    didWriteSound(upTo: CMTimeAdd(silence.presentationTimeStamp, silence.duration), isMic: isMic)
+                    audioStats.quietSeconds += silence.duration.seconds
+                    silenceBuffers += 1
+                    continue // Recheck readiness before appending real audio.
+                }
+                // A format silence can't be made in: sound that comes back
+                // too early is better than no take.
+                guard queued != nil else { fail(WriterError.appendFailed); return }
             }
             let sample = isMic ? pendingMicSamples.removeFirst() : pendingAudioSamples.removeFirst()
             guard let sample = sample else { break }
@@ -674,36 +698,57 @@ final class MP4WriterSession: @unchecked Sendable {
             // new stretch of audio; every other boundary continues one.
             let continuous = lastEnd.isNumeric && !(isMic ? micAudioResumed : systemAudioResumed)
             guard let clipped = alignedAudio(sample, startingAt: boundary, continuous: continuous,
-                                             isMic: isMic) else { continue }
+                                             follows: lastEnd.isNumeric, isMic: isMic) else { continue }
             guard input.append(clipped) else {
                 fail(assetWriter?.error ?? WriterError.appendFailed); return
             }
             let end = CMTimeAdd(CMSampleBufferGetPresentationTimeStamp(clipped), CMSampleBufferGetDuration(clipped))
-            if isMic {
-                lastMicEnd = end
-                micAudioResumed = false
-            } else {
-                lastAudioEnd = end
-                systemAudioResumed = false
+            didWriteSound(upTo: end, isMic: isMic)
+            if isMic { micAudioResumed = false } else { systemAudioResumed = false }
+            // The clock runs slow: catch up by one frame of each buffer.
+            if lastEnd.isNumeric,
+               CMTimeCompare(CMTimeSubtract(CMSampleBufferGetPresentationTimeStamp(sample), boundary), AudioBoundaryPolicy.slowClockTolerance) > 0,
+               accepts(input), let again = RecordingSampleValidation.lastFrame(of: clipped, at: end) {
+                guard input.append(again) else { fail(assetWriter?.error ?? WriterError.appendFailed); return }
+                didWriteSound(upTo: CMTimeAdd(end, CMSampleBufferGetDuration(again)), isMic: isMic)
+                audioStats.repeatedFrames += 1
             }
         }
+    }
+
+    private func didWriteSound(upTo end: CMTime, isMic: Bool) {
+        if isMic { lastMicEnd = end } else { lastAudioEnd = end }
     }
 
     private var systemAudioBoundary: CMTime {
         lastAudioEnd.isNumeric ? CMTimeMaximum(startTime, lastAudioEnd) : startTime
     }
 
-    /// Only the system track is sparse. Fill it only when a sibling input is
-    /// blocked, with no real system samples waiting. Once finishing, marking
-    /// an empty input finished releases interleaving without manufacturing a
-    /// potentially hours-long silent tail.
-    private func systemSilenceTarget() -> CMTime? {
-        guard sessionStarted, audioInput != nil, let microphone = micAudioInput,
-              !systemAudioFinished, mode == .recording else { return nil }
-        let progress = lastMicEnd
-        let stalled = !microphone.isReadyForMoreMediaData
-        return RecordingAudioSilence.target(boundary: systemAudioBoundary, progress: progress,
-            hasQueuedAudio: !pendingAudioSamples.isEmpty, siblingStalled: stalled)
+    private func silence(upTo target: CMTime, isMic: Bool) -> CMSampleBuffer? {
+        if silenceFormat == nil { silenceFormat = RecordingAudioSilence.systemFormat() }
+        guard let format = isMic ? microphoneFormat : systemAudioFormat ?? silenceFormat else { return nil }
+        return RecordingAudioSilence.buffer(from: isMic ? lastMicEnd : systemAudioBoundary, to: target, format: format)
+    }
+
+    /// Where a track's silence has to reach before `next` is written, or while
+    /// nothing is waiting (`RecordingAudioSilence`). Only the system track is
+    /// sparse. Once finishing, marking an empty input finished releases
+    /// interleaving without manufacturing a potentially hours-long silent tail.
+    private func silenceTarget(isMic: Bool, before next: CMSampleBuffer?) -> CMTime? {
+        if let next {
+            return RecordingAudioSilence.target(after: isMic ? lastMicEnd : lastAudioEnd,
+                                                before: CMSampleBufferGetPresentationTimeStamp(next))
+        }
+        guard !isMic, !systemAudioFinished, mode == .recording else { return nil }
+        if let microphone = micAudioInput,
+           let target = RecordingAudioSilence.target(boundary: systemAudioBoundary, progress: lastMicEnd, hasQueuedAudio: false,
+                                                     siblingStalled: !microphone.isReadyForMoreMediaData) { return target }
+        // A heartbeat's frame is as late as the clock, and may run before sound
+        // that was captured earlier when this queue was held up. A few turns
+        // later such sound has arrived.
+        guard turnsWithoutSystemAudio > 10 else { return nil }
+        let progress = lastMicEnd.isNumeric ? CMTimeMaximum(lastVideoTime, lastMicEnd) : lastVideoTime
+        return RecordingAudioSilence.target(quietSince: lastAudioEnd, progress: progress)
     }
 
     /// Aligns a queued buffer to the end of the audio already written, as
@@ -713,13 +758,16 @@ final class MP4WriterSession: @unchecked Sendable {
     /// of overlap. If a buffer can't be trimmed it is moved to the boundary
     /// instead: silently dropping it would lose all audio from that point on.
     private func alignedAudio(_ sample: CMSampleBuffer, startingAt boundary: CMTime,
-                              continuous: Bool, isMic: Bool) -> CMSampleBuffer? {
+                              continuous: Bool, follows: Bool, isMic: Bool) -> CMSampleBuffer? {
         let pts = CMSampleBufferGetPresentationTimeStamp(sample)
         switch AudioBoundaryPolicy.decision(presentationTime: pts, duration: CMSampleBufferGetDuration(sample),
             frameDuration: RecordingSampleValidation.frameDuration(of: sample) ?? .invalid,
             boundary: boundary, continuous: continuous) {
         case .append:
-            return sample
+            // A track's first buffer keeps its time. AVFoundation puts any
+            // other right behind the last one, whatever its time says. Saying
+            // so here keeps count of where the sound written really ends.
+            return follows ? SampleBufferTiming.retimed(sample, to: boundary) ?? sample : sample
         case .drop:
             audioStats.droppedBeforeBoundary += 1
             return nil
@@ -749,11 +797,14 @@ final class MP4WriterSession: @unchecked Sendable {
         /// Continuous-stream buffers moved onto the boundary, and the whole
         /// frames of drift they gave up doing so.
         var joined = 0, driftFrames = 0
+        /// Silence written for quiet intervals, and frames written twice for
+        /// a clock that runs slow.
+        var quietSeconds = 0.0, repeatedFrames = 0
         var loggedTrimFailure = false, loggedInvalid = false, loggedOverflow = false
         var overflowSeconds = 0.0
     }
     private var audioStats = AudioStats()
-    private static let log = Logger(subsystem: "com.sw33tlie.macshot", category: "RecordingWriter")
+    private static let log = Log.recording
 
     private func adjustedTime(_ time: CMTime) -> CMTime { CMTimeSubtract(time, pauseOffset) }
 }

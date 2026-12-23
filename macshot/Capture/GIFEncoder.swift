@@ -30,6 +30,7 @@ final class GIFEncoder: @unchecked Sendable {
     private let url: URL
     private let lock = NSLock()
     private let writeData: @Sendable (FileHandle, Data) throws -> Void
+    private let loop: GIFLoop
     nonisolated(unsafe) private var file: FileHandle?
     nonisolated(unsafe) private var ownsFile = false
     nonisolated(unsafe) private var complete = false
@@ -37,22 +38,29 @@ final class GIFEncoder: @unchecked Sendable {
     private let jobsCancelled = GIFJobCancellation()
     nonisolated(unsafe) private var pending: [(start: Int64, pixelCount: Int, job: GIFEncodingJob)] = []
     nonisolated(unsafe) private var previousPixels: GIFPixels?
+    /// What the frames' values mean; nil for sRGB, the only thing a GIF can
+    /// hold. All frames of a movie say the same.
+    nonisolated(unsafe) private var colors: CGColorSpace?
     nonisolated(unsafe) private var lastTick: Int64 = -1
     nonisolated(unsafe) private var lastPresentationTime = CMTime.invalid
 
     /// `maximumConcurrentFrames` 1 quantizes one frame at a time; the output
     /// bytes are the same at any setting (tests compare them).
-    nonisolated init(url: URL, maximumConcurrentFrames: Int = GIFEncoder.defaultConcurrentFrames,
+    nonisolated init(url: URL, loop: GIFLoop = .forever,
+                     maximumConcurrentFrames: Int = GIFEncoder.defaultConcurrentFrames,
                      writeData: @escaping @Sendable (FileHandle, Data) throws -> Void = {
         try $0.write(contentsOf: $1)
     }) throws {
         self.maximumConcurrentFrames = max(1, maximumConcurrentFrames)
+        self.loop = loop
         self.url = url
         self.writeData = writeData
         guard url.isFileURL else { throw CocoaError(.fileWriteInvalidFileName) }
         let descriptor = try url.withUnsafeFileSystemRepresentation {
             guard let path = $0 else { throw CocoaError(.fileWriteInvalidFileName) }
-            return Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR)
+            // The usual permissions, as a movie gets them (the umask applies):
+            // a GIF saved in a shared folder has to open for others.
+            return Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o666)
         }
         guard descriptor >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
         ownsFile = true
@@ -85,19 +93,22 @@ final class GIFEncoder: @unchecked Sendable {
                 try flushFirst(nextTick: tick, to: file)
             }
             if lastTick < 0 {
+                colors = VideoColor.playerSpace(of: buffer)
                 var header = Data("GIF89a".utf8)
                 header.append(contentsOf: Self.littleEndian(width) + Self.littleEndian(height))
                 // No global palette; each frame carries the palette generated
                 // for its own pixels. Full opaque frames use disposal method 1.
                 header.append(contentsOf: [0x70, 0, 0])
-                header.append(contentsOf: [0x21, 0xff, 11])
-                header.append(Data("NETSCAPE2.0".utf8))
-                header.append(contentsOf: [3, 1, 0, 0, 0]) // Infinite loop.
+                if let repeats = loop.repeats {
+                    header.append(contentsOf: [0x21, 0xff, 11])
+                    header.append(Data("NETSCAPE2.0".utf8))
+                    header.append(contentsOf: [3, 1] + Self.littleEndian(repeats) + [0])
+                }
                 try writeData(file, header)
             }
-            let job = GIFEncodingJob(queue: encodingQueue) { [jobsCancelled] in
+            let job = GIFEncodingJob(queue: encodingQueue) { [jobsCancelled, colors] in
                 guard !jobsCancelled.isCancelled else { throw CancellationError() }
-                return try GIFFramePacket.encode(changed.pixels, x: changed.x, y: changed.y)
+                return try GIFFramePacket.encode(changed.pixels, colors: colors, x: changed.x, y: changed.y)
             }
             pending.append((tick, pixelCount, job))
             lastTick = tick
@@ -297,16 +308,19 @@ private struct GIFPixels: Sendable {
         return (pixels, left, top)
     }
 
-    nonisolated func image() throws -> CGImage {
+    /// The picture in sRGB. A movie's values taken for that made every GIF
+    /// darker than the recording: a gray of 139 was 128.
+    nonisolated func image(colors: CGColorSpace?) throws -> CGImage {
         guard let provider = CGDataProvider(data: bytes as CFData),
-              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let space = colors ?? CGColorSpace(name: CGColorSpace.sRGB),
               let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
                 bytesPerRow: width * 4, space: space,
                 bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else {
+                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
+              let converted = colors == nil ? image : VideoColor.inSRGB(image) else {
             throw GIFEncoder.EncodingError.invalidFrame
         }
-        return image
+        return converted
     }
 }
 
@@ -316,13 +330,13 @@ private struct GIFPixels: Sendable {
 private struct GIFFramePacket: Sendable {
     let imageBlock: Data
 
-    nonisolated static func encode(_ pixels: GIFPixels, x: Int, y: Int) throws -> GIFFramePacket {
+    nonisolated static func encode(_ pixels: GIFPixels, colors: CGColorSpace?, x: Int, y: Int) throws -> GIFFramePacket {
         try autoreleasepool {
             let data = NSMutableData()
             guard let destination = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, 1, nil) else {
                 throw GIFEncoder.EncodingError.encodingFailed
             }
-            CGImageDestinationAddImage(destination, try pixels.image(), nil)
+            CGImageDestinationAddImage(destination, try pixels.image(colors: colors), nil)
             guard CGImageDestinationFinalize(destination) else { throw GIFEncoder.EncodingError.encodingFailed }
             return try parse(data as Data, width: pixels.width, height: pixels.height, x: x, y: y)
         }

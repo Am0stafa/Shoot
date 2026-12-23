@@ -5,8 +5,9 @@ import AppKit
 /// renderer. Each user annotation becomes its own small, tightly-cropped
 /// layer so it can pop/slide/draw-on independently and in the drawing's own
 /// z-order; `pixelate`/`blur`/`highlight` (whose dimming needs the whole
-/// frame — see `Annotation.drawHighlightDim`) are flattened into one
-/// full-frame "base" layer instead, drawn first and always a plain fade.
+/// frame — see `Annotation.drawHighlightDim`) are flattened into full-frame
+/// "base" images instead, drawn first: censors are there from the drawing's
+/// first frame to its last, a spotlight fades in and out.
 ///
 /// Main-actor only: `Annotation.draw(in:)` is AppKit drawing (NSBezierPath,
 /// NSGraphicsContext.current, NSImage), same constraint as
@@ -39,18 +40,27 @@ enum VideoAnnotationRasterizer {
         /// Content-normalized rect (top-left) this crop covers.
         let contentRect: CGRect
         let reveal: EffectsCompositionInstruction.AnnotationLayerSnapshot.Reveal?
+        /// Hides what is under it (`Annotation.isRedaction`).
+        let isCover: Bool
+    }
+
+    /// A full-frame part of the drawing, under all of its `layers`.
+    struct Base {
+        let image: CGImage
+        /// Censors. Apart from a spotlight, because that may fade.
+        let isCover: Bool
     }
 
     struct RenderResult {
-        /// Full-frame pixelate/blur/highlight composite; nil if none of
-        /// those tools are present in the segment.
-        let base: CGImage?
+        /// Censors, the spotlights' dimming and old blurs, each only if the
+        /// drawing has any, in the order they are drawn.
+        let bases: [Base]
         /// Per-annotation layers, in drawing (z) order.
         let layers: [Layer]
 
         /// Center of the union of `layers`' tight content bounds — the
-        /// pivot the stage rotates/scales the whole drawing about. `base`
-        /// (full-frame) is deliberately excluded: its rect is always the
+        /// pivot the stage rotates/scales the whole drawing about. `bases`
+        /// (full-frame) are deliberately excluded: their rect is always the
         /// whole canvas, which would make the union (and so the pivot)
         /// degenerate to the canvas center regardless of what was drawn.
         /// `nil` when there are no per-annotation layers (a bare censor).
@@ -65,7 +75,7 @@ enum VideoAnnotationRasterizer {
     }
 
     /// Rasterize every user-drawn annotation in `segment`, split into the
-    /// full-frame base layer plus one small layer per remaining annotation.
+    /// full-frame base images plus one small layer per remaining annotation.
     /// Returns nil for a degenerate size or a drawing with nothing left to
     /// render.
     ///
@@ -81,13 +91,9 @@ enum VideoAnnotationRasterizer {
     ///   which the editor bakes from the source frame on commit and
     ///   persists — renders correctly as long as the segment was committed
     ///   (matches `bakePixelate()`'s contract).
-    /// - loupe: `Annotation.toCodable()` intentionally drops
-    ///   `bakedBlurNSImage` for this tool ("needs re-baking from the
-    ///   editor's source image") and `sourceImage`/`sourceImageBounds` are
-    ///   transient, never serialized. A decoded loupe annotation therefore
-    ///   draws its ring/shadow chrome but an empty (transparent) lens — it
-    ///   cannot show magnified content without a live source image. This is
-    ///   a model limitation, not something fixable from the render side.
+    /// - loupe: draws what its lens showed when the drawing was made, which
+    ///   the segment stores (`VideoAnnotationSegment.data(for:)`). One from
+    ///   before it did has a white lens until its drawing is edited.
     static func render(_ segment: VideoAnnotationSegment, _ spec: Spec) -> RenderResult? {
         guard spec.pixelWidth > 0, spec.pixelHeight > 0 else { return nil }
 
@@ -99,8 +105,7 @@ enum VideoAnnotationRasterizer {
         let annotations = segment.annotations.filter(\.isMovable)
         guard !annotations.isEmpty else { return nil }
 
-        let baseTools = annotations.filter { $0.tool == .pixelate || $0.tool == .blur || $0.tool == .highlight }
-        let layerTools = annotations.filter { !($0.tool == .pixelate || $0.tool == .blur || $0.tool == .highlight) }
+        let layerTools = annotations.filter { !($0.isCensor || $0.tool == .highlight) }
 
         let sx = CGFloat(spec.pixelWidth) / max(segment.canvasSize.width, 1)
         let sy = CGFloat(spec.pixelHeight) / max(segment.canvasSize.height, 1)
@@ -110,19 +115,20 @@ enum VideoAnnotationRasterizer {
         // annotation's alpha bounds, instead of allocating N of them.
         guard let scratch = makeContext(width: spec.pixelWidth, height: spec.pixelHeight, sx: sx, sy: sy) else { return nil }
 
-        var base: CGImage?
-        if !baseTools.isEmpty {
+        // Same layering as the screenshot editor's own flattening pass
+        // (`OverlayView.compositedImage`): pixelate censors first, then one
+        // union highlight dim with the highlight borders, then legacy blur
+        // pixels.
+        var bases: [Base] = []
+        for tool in [AnnotationTool.pixelate, .highlight, .blur] {
+            let parts = annotations.filter { $0.tool == tool }
+            guard !parts.isEmpty else { continue }
             clear(scratch, width: spec.pixelWidth, height: spec.pixelHeight)
             withNSGraphicsContext(scratch) { nsCtx in
-                // Same layering as the screenshot editor's own flattening
-                // pass (`OverlayView.compositedImage`): pixelate censors
-                // first, then one union highlight dim, then the highlight
-                // borders / legacy blur pixels.
-                for a in baseTools where a.tool == .pixelate { a.draw(in: nsCtx) }
-                Annotation.drawHighlightDim(for: baseTools, in: bounds)
-                for a in baseTools where a.tool != .pixelate { a.draw(in: nsCtx) }
+                Annotation.drawHighlightDim(for: parts, in: bounds)
+                for a in parts { a.draw(in: nsCtx) }
             }
-            base = scratch.makeImage()
+            if let image = scratch.makeImage() { bases.append(Base(image: image, isCover: tool != .highlight)) }
         }
 
         var layers: [Layer] = []
@@ -158,11 +164,11 @@ enum VideoAnnotationRasterizer {
                                  rotation: rotation)
                 }
             }
-            layers.append(Layer(image: cg, contentRect: contentRect, reveal: reveal))
+            layers.append(Layer(image: cg, contentRect: contentRect, reveal: reveal, isCover: annotation.isRedaction))
         }
 
-        guard base != nil || !layers.isEmpty else { return nil }
-        return RenderResult(base: base, layers: layers)
+        guard !bases.isEmpty || !layers.isEmpty else { return nil }
+        return RenderResult(bases: bases, layers: layers)
     }
 
     // MARK: - Context helpers

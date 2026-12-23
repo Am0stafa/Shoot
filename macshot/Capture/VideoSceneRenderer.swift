@@ -30,12 +30,19 @@ nonisolated final class VideoCursorLayer: @unchecked Sendable {
     let keyTimes: [Double]
     let rippleSprite: CIImage
     let ringSprite: CIImage
+    let pulseSprite: CIImage
     /// Source-time range whose end glides back to its start (loop mode).
     let loopRange: ClosedRange<Double>?
+    /// Where the loop glides to when it starts in another take.
+    var loopHome: CGPoint?
+    /// The takes of a joined recording, each drawn by a layer of its own
+    /// (`layer(at:)`); empty for an ordinary one.
+    var stretches: [Stretch] = []
 
     init(track: CursorTrack, shapeTimes: [Double], shapeIDs: [UInt32], sprites: [UInt32: CursorSprite],
          fallback: CursorSprite, style: VideoCursorStyle, pixelsPerPoint: CGFloat, clicks: [CursorRecording.Click],
-         keyTimes: [Double], rippleSprite: CIImage, ringSprite: CIImage, loopRange: ClosedRange<Double>?) {
+         keyTimes: [Double], rippleSprite: CIImage, ringSprite: CIImage, pulseSprite: CIImage = .empty(),
+         loopRange: ClosedRange<Double>?) {
         self.track = track
         self.shapeTimes = shapeTimes
         self.shapeIDs = shapeIDs
@@ -47,6 +54,7 @@ nonisolated final class VideoCursorLayer: @unchecked Sendable {
         self.keyTimes = keyTimes
         self.rippleSprite = rippleSprite
         self.ringSprite = ringSprite
+        self.pulseSprite = pulseSprite
         self.loopRange = loopRange
     }
 
@@ -61,7 +69,7 @@ nonisolated final class VideoCursorLayer: @unchecked Sendable {
     /// Pointer position (normalized content) including the loop glide.
     func position(at t: Double) -> CGPoint? {
         guard var p = track.position(at: t) else { return nil }
-        if let range = loopRange, let home = track.position(at: range.lowerBound) {
+        if let range = loopRange, let home = loopHome ?? track.position(at: range.lowerBound) {
             let glide = min(0.9, (range.upperBound - range.lowerBound) / 3)
             let from = range.upperBound - glide
             if t > from {
@@ -89,14 +97,17 @@ nonisolated final class VideoWebcamLayer: @unchecked Sendable {
     let uprightSize: CGSize
     /// Where the bubble sat while recording; used when the style follows it.
     let placement: CameraPlacementTrack?
+    /// Finds the person for the style's background effect.
+    let matte: CameraMatte?
 
     init(trackID: Int32, style: VideoCameraStyle, uprightTransform: CGAffineTransform, uprightSize: CGSize,
-         placement: CameraPlacementTrack? = nil) {
+         placement: CameraPlacementTrack? = nil, matte: CameraMatte? = nil) {
         self.trackID = trackID
         self.style = style
         self.uprightTransform = uprightTransform
         self.uprightSize = uprightSize
         self.placement = placement
+        self.matte = matte
     }
 }
 
@@ -117,6 +128,8 @@ nonisolated final class VideoOverlayLayer: @unchecked Sendable {
     let uprightTransform: CGAffineTransform
     /// Content-normalized placement rect (top-left origin), like a text box.
     let rect: CGRect
+    /// Source time it begins at.
+    let startTime: Double
     /// Composition-clock time the overlay begins.
     let compStart: Double
     /// Output-clock seconds the overlay plays.
@@ -136,12 +149,13 @@ nonisolated final class VideoOverlayLayer: @unchecked Sendable {
 
     init(id: UUID, trackID: Int32?, stillImage: CIImage?, uprightTransform: CGAffineTransform,
          rect: CGRect, compStart: Double, duration: Double, opacity: Double, fadeIn: Double, fadeOut: Double,
-         rotation: Double = 0, keyframes: [VideoKeyframe] = []) {
+         rotation: Double = 0, keyframes: [VideoKeyframe] = [], startTime: Double = 0) {
         self.id = id
         self.trackID = trackID
         self.stillImage = stillImage
         self.uprightTransform = uprightTransform
         self.rect = rect
+        self.startTime = startTime
         self.compStart = compStart
         self.duration = duration
         self.opacity = opacity
@@ -174,12 +188,20 @@ nonisolated final class VideoSceneSnapshot: @unchecked Sendable {
     let captionStyle: VideoCaptionStyle
     let webcam: VideoWebcamLayer?
     let overlays: [VideoOverlayLayer]
+    /// Stretches where the webcam isn't its bubble.
+    let cameraLayouts: CameraLayouts?
+    /// Clips, pictures and cards shown instead of the scene, in playing
+    /// order. Set once, before the snapshot is handed to the compositor.
+    var inserts: [VideoInsertLayer] = []
+    /// Correction of the recording itself; nothing drawn over it changes.
+    let color: VideoColorAdjustment
     let textCache = OverlayTextCache()
 
     init(layout: VideoSceneLayout, background: CIImage?, foreground: CIImage?, camera: CameraPath,
          cameraMotionBlur: CGFloat, cursor: VideoCursorLayer?, keystrokes: [KeystrokeTimeline.Label],
          keystrokeStyle: VideoKeystrokeStyle, captions: [VideoCaptionSegment], captionStyle: VideoCaptionStyle,
-         webcam: VideoWebcamLayer?, overlays: [VideoOverlayLayer] = []) {
+         webcam: VideoWebcamLayer?, overlays: [VideoOverlayLayer] = [], cameraLayouts: CameraLayouts? = nil,
+         color: VideoColorAdjustment = VideoColorAdjustment()) {
         self.layout = layout
         self.background = background
         self.foreground = foreground
@@ -192,6 +214,8 @@ nonisolated final class VideoSceneSnapshot: @unchecked Sendable {
         self.captionStyle = captionStyle
         self.webcam = webcam
         self.overlays = overlays
+        self.cameraLayouts = cameraLayouts
+        self.color = color
     }
 }
 
@@ -211,23 +235,32 @@ nonisolated enum VideoSceneRenderer {
                        compositionTime: Double = 0,
                        overlayFrames: [UUID: CIImage] = [:],
                        annotationLayers: [EffectsCompositionInstruction.AnnotationLayerSnapshot] = [],
-                       webcamFrame: CIImage? = nil) -> CIImage {
+                       webcamFrame: CIImage? = nil,
+                       insertFrames: [Int32: CIImage] = [:],
+                       captionClock: CaptionClock? = nil) -> CIImage {
         let layout = scene.layout
         let canvas = CGRect(origin: .zero, size: layout.canvasSize)
         let H = layout.canvasSize.height
         let cw = layout.contentSize.width, ch = layout.contentSize.height
 
         // 1. Content-anchored redaction happens before anything moves.
-        var frame = content
+        var frame = scene.color.apply(to: content)
         let contentRect = CGRect(x: 0, y: 0, width: cw, height: ch)
+        var hidesFinding = false
         for censor in censors {
             let opacity = censor.opacity(at: time)
             guard opacity > 0.001 else { continue }
-            let r = censor.rect
-            let rect = CGRect(x: r.minX * cw, y: (1 - r.maxY) * ch, width: r.width * cw, height: r.height * ch)
-            frame = VideoCensorRenderer.apply(style: censor.style, opacity: opacity, rect: rect,
+            frame = VideoCensorRenderer.apply(style: censor.style, opacity: opacity, rect: censor.pixels(at: time, in: layout.contentSize),
                                               to: frame, bounds: contentRect)
+            hidesFinding = hidesFinding || censor.isExact
         }
+        // Core Image does in one step what it can, and a smaller picture then
+        // mixes some of what is under the edge of a cover into it. What was
+        // found is painted over for good before anything is resampled.
+        if hidesFinding { frame = frame.insertingIntermediate(cache: false) }
+
+        let moment = webcamFrame == nil ? nil : scene.cameraMoment(at: time)
+        let camera = moment?.camera ?? scene.camera.state(at: time)
 
         // 2. Crop and place the recording in its frame.
         let crop = layout.crop
@@ -238,7 +271,13 @@ nonisolated enum VideoSceneRenderer {
             .concatenating(CGAffineTransform(scaleX: videoRect.width / max(cropRect.width, 1),
                                              y: videoRect.height / max(cropRect.height, 1)))
             .concatenating(CGAffineTransform(translationX: videoRect.minX, y: videoRect.minY))
-        var video = frame.cropped(to: cropRect).transformed(by: place).cropped(to: videoRect)
+        // Scaling blends an image's border with whatever lies outside it.
+        let source = layout.fillsEdges ? frame.clampedToExtent() : frame.cropped(to: cropRect)
+        // A recording that fills the canvas moves behind the canvas's edges. What
+        // is around it in a file of another shape stays.
+        var video = layout.fill == nil ? source.transformed(by: place)
+            : applyCamera(source, placed: place, time: time, scene: scene, camera: camera, laidOut: moment != nil)
+        video = video.cropped(to: videoRect)
         if layout.cornerRadius > 0.5 {
             let mask = CIFilter.roundedRectangleGenerator()
             mask.extent = videoRect
@@ -262,13 +301,62 @@ nonisolated enum VideoSceneRenderer {
         composed = composed.cropped(to: canvas)
 
         // 3. Camera over the whole scene, with optional motion blur.
-        let camera = scene.camera.state(at: time)
-        if !camera.isIdentity || scene.camera.spans.contains(where: { $0.start <= time && time <= $0.end }) {
-            composed = applyCamera(composed, time: time, scene: scene, camera: camera)
+        if moment?.movesRecording == true {
+            // The recording leaves its frame. What is glued to it goes on a
+            // clear layer first and joins it below.
+            composed = CIImage.empty()
+        } else if layout.fill == nil, !camera.isIdentity || scene.camera.spans.contains(where: { $0.start <= time && time <= $0.end }) {
+            composed = applyCamera(composed, time: time, scene: scene, camera: camera, laidOut: moment != nil)
         }
 
-        // 4. Output-space overlays: text boxes follow content through the camera.
-        let cameraTransform = camera.transform(canvasSize: layout.canvasSize)
+        // 4. Texts, media and drawings. What starts while the webcam fills the
+        // picture lies on the webcam, everything else on the recording.
+        // Where the recording fills the canvas, texts and media keep their place in
+        // the picture instead: with the recording they would glide out of it.
+        let still = layout.fill == nil ? camera : moment?.still(on: layout.canvasSize) ?? .identity
+        func drawItems(on image: CIImage, camera: CameraState, still: CameraState, onWebcam: Bool) -> CIImage {
+            draw(texts: texts, overlayFrames: overlayFrames, annotationLayers: annotationLayers, on: image, camera: camera,
+                 still: still, onWebcam: onWebcam, time: time, compositionTime: compositionTime, scene: scene)
+        }
+        composed = drawItems(on: composed, camera: camera, still: still, onWebcam: false)
+
+        // 5. Pointer and click effects.
+        if let cursor = scene.cursor?.layer(at: time), cursor.style.show {
+            composed = drawCursor(on: composed, cursor: cursor, time: time, scene: scene, camera: camera, laidOut: moment != nil)
+        }
+
+        // 6. Webcam and what lies on it, keystrokes, captions — fixed to the screen.
+        if let moment, let webcam = scene.webcam, let webcamFrame {
+            composed = drawLaidOutRecording(composed, content: frame, moment: moment, scene: scene, time: time)
+            composed = drawLaidOutCamera(webcamFrame, on: composed, layer: webcam, moment: moment, scene: scene)
+        } else if let webcam = scene.webcam, let webcamFrame, webcam.style.show {
+            composed = drawWebcam(webcamFrame, on: composed, layer: webcam, layout: layout, camera: camera, time: time)
+        }
+        composed = drawItems(on: composed, camera: .identity, still: .identity, onWebcam: true)
+        if scene.keystrokeStyle.show, let (label, opacity) = KeystrokeTimeline.active(at: time, in: scene.keystrokes) {
+            composed = drawKeystroke(label.text, opacity: opacity, on: composed, scene: scene, pose: moment?.pose)
+        }
+        composed = drawCaption(at: compositionTime, source: time, clock: captionClock, on: composed, scene: scene)
+        return VideoInsertRenderer.cover(composed.cropped(to: canvas), at: compositionTime, layers: scene.inserts,
+                                         frames: insertFrames, canvas: canvas)
+    }
+
+    /// Draws texts, media overlays and drawings on `image`.
+    /// - Parameters:
+    ///   - camera: Places drawings, which point at something in the recording.
+    ///   - still: Places texts and media.
+    ///   - onWebcam: Only those that lie on a webcam that fills the picture, or
+    ///     only the others.
+    private static func draw(texts: [EffectsCompositionInstruction.TextSnapshot], overlayFrames: [UUID: CIImage],
+                             annotationLayers: [EffectsCompositionInstruction.AnnotationLayerSnapshot], on image: CIImage,
+                             camera: CameraState, still: CameraState, onWebcam: Bool, time: Double, compositionTime: Double,
+                             scene: VideoSceneSnapshot) -> CIImage {
+        let layout = scene.layout
+        let H = layout.canvasSize.height
+        var composed = image
+
+        // Output-space overlays: text boxes follow content through the camera.
+        let cameraTransform = still.transform(canvasSize: layout.canvasSize)
         // Same camera transform, re-expressed for Core Image's bottom-left
         // space (`coreImageTransform` is an exact flip-conjugate, not an
         // approximation — see its doc comment). Placements that need to
@@ -277,7 +365,7 @@ nonisolated enum VideoSceneRenderer {
         // a genuine pixel grid; everything else keeps using `cameraTransform`
         // directly on a top-left rect, unchanged.
         let cameraTransformCI = coreImageTransform(cameraTransform, height: H)
-        for text in texts {
+        for text in texts where scene.liesOnWebcam(startingAt: text.startTime) == onWebcam {
             let opacity = text.opacity(at: time)
             guard opacity > 0.001 else { continue }
             let r = layout.canvasRect(forContent: text.rect).applying(cameraTransform)
@@ -295,7 +383,7 @@ nonisolated enum VideoSceneRenderer {
         // Rotation (if any) is about the overlay's own rect center, applied
         // pre-camera in canvas-pixel space — same rule the annotation group
         // transform below uses.
-        for overlay in scene.overlays {
+        for overlay in scene.overlays where scene.liesOnWebcam(startingAt: overlay.startTime) == onWebcam {
             let opacity = overlay.opacity(atComposition: compositionTime)
             guard opacity > 0.001 else { continue }
             guard let frame = overlay.trackID != nil ? overlayFrames[overlay.id] : overlay.stillImage else { continue }
@@ -351,28 +439,14 @@ nonisolated enum VideoSceneRenderer {
 
         // 4b. Animated screenshot-annotation layers — placed exactly like
         // text, drawn above it, in drawing (z) order.
-        for layer in annotationLayers {
+        let drawingTransformCI = coreImageTransform(camera.transform(canvasSize: layout.canvasSize), height: H)
+        for layer in annotationLayers where scene.liesOnWebcam(startingAt: layer.startTime) == onWebcam {
             guard let placed = placeAnnotationLayer(layer, time: time, layout: layout,
-                                                     cameraTransformCI: cameraTransformCI, H: H) else { continue }
+                                                     cameraTransformCI: drawingTransformCI, H: H) else { continue }
             composed = placed.composited(over: composed)
         }
 
-        // 5. Pointer and click effects.
-        if let cursor = scene.cursor, cursor.style.show {
-            composed = drawCursor(on: composed, cursor: cursor, time: time, scene: scene, camera: camera)
-        }
-
-        // 6. Camera bubble, keystrokes, captions — fixed to the screen.
-        if let webcam = scene.webcam, let webcamFrame, webcam.style.show {
-            composed = drawWebcam(webcamFrame, on: composed, layer: webcam, layout: layout, camera: camera, time: time)
-        }
-        if scene.keystrokeStyle.show, let (label, opacity) = KeystrokeTimeline.active(at: time, in: scene.keystrokes) {
-            composed = drawKeystroke(label.text, opacity: opacity, on: composed, scene: scene)
-        }
-        if scene.captionStyle.show, let (caption, opacity) = CaptionTimeline.active(at: time, in: scene.captions) {
-            composed = drawCaption(caption.text, opacity: opacity, on: composed, scene: scene)
-        }
-        return composed.cropped(to: canvas)
+        return composed
     }
 
     /// Places one animated annotation layer for this frame: reveal mask (if
@@ -511,15 +585,18 @@ nonisolated enum VideoSceneRenderer {
         return flip.concatenating(t).concatenating(flip)
     }
 
-    private static func applyCamera(_ scene: CIImage, time: Double, scene snapshot: VideoSceneSnapshot,
-                                    camera: CameraState) -> CIImage {
+    /// - Parameter place: Where the picture goes before the camera. It is part of every
+    ///   sample's own transform: Core Image can weight a transformed image that all
+    ///   samples share once for each of them, which makes the frame dark.
+    private static func applyCamera(_ scene: CIImage, placed place: CGAffineTransform = .identity, time: Double, scene snapshot: VideoSceneSnapshot,
+                                    camera: CameraState, laidOut: Bool) -> CIImage {
         let layout = snapshot.layout
         let H = layout.canvasSize.height
         let canvas = CGRect(origin: .zero, size: layout.canvasSize)
         let current = coreImageTransform(camera.transform(canvasSize: layout.canvasSize), height: H)
         let shutter = maxShutter * Double(snapshot.cameraMotionBlur)
-        guard shutter > 0 else { return scene.transformed(by: current).cropped(to: canvas) }
-        let previous = snapshot.camera.state(at: time - shutter)
+        guard shutter > 0 else { return scene.transformed(by: place.concatenating(current)).cropped(to: canvas) }
+        let previous = snapshot.recordingCamera(at: time - shutter, of: time, laidOut: laidOut)
         let before = coreImageTransform(previous.transform(canvasSize: layout.canvasSize), height: H)
         let corners = [CGPoint(x: 0, y: 0), CGPoint(x: canvas.width, y: 0),
                        CGPoint(x: 0, y: canvas.height), CGPoint(x: canvas.width, y: canvas.height)]
@@ -528,22 +605,22 @@ nonisolated enum VideoSceneRenderer {
             return hypot(a.x - b.x, a.y - b.y)
         }.max() ?? 0
         // Sub-pixel motion needs no blur; cap the sample count for cost.
-        guard displacement > 1.5 else { return scene.transformed(by: current).cropped(to: canvas) }
+        guard displacement > 1.5 else { return scene.transformed(by: place.concatenating(current)).cropped(to: canvas) }
         let samples = min(10, max(3, Int(displacement / 3)))
         var accumulated: CIImage?
         let weight = 1 / CGFloat(samples)
         for k in 0..<samples {
             let fraction = Double(k) / Double(samples - 1)
-            let state = snapshot.camera.state(at: time - shutter * (1 - fraction))
+            let state = snapshot.recordingCamera(at: time - shutter * (1 - fraction), of: time, laidOut: laidOut)
             let transform = coreImageTransform(state.transform(canvasSize: layout.canvasSize), height: H)
-            let sample = scaled(scene.transformed(by: transform).cropped(to: canvas), weight)
+            let sample = scaled(scene.transformed(by: place.concatenating(transform)).cropped(to: canvas), weight)
             if let current = accumulated {
                 accumulated = sample.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: current])
             } else {
                 accumulated = sample
             }
         }
-        return (accumulated ?? scene.transformed(by: current)).cropped(to: canvas)
+        return (accumulated ?? scene.transformed(by: place.concatenating(current))).cropped(to: canvas)
     }
 
     /// Weights an image for averaging. Core Image color matrices work on
@@ -581,22 +658,28 @@ nonisolated enum VideoSceneRenderer {
     }
 
     private static func drawCursor(on image: CIImage, cursor: VideoCursorLayer, time: Double,
-                                   scene: VideoSceneSnapshot, camera: CameraState) -> CIImage {
+                                   scene: VideoSceneSnapshot, camera: CameraState, laidOut: Bool) -> CIImage {
         let layout = scene.layout
         let H = layout.canvasSize.height
         guard let p = cursor.position(at: time) else { return image }
         let alpha = cursor.opacity(at: time)
         let style = cursor.style
         var output = image
-        let pointScale = cursor.pixelsPerPoint * layout.contentScale * camera.zoom * CGFloat(style.size)
+        // Only what a zoom adds is left out: a recording made smaller takes its pointer along.
+        let unzoomed = laidOut ? scene.cameraMoment(at: time, zoomed: false)?.camera.zoom ?? 1 : 1
+        let zoom = style.keepsSizeWhenZooming ? unzoomed : camera.zoom
+        let pointScale = cursor.pixelsPerPoint * layout.contentScale * zoom * CGFloat(style.size)
 
         // Click effect, under the pointer.
-        if style.clickEffect != .none, let (click, progress) = CursorClickEffect.activeClick(at: time, clicks: cursor.clicks),
+        if style.clickEffect != .none,
+           let (click, progress) = CursorClickEffect.activeClick(at: time, clicks: cursor.clicks, duration: style.clickDuration),
            let clickPoint = cursor.position(at: click.time) {
             let o = outputPoint(clickPoint, layout: layout, camera: camera)
             let center = CGPoint(x: o.x, y: H - o.y)
-            output = drawClickEffect(style.clickEffect, progress: progress, center: center, pointScale: pointScale,
-                                     color: style.clickColor, cursor: cursor, on: output, canvas: layout.canvasSize)
+            let color = click.button == .right ? style.rightClickColor ?? style.clickColor : style.clickColor
+            output = drawClickEffect(style.clickEffect, progress: progress, center: center,
+                                     pointScale: pointScale * CGFloat(style.clickSize), color: color,
+                                     amount: CGFloat(style.clickOpacity), cursor: cursor, on: output, canvas: layout.canvasSize)
         }
         guard alpha > 0.01 else { return output }
 
@@ -628,7 +711,7 @@ nonisolated enum VideoSceneRenderer {
         let current = placed(at: p, cameraState: camera, at: time)
         let shutter = maxShutter * Double(style.motionBlur)
         if shutter > 0, let earlier = cursor.position(at: time - shutter) {
-            let previousCamera = scene.camera.state(at: time - shutter)
+            let previousCamera = scene.recordingCamera(at: time - shutter, of: time, laidOut: laidOut)
             let a = outputPoint(p, layout: layout, camera: camera)
             let b = outputPoint(earlier, layout: layout, camera: previousCamera)
             let distance = hypot(a.x - b.x, a.y - b.y)
@@ -639,7 +722,7 @@ nonisolated enum VideoSceneRenderer {
                     let f = Double(n) / Double(samples - 1)
                     let t = time - shutter * (1 - f)
                     guard let q = cursor.position(at: t) else { continue }
-                    let sample = scaled(placed(at: q, cameraState: scene.camera.state(at: t), at: t), 1 / CGFloat(samples))
+                    let sample = scaled(placed(at: q, cameraState: scene.recordingCamera(at: t, of: time, laidOut: laidOut), at: t), 1 / CGFloat(samples))
                     accumulated = accumulated.map {
                         sample.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: $0])
                     } ?? sample
@@ -653,24 +736,31 @@ nonisolated enum VideoSceneRenderer {
     }
 
     private static func drawClickEffect(_ effect: VideoCursorStyle.ClickEffect, progress: Double, center: CGPoint,
-                                        pointScale: CGFloat, color: VideoRGBA, cursor: VideoCursorLayer,
-                                        on image: CIImage, canvas: CGSize) -> CIImage {
+                                        pointScale: CGFloat, color: VideoRGBA, amount: CGFloat,
+                                        cursor: VideoCursorLayer, on image: CIImage, canvas: CGSize) -> CIImage {
         let eased = 1 - pow(1 - progress, 3)
         switch effect {
         case .none:
             return image
         case .ripple:
             let diameter = (14 + 46 * CGFloat(eased)) * pointScale
-            let opacity = CGFloat(pow(1 - progress, 1.6)) * 0.85
+            let opacity = CGFloat(pow(1 - progress, 1.6)) * 0.85 * amount
             return placedSprite(cursor.rippleSprite, center: center, diameter: diameter,
                                 color: color, opacity: opacity).composited(over: image)
         case .ring:
             let diameter = (52 - 30 * CGFloat(eased)) * pointScale
-            let opacity = CGFloat(sin(progress * .pi)) * 0.95
+            let opacity = CGFloat(sin(progress * .pi)) * 0.95 * amount
             return placedSprite(cursor.ringSprite, center: center, diameter: diameter,
                                 color: color, opacity: opacity).composited(over: image)
+        case .pulse:
+            // Full strength on the press, so it reads at a glance, then it
+            // spreads and melts away.
+            let diameter = (22 + 46 * CGFloat(eased)) * pointScale
+            let opacity = CGFloat(pow(1 - progress, 1.3)) * 0.9 * amount
+            return filledSprite(cursor.pulseSprite, center: center, diameter: diameter,
+                                color: color, opacity: opacity).composited(over: image)
         case .spotlight:
-            let strength = CGFloat(sin(min(1, progress * 1.3) * .pi)) * 0.42
+            let strength = CGFloat(sin(min(1, progress * 1.3) * .pi)) * 0.42 * amount
             guard strength > 0.005 else { return image }
             let radius = 60 * pointScale
             let gradient = CIFilter.radialGradient()
@@ -694,112 +784,87 @@ nonisolated enum VideoSceneRenderer {
         return tinted(sprite.transformed(by: transform), color, opacity: opacity)
     }
 
+    /// Like `placedSprite`, in exactly the color that was picked. `tinted`
+    /// darkens a color with its opacity; the older effects keep that look.
+    private static func filledSprite(_ sprite: CIImage, center: CGPoint, diameter: CGFloat,
+                                     color: VideoRGBA, opacity: CGFloat) -> CIImage {
+        let shape = placedSprite(sprite, center: center, diameter: diameter, color: .white, opacity: 1)
+        guard !shape.extent.isEmpty, !shape.extent.isInfinite else { return CIImage.empty() }
+        let fill = CIImage(color: CIColor(red: color.r, green: color.g, blue: color.b, alpha: color.a * Double(opacity)))
+        return fill.applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: shape])
+            .cropped(to: shape.extent)
+    }
+
     // MARK: Webcam
 
     /// Bubble rect in canvas pixels (bottom-left origin) at source `time`.
+    /// - Parameters:
+    ///   - pictureAspect: Width / height of the camera picture; a person
+    ///     without a background has no shape to follow instead.
+    ///   - stands: `false` is where such a person was put, before the lower
+    ///     edge of the canvas pulls the picture down to it.
     static func webcamRect(style: VideoCameraStyle, placement: CameraPlacementTrack?,
-                           layout: VideoSceneLayout, zoom: CGFloat, time: Double) -> CGRect {
+                           layout: VideoSceneLayout, zoom: CGFloat, time: Double,
+                           pictureAspect: CGFloat = 16.0 / 9.0, stands: Bool = true) -> CGRect {
         let W = layout.canvasSize.width, H = layout.canvasSize.height
         let short = min(W, H)
+        func placed(_ rect: CGRect) -> CGRect { stands ? style.standing(rect, short: short) : rect }
         let aspect: CGFloat
         switch style.shape {
+        case _ where style.background == .remove: aspect = pictureAspect
         case .circle, .roundedSquare: aspect = 1
         case .roundedRect: aspect = 16.0 / 9.0
         case .vertical: aspect = 3.0 / 4.0
         }
-        let shrink: CGFloat = style.shrinkOnZoom && zoom > 1.001 ? 1 - 0.35 * min(1, (zoom - 1) / 0.8) : 1
+        let shrink = style.shrink(zoom: zoom)
 
         if style.followsRecording, let sample = placement?.sample(at: time) {
             // Recorded placement is relative to the recording, so it lands
             // where the bubble was over the same content. Screen-fixed: it
             // does not follow the zoom.
-            let contentShort = min(layout.contentSize.width, layout.contentSize.height) * layout.contentScale
+            // In a window that goes around, it would leave the picture: there it is
+            // as far along the canvas as it was along the recording.
+            let contentShort = layout.fill == nil ? min(layout.contentSize.width, layout.contentSize.height) * layout.contentScale
+                : min(layout.videoRect.width, layout.videoRect.height)
             let size = min(CGFloat(sample.size) * contentShort * shrink, short)
             let bw = min(size * aspect, W), bh = size
-            let c = layout.canvasPoint(forContent: CGPoint(x: sample.centerX, y: sample.centerY))
+            let c = layout.pointInPicture(forContent: CGPoint(x: sample.centerX, y: sample.centerY))
             let x = min(max(c.x - bw / 2, 0), W - bw)
             let yTop = min(max(c.y - bh / 2, 0), H - bh)
-            return CGRect(x: x, y: H - yTop - bh, width: bw, height: bh)
+            return placed(CGRect(x: x, y: H - yTop - bh, width: bw, height: bh))
         }
 
         let size = CGFloat(style.size) * short * shrink
         let bw = size * aspect, bh = size
+        if let spot = style.spot {
+            return placed(CGRect(x: (W - bw) * spot.x, y: (H - bh) * (1 - spot.y), width: bw, height: bh))
+        }
         let margin = short * 0.035
         let anchor = style.position.anchor
         let x = margin + (W - bw - 2 * margin) * anchor.x
         let yTop = margin + (H - bh - 2 * margin) * anchor.y
-        return CGRect(x: x, y: H - yTop - bh, width: bw, height: bh)
-    }
-
-    private static func drawWebcam(_ frame: CIImage, on image: CIImage, layer: VideoWebcamLayer,
-                                   layout: VideoSceneLayout, camera: CameraState, time: Double) -> CIImage {
-        let style = layer.style
-        let short = min(layout.canvasSize.width, layout.canvasSize.height)
-        let rect = webcamRect(style: style, placement: layer.placement, layout: layout, zoom: camera.zoom, time: time)
-        guard rect.width > 1, rect.height > 1 else { return image }
-
-        // Aspect-fill the camera image into the bubble.
-        var cam = frame
-        let fe = cam.extent
-        guard fe.width > 0, fe.height > 0 else { return image }
-        if style.mirror {
-            cam = cam.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: fe.maxX + fe.minX, ty: 0))
-        }
-        let fill = max(rect.width / fe.width, rect.height / fe.height)
-        let tw = fe.width * fill, th = fe.height * fill
-        cam = cam.transformed(by: CGAffineTransform(translationX: -fe.minX, y: -fe.minY)
-            .concatenating(CGAffineTransform(scaleX: fill, y: fill))
-            .concatenating(CGAffineTransform(translationX: rect.midX - tw / 2, y: rect.midY - th / 2)))
-            .cropped(to: rect)
-        let radius: CGFloat = style.shape == .circle ? min(rect.width, rect.height) / 2 : min(rect.width, rect.height) * 0.16
-        let mask = CIFilter.roundedRectangleGenerator()
-        mask.extent = rect
-        mask.radius = Float(radius)
-        mask.color = CIColor.white
-        guard let maskImage = mask.outputImage else { return image }
-        let blend = CIFilter.blendWithAlphaMask()
-        blend.inputImage = cam
-        blend.backgroundImage = CIImage.empty()
-        blend.maskImage = maskImage
-        guard var bubble = blend.outputImage else { return image }
-        var output = image
-        if style.shadow {
-            let shadow = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0.45)).cropped(to: rect)
-            let shadowMask = CIFilter.blendWithAlphaMask()
-            shadowMask.inputImage = shadow
-            shadowMask.backgroundImage = CIImage.empty()
-            shadowMask.maskImage = maskImage
-            if let s = shadowMask.outputImage {
-                let blurred = s.transformed(by: CGAffineTransform(translationX: 0, y: -short * 0.006))
-                    .applyingGaussianBlur(sigma: Double(short) * 0.012)
-                output = blurred.composited(over: output)
-            }
-        }
-        // Thin light rim keeps the bubble readable on dark content.
-        let rim = CIFilter.roundedRectangleGenerator()
-        rim.extent = rect.insetBy(dx: -max(1, short * 0.002), dy: -max(1, short * 0.002))
-        rim.radius = Float(radius + max(1, short * 0.002))
-        rim.color = CIColor(red: 1, green: 1, blue: 1, alpha: 0.35)
-        if let rimImage = rim.outputImage { output = rimImage.composited(over: output) }
-        bubble = bubble.composited(over: output)
-        return bubble
+        return placed(CGRect(x: x, y: H - yTop - bh, width: bw, height: bh))
     }
 
     // MARK: Keystrokes and captions
 
     private static func drawKeystroke(_ text: String, opacity: CGFloat, on image: CIImage,
-                                      scene: VideoSceneSnapshot) -> CIImage {
+                                      scene: VideoSceneSnapshot, pose: CameraPose? = nil) -> CIImage {
         let layout = scene.layout
         let short = min(layout.canvasSize.width, layout.canvasSize.height)
         let fontSize = short / 1080 * 34 * CGFloat(scene.keystrokeStyle.size)
         let light = scene.keystrokeStyle.lightAppearance
         guard let label = scene.textCache.pill(text: text, fontSize: fontSize, maxWidth: layout.canvasSize.width * 0.8,
                                                light: light, weight: .semibold) else { return image }
+        if let pose {
+            return placeKeystroke(label, opacity: opacity, position: scene.keystrokeStyle.position, on: image, pose: pose,
+                                  canvas: layout.canvasSize)
+        }
         return place(label, opacity: opacity, position: scene.keystrokeStyle.position, on: image, layout: layout)
     }
 
-    private static func drawCaption(_ text: String, opacity: CGFloat, on image: CIImage,
-                                    scene: VideoSceneSnapshot) -> CIImage {
+    static func drawCaption(_ text: String, opacity: CGFloat, on image: CIImage,
+                            scene: VideoSceneSnapshot) -> CIImage {
         let layout = scene.layout
         let short = min(layout.canvasSize.width, layout.canvasSize.height)
         let fontSize = short / 1080 * CGFloat(scene.captionStyle.fontSize)
@@ -809,8 +874,8 @@ nonisolated enum VideoSceneRenderer {
         return place(label, opacity: opacity, position: scene.captionStyle.position, on: image, layout: layout)
     }
 
-    private static func place(_ label: CIImage, opacity: CGFloat, position: VideoOverlayPosition,
-                              on image: CIImage, layout: VideoSceneLayout) -> CIImage {
+    static func place(_ label: CIImage, opacity: CGFloat, position: VideoOverlayPosition,
+                      on image: CIImage, layout: VideoSceneLayout) -> CIImage {
         let W = layout.canvasSize.width, H = layout.canvasSize.height
         let margin = min(W, H) * 0.05
         let e = label.extent

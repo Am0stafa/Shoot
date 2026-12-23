@@ -3,6 +3,7 @@ import AppKit
 import AVFoundation
 import ScreenCaptureKit
 import CoreGraphics
+import os
 
 // Callback types
 typealias RecordingProgressCallback = (_ seconds: Int) -> Void
@@ -69,6 +70,8 @@ final class RecordingEngine: NSObject {
     /// The take has a microphone and not one sound came from it. Still
     /// answers once the take has ended.
     var microphoneHeardNothing: Bool { microphoneWatch?.heardNothing ?? false }
+    /// Never-recorded apps whose sound the finished take can have in it.
+    private(set) var audibleHiddenApps: [String] = []
 
     // MARK: - Pointer data
 
@@ -84,6 +87,12 @@ final class RecordingEngine: NSObject {
     var onCameraFinished: (() -> Void)?
     /// Moments the user marks, recorded beside the take for the editor.
     private var markers: RecordingMarkerRecorder?
+
+    // MARK: - What the take leaves out
+
+    private var exclusions: RecordingExclusions?
+    /// What the take's controls should tell about it, whenever that changes.
+    var onExclusions: ((TakeExclusionState) -> Void)?
 
     // MARK: - Callbacks
 
@@ -125,7 +134,10 @@ final class RecordingEngine: NSObject {
     /// is the Show Keystrokes mode the take's key records follow.
     /// `microphone` is what the user settled on when the chosen one isn't
     /// connected.
+    /// `excludeWindowNumbers` are overlays the editor redraws from data, and
+    /// `keepWindowNumbers` those that are part of the picture.
     func startRecording(rect: NSRect, screen: NSScreen, fpsOverride: Int? = nil, excludeWindowNumbers: [CGWindowID] = [],
+                        keepWindowNumbers: [CGWindowID] = [],
                         editablePointer: Bool = false, cameraWindowID: CGWindowID? = nil, appName: String? = nil,
                         keystrokeMode: CursorTelemetry.KeystrokeMode = .shortcutsOnly, microphone: TakeMicrophone) {
         guard state == .idle else { return }
@@ -138,7 +150,8 @@ final class RecordingEngine: NSObject {
             let savedFPS = defaults.integer(forKey: "recordingFPS")
             let template = defaults.string(forKey: FilenameFormatter.recordingUserDefaultsKey) ?? FilenameFormatter.defaultRecordingTemplate
             configuration = try RecordingConfiguration(displayID: displayID, rect: rect, displayBounds: screen.frame,
-                backingScale: screen.backingScaleFactor, frameRate: fpsOverride ?? ((1...120).contains(savedFPS) ? savedFPS : 30),
+                backingScale: RecordingVideoFormat.pixelsPerPoint(backingScale: screen.backingScaleFactor),
+                frameRate: fpsOverride ?? ((1...120).contains(savedFPS) ? savedFPS : 30),
                 microphone: microphone.isOn, systemAudio: defaults.bool(forKey: "recordSystemAudio"),
                 microphoneDeviceID: microphone.deviceID, excludedWindows: excludeWindowNumbers,
                 filename: Self.takeFilename(template: template, appName: appName))
@@ -147,6 +160,9 @@ final class RecordingEngine: NSObject {
             configuration.overlaysInTelemetry = editablePointer
             configuration.cameraWindowID = cameraWindowID
             configuration.keystrokeMode = keystrokeMode
+            configuration.keptWindows = keepWindowNumbers
+            configuration.cleanRecording = .stored()
+            configuration.videoCodec = RecordingVideoFormat.codec()
         } catch {
             guard lifecycle.begin() != nil else { return }
             stopRecording(error: error)
@@ -173,6 +189,9 @@ final class RecordingEngine: NSObject {
         captureError = nil
         microphoneWatch = nil
         recordingClock = RecordingClock()
+        let filterSource = ScreenCaptureKitFilterSource(displayID: configuration.displayID)
+        let exclusions = makeExclusions(for: configuration, source: filterSource)
+        self.exclusions = exclusions
         setupTask = Task { [weak self] in
             guard let self = self, self.lifecycle.isPreparing(sessionID) else { return }
             if #unavailable(macOS 13.0), configuration.systemAudio {
@@ -196,7 +215,8 @@ final class RecordingEngine: NSObject {
                 }
             }
             guard self.lifecycle.isPreparing(sessionID) else { return }
-            await self.beginCapture(configuration: configuration, sessionID: sessionID)
+            await self.beginCapture(configuration: configuration, exclusions: exclusions, filterSource: filterSource,
+                                    sessionID: sessionID)
         }
     }
 
@@ -221,6 +241,7 @@ final class RecordingEngine: NSObject {
         cursorTelemetry?.resume(pausedDuration: pausedFor)
         cameraRecorder?.resume(pausedDuration: pausedFor)
         markers?.resume(pausedDuration: pausedFor)
+        exclusions?.takeResumed()
         power.setPaused(false)
         startProgressTimer()
         onPauseChanged?(false)
@@ -253,6 +274,7 @@ final class RecordingEngine: NSObject {
         guard let sessionID = lifecycle.requestStop() else { return }
         // Stop accepting samples ASAP (more may arrive during SCStream teardown).
         writerSession?.requestStop()
+        exclusions?.end()
         // Finishing the file needs the Mac awake, not the display.
         power.setPaused(true)
         progressTimer?.invalidate()
@@ -304,23 +326,62 @@ final class RecordingEngine: NSObject {
         updateProgress()
     }
 
-    private func beginCapture(configuration: RecordingConfiguration, sessionID: UUID) async {
-        do {
-            // Find the SCDisplay matching our screen by display ID
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            guard lifecycle.isPreparing(sessionID) else { return }
-            guard let display = content.displays.first(where: { $0.displayID == configuration.displayID }) else {
-                throw RecordingError.noDisplay
-            }
+    /// There from the beginning of the take: whatever has to stay out of it can
+    /// open while it is still being set up.
+    private func makeExclusions(for configuration: RecordingConfiguration,
+                                source: RecordingFilterSource) -> RecordingExclusions {
+        let exclusions = RecordingExclusions(
+            source: source, options: configuration.cleanRecording, region: configuration.pointerRegion,
+            hiddenWindows: {
+                Set(configuration.excludedWindows).union(
+                    Self.leftOutWindows(configuration).map { CGWindowID($0.windowNumber) })
+            },
+            keptWindows: Set(configuration.keptWindows), cameraWindow: configuration.cameraWindowID)
+        exclusions.onChange = { [weak self] in self?.onExclusions?($0) }
+        exclusions.onBlocked = { [weak self] in self?.takeIsBlocked(by: $0) }
+        return exclusions
+    }
 
-            // Exclude specific macshot UI chrome windows (selection border, HUD)
-            // but NOT recording overlays (webcam, mouse highlight, keystrokes)
-            // which are intentionally part of the recording.
-            let excludeIDs = configuration.excludedWindows
-            let excludeWindows = excludeIDs.compactMap { wid in
-                content.windows.first(where: { CGWindowID($0.windowID) == wid })
-            }
-            let filter = SCContentFilter(display: display, excludingWindows: excludeWindows)
+    /// macshot's own windows on screen that this take leaves out, apart from the
+    /// overlays that the editor redraws.
+    private static func leftOutWindows(_ configuration: RecordingConfiguration) -> [NSWindow] {
+        TakeWindowRole.leftOutWindows(among: NSApplication.shared.windows,
+                                      hidesPreviewsAndPins: configuration.cleanRecording.hidesPreviewsAndPins)
+    }
+
+    /// Waits until a window of macshot's that just opened can be shown without
+    /// getting into the take, and says whether that worked.
+    func leaveOut(_ windows: Set<CGWindowID>) async -> Bool {
+        await exclusions?.leaveOut(windows) ?? true
+    }
+
+    /// Whether what was typed at that time (since startup) went into an app that
+    /// the take never shows.
+    func hidesTyping(at time: TimeInterval) -> Bool {
+        exclusions?.hidesTyping(at: time) ?? false
+    }
+
+    /// No frame has got through for a while, because one of these apps would
+    /// have been in it.
+    private func takeIsBlocked(by apps: [String]) {
+        switch BlockedTake.next(hasStarted: hasStarted, isPaused: state == .paused) {
+        case .pause:
+            pauseRecording()
+            // The presenter looks at the app, not at the controls. Nothing
+            // is being recorded, the sound included.
+            NSSound.beep()
+        case .end: stopRecording(error: BlockedTake.NeverStarted(apps: apps))
+        case .wait: break
+        }
+    }
+
+    private func beginCapture(configuration: RecordingConfiguration,
+                              exclusions: RecordingExclusions, filterSource: ScreenCaptureKitFilterSource,
+                              sessionID: UUID) async {
+        do {
+            let plan = try await exclusions.start(recordsSystemAudio: configuration.systemAudio)
+            guard lifecycle.isPreparing(sessionID) else { return }
+            let filter = try filterSource.filter(for: plan)
             let config = SCStreamConfiguration()
             config.width = configuration.pixelWidth
             config.height = configuration.pixelHeight
@@ -374,27 +435,25 @@ final class RecordingEngine: NSObject {
             if let region = configuration.pointerRegion {
                 cursorTelemetry = try? CursorTelemetryRecorder(
                     url: stored.directoryURL.appendingPathComponent(CursorTelemetry.filename), region: region,
-                    header: configuration.telemetryHeader(pointerRegion: region))
+                    header: configuration.telemetryHeader(pointerRegion: region),
+                    hiddenAreas: {
+                        Self.leftOutWindows(configuration).filter { !$0.ignoresMouseEvents }
+                            .map { CursorTelemetryRecorder.globalRegion(forAppKitRect: $0.frame) }
+                    })
             }
             let telemetry = cursorTelemetry
             let camera = cameraRecorder
             camera?.open(directory: stored.directoryURL)
             let markers = RecordingMarkerRecorder(url: RecordingMarkers.url(forMovie: outURL))
             self.markers = markers
-            if let camera, let cameraWindow = configuration.cameraWindowID {
-                // If the separate camera file fails, capture the webcam in the
-                // screen video again so the take never loses it.
-                let fallbackWindows = excludeWindows.filter { CGWindowID($0.windowID) != cameraWindow }
-                camera.onFailure = { [weak self] in
-                    DispatchQueue.main.async {
-                        guard let self, self.lifecycle.isCurrent(sessionID), let stream = self.stream else { return }
-                        let filter = SCContentFilter(display: display, excludingWindows: fallbackWindows)
-                        stream.updateContentFilter(filter) { _ in }
-                    }
-                }
+            // If the separate camera file fails, capture the webcam in the
+            // screen video again so the take never loses it.
+            camera?.onFailure = { [weak exclusions] in
+                DispatchQueue.main.async { exclusions?.cameraFailed() }
             }
             let writer = try MP4WriterSession.make(
                 queue: recordingQueue, url: outURL, width: pixelW, height: pixelH, fps: configuration.frameRate,
+                codec: configuration.videoCodec,
                 recordSystemAudio: configuration.systemAudio, recordMicAudio: configuration.microphone,
                 onFailure: { [weak self] error in
                     DispatchQueue.main.async {
@@ -416,10 +475,13 @@ final class RecordingEngine: NSObject {
             // Sample handlers run ON recordingQueue and call the queue-confined
             // writer session directly — no @MainActor hop, no race.
             let output = RecordingStreamOutput()
+            let gate = exclusions.gate
             output.onFrame = { pixelBuffer, presentationTime in
+                guard gate.admits(frameAt: presentationTime.seconds) else { return }
                 writer.handleFrame(pixelBuffer: pixelBuffer, presentationTime: presentationTime)
             }
             output.onAudioSample = { sampleBuffer in
+                guard gate.admitsSound(at: CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds) else { return }
                 writer.handleSystemAudioSample(sampleBuffer)
             }
             output.onStopped = { [weak self] error in
@@ -438,6 +500,7 @@ final class RecordingEngine: NSObject {
             // session (err=-16665 "Client terminated the queue"), once per frame
             // interval, with no way to stop it short of killing replayd.
             self.stream = stream
+            filterSource.stream = stream
             try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: recordingQueue)
             if #available(macOS 13.0, *) {
                 if configuration.systemAudio {
@@ -474,6 +537,7 @@ final class RecordingEngine: NSObject {
             // during startup. Do not discard them or complete from setup too.
             guard lifecycle.didStart(sessionID) else { return }
             writer.captureDidStart()
+            exclusions.takeIsRunning()
             recordingClock.start(at: ProcessInfo.processInfo.systemUptime)
             if let telemetry = cursorTelemetry {
                 telemetry.start()
@@ -586,12 +650,16 @@ final class RecordingEngine: NSObject {
         microphoneWatch?.stop()
         setupTask = nil
         recordingClock = RecordingClock()
+        exclusions?.end()
+        audibleHiddenApps = exclusions?.appsEverAudible.sorted() ?? []
+        exclusions = nil
         outputURL = nil
         captureError = nil
         let stored = storedSession
         storedSession = nil
         finishedTake = stored
         let mediaExists = stored.map { FileManager.default.fileExists(atPath: $0.mediaURL.path) } ?? false
+        Log.recording.notice("The take ended: finished=\(url != nil) movie=\(mediaExists) error=\(error.map(Log.describe) ?? "none", privacy: .public)")
         if let stored = stored {
             // A movie that never reaches the user (Quit, or a finalization
             // failure) stays on offer for the next launch, and so does one

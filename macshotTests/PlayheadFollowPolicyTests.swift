@@ -99,4 +99,35 @@ final class PlayheadFollowPolicyTests: XCTestCase {
         XCTAssertEqual(PlayheadFollowPolicy.zoomAnchor(visible: visible, playheadX: 300), visible.midX)
         XCTAssertEqual(PlayheadFollowPolicy.zoomAnchor(visible: visible, playheadX: 5200), visible.midX)
     }
+
+    // MARK: Playing backwards (J)
+
+    func testPlayingBackwardsPagesAtTheLeftEdge() throws {
+        XCTAssertNil(PlayheadFollowPolicy.newOrigin(visible: visible, playheadX: 2040, previousX: 2050, follows: true, backwards: true))
+        let origin = try XCTUnwrap(PlayheadFollowPolicy.newOrigin(visible: visible, playheadX: 2039, previousX: 2041, follows: true,
+                                                                  backwards: true))
+        // The playhead lands a fifth of the way in from the right edge.
+        XCTAssertEqual(origin + visible.width - 2039, visible.width * (1 - PlayheadFollowPolicy.pageFraction), accuracy: 0.001)
+        XCTAssertTrue(PlayheadFollowPolicy.isInView(visible: visible.offsetBy(dx: origin - visible.minX, dy: 0), playheadX: 2039, backwards: true))
+    }
+
+    func testPlayingBackwardsNeverScrollsAheadNorWhileNotFollowing() {
+        // Right of the view, or moving right after a seek: nothing to page to.
+        XCTAssertNil(PlayheadFollowPolicy.newOrigin(visible: visible, playheadX: 3500, previousX: 3510, follows: true, backwards: true))
+        XCTAssertNil(PlayheadFollowPolicy.newOrigin(visible: visible, playheadX: 2030, previousX: 2020, follows: true, backwards: true))
+        XCTAssertNil(PlayheadFollowPolicy.newOrigin(visible: visible, playheadX: 2030, previousX: 2041, follows: false, backwards: true))
+    }
+
+    func testPlayingBackwardsStopsPagingAtTheBeginning() {
+        let start = CGRect(x: 0, y: 0, width: 1000, height: 200)
+        XCTAssertEqual(PlayheadFollowPolicy.newOrigin(visible: start, playheadX: 30, previousX: 32, follows: true, backwards: true), 0)
+        XCTAssertEqual(PlayheadFollowPolicy.newOrigin(visible: visible, playheadX: 500, previousX: 520, follows: true, backwards: true), 0)
+    }
+
+    func testBackwardsTheOtherMarginIsOutOfView() {
+        XCTAssertTrue(PlayheadFollowPolicy.isInView(visible: visible, playheadX: 3000, backwards: true))
+        XCTAssertTrue(PlayheadFollowPolicy.isInView(visible: visible, playheadX: 2040, backwards: true))
+        XCTAssertFalse(PlayheadFollowPolicy.isInView(visible: visible, playheadX: 2039, backwards: true))
+        XCTAssertFalse(PlayheadFollowPolicy.isInView(visible: visible, playheadX: 3001, backwards: true))
+    }
 }

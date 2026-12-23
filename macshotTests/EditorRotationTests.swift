@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class EditorRotationTests: XCTestCase {
 
-    private func makeEditor(_ image: NSImage) -> EditorView {
+    static func makeEditor(_ image: NSImage) -> EditorView {
         let view = EditorView()
         view.frame = NSRect(origin: .zero, size: image.size)
         view.layoutEditorDocument(forImageSize: image.size)
@@ -16,13 +16,13 @@ final class EditorRotationTests: XCTestCase {
         return view
     }
 
-    private func makeEditor(width: Int = 300, height: Int = 200) -> EditorView {
+    static func makeEditor(width: Int = 300, height: Int = 200) -> EditorView {
         makeEditor(ImageProbe.quadrantImage(width: width, height: height))
     }
 
     // MARK: - Pixels
 
-    private func bitmap(width: Int, height: Int, space: CFString = CGColorSpace.sRGB,
+    static func bitmap(width: Int, height: Int, space: CFString = CGColorSpace.sRGB,
                         color: (Int, Int) -> [UInt8]) -> CGImage {
         var bytes = [UInt8](repeating: 255, count: width * height * 4)
         for y in 0..<height {
@@ -44,7 +44,7 @@ final class EditorRotationTests: XCTestCase {
             for scale in [1.0, 2.0, 300.0 / 72] {
                 // No two pixels are alike, so one that is mirrored, shifted
                 // or blended with a neighbour can't pass for the right one.
-                let source = bitmap(width: 333, height: 170, space: space) { x, y in
+                let source = Self.bitmap(width: 333, height: 170, space: space) { x, y in
                     [UInt8(x & 255), UInt8(y), UInt8(x >> 8)]
                 }
                 let size = NSSize(width: 333 / scale, height: 170 / scale)
@@ -72,7 +72,7 @@ final class EditorRotationTests: XCTestCase {
     }
 
     func testTheCanvasSwapsItsSides() {
-        let editor = makeEditor(width: 300, height: 200)
+        let editor = Self.makeEditor(width: 300, height: 200)
         let margin = 2 * OverlayView.editorDocumentMargin
         editor.rotateImage(.right)
         XCTAssertEqual(editor.screenshotImage?.size, NSSize(width: 200, height: 300))
@@ -101,7 +101,7 @@ final class EditorRotationTests: XCTestCase {
 
     // MARK: - Everything drawn on it
 
-    private struct Sample {
+    struct Sample {
         let name: String
         let annotation: Annotation
         /// Share of the picture that may look different from the turned
@@ -113,7 +113,7 @@ final class EditorRotationTests: XCTestCase {
 
     /// On a 150 × 100 canvas, away from its middle, so that a wrong pivot,
     /// a missed point or the opposite direction all show.
-    private func samples() -> [Sample] {
+    static func samples() -> [Sample] {
         func make(_ tool: AnnotationTool, _ x1: CGFloat, _ y1: CGFloat, _ x2: CGFloat, _ y2: CGFloat,
                   width: CGFloat = 4, _ setUp: (Annotation) -> Void = { _ in }) -> Annotation {
             let ann = Annotation(tool: tool, startPoint: NSPoint(x: x1, y: y1), endPoint: NSPoint(x: x2, y: y2),
@@ -165,6 +165,10 @@ final class EditorRotationTests: XCTestCase {
             Sample(name: "emoji", annotation: make(.stamp, 20, 15, 95, 90) {
                 $0.stampImage = StampEmojis.renderEmoji("◣", size: 75)
             }, tolerance: 0.004),
+            Sample(name: "moved area", annotation: make(.moveArea, 90, 50, 130, 80) {
+                $0.stampImage = ImageProbe.quadrantImage(width: 80, height: 60)
+                $0.moveSourceRect = NSRect(x: 15, y: 15, width: 40, height: 30)
+            }),
             // The ring's shading and shadow stay lit from above.
             Sample(name: "loupe", annotation: make(.loupe, 70, 30, 130, 90) {
                 $0.loupeSourceRect = NSRect(x: 15, y: 10, width: 30, height: 30)
@@ -186,7 +190,7 @@ final class EditorRotationTests: XCTestCase {
 
     /// Light and dark cells in no regular order: a marker or a censor over a
     /// smooth picture would hardly show.
-    private func editor(with sample: Sample) -> EditorView {
+    static func editor(with sample: Sample) -> EditorView {
         let cells = bitmap(width: 300, height: 200) { x, y in
             let gray = UInt8(truncatingIfNeeded: ((x / 5) &* 73_856_093 ^ (y / 5) &* 19_349_663) >> 7)
             return [gray, gray, gray]
@@ -194,11 +198,12 @@ final class EditorRotationTests: XCTestCase {
         let picture = NSImage(cgImage: cells, size: NSSize(width: 150, height: 100))
         let editor = makeEditor(picture)
         editor.setAnnotations([sample.annotation])
+        editor.remakeCovers()  // as the area is when it is cut
         editor.undoStack = []
         return editor
     }
 
-    private func pixels(_ image: CGImage) throws -> (width: Int, height: Int, bytes: [UInt8]) {
+    private static func pixels(_ image: CGImage) throws -> (width: Int, height: Int, bytes: [UInt8]) {
         var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
         try bytes.withUnsafeMutableBytes { buffer in
             let context = try XCTUnwrap(CGContext(
@@ -212,7 +217,7 @@ final class EditorRotationTests: XCTestCase {
     }
 
     /// Share of pixels that clearly differ, inside `part` (canvas points).
-    private func difference(_ a: NSImage?, _ b: NSImage?, part: NSRect? = nil) throws -> Double {
+    static func difference(_ a: NSImage?, _ b: NSImage?, part: NSRect? = nil) throws -> Double {
         let first = try pixels(XCTUnwrap(a?.backingCGImage))
         let second = try pixels(XCTUnwrap(b?.backingCGImage))
         guard first.width == second.width, first.height == second.height else { return 1 }
@@ -240,16 +245,16 @@ final class EditorRotationTests: XCTestCase {
 
     func testEverythingDrawnOnItTurnsWithThePicture() throws {
         for turn in QuarterTurn.allCases {
-            for sample in samples() {
-                let editor = editor(with: sample)
+            for sample in Self.samples() {
+                let editor = Self.editor(with: sample)
                 let flattened = try XCTUnwrap(editor.captureSelectedRegion())
                 let plain = try XCTUnwrap(editor.screenshotImage)
-                XCTAssertGreaterThan(try difference(flattened, plain, part: sample.part), max(0.005, 2 * sample.tolerance),
+                XCTAssertGreaterThan(try Self.difference(flattened, plain, part: sample.part), max(0.005, 2 * sample.tolerance),
                                      "\(sample.name): the sample hardly shows")
                 editor.rotateImage(turn)
                 let expected = flattened.turned(turn)
                 let part = sample.part?.applying(turn.transform(from: plain.size))
-                let difference = try difference(editor.captureSelectedRegion(), expected, part: part)
+                let difference = try Self.difference(editor.captureSelectedRegion(), expected, part: part)
                 XCTAssertLessThanOrEqual(difference, sample.tolerance, "\(sample.name) turned \(turn)")
             }
         }
@@ -286,7 +291,7 @@ final class EditorRotationTests: XCTestCase {
     }
 
     func testANumberBadgeKeepsItsHandlesOnItsCircleAndPointer() {
-        let editor = makeEditor(width: 300, height: 200)
+        let editor = Self.makeEditor(width: 300, height: 200)
         let badge = Annotation(tool: .number, startPoint: NSPoint(x: 40, y: 50), endPoint: NSPoint(x: 120, y: 90),
                                color: .red, strokeWidth: 3)
         badge.number = 1
@@ -300,7 +305,7 @@ final class EditorRotationTests: XCTestCase {
     }
 
     func testALabelOnItsSideIsFoundWhereItIsDrawn() {
-        let editor = makeEditor(width: 300, height: 200)
+        let editor = Self.makeEditor(width: 300, height: 200)
         let label = Annotation(tool: .text, startPoint: NSPoint(x: 100, y: 90), endPoint: NSPoint(x: 280, y: 110),
                                color: .red, strokeWidth: 3)
         label.textDrawRect = NSRect(x: 100, y: 90, width: 180, height: 20)
@@ -315,7 +320,7 @@ final class EditorRotationTests: XCTestCase {
     /// With a picture placed on the canvas, the canvas grows to hold
     /// everything on it. A turned label must count as the area it covers.
     func testALabelOnItsSideDoesNotGrowTheCanvas() {
-        let editor = makeEditor(width: 300, height: 200)
+        let editor = Self.makeEditor(width: 300, height: 200)
         let label = Annotation(tool: .text, startPoint: NSPoint(x: 5, y: 5), endPoint: NSPoint(x: 185, y: 25),
                                color: .red, strokeWidth: 3)
         label.textDrawRect = NSRect(x: 5, y: 5, width: 180, height: 20)
@@ -332,7 +337,7 @@ final class EditorRotationTests: XCTestCase {
     /// Reopened from history or a project it has a bake but no picture to
     /// bake again from, and unbaked it would show what it hides.
     func testACensorWithoutASourceStaysBaked() throws {
-        let editor = makeEditor(width: 300, height: 200)
+        let editor = Self.makeEditor(width: 300, height: 200)
         let censor = Annotation(tool: .pixelate, startPoint: NSPoint(x: 20, y: 20), endPoint: NSPoint(x: 120, y: 80),
                                 color: .black, strokeWidth: 2)
         let bake = ImageProbe.quadrantImage(width: 100, height: 60)
@@ -346,8 +351,37 @@ final class EditorRotationTests: XCTestCase {
         XCTAssertTrue(censor.bakedBlurNSImage === bake)
     }
 
+    /// Their covers turn with everything else, those that leave each other out
+    /// and those at the edge too, and nothing they hide comes back.
+    func testRedactionsTurnWithThePicture() throws {
+        typealias Secrecy = CensorSecrecyTests
+        let places = [NSRect(x: 20, y: 20, width: 30, height: 10), NSRect(x: 20, y: 30, width: 30, height: 12.5),
+                      NSRect(x: 75, y: 40, width: 40, height: 20)]
+        try withDefaults(Secrecy.settings) {
+            for mode in CensorMode.allCases {
+                for turn in QuarterTurn.allCases {
+                    let label = "\(mode.label), \(turn)"
+                    let pictures = try [UInt64(7), 8].map { seed -> PixelGrid in
+                        let view = Secrecy.canvas(EditorView(), Secrecy.capture(scale: 2, seed: seed, underAnyOf: places))
+                        for place in places { PixelateToolHandler().commitAnnotation(Secrecy.censor(mode, place), canvas: view) }
+                        let before = try XCTUnwrap(view.captureSelectedRegion())
+                        view.rotateImage(turn)
+                        let after = try PixelGrid(try XCTUnwrap(view.captureSelectedRegion()))
+                        XCTAssertEqual(after.differences(from: try PixelGrid(try XCTUnwrap(before.turned(turn)))), 0, label)
+                        view.undo()
+                        let undone = try PixelGrid(try XCTUnwrap(view.captureSelectedRegion()))
+                        XCTAssertEqual(undone.differences(from: try PixelGrid(before)), 0, "\(label), undone")
+                        return after
+                    }
+                    guard Secrecy.secretive.contains(mode) else { continue }
+                    XCTAssertEqual(pictures[0].differences(from: pictures[1]), 0, "\(label): two pictures that differ only under them")
+                }
+            }
+        }
+    }
+
     func testMovedCensorsAndLoupesReadTheTurnedPicture() {
-        let editor = makeEditor(width: 300, height: 200)
+        let editor = Self.makeEditor(width: 300, height: 200)
         let censor = Annotation(tool: .pixelate, startPoint: NSPoint(x: 20, y: 20), endPoint: NSPoint(x: 120, y: 80),
                                 color: .black, strokeWidth: 2)
         let loupe = Annotation(tool: .loupe, startPoint: NSPoint(x: 100, y: 100), endPoint: NSPoint(x: 160, y: 160),
@@ -362,7 +396,7 @@ final class EditorRotationTests: XCTestCase {
     }
 
     func testTheMeasureScaleIsKept() {
-        let editor = makeEditor(width: 300, height: 200)
+        let editor = Self.makeEditor(width: 300, height: 200)
         let scale = MeasureCalibration(pointsPerUnit: 4, unit: .centimeters)
         editor.setMeasureCalibration(scale)
         let ruler = Annotation(tool: .measure, startPoint: NSPoint(x: 20, y: 30), endPoint: NSPoint(x: 100, y: 30),
@@ -386,8 +420,8 @@ final class EditorRotationTests: XCTestCase {
 
     func testOneUndoAndRedoCarryThePictureAndEverythingOnIt() throws {
         for turn in QuarterTurn.allCases {
-            for sample in samples() {
-                let editor = editor(with: sample)
+            for sample in Self.samples() {
+                let editor = Self.editor(with: sample)
                 let picture = try XCTUnwrap(editor.screenshotImage?.backingCGImage)
                 let original = state(of: sample.annotation)
                 let before = editor.captureSelectedRegion()
@@ -403,13 +437,13 @@ final class EditorRotationTests: XCTestCase {
                     XCTAssertEqual(state(of: sample.annotation), original, "\(sample.name), undone")
                     XCTAssertEqual(editor.selectionRect.size, NSSize(width: 150, height: 100))
                     XCTAssertTrue(editor.screenshotImage?.backingCGImage === picture, "the picture itself, not a copy turned back")
-                    XCTAssertEqual(try difference(editor.captureSelectedRegion(), before), 0, sample.name)
+                    XCTAssertEqual(try Self.difference(editor.captureSelectedRegion(), before), 0, sample.name)
                     XCTAssertTrue(editor.undoStack.isEmpty)
 
                     editor.redo()
                     XCTAssertEqual(state(of: sample.annotation), turnedState, "\(sample.name), redone")
                     XCTAssertEqual(editor.selectionRect.size, NSSize(width: 100, height: 150))
-                    XCTAssertEqual(try difference(editor.captureSelectedRegion(), after), 0, sample.name)
+                    XCTAssertEqual(try Self.difference(editor.captureSelectedRegion(), after), 0, sample.name)
                     XCTAssertTrue(editor.redoStack.isEmpty)
                 }
             }
@@ -417,11 +451,11 @@ final class EditorRotationTests: XCTestCase {
     }
 
     func testFourTurnsAreNone() throws {
-        for sample in samples() {
-            let editor = editor(with: sample)
+        for sample in Self.samples() {
+            let editor = Self.editor(with: sample)
             let before = try XCTUnwrap(editor.captureSelectedRegion())
             for _ in 0..<4 { editor.rotateImage(.right) }
-            XCTAssertEqual(try difference(editor.captureSelectedRegion(), before), 0, sample.name)
+            XCTAssertEqual(try Self.difference(editor.captureSelectedRegion(), before), 0, sample.name)
             if sample.annotation.tool == .text || sample.annotation.tool == .number {
                 XCTAssertEqual([sample.annotation.rotation, sample.annotation.numberRotation], [0, 0],
                                "a full turn leaves nothing rotated")
@@ -430,7 +464,7 @@ final class EditorRotationTests: XCTestCase {
     }
 
     func testAnOpenLabelIsPlacedBeforeTheTurn() throws {
-        let editor = makeEditor(width: 300, height: 200)
+        let editor = Self.makeEditor(width: 300, height: 200)
         let label = Annotation(tool: .text, startPoint: NSPoint(x: 20, y: 30), endPoint: NSPoint(x: 110, y: 60),
                                color: .red, strokeWidth: 3)
         label.attributedText = NSAttributedString(string: "Open")
@@ -447,7 +481,7 @@ final class EditorRotationTests: XCTestCase {
     // MARK: - The window
 
     func testTheTopBarButtonsTurnThePicture() throws {
-        let editor = makeEditor(width: 300, height: 200)
+        let editor = Self.makeEditor(width: 300, height: 200)
         let bar = EditorTopBarView(frame: NSRect(x: 0, y: 0, width: 600, height: 32))
         bar.overlayView = editor
         let quarter = try XCTUnwrap(editor.screenshotImage)
@@ -455,14 +489,14 @@ final class EditorRotationTests: XCTestCase {
             let button = try XCTUnwrap(bar.subviews.compactMap { $0 as? NSButton }.first { $0.toolTip == L(title) })
             XCTAssertNotNil(button.image, "\(title) has no icon")
             button.performClick(nil)
-            XCTAssertEqual(try difference(editor.screenshotImage, quarter.turned(turn)), 0, title)
+            XCTAssertEqual(try Self.difference(editor.screenshotImage, quarter.turned(turn)), 0, title)
             editor.undo()
         }
     }
 
     /// Turned, the long side may not fit where the short one did.
     func testAPictureThatFitTheWindowStillDoes() throws {
-        let editor = makeEditor(width: 600, height: 300)
+        let editor = Self.makeEditor(width: 600, height: 300)
         let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
         scrollView.minMagnification = 0.1
         scrollView.maxMagnification = 8

@@ -126,6 +126,30 @@ final class CursorTelemetryTests: XCTestCase {
         XCTAssertEqual(recording.clicks[0].upTime ?? 0, 4.2, accuracy: 0.0001)
     }
 
+    /// One bad record in a damaged file must not end the pointer's track, or
+    /// make it as long as the time it claims.
+    func testTimesNoTakeCanHaveAreLeftOut() {
+        let far = 1e15
+        let events: [CursorTelemetry.Event] = [
+            .start(time: 100), .shape(time: 100, id: 1),
+            .move(time: 101, x: 0.1, y: 0.1),
+            .move(time: far, x: 0.9, y: 0.9),
+            .button(time: far, button: .left, down: true, x: 0.9, y: 0.9),
+            .shape(time: far, id: 2),
+            .key(time: far, down: true, keyCode: 0, modifiers: KeystrokeTimeline.commandMask, characters: "a"),
+            .move(time: 102, x: 0.2, y: 0.2),
+            .button(time: 103, button: .left, down: true, x: 0.2, y: 0.2),
+            .button(time: far, button: .left, down: false, x: 0.2, y: 0.2),
+        ]
+        let recording = CursorRecording(header: header, events: events)
+        XCTAssertEqual(recording.times, [1, 2, 3])
+        XCTAssertEqual(recording.shapeTimes, [0])
+        XCTAssertTrue(recording.keys.isEmpty)
+        XCTAssertEqual(recording.clicks.map(\.time), [3])
+        XCTAssertNil(recording.clicks[0].upTime)
+        XCTAssertLessThan(CursorMotion.buildTrack(from: recording, smoothing: 0.5).xs.count, 2_000)
+    }
+
     func testMissingAnchorFallsBackToFirstSample() {
         let recording = CursorRecording(header: header, events: [.move(time: 50, x: 0.1, y: 0.1),
                                                                  .move(time: 51, x: 0.2, y: 0.2)])
@@ -702,6 +726,26 @@ final class PointerSamplerTests: XCTestCase {
         XCTAssertEqual(sampler.sample(time: 10.008, x: 0.6, y: 0.5, buttons: up), [.move(time: 10.008, x: 0.6, y: 0.5)])
         let pressed = sampler.sample(time: 10.016, x: 0.6, y: 0.5, buttons: [true, false, false])
         XCTAssertEqual(pressed, [.button(time: 10.016, button: .left, down: true, x: 0.6, y: 0.5)])
+    }
+
+    /// The take leaves the recording bar out, so a click on it is none to
+    /// whoever watches, and Studio must not zoom in on it.
+    func testAPressOnSomethingHiddenIsNoClick() {
+        var sampler = PointerSampler()
+        let up = [false, false, false], down = [true, false, false]
+        var events = sampler.sample(time: 0, x: 0.1, y: 0.1, buttons: up, pressCounts: [1, 0])
+        // Pressed on it and released beside it. Then a tap on it between two polls.
+        events += sampler.sample(time: 0.008, x: 0.2, y: 0.1, isHidden: true, buttons: down, pressCounts: [2, 0])
+        events += sampler.sample(time: 0.016, x: 0.3, y: 0.1, buttons: up, pressCounts: [2, 0])
+        events += sampler.sample(time: 0.024, x: 0.2, y: 0.1, isHidden: true, buttons: up, pressCounts: [3, 0]) { _ in 0.003 }
+        XCTAssertEqual(events, [.move(time: 0, x: 0.1, y: 0.1), .move(time: 0.008, x: 0.2, y: 0.1),
+                                .move(time: 0.016, x: 0.3, y: 0.1), .move(time: 0.024, x: 0.2, y: 0.1)], "the pointer is still there")
+
+        // A drag that only ends there stays whole.
+        events = sampler.sample(time: 0.032, x: 0.5, y: 0.5, buttons: down, pressCounts: [4, 0])
+        events += sampler.sample(time: 0.040, x: 0.2, y: 0.1, isHidden: true, buttons: up, pressCounts: [4, 0])
+        XCTAssertEqual(events, [.button(time: 0.032, button: .left, down: true, x: 0.5, y: 0.5),
+                                .button(time: 0.040, button: .left, down: false, x: 0.2, y: 0.1)])
     }
 
     func testHoldSamplesKeepThePointerStillAndIdleHidingWorking() {

@@ -142,12 +142,84 @@ final class VideoKeyframesTests: XCTestCase {
         XCTAssertEqual(result.first?.time, 0)
     }
 
-    // MARK: - `clamped`: drop keyframes past the segment's duration
+    // MARK: - Trimming
 
-    func testClampedDropsKeyframesPastDurationAndSorts() {
-        let keyframes = [kf(5), kf(1), kf(10.1)]
-        let result = VideoKeyframes.clamped(keyframes, duration: 10)
-        XCTAssertEqual(result.map(\.time), [1, 5])
+    /// Five moments of a motion, and what `trimmed` leaves of it, at the same
+    /// moments: neither a jump nor a stop, whatever the easing.
+    func testWhatIsLeftAfterATrimMovesAsBefore() throws {
+        for easing in VideoKeyframe.Easing.allCases {
+            let keys = [kf(5, offset: CGPoint(x: 1, y: 0.5), scale: 4, rotation: 3, opacity: 0.2, easing: easing), kf(1, easing: easing),
+                        kf(7, offset: CGPoint(x: -1, y: 0), scale: 0.5, easing: easing)]
+            for (start, end) in [(0.0, 3.0), (2, 8), (2, 4), (1, 5), (5, 6.5), (0, 0.5), (7.5, 9), (0, 9)] {
+                let left = VideoKeyframes.trimmed(keys, from: start, to: end), name = "\(easing), \(start) to \(end)"
+                XCTAssertEqual(left.map(\.time), left.map(\.time).sorted(), name)
+                XCTAssertTrue(left.allSatisfy { $0.time >= 0 && $0.time <= end - start }, name)
+                for step in 0...50 {
+                    let time = (end - start) * Double(step) / 50
+                    let value = try XCTUnwrap(VideoKeyframes.sample(left, at: time), name), wanted = try XCTUnwrap(VideoKeyframes.sample(keys, at: start + time))
+                    XCTAssertEqual(value.offset.x, wanted.offset.x, accuracy: 1e-9, name)
+                    XCTAssertEqual(value.offset.y, wanted.offset.y, accuracy: 1e-9, name)
+                    XCTAssertEqual(value.scale, wanted.scale, accuracy: 1e-9, name)
+                    XCTAssertEqual(value.rotation, wanted.rotation, accuracy: 1e-9, name)
+                    XCTAssertEqual(value.opacity, wanted.opacity, accuracy: 1e-9, name)
+                }
+            }
+        }
+    }
+
+    func testATrimKeepsAsManyKeyframesAsTheMotionNeeds() {
+        let keys = [kf(1), kf(5), kf(7)]
+        XCTAssertEqual(VideoKeyframes.trimmed(keys, from: 0, to: 9), keys, "nothing cut")
+        XCTAssertEqual(VideoKeyframes.trimmed(keys, from: 1, to: 7).map(\.id), keys.map(\.id), "cut right at the first and the last")
+        XCTAssertEqual(VideoKeyframes.trimmed(keys, from: 2, to: 6).map(\.time), [0, 3, 4], "one at each edge")
+        XCTAssertEqual(VideoKeyframes.trimmed(keys, from: 5, to: 9).map(\.time), [0, 2])
+        XCTAssertEqual(VideoKeyframes.trimmed(keys, from: 8, to: 9).map(\.time), [0], "still where the motion took it")
+        XCTAssertEqual(VideoKeyframes.trimmed(keys, from: -2, to: 9).map(\.time), [3, 7, 9], "the same moments, seen from an earlier start")
+        XCTAssertEqual(VideoKeyframes.trimmed([], from: 1, to: 2), [])
+    }
+
+    /// Exports work on a decoded copy of the project, so a keyframe past the
+    /// end, as a shorter movie in its place left behind, has to give the file
+    /// the motion that the preview shows.
+    func testDecodedKeyframesMoveLikeTheOriginals() throws {
+        for easing in VideoKeyframe.Easing.allCases {
+            let overlay = VideoOverlaySegment(kind: .image, fileName: "a.png", displayName: "a.png", startTime: 0, duration: 3, mediaDuration: 0,
+                                              mediaSize: CGSize(width: 10, height: 10), rect: CGRect(x: 0, y: 0, width: 0.2, height: 0.2))
+            overlay.keyframes = [kf(5, offset: CGPoint(x: 1, y: 0), easing: easing), kf(1, easing: easing), kf(9)]
+            // As it is, and with only a part of its curve left.
+            for keyframes in [overlay.keyframes, VideoKeyframes.trimmed(overlay.keyframes, from: 2, to: 4)] {
+                overlay.keyframes = keyframes
+                let copy = try JSONDecoder().decode(VideoOverlaySegment.self, from: JSONEncoder().encode(overlay))
+                for time in stride(from: 0, through: 3, by: 0.125) {
+                    XCTAssertEqual(copy.transform(atLocal: time).offset.x, overlay.transform(atLocal: time).offset.x, accuracy: 1e-9, "\(easing) at \(time)")
+                }
+            }
+        }
+    }
+
+    /// Whole motions are written as they always were, and another easing is one
+    /// to see from its start to its end.
+    func testOnlyACutMotionRemembersWhatIsLeftOfItsCurve() throws {
+        func written(_ keyframe: VideoKeyframe) throws -> [String] {
+            let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(keyframe))
+            return try XCTUnwrap(object as? [String: Any]).keys.filter { $0.hasPrefix("eased") }.sorted()
+        }
+        XCTAssertEqual(try written(kf(1, easing: .easeIn)), [])
+        var first = try XCTUnwrap(VideoKeyframes.trimmed([kf(0, easing: .easeIn), kf(4)], from: 1, to: 3).first)
+        let cut = first
+        XCTAssertEqual(first.easedFrom, 0.25, accuracy: 1e-9)
+        XCTAssertEqual(first.easedTo, 0.75, accuracy: 1e-9)
+        XCTAssertEqual(try written(first), ["easedFrom", "easedTo"])
+        first.easing = .easeIn
+        XCTAssertEqual(first, cut, "it is the same one")
+        first.easing = .linear
+        XCTAssertEqual([first.easedFrom, first.easedTo], [0, 1])
+
+        for (from, to, wanted) in [("0.2", "0.7", [0.2, 0.7]), ("-3", "9", [0, 1]), ("\"x\"", "null", [0, 1]), ("0.8", "0.1", [0, 1]), ("7", "7", [0, 1])] {
+            let json = "{\"easedFrom\": \(from), \"easedTo\": \(to)}"
+            let decoded = try JSONDecoder().decode(VideoKeyframe.self, from: Data(json.utf8))
+            XCTAssertEqual([decoded.easedFrom, decoded.easedTo], wanted, json)
+        }
     }
 
     // MARK: - VideoKeyframe: lenient decode, including garbage
@@ -245,8 +317,8 @@ final class VideoKeyframesTests: XCTestCase {
 
     /// Individual keyframe objects with garbage fields still decode (each
     /// field falls back independently, per `VideoKeyframe.init(from:)`), and
-    /// ones past the segment's duration are dropped.
-    func testAnnotationSegmentKeepsWellFormedKeyframesWithGarbageFieldsAndDropsOutOfRangeOnes() throws {
+    /// one past the segment's end moves onto it, with the value shown there.
+    func testAnnotationSegmentKeepsWellFormedKeyframesWithGarbageFields() throws {
         let json = """
         {"sourceDuration": 5, "annotations": [
           {"startTime": 0, "endTime": 2, "annotationData": "\(try arrowData().base64EncodedString())",
@@ -259,13 +331,11 @@ final class VideoKeyframesTests: XCTestCase {
         """
         let project = try XCTUnwrap(VideoProject.decode(Data(json.utf8)))
         let segment = try XCTUnwrap(project.annotations.first)
-        // The out-of-range keyframe (time 100 on a 2s segment) is dropped.
         // The garbage-time keyframe falls back to time 0 (its own field, in
-        // isolation) rather than losing the whole array or the segment; both
-        // surviving keyframes land at time 0 (`clamped` sorts but doesn't
-        // dedupe), so only their values distinguish them.
-        XCTAssertEqual(segment.keyframes.count, 2)
-        XCTAssertTrue(segment.keyframes.allSatisfy { $0.time <= 2.01 })
+        // isolation) rather than losing the whole array or the segment; it and
+        // the first one land at time 0 (`clamped` sorts but doesn't dedupe), so
+        // only their values distinguish them.
+        XCTAssertEqual(segment.keyframes.map(\.time), [0, 0, 2])
         XCTAssertTrue(segment.keyframes.contains { $0.value.offset == CGPoint(x: 0.1, y: 0) })
         XCTAssertTrue(segment.keyframes.contains { $0.value.offset == .zero && $0.value.scale == 1 })
     }

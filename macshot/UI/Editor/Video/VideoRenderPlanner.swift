@@ -11,6 +11,12 @@ final class VideoRenderPlanner {
         var scale: CGFloat = 1
         /// Show the whole canvas with no camera motion (editing spatial items).
         var suspendCamera = false
+        /// `suspendCamera` for something that lies on the webcam: it is edited
+        /// there.
+        var keepsCameraLayouts = false
+        /// Where the window of a filled canvas stays, in source pixels, while the
+        /// stage works on something that decides where it goes.
+        var heldWindow: CGPoint?
         /// Crop editing: show the full uncropped recording without a frame.
         var showUncropped = false
         /// Text segment currently being typed inline, hidden from the render.
@@ -21,10 +27,22 @@ final class VideoRenderPlanner {
         /// Exports wait for the exact pointer track instead of showing the
         /// previous one while a long take recomputes.
         var exactPointer = false
+        /// An exact output size the scene is fitted into, instead of `scale`.
+        var canvas: CGSize?
+        /// Longest side the file's encoder takes.
+        var maxDimension = VideoSceneGeometry.maxDimension
+        /// Leaves the canvas clear where the background would be, for a file
+        /// with transparency.
+        var transparentBackground = false
+        /// Of the drawings, only what hides something. For a picture to draw on
+        /// (`VideoEditorExporter.recordingPicture`).
+        var coversOnly = false
     }
 
     private let document: VideoEditorDocument
     private let art = VideoSceneArtCache()
+    /// Media of the clips, pictures and cards between recorded moments.
+    private(set) lazy var inserts = VideoInsertLibrary(document: document)
     private lazy var assets = VideoSceneBuilder.makeAssets(recording: document.recording)
     private var textCache: [UUID: (spec: VideoTextRasterizer.Spec, image: CIImage)] = [:]
 
@@ -35,10 +53,12 @@ final class VideoRenderPlanner {
         let image: CIImage
         let rect: CGRect
         let reveal: EffectsCompositionInstruction.AnnotationLayerSnapshot.Reveal?
+        let isCover: Bool
     }
     private struct AnnotationCacheEntry {
         let spec: VideoAnnotationRasterizer.Spec
-        let base: CIImage?
+        /// Full-frame, under `layers`.
+        let bases: [(image: CIImage, isCover: Bool)]
         let layers: [AnnotationLayerCache]
         /// Center of the union of `layers`' content rects — the drawing's
         /// pivot for the segment's stage transform. `nil` (falls back to the
@@ -47,6 +67,15 @@ final class VideoRenderPlanner {
     }
     private var annotationCache: [UUID: AnnotationCacheEntry] = [:]
     private var cameraAsset: AVAsset?
+    private let cameraArt = CameraLayoutArt()
+    /// Finds the person for the camera's background effect. The preview and
+    /// each export have their own.
+    private var cameraMatte: CameraMatte?
+    /// Tests and the probe bring their own masks.
+    static var cameraSegmenter: () -> any CameraSegmenting = { VisionPersonSegmenter() }
+    /// Called off the main thread when the preview showed a frame without
+    /// its own mask, and could now show it with it.
+    var onLateCameraMask: (@Sendable () -> Void)? { didSet { cameraMatte?.onLateMask(onLateCameraMask) } }
     /// Loaded video-overlay assets, keyed by segment id so an in-place file
     /// swap (same id, new `fileName`) reloads rather than reusing a stale asset.
     private var overlayAssets: [UUID: (fileName: String, asset: AVAsset)] = [:]
@@ -60,43 +89,100 @@ final class VideoRenderPlanner {
 
     var hasCamera: Bool { cameraAsset != nil }
 
+    /// Source seconds with a camera picture, and whether the very ends of the
+    /// take hold one the camera did not record (`CameraEnds`).
+    private lazy var cameraTime: (range: ClosedRange<Double>, isHeld: Bool)? = {
+        guard let camera = cameraAsset?.tracks(withMediaType: .video).first,
+              let recording = document.asset.tracks(withMediaType: .video).first else { return nil }
+        return VideoCompositionBuilder.CameraEnds.covered(camera: camera, recording: recording)
+    }()
+
+    func cameraHasPicture(at time: Double) -> Bool { cameraTime?.range.contains(time) == true }
+
+    /// Part of the preview's structure: only layouts need those held pictures.
+    func holdsCameraEnds(_ project: VideoProject) -> Bool {
+        !project.cameraLayouts.isEmpty && cameraTime?.isHeld == true
+    }
+
     /// Scene layout of `project` at an output scale.
-    func layout(for project: VideoProject, scale: CGFloat = 1, showUncropped: Bool = false) -> VideoSceneLayout? {
+    func layout(for project: VideoProject, scale: CGFloat = 1, showUncropped: Bool = false,
+                maxDimension: CGFloat = VideoSceneGeometry.maxDimension) -> VideoSceneLayout? {
         var frame = project.look.frame
         var crop = project.crop
         if showUncropped {
             frame = VideoFrameStyle()
             crop = CGRect(x: 0, y: 0, width: 1, height: 1)
         }
-        return VideoSceneGeometry.layout(contentSize: document.contentSize, crop: crop, frame: frame, scale: scale)
+        return VideoSceneGeometry.layout(contentSize: document.contentSize, crop: crop, frame: frame, scale: scale,
+                                         maxDimension: maxDimension)
+    }
+
+    /// Scene layout an export with `options` renders.
+    func layout(for project: VideoProject, options: Options) -> VideoSceneLayout? {
+        guard let canvas = options.canvas else {
+            return layout(for: project, scale: options.scale, showUncropped: options.showUncropped,
+                          maxDimension: options.maxDimension)
+        }
+        return layout(for: project, showUncropped: options.showUncropped, maxDimension: options.maxDimension)?.fitted(into: canvas)
     }
 
     /// Exact canvas of `project` at scale 1, before rounding: export scales
     /// are relative to it.
-    func nativeCanvasSize(for project: VideoProject) -> CGSize? {
+    func nativeCanvasSize(for project: VideoProject, maxDimension: CGFloat = VideoSceneGeometry.maxDimension) -> CGSize? {
         VideoSceneGeometry.nativeCanvasSize(contentSize: document.contentSize, crop: project.crop,
-                                            frame: project.look.frame)
+                                            frame: project.look.frame, maxDimension: maxDimension)
     }
 
-    /// Kept source ranges → timeline pieces for a trim range.
+    /// Kept source ranges → timeline pieces for a trim range, with the
+    /// project's inserts between them.
     static func pieces(project: VideoProject, from start: Double, to end: Double) -> [VideoSpeeds.Piece] {
         let kept = VideoCuts.keptRanges(trimStart: start, trimEnd: end, cuts: project.cuts)
-        return VideoSpeeds.pieces(keptRanges: kept, speeds: project.speeds, freezes: project.freezes)
+        let recording = VideoSpeeds.pieces(keptRanges: kept, speeds: project.speeds, freezes: project.freezes)
+        return VideoInsertPlan.adding(project.inserts, to: recording,
+                                      trimStart: project.trimStart, trimEnd: project.trimEnd)
     }
 
+    /// - Parameter isPreview: Whether this is for the player. Its composition
+    ///   holds the whole recording, and a muted recording stays in it, silenced
+    ///   by the mix, so that muting never swaps the player item.
     func processed(project: VideoProject, from start: Double, to end: Double,
-                   includeAudio: Bool) throws -> VideoCompositionBuilder.Result {
+                   includeAudio: Bool, isPreview: Bool = false) throws -> VideoCompositionBuilder.Result {
+        let underWay = overlaysUnderWay(project: project, at: start)
         var result = try VideoCompositionBuilder.build(asset: document.asset, pieces: Self.pieces(project: project, from: start, to: end),
-                                                       includeAudio: includeAudio, sourceFrameDuration: document.frameDuration,
-                                                       camera: cameraAsset, overlays: videoOverlayInputs(project: project))
-        result.audioMix = VideoAudioMix.make(for: result.sounds, project: project)
+                                                       includeAudio: includeAudio && (isPreview || !project.muted),
+                                                       sourceFrameDuration: document.frameDuration,
+                                                       camera: cameraAsset, overlays: videoOverlayInputs(project: project, underWay: underWay),
+                                                       holdsCameraEnds: holdsCameraEnds(project),
+                                                       inserts: inserts.inputs(for: project), insertAudio: includeAudio,
+                                                       microphone: document.sounds.cleanedMicrophone(for: project)?.tracks.first)
+        result.overlaysUnderWay = underWay
+        if includeAudio { document.sounds.addSounds(to: &result, project: project, isPreview: isPreview) }
+        return result
+    }
+
+    /// The overlays that begin before `start` and are still on screen then,
+    /// like a logo that a later trim start cuts into, each with when it began
+    /// on the clock of a timeline from `start` on: before 0. The preview's
+    /// timeline holds the whole recording and shows them, so a file has to.
+    private func overlaysUnderWay(project: VideoProject, at start: Double) -> [UUID: Double] {
+        let earlier = project.overlays.filter { $0.startTime < start }
+        guard !earlier.isEmpty else { return [:] }
+        let whole = VideoSoundPlacement.timeMap(of: Self.pieces(project: project, from: 0, to: document.duration))
+        let begin = VideoTimelineMapping(entries: whole).compositionTime(at: start)
+        var result: [UUID: Double] = [:]
+        for overlay in earlier {
+            // Nil: its start was cut out, and it isn't shown at all.
+            guard let time = VideoCompositionBuilder.compositionTime(forSource: overlay.startTime, timeMap: whole, afterInserts: true),
+                  time < begin, begin - time < overlay.duration else { continue }
+            result[overlay.id] = time - begin
+        }
         return result
     }
 
     /// Loads (and caches) each video-kind overlay's own media as an asset,
     /// the way `cameraAsset` is loaded once from `document.cameraURL`. Image
     /// overlays don't need a composition track, so they're excluded here.
-    private func videoOverlayInputs(project: VideoProject) -> [VideoCompositionBuilder.OverlayInput] {
+    private func videoOverlayInputs(project: VideoProject, underWay: [UUID: Double]) -> [VideoCompositionBuilder.OverlayInput] {
         var live = Set<UUID>()
         var inputs: [VideoCompositionBuilder.OverlayInput] = []
         for segment in project.overlays where segment.kind == .video {
@@ -110,7 +196,7 @@ final class VideoRenderPlanner {
                 overlayAssets[segment.id] = (segment.fileName, asset)
             }
             inputs.append(.init(id: segment.id, asset: asset, startTime: segment.startTime,
-                                duration: segment.duration, mediaStart: segment.mediaStart))
+                                duration: segment.duration, mediaStart: segment.mediaStart, earlierStart: underWay[segment.id]))
         }
         for key in Array(overlayAssets.keys) where !live.contains(key) { overlayAssets.removeValue(forKey: key) }
         return inputs
@@ -120,19 +206,22 @@ final class VideoRenderPlanner {
     func videoComposition(project: VideoProject, processed: VideoCompositionBuilder.Result,
                           options: Options, frameDuration: CMTime? = nil,
                           onTrackReady: @escaping () -> Void = {}) throws -> AVMutableVideoComposition {
-        guard let layout = layout(for: project, scale: options.scale, showUncropped: options.showUncropped) else {
+        guard let layout = layout(for: project, options: options) else {
             throw VideoCompositionRendering.RenderError.invalidGeometry
         }
         let scene = snapshot(project: project, layout: layout, options: options,
                              webcamTrackID: processed.cameraTrack?.trackID, timeMap: processed.timeMap,
-                             overlayPlacements: processed.overlayPlacements, onTrackReady: onTrackReady)
-        let censors = project.censors.filter { $0.endTime > $0.startTime }.sorted { $0.startTime < $1.startTime }
-            .map(VideoCensorSnapshot.init)
+                             overlayPlacements: processed.overlayPlacements, overlaysUnderWay: processed.overlaysUnderWay,
+                             onTrackReady: onTrackReady)
+        scene.inserts = inserts.layers(for: project, layout: layout, placements: processed.insertPlacements, options: options)
+        let censors = VideoCensorSnapshot.ordered(project.censors.filter { $0.endTime > $0.startTime }.map(VideoCensorSnapshot.init))
         let texts = textSnapshots(project: project, layout: layout, hidden: options.hiddenTextID, camera: scene.camera)
         let annotations = annotationLayers(project: project, layout: layout, hidden: options.hiddenAnnotationID, camera: scene.camera)
+            .filter { $0.isCover || !options.coversOnly }
         return try VideoCompositionRendering.sceneComposition(asset: processed.composition, track: processed.videoTrack,
             frameDuration: frameDuration ?? document.frameDuration, timeMap: processed.timeMap, scene: scene,
-            censorSegments: censors, textSnapshots: texts, annotationLayers: annotations)
+            censorSegments: censors, textSnapshots: texts, annotationLayers: annotations,
+            fade: editFade(project: project, options: options, timeMap: processed.timeMap, frameDuration: frameDuration))
     }
 
     /// Composition over the untouched source asset (no timeline edits). Still
@@ -148,36 +237,103 @@ final class VideoRenderPlanner {
         }
         let scene = snapshot(project: project, layout: layout, options: options, webcamTrackID: nil,
                              timeMap: timeMap, onTrackReady: onTrackReady)
-        let censors = project.censors.filter { $0.endTime > $0.startTime }.sorted { $0.startTime < $1.startTime }
-            .map(VideoCensorSnapshot.init)
+        let censors = VideoCensorSnapshot.ordered(project.censors.filter { $0.endTime > $0.startTime }.map(VideoCensorSnapshot.init))
         let texts = textSnapshots(project: project, layout: layout, hidden: options.hiddenTextID, camera: scene.camera)
         let annotations = annotationLayers(project: project, layout: layout, hidden: options.hiddenAnnotationID, camera: scene.camera)
+            .filter { $0.isCover || !options.coversOnly }
         return try VideoCompositionRendering.sceneComposition(asset: document.asset, track: track,
             frameDuration: document.frameDuration, timeMap: timeMap, scene: scene,
-            censorSegments: censors, textSnapshots: texts, annotationLayers: annotations)
+            censorSegments: censors, textSnapshots: texts, annotationLayers: annotations,
+            fade: editFade(project: project, options: options, timeMap: timeMap))
+    }
+
+    /// The fade of the whole edit. Left out while something is placed or
+    /// cropped, where it would hide what is being worked on.
+    private func editFade(project: VideoProject, options: Options,
+                          timeMap: [EffectsCompositionInstruction.TimeMapEntry], frameDuration: CMTime? = nil) -> VideoEditFade? {
+        guard !options.suspendCamera, !options.showUncropped else { return nil }
+        return VideoEditFade(start: VideoTimelineMapping(entries: timeMap).compositionTime(at: project.trimStart),
+                             duration: Self.outputDuration(project: project), fadeIn: project.fadeIn, fadeOut: project.fadeOut,
+                             frameDuration: (frameDuration ?? document.frameDuration).seconds,
+                             isTransparent: options.transparentBackground)
     }
 
     func snapshot(project: VideoProject, layout: VideoSceneLayout, options: Options,
                   webcamTrackID: CMPersistentTrackID?,
                   timeMap: [EffectsCompositionInstruction.TimeMapEntry] = [],
                   overlayPlacements: [UUID: VideoCompositionBuilder.OverlayPlacement] = [:],
+                  overlaysUnderWay: [UUID: Double] = [:],
                   onTrackReady: @escaping () -> Void = {}) -> VideoSceneSnapshot {
-        let track = options.exactPointer ? document.cursorTrackForExport() : document.cursorTrack(onReady: onTrackReady)
+        let track = options.exactPointer ? document.cursorTrackForExport(of: project) : document.cursorTrack(onReady: onTrackReady)
         var webcam: VideoWebcamLayer?
         if let id = webcamTrackID, let cameraTrack = cameraAsset?.tracks(withMediaType: .video).first,
            let upright = VideoRenderGeometry.layout(sourceSize: cameraTrack.naturalSize,
                                                      preferredTransform: cameraTrack.preferredTransform) {
             webcam = VideoWebcamLayer(trackID: id, style: project.look.camera,
                                       uprightTransform: upright.coreImageTransform, uprightSize: upright.uprightSize,
-                                      placement: document.cameraPlacement)
+                                      placement: document.cameraPlacement, matte: matte(for: project, options: options))
         }
-        let overlays = overlayLayers(project: project, timeMap: timeMap, overlayPlacements: overlayPlacements)
+        let overlays = overlayLayers(project: project, timeMap: timeMap, overlayPlacements: overlayPlacements, underWay: overlaysUnderWay)
+        // Crop and spatial editing show the recording in its usual place.
+        let cameraLayouts = webcam == nil || options.suspendCamera && !options.keepsCameraLayouts || options.showUncropped ? nil
+            : cameraArt.layouts(path: CameraLayoutPath(project: project, camera: cameraTime?.range), layout: layout,
+                                look: project.look, directory: document.projectDirectory, transparent: options.transparentBackground)
+        let follow = followPath(for: project, layout: layout, held: options.heldWindow, track: track)
         return VideoSceneBuilder.snapshot(project: project, layout: layout, recording: document.recording, track: track,
                                           assets: assets, art: art, directory: document.projectDirectory,
                                           drawsCursor: document.cursorIsEditable && !options.showUncropped,
                                           rendersOverlays: document.overlaysAreEditable,
                                           suspendCamera: options.suspendCamera || options.showUncropped,
-                                          webcam: webcam, overlays: overlays)
+                                          webcam: webcam, overlays: overlays, cameraLayouts: cameraLayouts, follow: follow,
+                                          transparentBackground: options.transparentBackground)
+    }
+
+    /// Where the window of a filled canvas goes, or stays while the stage holds it.
+    private func followPath(for project: VideoProject, layout: VideoSceneLayout, held: CGPoint?, track: CursorTrack?) -> VideoFollowPath? {
+        if let held, let window = layout.fill { return VideoFollowPath(window: window, from: held) }
+        return document.followPaths.path(for: project, layout: layout,
+                                         zooms: VideoSceneBuilder.zooms(of: project, layout: layout, track: track),
+                                         track: track, duration: document.duration)
+    }
+
+    /// The way of the preview's window at the moment; nil when the recording
+    /// doesn't fill the canvas.
+    func shownPath(options: Options) -> VideoFollowPath? {
+        guard !options.showUncropped, let layout = layout(for: document.project) else { return nil }
+        return followPath(for: document.project, layout: layout, held: options.heldWindow, track: document.readyCursorTrack)
+    }
+
+    /// Whether what is selected lies on the webcam instead of the recording.
+    var selectionLiesOnWebcam: Bool {
+        guard let selection = document.selection else { return false }
+        let project = document.project, start: Double?
+        switch selection {
+        case .text(let id): start = project.texts.first { $0.id == id }?.startTime
+        case .overlay(let id): start = project.overlays.first { $0.id == id }?.startTime
+        case .annotation(let id): start = project.annotations.first { $0.id == id }?.startTime
+        default: start = nil
+        }
+        return start.map(liesOnWebcam(startingAt:)) ?? false
+    }
+
+    /// Whether what starts at a source time lies on the webcam instead of the
+    /// recording (`VideoSceneSnapshot.liesOnWebcam`).
+    func liesOnWebcam(startingAt time: Double) -> Bool {
+        guard cameraAsset != nil, !document.project.cameraLayouts.isEmpty else { return false }
+        return CameraLayoutPath(project: document.project, camera: cameraTime?.range).look(at: time) == .fullScreen
+    }
+
+    private func matte(for project: VideoProject, options: Options) -> CameraMatte? {
+        let camera = project.look.camera
+        guard camera.background != .original, camera.show || !project.cameraLayouts.isEmpty else { return nil }
+        if let cameraMatte { return cameraMatte }
+        // Most of one frame: longer, and the preview would stutter.
+        let patience = min(0.03, max(0.008, document.frameDuration.seconds * 0.8))
+        let matte = CameraMatte(mode: options.exactPointer ? .exact : .preview(patience: patience),
+                                segmenter: Self.cameraSegmenter())
+        matte.onLateMask(onLateCameraMask)
+        cameraMatte = matte
+        return matte
     }
 
     /// Media overlays placed and timed like text boxes, but on the
@@ -188,7 +344,8 @@ final class VideoRenderPlanner {
     /// the same `timeMap` the compositor uses the other direction. Either
     /// kind missing its mapping is simply left out — never fails the scene.
     private func overlayLayers(project: VideoProject, timeMap: [EffectsCompositionInstruction.TimeMapEntry],
-                               overlayPlacements: [UUID: VideoCompositionBuilder.OverlayPlacement]) -> [VideoOverlayLayer] {
+                               overlayPlacements: [UUID: VideoCompositionBuilder.OverlayPlacement],
+                               underWay: [UUID: Double]) -> [VideoOverlayLayer] {
         var liveImages = Set<String>()
         var result: [VideoOverlayLayer] = []
         for segment in project.overlays {
@@ -202,9 +359,10 @@ final class VideoRenderPlanner {
                 result.append(VideoOverlayLayer(id: segment.id, trackID: placement.trackID, stillImage: nil,
                     uprightTransform: upright.coreImageTransform, rect: segment.rect, compStart: placement.compStart,
                     duration: segment.duration, opacity: segment.opacity, fadeIn: segment.fadeIn, fadeOut: segment.fadeOut,
-                    rotation: segment.rotation, keyframes: segment.keyframes))
+                    rotation: segment.rotation, keyframes: segment.keyframes, startTime: segment.startTime))
             case .image:
-                guard let compStart = VideoCompositionBuilder.compositionTime(forSource: segment.startTime, timeMap: timeMap),
+                guard let compStart = underWay[segment.id] ?? VideoCompositionBuilder.compositionTime(forSource: segment.startTime, timeMap: timeMap,
+                                                                                                      afterInserts: true),
                       let url = document.overlayURL(for: segment) else { continue }
                 liveImages.insert(segment.fileName)
                 let image: CIImage
@@ -219,7 +377,7 @@ final class VideoRenderPlanner {
                 result.append(VideoOverlayLayer(id: segment.id, trackID: nil, stillImage: image,
                     uprightTransform: .identity, rect: segment.rect, compStart: compStart, duration: segment.duration,
                     opacity: segment.opacity, fadeIn: segment.fadeIn, fadeOut: segment.fadeOut, rotation: segment.rotation,
-                    keyframes: segment.keyframes))
+                    keyframes: segment.keyframes, startTime: segment.startTime))
             }
         }
         for key in Array(overlayImageCache.keys) where !liveImages.contains(key) { overlayImageCache.removeValue(forKey: key) }
@@ -249,14 +407,15 @@ final class VideoRenderPlanner {
                        hidden: UUID?, camera: CameraPath = .empty) -> [EffectsCompositionInstruction.TextSnapshot] {
         var result: [EffectsCompositionInstruction.TextSnapshot] = []
         var live = Set<UUID>()
-        let referenceHeight = layout.videoRect.height / max(layout.crop.height, 0.01)
         for segment in project.texts where segment.endTime > segment.startTime && segment.id != hidden {
             let rect = layout.canvasRect(forContent: segment.rect)
-            let sharpness = Self.rasterScale(zoom: camera.maximumZoom(from: segment.startTime, to: segment.endTime),
-                                             size: rect.size)
+            // On a filled canvas a zoom doesn't enlarge it.
+            let zoom = layout.fill == nil ? camera.maximumZoom(from: segment.startTime, to: segment.endTime) : 1
+            let sharpness = Self.rasterScale(zoom: zoom, size: rect.size)
             let spec = VideoTextRasterizer.spec(for: segment, pixelWidth: max(2, Int((rect.width * sharpness).rounded())),
                                                 pixelHeight: max(2, Int((rect.height * sharpness).rounded())),
-                                                renderHeight: max(2, Int((referenceHeight * sharpness).rounded())))
+                                                renderHeight: max(2, Int((layout.textReference * sharpness).rounded())),
+                                                wraps: layout.fill != nil)
             live.insert(segment.id)
             let image: CIImage
             if let cached = textCache[segment.id], cached.spec == spec {
@@ -276,7 +435,7 @@ final class VideoRenderPlanner {
     /// Timed screenshot-style annotation overlays (`VideoAnnotationSegment`),
     /// rasterized once per segment and cached like text boxes, then expanded
     /// into one `AnnotationLayerSnapshot` per animated layer: the full-frame
-    /// pixelate/blur/highlight base (if present, plain fade, rect = full
+    /// images of its censors and spotlights (rect = full
     /// content — the `highlight` tool needs to dim the whole frame) first,
     /// then each cropped per-annotation layer in drawing order so entrance
     /// stagger and z-order match what was drawn.
@@ -293,7 +452,7 @@ final class VideoRenderPlanner {
         // (`VideoSceneGeometry.maxDimension`) instead of attempting a
         // multi-gigabyte CGContext; only that extreme-crop edge case loses
         // sharpness.
-        let cap = VideoSceneGeometry.maxDimension
+        let cap = max(VideoSceneGeometry.maxDimension, layout.canvasSize.width, layout.canvasSize.height)
         for segment in project.annotations
             where segment.endTime > segment.startTime && segment.id != hidden && !segment.annotationData.isEmpty {
             live.insert(segment.id)
@@ -312,20 +471,21 @@ final class VideoRenderPlanner {
                     annotationCache.removeValue(forKey: segment.id)
                     continue
                 }
-                let base = rendered.base.map { CIImage(cgImage: $0) }
+                let bases = rendered.bases.map { (image: CIImage(cgImage: $0.image), isCover: $0.isCover) }
                 let layers = rendered.layers.map {
-                    AnnotationLayerCache(image: CIImage(cgImage: $0.image), rect: $0.contentRect, reveal: $0.reveal)
+                    AnnotationLayerCache(image: CIImage(cgImage: $0.image), rect: $0.contentRect, reveal: $0.reveal, isCover: $0.isCover)
                 }
                 let pivot = rendered.pivot ?? CGPoint(x: 0.5, y: 0.5)
-                entry = AnnotationCacheEntry(spec: spec, base: base, layers: layers, pivot: pivot)
+                entry = AnnotationCacheEntry(spec: spec, bases: bases, layers: layers, pivot: pivot)
                 annotationCache[segment.id] = entry
             }
-            if let base = entry.base {
+            for base in entry.bases {
                 result.append(.init(segmentID: segment.id, startTime: segment.startTime, endTime: segment.endTime,
-                                    rect: full, image: base, layerIndex: 0, fadeIn: segment.fadeIn, fadeOut: segment.fadeOut,
-                                    entrance: .fade, exit: .fade, stagger: 0, reveal: nil,
+                                    rect: full, image: base.image, layerIndex: 0, fadeIn: segment.fadeIn, fadeOut: segment.fadeOut,
+                                    entrance: segment.entrance == .none ? .none : .fade, exit: segment.exit == .none ? .none : .fade,
+                                    stagger: 0, reveal: nil,
                                     pivot: entry.pivot, offset: segment.offset, scale: segment.scale, rotation: segment.rotation,
-                                    keyframes: segment.keyframes))
+                                    keyframes: segment.keyframes, isCover: base.isCover))
             }
             for (index, layer) in entry.layers.enumerated() {
                 result.append(.init(segmentID: segment.id, startTime: segment.startTime, endTime: segment.endTime,
@@ -334,7 +494,7 @@ final class VideoRenderPlanner {
                                     entrance: segment.entrance, exit: segment.exit, stagger: segment.stagger,
                                     reveal: layer.reveal,
                                     pivot: entry.pivot, offset: segment.offset, scale: segment.scale, rotation: segment.rotation,
-                                    keyframes: segment.keyframes))
+                                    keyframes: segment.keyframes, isCover: layer.isCover))
             }
         }
         for key in Array(annotationCache.keys) where !live.contains(key) { annotationCache.removeValue(forKey: key) }
@@ -355,7 +515,7 @@ final class VideoRenderPlanner {
         return (entry.pivot, union)
     }
 
-    /// Timeline duration after cuts, speed and freezes within the trim.
+    /// Timeline duration after cuts, speed, freezes and inserts within the trim.
     static func outputDuration(project: VideoProject) -> Double {
         VideoSpeeds.totalCompositionDuration(pieces(project: project, from: project.trimStart, to: project.trimEnd))
     }

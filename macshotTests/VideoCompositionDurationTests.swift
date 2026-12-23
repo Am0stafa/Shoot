@@ -44,13 +44,10 @@ final class VideoCompositionDurationTests: XCTestCase {
                 }
 
                 let output = directory.appendingPathComponent(UUID().uuidString + ".mp4")
-                let session = try XCTUnwrap(AVAssetExportSession(asset: asset,
-                    presetName: AVAssetExportPresetHighestQuality))
-                session.outputURL = output
-                session.outputFileType = .mp4
-                session.videoComposition = composition
-                await session.export()
-                XCTAssertEqual(session.status, .completed, "\(String(describing: session.error))")
+                try await VideoTranscoder.export(.init(asset: asset, videoTrack: track, audioTracks: [], composition: composition,
+                    timeRange: CMTimeRange(start: .zero, duration: asset.duration), outputURL: output,
+                    videoSettings: ExportFixture.plan(.high, size: layout.renderSize).outputSettings,
+                    decodedSize: nil, outputTransform: .identity))
                 let saved = AVURLAsset(url: output)
                 XCTAssertEqual(saved.duration.seconds, asset.duration.seconds, accuracy: 1.0 / 600)
                 let image = try AVAssetImageGenerator(asset: saved).copyCGImage(at: CMTime(value: 1, timescale: 1), actualTime: nil)

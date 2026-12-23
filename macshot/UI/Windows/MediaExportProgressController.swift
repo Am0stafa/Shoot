@@ -9,6 +9,8 @@ final class MediaExportProgressController: NSObject, NSWindowDelegate {
     private var panel: NSPanel?
     private var ownerCloseObserver: NSObjectProtocol?
     private let label = NSTextField(labelWithString: "")
+    /// Frames per second and time left.
+    private let paceLabel = NSTextField(labelWithString: "")
     private let progress = NSProgressIndicator()
     private let cancelButton = NSButton(title: L("Cancel"), target: nil, action: nil)
 
@@ -45,6 +47,9 @@ final class MediaExportProgressController: NSObject, NSWindowDelegate {
         panel.contentView = content
         label.lineBreakMode = .byTruncatingMiddle
         label.font = .systemFont(ofSize: NSFont.systemFontSize)
+        paceLabel.lineBreakMode = .byTruncatingTail
+        paceLabel.font = UIFonts.monospacedDigit(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        paceLabel.textColor = .secondaryLabelColor
         progress.style = .bar
         progress.minValue = 0; progress.maxValue = 1
         progress.isIndeterminate = true
@@ -53,7 +58,7 @@ final class MediaExportProgressController: NSObject, NSWindowDelegate {
         cancelButton.target = self
         cancelButton.action = #selector(cancel)
         cancelButton.keyEquivalent = "\u{1b}"
-        for view in [label, progress, cancelButton] {
+        for view in [label, progress, paceLabel, cancelButton] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
@@ -66,9 +71,12 @@ final class MediaExportProgressController: NSObject, NSWindowDelegate {
             progress.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 14),
             cancelButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
             cancelButton.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
+            paceLabel.leadingAnchor.constraint(equalTo: label.leadingAnchor),
+            paceLabel.trailingAnchor.constraint(lessThanOrEqualTo: cancelButton.leadingAnchor, constant: -12),
+            paceLabel.centerYAnchor.constraint(equalTo: cancelButton.centerYAnchor),
         ])
         self.panel = panel
-        job.onChange = { [weak self] in self?.update() }
+        job.observe { [weak self] in self?.update() }
         update()
         if let owner, owner.isVisible {
             attach(panel, to: owner)
@@ -106,11 +114,13 @@ final class MediaExportProgressController: NSObject, NSWindowDelegate {
             (NSApp.delegate as? AppDelegate)?.returnFocusIfNeeded()
             return
         }
-        label.stringValue = job.isCancelling ? L("Cancelling...") : job.status
-        if let fraction = job.progress, !job.isCancelling {
+        label.stringValue = job.statusText
+        paceLabel.stringValue = job.paceText ?? ""
+        // Finishing the file has no progress of its own: the bar keeps
+        // moving instead of standing still at its end.
+        if let fraction = job.progress, fraction < 1, !job.isCancelling {
             progress.isIndeterminate = false
             progress.doubleValue = fraction
-            label.stringValue += " \(Int(fraction * 100))%"
         } else {
             progress.isIndeterminate = true
             progress.startAnimation(nil)

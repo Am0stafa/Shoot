@@ -71,11 +71,18 @@ final class VideoInsertSegment: Codable {
     /// Seconds it dissolves in from the recording and back out; 0 cuts hard.
     var transition: Double
     var card: Card
+    /// Whether the clip has sound of its own.
+    var hasAudio: Bool
+    /// Average bits per second of an H.264 clip's picture, 0 when unknown or
+    /// another codec: what an export's size estimate and bitrate go by.
+    var mediaBitrate: Double
 
     init(id: UUID = UUID(), kind: Kind, atTime: Double, duration: Double, fileName: String = "", displayName: String = "",
          mediaStart: Double = 0, mediaDuration: Double = 0, mediaSize: CGSize = CGSize(width: 1, height: 1),
          fit: Fit = .fit, volume: Double = 1, transition: Double = VideoInsertSegment.defaultTransition,
-         card: Card = Card()) {
+         card: Card = Card(),
+         hasAudio: Bool = false,
+         mediaBitrate: Double = 0) {
         self.id = id
         self.kind = kind
         self.atTime = atTime
@@ -89,10 +96,14 @@ final class VideoInsertSegment: Codable {
         self.volume = volume
         self.transition = transition
         self.card = card
+        self.hasAudio = hasAudio
+        self.mediaBitrate = mediaBitrate
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, kind, atTime, duration, fileName, displayName, mediaStart, mediaDuration, mediaSize, fit, volume, transition, card
+        case hasAudio
+        case mediaBitrate
     }
 
     init(from decoder: Decoder) throws {
@@ -115,6 +126,9 @@ final class VideoInsertSegment: Codable {
         volume = VideoProjectLimits.clamp(c.decode(.volume, or: 1), VideoAudioClip.volumeRange, 1)
         transition = VideoProjectLimits.clamp(c.decode(.transition, or: Self.defaultTransition), 0...Self.maxTransition, Self.defaultTransition)
         card = c.decode(.card, or: Card())
+        hasAudio = c.decode(.hasAudio, or: kind == .clip)
+        let bitrate = c.decode(.mediaBitrate, or: 0.0)
+        mediaBitrate = bitrate.isFinite ? max(0, bitrate) : 0
     }
 
     /// Longest the insert can play: a clip's own footage, or a minute for a still.
@@ -124,4 +138,27 @@ final class VideoInsertSegment: Codable {
 
     /// Whether the insert has what it needs to be shown.
     var isComplete: Bool { kind == .card || !fileName.isEmpty }
+
+    // MARK: Trimming
+
+    /// Sets how long it plays: to a twentieth of a second, as fine as anyone
+    /// can set it, but a clip played to its end keeps every last frame.
+    func setLength(_ seconds: Double) {
+        let step = 0.05
+        duration = seconds >= maxDuration - step / 2 ? maxDuration : max(Self.minDuration, (seconds / step).rounded() * step)
+    }
+
+    /// Lets a clip begin `seconds` into its file. Its end stays.
+    /// - Parameter exactly: Not rounded to what a slider can set.
+    func trimHead(to seconds: Double, exactly: Bool = false) {
+        let end = mediaStart + duration
+        mediaStart = min(max(0, exactly ? seconds : (seconds * 20).rounded() / 20), max(0, end - Self.minDuration))
+        duration = end - mediaStart
+    }
+
+    /// Lets a clip end `seconds` into its file.
+    func trimTail(to seconds: Double, exactly: Bool = false) {
+        guard exactly else { return setLength(seconds - mediaStart) }
+        duration = min(maxDuration, max(Self.minDuration, seconds - mediaStart))
+    }
 }

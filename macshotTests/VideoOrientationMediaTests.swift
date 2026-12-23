@@ -109,12 +109,9 @@ final class VideoOrientationMediaTests: XCTestCase {
                         try await GIFExporter.export(.init(asset: built.composition, videoTrack: built.videoTrack,
                             composition: composition, timeRange: range, outputURL: destination, sourceLease: nil))
                     } else if backend == 1 {
-                        let session = try XCTUnwrap(AVAssetExportSession(asset: built.composition,
-                            presetName: AVAssetExportPresetHighestQuality))
-                        session.outputURL = destination; session.outputFileType = .mp4
-                        session.videoComposition = composition; session.timeRange = range
-                        await session.export()
-                        XCTAssertEqual(session.status, .completed, "\(String(describing: session.error))")
+                        try await VideoEditorExporter.mp4Job(processed: built, composition: composition,
+                            plan: ExportFixture.plan(.high, size: size), frameDuration: built.frameDuration,
+                            sourceLease: nil, outputURL: destination).export(to: destination)
                     } else {
                         try await VideoTranscoder.export(.init(asset: built.composition, videoTrack: built.videoTrack,
                             audioTracks: [], composition: composition, timeRange: range,

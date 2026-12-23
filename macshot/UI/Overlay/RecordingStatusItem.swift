@@ -17,6 +17,9 @@ protocol RecordingTakeDisplay: AnyObject {
     /// How the microphone sounds, for a take that records one. Shown, like a
     /// question, by one display only.
     func update(microphone: MicrophoneState)
+    /// What the take leaves out, and whether it can. Also for one display
+    /// only.
+    func update(exclusions: TakeExclusionState)
 }
 
 /// The menu bar item while a take runs: a stop button with the elapsed time
@@ -26,6 +29,10 @@ protocol RecordingTakeDisplay: AnyObject {
 final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
     private let button: NSButton
     private let onAction: (TakeAction, TakeActionSource) -> Void
+    private let onSpeakerNotes: () -> Void
+    var areNotesOpen = false
+    /// Rows for the end of the menu that aren't about the take.
+    var extraItems: () -> [NSMenuItem] = { [] }
     /// How the button looked and listened before the take.
     private let normal: (font: NSFont?, imagePosition: NSControl.ImagePosition, toolTip: String?, eventMask: Int)
     private let font = UIFonts.monospacedDigit(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
@@ -36,12 +43,15 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
     private var elapsedSeconds = 0
     private var question: TakeConfirmation.Question?
     private var isMicrophoneSilent = false
+    private var exclusions = TakeExclusionState()
     private weak var openMenu: NSMenu?
 
     /// Takes over `button` until `end()`.
-    init(button: NSButton, onAction: @escaping (TakeAction, TakeActionSource) -> Void) {
+    init(button: NSButton, onSpeakerNotes: @escaping () -> Void = {},
+         onAction: @escaping (TakeAction, TakeActionSource) -> Void) {
         self.button = button
         self.onAction = onAction
+        self.onSpeakerNotes = onSpeakerNotes
         normal = (button.font, button.imagePosition, button.toolTip,
                   button.sendAction(on: [.leftMouseUp, .rightMouseUp]))
         super.init()
@@ -77,6 +87,7 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
         elapsedSeconds = 0
         question = nil
         isMicrophoneSilent = false
+        exclusions = TakeExclusionState()
         refresh()
     }
 
@@ -108,20 +119,31 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
         refresh()
     }
 
+    /// A small orange crossed-out eye stands beside the time while something
+    /// that should stay out can't be left out. The menu counts the hidden apps.
+    func update(exclusions: TakeExclusionState) {
+        guard exclusions != self.exclusions else { return }
+        self.exclusions = exclusions
+        refresh()
+    }
+
     private func refresh() {
         // No time until something is recorded: a running clock would say the
         // take has begun.
         let text = question?.title ?? (hasStarted ? RecordingTimeText.string(seconds: elapsedSeconds) : nil)
-        let warnsOfSilence = isMicrophoneSilent && hasStarted && question == nil
+        let canWarn = hasStarted && question == nil
+        let warnsOfSilence = isMicrophoneSilent && canWarn, warning = canWarn ? exclusions.warning : nil
+        let glyphs = [warnsOfSilence ? Self.glyph("mic.slash.fill", label: RecordingMicrophoneView.silenceWarning, font: font) : nil,
+                      warning.map { Self.glyph("eye.slash.fill", label: $0.menuBarText, font: font) }].compactMap { $0 }
         let color: NSColor? = question != nil ? .systemRed : isPaused && hasStarted ? .systemOrange
-            : warnsOfSilence ? .labelColor : nil
+            : glyphs.isEmpty ? nil : .labelColor
         if let text, let color {
             let title = NSMutableAttributedString(string: " " + text, attributes: [
                 .font: font, .foregroundColor: color,
             ])
-            if warnsOfSilence {
+            for glyph in glyphs {
                 title.append(NSAttributedString(string: " ", attributes: [.font: font]))
-                title.append(NSAttributedString(attachment: silentMicrophone))
+                title.append(NSAttributedString(attachment: glyph))
             }
             button.attributedTitle = title
         } else {
@@ -129,21 +151,23 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
             // the wallpaper behind it.
             button.title = text.map { " " + $0 } ?? ""
         }
-        let toolTip = question?.instruction ?? (warnsOfSilence ? RecordingMicrophoneView.silenceWarning : usualToolTip)
+        let toolTip = question?.instruction ?? warning?.menuBarText
+            ?? (warnsOfSilence ? RecordingMicrophoneView.silenceWarning : usualToolTip)
         if button.toolTip != toolTip { button.toolTip = toolTip }
     }
 
-    private lazy var silentMicrophone: NSTextAttachment = {
+    /// An orange symbol the size of the time beside it.
+    private static func glyph(_ symbol: String, label: String, font: NSFont) -> NSTextAttachment {
         let attachment = NSTextAttachment()
         let configuration = NSImage.SymbolConfiguration(pointSize: font.pointSize - 2, weight: .medium)
             .applying(NSImage.SymbolConfiguration(paletteColors: [.systemOrange]))
-        guard let glyph = NSImage(systemSymbolName: "mic.slash.fill", accessibilityDescription: RecordingMicrophoneView.silenceWarning)?
+        guard let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
             .withSymbolConfiguration(configuration) else { return attachment }
         attachment.image = glyph
         // Centred on the digits, which are as tall as the capitals.
         attachment.bounds = NSRect(origin: NSPoint(x: 0, y: (font.capHeight - glyph.size.height) / 2), size: glyph.size)
         return attachment
-    }()
+    }
 
     // MARK: - Clicks
 
@@ -193,6 +217,22 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
             confirmation: L("Move This Recording to the Trash and Start Over"))
         add(L("Discard Recording"), .discard, shortcut: .discardRecording,
             confirmation: L("Move This Recording to the Trash"))
+        menu.addItem(.separator())
+        let notes = NSMenuItem(title: L("Speaker Notes"), action: #selector(notesChosen), keyEquivalent: "")
+        notes.target = self
+        notes.state = areNotesOpen ? .on : .off
+        menu.addItem(notes)
+        if !exclusions.hiddenApps.isEmpty {
+            // The number only: a recording can show the menu.
+            menu.addItem(.separator())
+            let count = NSMenuItem(title: String(format: L("Hidden apps: %d"), exclusions.hiddenApps.count),
+                                   action: nil, keyEquivalent: "")
+            count.isEnabled = false
+            menu.addItem(count)
+        }
+        let extraItems = extraItems()
+        if !extraItems.isEmpty { menu.addItem(.separator()) }
+        extraItems.forEach(menu.addItem)
         return menu
     }
 
@@ -201,13 +241,16 @@ final class RecordingStatusItem: NSObject, RecordingTakeDisplay {
         onAction(row.action, row.source)
     }
 
+    @objc private func notesChosen() { onSpeakerNotes() }
+
     /// Pops the menu up on a later turn of the run loop, from a point on the
     /// screen: a menu opened inside the click, or attached to the status item,
     /// can hang the main thread or open behind a fullscreen app (see
     /// `AppDelegate.showStatusBarMenu`).
     private func popUpMenu() {
         guard openMenu == nil, let window = button.window else { return }
-        let menu = makeMenu()
+        // `RunLoop.main` runs the block below on this thread.
+        nonisolated(unsafe) let menu = makeMenu()
         openMenu = menu
         let leading = NSApp.userInterfaceLayoutDirection == .rightToLeft ? button.bounds.maxX : button.bounds.minX
         let bottom = button.isFlipped ? button.bounds.maxY : button.bounds.minY

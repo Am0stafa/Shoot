@@ -231,6 +231,100 @@ final class VideoExportSettingsTests: XCTestCase {
                       "no layout, no promise")
     }
 
+    /// The copy is made only when it is what the settings ask for, whichever
+    /// of them was changed.
+    func testEverySettingDecidesWhetherTheSourceIsCopied() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let document = try await ExportFixture.document(try await ExportFixture.movie(in: directory, frames: 6, tones: [440]), in: directory)
+        let exporter = VideoEditorExporter(document: document)
+        func renders(_ change: (inout VideoExportSettings) -> Void) -> Bool {
+            var settings = VideoExportSettings()
+            change(&settings)
+            return exporter.needsRender(settings)
+        }
+        XCTAssertFalse(renders { _ in })
+        // Another kind of file.
+        for format in VideoExportFormat.allCases where format != .mp4 { XCTAssertTrue(renders { $0.format = format }, "\(format)") }
+        // Frame rates: 60 would only repeat the take's 30.
+        XCTAssertFalse(renders { $0.frameRate = .fixed(30) })
+        XCTAssertFalse(renders { $0.frameRate = .fixed(60) })
+        for rate in [25, 24] { XCTAssertTrue(renders { $0.frameRate = .fixed(rate) }, "\(rate) fps") }
+        // Sizes: an exact one that is the take's own is no change.
+        XCTAssertFalse(renders { $0.mp4Resolution = .exact(width: 320, height: 180) })
+        XCTAssertFalse(renders { $0.mp4Resolution = .longEdge(1920) })
+        for size in [(320, 320), (322, 180), (160, 90), (640, 360)] {
+            XCTAssertTrue(renders { $0.mp4Resolution = .exact(width: size.0, height: size.1) }, "\(size)")
+        }
+        // A size limit the source keeps to is kept by the copy, whatever the
+        // quality picked for exports without a limit.
+        XCTAssertLessThan(document.fileSize, 1_000_000)
+        XCTAssertFalse(renders { $0.sizeLimit = 1 })
+        XCTAssertFalse(renders { $0.sizeLimit = 1; $0.quality = .low })
+        XCTAssertTrue(renders { $0.quality = .low })
+        // Settings of other formats mean nothing for an MP4.
+        XCTAssertFalse(renders { $0.transparentBackground = true; $0.gifFPS = 10; $0.gifLoop = .once; $0.gifResolution = .longEdge(640) })
+    }
+
+    func testASourceOverTheSizeLimitIsNotCopied() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let movie = try await ExportFixture.movie(in: directory, size: CGSize(width: 1280, height: 720), frames: 30) {
+            ExportFixture.noise($0, in: $1)
+        }
+        let document = try await ExportFixture.document(movie, in: directory)
+        XCTAssertGreaterThan(document.fileSize, 1_000_000)
+        var settings = VideoExportSettings()
+        settings.sizeLimit = 1
+        XCTAssertTrue(VideoEditorExporter(document: document).needsRender(settings))
+        settings.sizeLimit = 50
+        XCTAssertFalse(VideoEditorExporter(document: document).needsRender(settings))
+    }
+
+    func testEverySettingIsRemembered() throws {
+        let (defaults, name) = try ScratchDefaults.make(prefix: "VideoExportSettingsTests")
+        defer { ScratchDefaults.discard(name) }
+        XCTAssertEqual(VideoExportSettings.load(defaults: defaults), VideoExportSettings(), "nothing stored: the defaults")
+        var settings = VideoExportSettings()
+        settings.format = .audio
+        settings.mp4Resolution = .exact(width: 1080, height: 1920)
+        settings.gifResolution = .exact(width: 300, height: 200)
+        settings.quality = .low
+        settings.frameRate = .fixed(24)
+        settings.sizeLimit = 777
+        settings.transparentBackground = true
+        settings.gifFPS = 30
+        settings.gifLoop = .threeTimes
+        settings.save(defaults: defaults)
+        XCTAssertEqual(VideoExportSettings.load(defaults: defaults), settings)
+        settings.sizeLimit = nil
+        settings.save(defaults: defaults)
+        XCTAssertNil(VideoExportSettings.load(defaults: defaults).sizeLimit)
+
+        // Values of another build or a damaged file: the default, never a trap.
+        for (key, odd) in [(VideoExportSettings.formatKey, "av1"), (VideoExportSettings.frameRateKey, "61"),
+                           (VideoExportSettings.gifLoopKey, "often"), (VideoExportSettings.qualityKey, "best"),
+                           (VideoExportSettings.resolutionKey, "9000x10"), (VideoExportSettings.gifResolutionKey, "300x"),
+                           (VideoExportSettings.sizeLimitKey, "-5"), (VideoExportSettings.gifFPSKey, "fast"),
+                           (VideoExportSettings.transparentBackgroundKey, "perhaps")] {
+            defaults.set(odd, forKey: key)
+        }
+        XCTAssertEqual(VideoExportSettings.load(defaults: defaults), VideoExportSettings())
+        for size in [0, -1, 10_001, Int.max] {
+            defaults.set(size, forKey: VideoExportSettings.sizeLimitKey)
+            XCTAssertNil(VideoExportSettings.load(defaults: defaults).sizeLimit, "\(size)")
+        }
+        for value in ["1080x1920", "64x8192"] {
+            XCTAssertEqual(VideoExportResolution(storedValue: value)?.storedValue, value)
+        }
+        for value in ["63x100", "100x8193", "1080x", "x1080", "1080x1920x3", "1080 x 1920", "-100x100"] {
+            XCTAssertNil(VideoExportResolution(storedValue: value), value)
+        }
+        XCTAssertEqual(VideoExportResolution.custom(1081, 1921), .exact(width: 1080, height: 1920), "video has even sides")
+    }
+
     func testIntentsRoundTripAndAnOldRatioMigratesToOriginal() throws {
         let (defaults, name) = try ScratchDefaults.make(prefix: "VideoExportSettingsTests")
         defer { ScratchDefaults.discard(name) }

@@ -41,25 +41,69 @@ struct PinSource: Equatable {
 @MainActor
 protocol PinWindowControllerDelegate: AnyObject {
     func pinWindowDidClose(_ controller: PinWindowController)
+    /// The user moved or resized it.
+    func pinWindowDidMove(_ controller: PinWindowController)
+    /// It may have a new window, which isn't on the screen yet.
+    func pinWindowDidChangeOptions(_ controller: PinWindowController)
 }
 
+/// One pinned picture: its window, where that is, and its menu.
 @MainActor
-class PinWindowController {
+final class PinWindowController: NSObject {
 
     weak var delegate: PinWindowControllerDelegate?
 
-    private var window: NSPanel?
-    private var pinView: PinView?
-    private let image: NSImage
-    private let initialWindowSize: NSSize
-    private static let minScale: CGFloat = 0.1
-    private static let maxScale: CGFloat = 5.0
+    let id: UUID
+    private let createdAt: Date
+    /// All of the picture, whatever the pin looks like: Copy, Save and Edit
+    /// use this.
+    let image: NSImage
+    private(set) var window: NSPanel?
+    let view: PinView
+    /// False for a window capture that brings a shadow of its own.
+    private let hasShadow: Bool
+    private(set) var geometry: PinGeometry
+    /// Where the user put it. While that place can't be reached, because its
+    /// display is gone, `geometry` is somewhere else.
+    private(set) var home: PinGeometry
+    private(set) var options: PinOptions
+    /// Put away with Hide All.
+    var isHidden = false
+
+    private(set) var hint = FloatingHintPanel()
+    private var dragging: (edges: PinEdges, start: PinGeometry, pointer: NSPoint)?
     /// A new pin never covers more than this much of its screen.
     private nonisolated static let maxScreenFraction: CGFloat = 0.8
 
+    /// What the menu bar and the Dock leave free of each display.
+    static var displays: () -> [NSRect] = { NSScreen.screens.map(\.visibleFrame) }
+
+    /// A pin of an earlier run of macshot.
+    convenience init(_ kept: PinStore.KeptPin) {
+        let record = kept.record
+        self.init(image: NSImage(cgImage: kept.picture, size: record.size(of: kept.picture)), id: kept.id, createdAt: record.createdAt,
+                  options: PinOptions(opacity: PinOptions.opacities.contains(record.opacity) ? record.opacity : 1,
+                                      isLocked: record.isLocked, isHiddenFromCaptures: record.isHiddenFromCaptures))
+        isHidden = record.isHidden
+        if let x = record.x, let y = record.y {
+            home = home.restored(origin: NSPoint(x: x, y: y), scale: record.scale)
+            displaysDidChange()
+        }
+    }
+
+    /// What is kept of it for the next one, next to its picture.
+    var record: PinRecord {
+        PinRecord(createdAt: createdAt, width: image.size.width, height: image.size.height,
+                  x: home.origin.x, y: home.origin.y, scale: home.scale, opacity: options.opacity,
+                  isLocked: options.isLocked, isHiddenFromCaptures: options.isHiddenFromCaptures, isHidden: isHidden)
+    }
+
     /// `source` is only honored when the user chose `PinPlacement.captureLocation`.
-    init(image: NSImage, source: PinSource? = nil) {
+    init(image: NSImage, source: PinSource? = nil, id: UUID = UUID(), createdAt: Date = Date(), options: PinOptions = PinOptions()) {
         self.image = image
+        self.id = id
+        self.createdAt = createdAt
+        self.options = options
 
         let size = image.size
         // An initializer can't bail, and a pin is worth showing even if macOS
@@ -72,50 +116,43 @@ class PinWindowController {
             screenFrames: NSScreen.screens.map(\.frame),
             preferredVisibleFrame: NSScreen.preferredVisibleFrame
         )
-        let windowSize = frame.size
-        self.initialWindowSize = windowSize
-
-        let panel = PinPanel(
-            contentRect: frame,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
         // A window capture is already shaped: it brings its rounded corners
         // and maybe its own shadow, so the pin adds no frame, and no second
         // shadow over a real one.
         let shape = WindowShadowGeometry.shape(of: image)
+        let picture = NSRect(origin: .zero, size: size)
+        hasShadow = shape?.shadowInsets == nil
+        home = PinGeometry(imageSize: size, content: shape?.shadowInsets?.inset(picture), frame: frame)
+        geometry = home
+        view = PinView(image: image, isWindowCapture: shape != nil)
+        super.init()
+
+        view.pin = self
+        window = makeWindow()
+        // A capture of the menu bar would open under the menu bar.
+        place(home)
+        home = geometry
+    }
+
+    private func makeWindow() -> NSPanel {
+        let panel = PinPanel(
+            contentRect: geometry.windowFrame,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
         panel.level = .floating
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = shape?.shadowInsets == nil
+        panel.hasShadow = hasShadow
         panel.hidesOnDeactivate = false
-        panel.isMovableByWindowBackground = true
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.contentAspectRatio = size
-        // Allow scroll/magnify events to reach the view even when panel is not key
-        panel.becomesKeyOnlyIfNeeded = true
-
-        let view = PinView(image: image, shape: shape)
-        view.frame = NSRect(origin: .zero, size: windowSize)
-        view.autoresizingMask = [.width, .height]
-        view.onClose = { [weak self] in
-            self?.close()
-        }
-        view.onEdit = { [weak self] in
-            self?.openInEditor()
-        }
-        view.onZoom = { [weak self] factor, viewPoint in
-            self?.zoom(by: factor, around: viewPoint)
-        }
-        view.onResetZoom = { [weak self] in
-            self?.resetZoom()
-        }
-
+        // A window that fades out is still in a capture that starts right away.
+        panel.animationBehavior = .none
         panel.contentView = view
-        self.window = panel
-        self.pinView = view
+        applyOptions(to: panel)
+        return panel
     }
 
     /// The pin's first window frame: centered on the preferred screen, or with
@@ -192,309 +229,255 @@ class PinWindowController {
         return frame
     }
 
-    private func zoom(by factor: CGFloat, around viewPoint: NSPoint) {
-        guard let window = window else { return }
-        let oldFrame = window.frame
-        let oldSize = oldFrame.size
+    // MARK: - On and off the screen
 
-        // Compute new size, clamped
-        let currentScale = oldSize.width / initialWindowSize.width
-        let newScale = min(Self.maxScale, max(Self.minScale, currentScale * factor))
-        if abs(newScale - currentScale) < 0.001 { return }
+    var windowID: CGWindowID { CGWindowID(window?.windowNumber ?? 0) }
+    var isOnScreen: Bool { window?.isVisible == true }
 
-        let newSize = NSSize(
-            width: round(initialWindowSize.width * newScale),
-            height: round(initialWindowSize.height * newScale)
-        )
-
-        // Anchor: the screen point under the cursor stays fixed
-        let cursorScreenPoint = NSPoint(
-            x: oldFrame.origin.x + viewPoint.x,
-            y: oldFrame.origin.y + viewPoint.y
-        )
-        let fractionX = viewPoint.x / oldSize.width
-        let fractionY = viewPoint.y / oldSize.height
-        let newOrigin = NSPoint(
-            x: cursorScreenPoint.x - fractionX * newSize.width,
-            y: cursorScreenPoint.y - fractionY * newSize.height
-        )
-
-        window.setFrame(NSRect(origin: newOrigin, size: newSize), display: true)
-        pinView?.zoomPercent = Int(round(newScale * 100))
+    /// - Parameter present: Puts the window on screen. A pin that opens during
+    ///   a take may have to be left out of it first.
+    func show(_ present: @MainActor (NSWindow) -> Void = { $0.orderFrontRegardless() }) {
+        if let window { present(window) }
     }
 
-    private func resetZoom() {
-        guard let window = window else { return }
-        let oldFrame = window.frame
-        let centerX = oldFrame.midX
-        let centerY = oldFrame.midY
-        let newOrigin = NSPoint(
-            x: centerX - initialWindowSize.width / 2,
-            y: centerY - initialWindowSize.height / 2
-        )
-        window.setFrame(NSRect(origin: newOrigin, size: initialWindowSize), display: true)
-        pinView?.zoomPercent = 100
+    func hide(_ dismiss: @MainActor (NSWindow) -> Void = { $0.orderOut(nil) }) {
+        endDrag()
+        showOnlyPicture()
+        if let window { dismiss(window) }
     }
 
-    func show() {
-        window?.orderFrontRegardless()
+    /// Without the controls and the size, which are nothing to capture.
+    func showOnlyPicture() {
+        hint.hide()
+        view.pointerIsGone()
     }
 
-    func close() {
-        window?.orderOut(nil)
-        window?.close()
-        window = nil
-        pinView = nil
+    @objc func close() {
+        guard let window else { return }
+        hide()
+        window.close()
+        self.window = nil
         delegate?.pinWindowDidClose(self)
     }
 
-    private func openInEditor() {
-        DetachedEditorWindowController.open(image: image)
-        close()
-    }
-}
+    // MARK: - Place and size
 
-// MARK: - Pin Panel (receives gesture events without activating the app)
-
-private class PinPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
-
-    // Don't let Cmd+Q propagate to the app — just close the pin
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if KeyboardShortcutMatcher.matches(event, character: "q", modifiers: .command) {
-            (contentView as? PinView)?.onClose?()
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
-    }
-}
-
-// MARK: - Pin Content View
-
-private class PinView: NSView {
-
-    var onClose: (() -> Void)?
-    var onEdit: (() -> Void)?
-    var onZoom: ((CGFloat, NSPoint) -> Void)?
-    var onResetZoom: (() -> Void)?
-
-    private let image: NSImage
-    /// Set for a window capture: drawn as is, without the pin's own frame.
-    private let shape: WindowShadowGeometry.Shape?
-    private var closeButton: NSButton?
-    private var editButton: NSButton?
-    private var zoomLabel: NSTextField?
-    private var trackingArea: NSTrackingArea?
-    private var isHovering = false
-
-    var zoomPercent: Int = 100 {
-        didSet {
-            zoomLabel?.stringValue = "\(zoomPercent)%"
-            zoomLabel?.sizeToFit()
-            needsLayout = true
-        }
+    /// Puts the window where `new` says, or as near to that as it can be
+    /// reached.
+    private func place(_ new: PinGeometry) {
+        let displays = Self.displays()
+        geometry = new.withinReach(on: displays)
+        view.show(geometry, visiblePart: geometry.visiblePart(on: displays))
+        window?.setFrame(geometry.windowFrame, display: true)
     }
 
-    init(image: NSImage, shape: WindowShadowGeometry.Shape?) {
-        self.image = image
-        self.shape = shape
-        super.init(frame: .zero)
-        setupButtons()
+    private func userPlaced(_ new: PinGeometry) {
+        place(new)
+        home = geometry
+        delegate?.pinWindowDidMove(self)
     }
 
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    /// A pin whose display is gone comes to one that is left, and goes back
+    /// when its own returns.
+    func displaysDidChange() {
+        let displays = Self.displays()
+        place(home.withinReach(on: displays) == home ? home : home.inside(displays))
     }
 
-    private func makeOverlayButton(symbol: String, action: Selector) -> NSButton {
-        let btn = NSButton(frame: NSRect(x: 0, y: 0, width: 24, height: 24))
-        btn.bezelStyle = .circular
-        btn.isBordered = false
-        btn.wantsLayer = true
-        btn.layer?.cornerRadius = 12
-        btn.layer?.backgroundColor = NSColor(white: 0, alpha: 0.6).cgColor
-        let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        btn.image = img
-        btn.contentTintColor = .white
-        btn.target = self
-        btn.action = action
-        btn.isHidden = true
-        return btn
+    /// macOS moves windows too. The next step starts where the pin is now.
+    private func syncWithWindow() {
+        guard let origin = window?.frame.origin else { return }
+        let expected = geometry.windowFrame.origin
+        guard origin != expected else { return }
+        geometry = geometry.moved(by: NSPoint(x: origin.x - expected.x, y: origin.y - expected.y))
     }
 
-    private func setupButtons() {
-        let edit = makeOverlayButton(symbol: "pencil", action: #selector(editClicked))
-        addSubview(edit)
-        editButton = edit
+    var isDragging: Bool { dragging != nil }
+    var draggedEdges: PinEdges? { dragging?.edges }
 
-        let close = makeOverlayButton(symbol: "xmark", action: #selector(closeClicked))
-        addSubview(close)
-        closeButton = close
-
-        let label = VerticallyCenteredTextField(labelWithString: "100%")
-        label.font = UIFonts.monospacedDigit(ofSize: 11, weight: .medium)
-        label.textColor = .white
-        label.isBezeled = false
-        label.drawsBackground = false
-        label.isEditable = false
-        label.isSelectable = false
-        label.wantsLayer = true
-        label.layer?.cornerRadius = 12
-        label.layer?.backgroundColor = NSColor(white: 0, alpha: 0.6).cgColor
-        label.alignment = .center
-        label.isHidden = true
-        addSubview(label)
-        zoomLabel = label
+    /// The button went down at `pointer`, a point on the screen.
+    func beginDrag(_ edges: PinEdges, at pointer: NSPoint) {
+        syncWithWindow()
+        hint.hide()
+        dragging = (edges, geometry, pointer)
     }
 
-    @objc private func closeClicked() {
-        onClose?()
-    }
-
-    @objc private func editClicked() {
-        onEdit?()
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let existing = trackingArea {
-            removeTrackingArea(existing)
-        }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil)
-        addTrackingArea(area)
-        trackingArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        isHovering = true
-        editButton?.isHidden = false
-        closeButton?.isHidden = false
-        zoomLabel?.isHidden = false
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        isHovering = false
-        editButton?.isHidden = true
-        closeButton?.isHidden = true
-        zoomLabel?.isHidden = true
-    }
-
-    /// The window inside a shadowed capture, so the controls sit on it rather
-    /// than in its transparent shadow. The whole view otherwise.
-    private var contentBounds: NSRect {
-        guard let insets = shape?.shadowInsets, image.size.width > 0 else { return bounds }
-        return insets.scaled(by: bounds.width / image.size.width).inset(bounds)
-    }
-
-    override func layout() {
-        super.layout()
-        // Close button top-right, edit button to its left, zoom label to its left
-        let content = contentBounds
-        let btnSize: CGFloat = 24
-        let btnY = content.maxY - 30
-        let btnCenterY = btnY + btnSize / 2
-        closeButton?.frame = NSRect(x: content.maxX - 30, y: btnY, width: btnSize, height: btnSize)
-        editButton?.frame  = NSRect(x: content.maxX - 58, y: btnY, width: btnSize, height: btnSize)
-        if let label = zoomLabel {
-            let labelW = max(label.intrinsicContentSize.width + 14, 42)
-            label.frame = NSRect(
-                x: content.maxX - 58 - labelW - 6,
-                y: btnY,
-                width: labelW,
-                height: btnSize
-            )
+    func drag(to pointer: NSPoint) {
+        guard let dragging else { return }
+        let offset = NSPoint(x: pointer.x - dragging.pointer.x, y: pointer.y - dragging.pointer.y)
+        if dragging.edges.isEmpty {
+            place(dragging.start.moved(by: offset))
+        } else {
+            place(dragging.start.resized(dragging.edges, by: offset))
+            showSize()
         }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        if shape != nil {
-            image.draw(in: bounds, from: .zero, operation: .copy, fraction: 1.0)
-            return
-        }
-        let path = NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6)
-        path.addClip()
-        image.draw(in: bounds, from: .zero, operation: .copy, fraction: 1.0)
-
-        // Subtle border
-        NSColor.white.withAlphaComponent(0.3).setStroke()
-        let border = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
-        border.lineWidth = 1
-        border.stroke()
+    func endDrag() {
+        guard let dragging else { return }
+        self.dragging = nil
+        guard geometry != dragging.start else { return }
+        userPlaced(geometry)
+        if !dragging.edges.isEmpty { showSize() }
     }
 
-    // Right-click context menu
-    override func menu(for event: NSEvent) -> NSMenu? {
+    func zoom(by factor: CGFloat, around pointer: NSPoint) {
+        guard !isDragging else { return }
+        syncWithWindow()
+        userPlaced(geometry.scaled(to: geometry.scale * factor, around: pointer))
+        showSize()
+    }
+
+    @objc func showActualSize() {
+        syncWithWindow()
+        userPlaced(geometry.atActualSize(on: Self.displays()))
+        showSize()
+    }
+
+    /// For as long as the pin is being resized, and a moment longer.
+    private func showSize() {
+        let pixels = UserDefaults.standard.bool(forKey: "resolutionUnitIsPoints") ? 1 : window?.backingScaleFactor ?? 1
+        let size = geometry.contentFrame.size
+        say("\(Int((size.width * pixels).rounded())) × \(Int((size.height * pixels).rounded())) · \(geometry.percent)%",
+            for: isDragging ? nil : 0.8)
+    }
+
+    private func say(_ text: String, for seconds: TimeInterval?) {
+        guard let window else { return }
+        let displays = Self.displays()
+        let part = geometry.visiblePart(on: displays)
+        hint.show(text, in: FloatingHintPlacement.frame(
+            size: FloatingHintPanel.size(for: text), over: part,
+            visible: geometry.display(among: displays) ?? part), over: window, for: seconds)
+    }
+
+    // MARK: - Options
+
+    func setOptions(_ new: PinOptions) {
+        guard let window, new != options else { return }
+        let old = options
+        options = new
+        hint.hide()
+        if new.isHiddenFromCaptures != old.isHiddenFromCaptures {
+            // A new window, because `sharingType` works only once: on macOS 27
+            // a window that was hidden, then shown, can't be hidden again.
+            // Whoever shows the pin next shows this one.
+            hint = FloatingHintPanel()
+            view.pointerIsGone()
+            self.window = makeWindow()
+            window.close()
+        } else {
+            applyOptions(to: window)
+        }
+        delegate?.pinWindowDidChangeOptions(self)
+    }
+
+    /// The one place where the options reach the window.
+    private func applyOptions(to window: NSWindow) {
+        window.ignoresMouseEvents = options.isLocked
+        window.sharingType = options.isHiddenFromCaptures ? .none : .readOnly
+        // For a take that shows pins too.
+        window.takeRole = options.isHiddenFromCaptures ? .never : .previewOrPin
+        view.opacity = options.opacity
+        // The shadow is as dark as the picture is opaque.
+        view.displayIfNeeded()
+        window.invalidateShadow()
+    }
+
+    // MARK: - Menu
+
+    func makeMenu() -> NSMenu {
         let menu = NSMenu()
-        menu.addItem(withTitle: "Copy to Clipboard", action: #selector(copyImage), keyEquivalent: "c")
-        menu.addItem(withTitle: "Save As...", action: #selector(saveImage), keyEquivalent: "s")
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(withTitle: "Close", action: #selector(closeClicked), keyEquivalent: "")
-        for item in menu.items {
-            item.target = self
+        menu.autoenablesItems = false
+        func add(_ title: String, _ symbol: String, _ action: Selector, isOn: Bool = false) -> NSMenuItem {
+            let item = ImageContextMenu.item(title: title, symbolName: symbol, action: action, target: self)
+            item.state = isOn ? .on : .off
+            menu.addItem(item)
+            return item
         }
+        _ = add(L("Copy"), "doc.on.doc", #selector(copyImage))
+        _ = add(L("Save"), "square.and.arrow.down", #selector(saveImage))
+        _ = add(L("Save As..."), "square.and.arrow.down.on.square", #selector(saveImageAs))
+        _ = add(L("Open in Editor"), "pencil", #selector(edit))
+        menu.addItem(.separator())
+        add(L("Actual Size"), "1.magnifyingglass", #selector(showActualSize)).isEnabled = geometry.scale != 1
+        let opacity = ImageContextMenu.item(title: L("Opacity"), symbolName: "circle.lefthalf.filled", action: nil, target: nil)
+        let levels = NSMenu()
+        for value in PinOptions.opacities {
+            let item = NSMenuItem(title: "\(Int((value * 100).rounded()))%", action: #selector(chooseOpacity), keyEquivalent: "")
+            item.target = self
+            item.representedObject = value
+            item.state = value == options.opacity ? .on : .off
+            levels.addItem(item)
+        }
+        opacity.submenu = levels
+        menu.addItem(opacity)
+        _ = add(L("Lock (click-through)"), "lock", #selector(lock))
+        add(L("Hide from Screenshots and Recordings"), "eye.slash", #selector(toggleHiddenFromCaptures),
+            isOn: options.isHiddenFromCaptures)
+            .toolTip = L("macshot never captures this pin. Other apps are asked to leave it out, but some can still show it on recent versions of macOS.")
+        menu.addItem(.separator())
+        _ = add(L("Close"), "xmark", #selector(close))
         return menu
     }
 
     @objc private func copyImage() {
         ImageEncoder.copyToClipboard(image)
+        playCopySound()
     }
 
     @objc private func saveImage() {
-        ImageSaveService.showSavePanel(for: image, panelLevel: .floating)
+        ImageSaveService.save(image, panelLevel: .floating, completion: afterSaving())
     }
 
-    override func mouseDown(with event: NSEvent) {
-        let loc = convert(event.locationInWindow, from: nil)
-        if let label = zoomLabel, !label.isHidden, label.frame.contains(loc) {
-            onResetZoom?()
-            return
+    @objc private func saveImageAs() {
+        ImageSaveService.showSavePanel(for: image, panelLevel: .floating, completion: afterSaving())
+    }
+
+    private func afterSaving() -> (Bool) -> Void {
+        let returnFocus = AppDelegate.borrowFocus()
+        return { [weak self] success in
+            returnFocus()
+            if success { self?.playCopySound() }
         }
-        super.mouseDown(with: event)
     }
 
-    // Scroll to zoom (mouse wheel and trackpad two-finger scroll)
-    override func scrollWheel(with event: NSEvent) {
-        let delta = event.scrollingDeltaY
-        guard abs(delta) > 0.01 else { return }
-        // Trackpad sends fine-grained deltas; mouse wheel sends larger discrete steps
-        let sensitivity: CGFloat = event.hasPreciseScrollingDeltas ? 0.005 : 0.03
-        let factor: CGFloat = 1.0 + delta * sensitivity
-        let loc = convert(event.locationInWindow, from: nil)
-        onZoom?(factor, loc)
+    private func playCopySound() {
+        if UserDefaults.standard.object(forKey: "playCopySound") as? Bool ?? true { CaptureSound.shared.play() }
     }
 
-    // Pinch to zoom
-    override func magnify(with event: NSEvent) {
-        let factor = 1.0 + event.magnification
-        let loc = convert(event.locationInWindow, from: nil)
-        onZoom?(factor, loc)
+    @objc func edit() {
+        // The picture has its frame and its effects already.
+        DetachedEditorWindowController.open(image: image, disableBeautify: true)
+        close()
     }
 
-    // Keyboard: Escape to close
-    override var acceptsFirstResponder: Bool { true }
+    @objc private func chooseOpacity(_ item: NSMenuItem) {
+        guard let opacity = item.representedObject as? Double else { return }
+        var new = options
+        new.opacity = opacity
+        setOptions(new)
+    }
 
-    override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { // Escape
-            onClose?()
-        } else {
-            super.keyDown(with: event)
-        }
+    @objc private func lock() {
+        var new = options
+        new.isLocked = true
+        setOptions(new)
+        view.pointerIsGone()
+        say(UserDefaults.standard.bool(forKey: "hideMenuBarIcon")
+            ? L("To unlock it, open macshot again and choose Pins › Unlock All Pins in the menu bar")
+            : L("To unlock it, choose Pins › Unlock All Pins in the macshot menu"), for: 4)
+    }
+
+    @objc private func toggleHiddenFromCaptures() {
+        var new = options
+        new.isHiddenFromCaptures.toggle()
+        setOptions(new)
     }
 }
 
-// MARK: - Vertically centered NSTextField
-
-private class VerticallyCenteredCell: NSTextFieldCell {
-    override func drawingRect(forBounds rect: NSRect) -> NSRect {
-        let textSize = cellSize(forBounds: rect)
-        let y = max(0, (rect.height - textSize.height) / 2)
-        return NSRect(x: rect.origin.x, y: rect.origin.y + y, width: rect.width, height: textSize.height)
-    }
-}
-
-private class VerticallyCenteredTextField: NSTextField {
-    override class var cellClass: AnyClass? {
-        get { VerticallyCenteredCell.self }
-        set {}
-    }
+/// Never key: a click on a pin leaves the keyboard with the app in front.
+private final class PinPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
 }

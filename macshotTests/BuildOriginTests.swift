@@ -62,6 +62,20 @@ final class BuildOriginTests: XCTestCase {
         XCTAssertFalse(BuildOrigin.isDeveloperIDSigned(missing))
     }
 
+    /// Copy Diagnostics says how a copy is signed. Whether macOS keeps its
+    /// permissions across an update depends on it.
+    func testTheKindOfSignature() throws {
+        XCTAssertEqual(BuildOrigin.signing(of: try makeBundle([:]).bundleURL), .unsigned)
+        XCTAssertEqual(BuildOrigin.signing(of: scratch.appendingPathComponent("missing.app")), .unsigned)
+        #if arch(arm64)
+        // Apple silicon runs nothing without at least such a signature.
+        XCTAssertEqual(BuildOrigin.signing(of: Bundle(for: BuildOriginTests.self).bundleURL), .adHoc)
+        #endif
+        let calculator = URL(fileURLWithPath: "/System/Applications/Calculator.app")
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: calculator.path))
+        XCTAssertEqual(BuildOrigin.signing(of: calculator), .apple)
+    }
+
     // MARK: - Update feed
 
     func testABuildWithoutAFeedIsNotAReleaseEvenWithADeveloperIDSignature() throws {
@@ -125,6 +139,16 @@ final class BuildOriginTests: XCTestCase {
         XCTAssertEqual(BuildOrigin.buildDescription(of: blank), "7")
         let bare = try makeBundle([:])
         XCTAssertEqual(BuildOrigin.buildDescription(of: bare), "?")
+    }
+
+    /// What goes into a log or a report has the commit but not the branch,
+    /// which can be named after a person or a customer.
+    func testTheVersionTextNamesTheCommitAndNotTheBranch() throws {
+        let built = try makeBundle(["CFBundleShortVersionString": "5.2.0", "CFBundleVersion": "1058",
+                                    BuildOrigin.sourceRevisionKey: "anna/offer-for-acme@19fd309b2e-dirty"])
+        XCTAssertEqual(BuildOrigin.versionText(of: built), "5.2.0 (1058, 19fd309b2e-dirty)")
+        let release = try makeBundle(["CFBundleShortVersionString": "5.2.0", "CFBundleVersion": "121"])
+        XCTAssertEqual(BuildOrigin.versionText(of: release), "5.2.0 (121)")
     }
 
     // MARK: - About panel

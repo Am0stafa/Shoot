@@ -20,6 +20,7 @@ enum AnnotationTool: Int, CaseIterable {
     case colorSampler    // pick color from screen
     case stamp           // emoji or image stamp
     case highlight       // spotlight: dims everything outside the drawn rect
+    case moveArea        // cut a region of the screenshot and move it elsewhere
 }
 
 enum LineStyle: Int, CaseIterable {
@@ -173,6 +174,9 @@ class Annotation {
     var sourceImage: NSImage?    // for pixelate: temporary reference during drawing (cleared after bake)
     var sourceImageBounds: NSRect = .zero  // the bounds the image was drawn into
     var bakedBlurNSImage: NSImage?    // baked result for pixelate/blur (NSImage avoids CGImage flip issues)
+    /// What is around this censor that must not get into its cover. `sealCensors`
+    /// keeps this up to date, and the cover with it.
+    var coverSurroundings = CensorFill.Surroundings()
     var outlineGlowImage: NSImage?   // cached selection outline glow (invalidated on move/change)
     var outlineGlowRect: NSRect = .zero  // the rect the cached glow covers
     var textImage: NSImage?   // snapshot of the NSTextView at commit time — drawn as-is, no coord math
@@ -254,6 +258,18 @@ class Annotation {
     /// When true, the loupe ring (and connecting line) use `outlineColor` instead
     /// of the default gray gradient ring.
     var loupeOutlineEnabled: Bool = false
+    /// For .moveArea: where the moved pixels were cut from. The annotation's own
+    /// rect (startPoint/endPoint) is where they are shown now. Like a loupe's
+    /// source circle, it stays put when the annotation is dragged. The hole
+    /// left behind is `bakedBlurNSImage`; the moved pixels are `stampImage`.
+    var moveSourceRect: NSRect?
+    /// For .moveArea: a redaction covered some of the pixels when they were taken.
+    /// They have its cover in them, but the image still has the original in the
+    /// place they were cut from, under the hole.
+    var isCutFromRedaction: Bool = false
+    /// How much larger or smaller its fixed sizes are drawn, like the width of an outline or
+    /// the smallest arrowhead: they follow a picture that is resized (`resize`).
+    var drawScale: CGFloat = 1
 
     init(tool: AnnotationTool, startPoint: NSPoint, endPoint: NSPoint, color: NSColor, strokeWidth: CGFloat) {
         self.tool = tool
@@ -275,6 +291,7 @@ class Annotation {
         c.points = points
         c.pressures = pressures
         c.bakedBlurNSImage = bakedBlurNSImage
+        c.coverSurroundings = coverSurroundings
         c.textImage = textImage
         c.textDrawRect = textDrawRect
         c.fontSize = fontSize
@@ -308,6 +325,9 @@ class Annotation {
         c.loupeSourceRect = loupeSourceRect
         c.loupeOutlineEnabled = loupeOutlineEnabled
         c.dimOpacity = dimOpacity
+        c.moveSourceRect = moveSourceRect
+        c.isCutFromRedaction = isCutFromRedaction
+        c.drawScale = drawScale
         return c
     }
 
@@ -368,17 +388,27 @@ class Annotation {
             bakedBlurNSImage = src.bakedBlurNSImage
             if bakedBlurNSImage == nil { bakeLoupe() }
         } else if tool == .pixelate || tool == .blur {
+            coverSurroundings = src.coverSurroundings  // of that cover, maybe not those of now
             bakedBlurNSImage = src.bakedBlurNSImage
             if bakedBlurNSImage == nil { bakePixelate() }
+        } else if tool == .moveArea {
+            moveSourceRect = src.moveSourceRect
+            isCutFromRedaction = src.isCutFromRedaction
+            coverSurroundings = src.coverSurroundings
+            bakedBlurNSImage = src.bakedBlurNSImage
         }
         measureInPoints = src.measureInPoints
         measureCalibration = src.measureCalibration
         dimOpacity = src.dimOpacity
+        drawScale = src.drawScale
     }
+
+    /// Of the circle of a number.
+    var numberRadius: CGFloat { 8 * drawScale + strokeWidth * 3 }
 
     var boundingRect: NSRect {
         if tool == .number {
-            let radius = 8 + strokeWidth * 3
+            let radius = numberRadius
             let circleRect = NSRect(
                 x: startPoint.x - radius, y: startPoint.y - radius,
                 width: radius * 2, height: radius * 2)
@@ -408,22 +438,43 @@ class Annotation {
     var isCensor: Bool { tool == .pixelate || tool == .blur }
 
     /// Whether this annotation hides what is under it: the censor tool in any of
-    /// its modes, the legacy blur tool, and a shape filled with a color that isn't
-    /// see-through. It decides what history and project files may keep of the
-    /// original.
+    /// its modes, the legacy blur tool, a shape filled with a color that isn't
+    /// see-through, and a hole that hides more than the pixels that were moved. It
+    /// decides what history and project files may keep of the original.
     var isRedaction: Bool {
         switch tool {
         case .pixelate, .blur, .filledRectangle: return true
         case .rectangle, .ellipse: return rectFillStyle == .fill && color.alphaComponent > 0.9
+        case .moveArea: return hidesOriginal
         default: return false
         }
     }
 
-    /// Whether this annotation type can be moved
+    /// Whether nothing at all of what is under it can be seen: everything that
+    /// counts as a redaction but Pixelate and Blur.
+    var hidesCompletely: Bool {
+        isRedaction && !(tool == .blur || tool == .pixelate && (censorMode == .pixelate || censorMode == .blur))
+    }
+
+    /// A box around everything a redaction hides, with its rotation and outline.
+    var hiddenArea: NSRect {
+        if let hole { return hole }
+        let edge = outlineColor == nil || isCensor ? 0 : strokeWidth / 2 + 3 * drawScale
+        let box = boundingRect.insetBy(dx: -edge, dy: -edge)
+        guard supportsRotation, rotation != 0 else { return box }
+        let width = abs(box.width * cos(rotation)) + abs(box.height * sin(rotation))
+        let height = abs(box.width * sin(rotation)) + abs(box.height * cos(rotation))
+        return NSRect(x: box.midX - width / 2, y: box.midY - height / 2, width: width, height: height)
+    }
+
+    /// Whether this is an object on the picture: one that can be picked and moved,
+    /// and is saved with it.
     var isMovable: Bool {
         switch tool {
         case .select, .translateOverlay:
             return false
+        case .moveArea:
+            return isMovedArea  // before that it is only a frame, and always selected
         default:
             return true
         }
@@ -520,7 +571,7 @@ class Annotation {
         case .text:
             return textDrawRect.insetBy(dx: -threshold, dy: -threshold).contains(point)
         case .number:
-            let radius = 8 + strokeWidth * 3 + threshold
+            let radius = numberRadius + threshold
             if hypot(point.x - startPoint.x, point.y - startPoint.y) < radius {
                 return true
             }
@@ -528,7 +579,7 @@ class Annotation {
             guard pointerDistance > 4 else { return false }
             let pointerThreshold = max(threshold, strokeWidth * 2)
             return distanceToLineSegment(point: point, from: startPoint, to: endPoint) < pointerThreshold
-        case .stamp, .pixelate, .blur, .highlight:
+        case .stamp, .pixelate, .blur, .highlight, .moveArea:
             return boundingRect.insetBy(dx: -threshold, dy: -threshold).contains(point)
         default:
             return false
@@ -581,13 +632,14 @@ class Annotation {
 
     /// Move this annotation together with the image under it (a crop, canvas
     /// growth, the hand-over to the editor or to editable history). Unlike a
-    /// drag, a two-circle loupe's source circle moves too: it marks pixels,
-    /// and those moved.
+    /// drag, a two-circle loupe's source circle moves too, and so does the place
+    /// moved pixels were cut from: they mark pixels, and those moved.
     func moveWithImage(dx: CGFloat, dy: CGFloat) {
         move(dx: dx, dy: dy)
         if tool == .loupe, let source = loupeSourceRect {
             loupeSourceRect = source.offsetBy(dx: dx, dy: dy)
         }
+        moveSourceRect = moveSourceRect?.offsetBy(dx: dx, dy: dy)
     }
 
     // MARK: - Geometry helpers
@@ -795,6 +847,13 @@ class Annotation {
     }
 
     func draw(in context: NSGraphicsContext) {
+        if isDrawnResized {
+            context.saveGraphicsState()
+            context.cgContext.scaleBy(x: drawScale, y: drawScale)
+            inOriginalSize().draw(in: context)
+            context.restoreGraphicsState()
+            return
+        }
         NSGraphicsContext.current = context
 
         // Apply rotation around annotation center
@@ -849,6 +908,8 @@ class Annotation {
             drawStamp()
         case .highlight:
             drawHighlight()
+        case .moveArea:
+            drawMoveArea(in: context)
         }
 
         if rotation != 0 && supportsRotation {
@@ -1866,6 +1927,7 @@ class Annotation {
     func reRenderTextImage() -> Bool {
         guard tool == .text, let attrText = attributedText,
               SavedCaptureValidation.canRenderText(size: textDrawRect.size) else { return false }
+        if isDrawnResized { return reRenderResizedText() }
 
         // Rebuild attributed string with updated properties
         let mutable = NSMutableAttributedString(attributedString: attrText)
@@ -1940,7 +2002,7 @@ class Annotation {
 
     private func drawNumber() {
         guard let number = number else { return }
-        let radius: CGFloat = 8 + strokeWidth * 3
+        let radius = numberRadius
         let outlineWidth: CGFloat = 3
         let center = startPoint
 
@@ -2058,7 +2120,7 @@ class Annotation {
         // Main measurement line
         let lineColor = color
         let path = NSBezierPath()
-        path.lineWidth = 1.5
+        path.lineWidth = 1.5 * drawScale
         path.lineCapStyle = .round
         lineColor.setStroke()
         path.move(to: startPoint)
@@ -2068,12 +2130,12 @@ class Annotation {
         // Perpendicular end caps (small ticks at each end)
         let angle = atan2(dy, dx)
         let perpAngle = angle + .pi / 2
-        let capLength: CGFloat = 6
+        let capLength = 6 * drawScale
         let capDx = capLength * cos(perpAngle)
         let capDy = capLength * sin(perpAngle)
 
         let capPath = NSBezierPath()
-        capPath.lineWidth = 1.5
+        capPath.lineWidth = 1.5 * drawScale
         capPath.lineCapStyle = .round
         lineColor.setStroke()
         // Start cap
@@ -2110,7 +2172,7 @@ class Annotation {
             }
         }
 
-        let fontSize: CGFloat = 11
+        let fontSize = 11 * drawScale
         let attrs: [NSAttributedString.Key: Any] = [
             .font: UIFonts.monospacedDigit(ofSize: fontSize, weight: .semibold),
             .foregroundColor: NSColor.white,
@@ -2121,12 +2183,12 @@ class Annotation {
         // Position label at midpoint, offset perpendicular to the line
         let midX = (startPoint.x + endPoint.x) / 2
         let midY = (startPoint.y + endPoint.y) / 2
-        let offsetDist: CGFloat = 12
+        let offsetDist = 12 * drawScale
         let labelX = midX + offsetDist * cos(perpAngle) - strSize.width / 2
         let labelY = midY + offsetDist * sin(perpAngle) - strSize.height / 2
 
         // Background pill for readability
-        let padding: CGFloat = 4
+        let padding = 4 * drawScale
         let bgRect = NSRect(
             x: labelX - padding,
             y: labelY - padding / 2,
@@ -2134,7 +2196,7 @@ class Annotation {
             height: strSize.height + padding
         )
         NSColor(white: 0.0, alpha: 0.75).setFill()
-        NSBezierPath(roundedRect: bgRect, xRadius: 4, yRadius: 4).fill()
+        NSBezierPath(roundedRect: bgRect, xRadius: padding, yRadius: padding).fill()
 
         str.draw(at: NSPoint(x: labelX, y: labelY), withAttributes: attrs)
     }
@@ -2147,9 +2209,14 @@ class Annotation {
     /// original show through them, so the image's outermost pixels continue.
     private func cropRegionFromSource() -> CGImage? {
         let rect = boundingRect
-        let bounds = sourceImageBounds
+        var bounds = sourceImageBounds
         guard rect.width > 0, rect.height > 0, bounds.width > 0, bounds.height > 0,
-              let source = sourceImage?.backingCGImage else { return nil }
+              var source = sourceImage?.backingCGImage else { return nil }
+        if coverSurroundings != CensorFill.Surroundings() {
+            guard let visible = CensorFill.source(for: rect, of: source, in: bounds, surroundings: coverSurroundings)
+            else { return nil }
+            (source, bounds) = (visible.image, visible.rect)
+        }
         let pixels = CGSize(width: (rect.width * CGFloat(source.width) / bounds.width).rounded(.up),
                             height: (rect.height * CGFloat(source.height) / bounds.height).rounded(.up))
         guard pixels.width.isFinite, pixels.height.isFinite, pixels.width * pixels.height < 2.5e8,
@@ -2162,15 +2229,17 @@ class Annotation {
         context.translateBy(x: -rect.minX, y: -rect.minY)
         context.draw(source, in: bounds)
         guard let region = context.makeImage() else { return nil }
-        if bounds.contains(rect) { return region }
+        // The slack is for edges that only a rounding error keeps apart.
+        let slack = 1e-6
+        if bounds.insetBy(dx: -slack, dy: -slack).contains(rect) { return region }
 
         let full = CGRect(origin: .zero, size: pixels)
         let image = CGRect(x: (bounds.minX - rect.minX) * scaleX, y: (bounds.minY - rect.minY) * scaleY,
                            width: bounds.width * scaleX, height: bounds.height * scaleY).intersection(full)
         // Only pixels the image covers completely.
-        let minX = image.minX.rounded(.up), minY = image.minY.rounded(.up)
-        let covered = CGRect(x: minX, y: minY, width: image.maxX.rounded(.down) - minX,
-                             height: image.maxY.rounded(.down) - minY)
+        let minX = (image.minX - slack).rounded(.up), minY = (image.minY - slack).rounded(.up)
+        let covered = CGRect(x: minX, y: minY, width: (image.maxX + slack).rounded(.down) - minX,
+                             height: (image.maxY + slack).rounded(.down) - minY)
         guard !image.isNull, covered.width >= 1, covered.height >= 1 else { return nil }
         return Annotation.ciContext.createCGImage(
             CIImage(cgImage: region).cropped(to: covered).clampedToExtent(),
@@ -2186,6 +2255,7 @@ class Annotation {
     func bakePixelate() {
         // Legacy blur annotations + unified pixelate tool
         guard (tool == .pixelate || tool == .blur), bakedBlurNSImage == nil else { return }
+        coverSurroundings.moved = []  // `sealCensors` makes it again if pixels were moved here
         // Legacy .blur tool → set censorMode so drawing dispatches correctly
         if tool == .blur { censorMode = .blur }
 
@@ -2202,8 +2272,9 @@ class Annotation {
         if mode == .erase || mode == .scramble {
             guard let image = sourceImage?.backingCGImage else { return }
             let cover = mode == .erase
-                ? CensorFill.erase(rect, of: image, in: sourceImageBounds)
-                : CensorFill.scramble(rect, of: image, in: sourceImageBounds, seed: randomSeed)
+                ? CensorFill.erase(rect, of: image, in: sourceImageBounds, surroundings: coverSurroundings)
+                : CensorFill.scramble(rect, of: image, in: sourceImageBounds, tile: 8 * drawScale, seed: randomSeed,
+                                      surroundings: coverSurroundings)
             bakedBlurNSImage = cover.map { NSImage(cgImage: $0, size: rect.size) }
             return
         }
@@ -2220,7 +2291,7 @@ class Annotation {
             // per point: a fixed 8 px made 16 px = 8 pt blocks on Retina but
             // 16 pt blocks on a 1x screen, about one block per letter.
             let pixelsPerPoint = Double(cgImage.width) / Double(rect.width)
-            let pixelBlock = max(1.0, 4.0 * pixelsPerPoint)
+            let pixelBlock = max(1.0, 4.0 * pixelsPerPoint * Double(drawScale))
             let tinyW = max(1, Int(Double(cgImage.width) / pixelBlock))
             let tinyH = max(1, Int(Double(cgImage.height) / pixelBlock))
             let cs = cgImage.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
@@ -2402,7 +2473,7 @@ class Annotation {
     private func applyGaussianBlur(to cgImage: CGImage) -> CGImage? {
         let w = cgImage.width
         let h = cgImage.height
-        let radius = max(10.0, min(Double(w), Double(h)) * 0.03)
+        let radius = max(10.0 * Double(drawScale), min(Double(w), Double(h)) * 0.03)
 
         let ciImage = CIImage(cgImage: cgImage)
 
@@ -2438,7 +2509,7 @@ class Annotation {
 
         // Always force a perfect circle
         let size = loupeLensSquareRect.width
-        guard size > 10, let cropRect = loupeCropRect(in: image) else { return nil }
+        guard size > 10 * drawScale, let cropRect = loupeCropRect(in: image) else { return nil }
 
         let magnifiedImage = NSImage(size: NSSize(width: size, height: size), flipped: false) { _ in
             if let ctx = NSGraphicsContext.current {
@@ -2452,6 +2523,24 @@ class Annotation {
         }
         
         return magnifiedImage
+    }
+
+    /// What the lens shows, as pixels of its own. The picture `bakeLoupe` makes
+    /// is drawn from `sourceImage` each time, so it can't leave that behind.
+    func loupePicture(pixelsPerPoint: CGFloat) -> NSImage? {
+        guard let image = sourceImage, let crop = loupeCropRect(in: image) else { return nil }
+        let size = loupeLensSquareRect.width, side = Int((size * pixelsPerPoint).rounded())
+        guard size > 10, side > 0,
+              let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: image.backingCGImage?.rgbaContextColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let graphics = NSGraphicsContext(cgContext: context, flipped: false)
+        graphics.imageInterpolation = .high
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = graphics
+        image.draw(in: NSRect(x: 0, y: 0, width: side, height: side), from: crop, operation: .copy, fraction: 1)
+        return context.makeImage().map { NSImage(cgImage: $0, size: NSSize(width: size, height: size)) }
     }
 
     /// The part of the canvas that fills the lens. Two-circle magnifier: under
@@ -2499,6 +2588,14 @@ class Annotation {
         return CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: colors, locations: [0.0, 1.0])
     }()
 
+    /// Core Graphics draws a shadow in the same size whatever the scale of the drawing.
+    private func resized(_ shadow: NSShadow) -> NSShadow {
+        guard drawScale != 1, let resized = shadow.copy() as? NSShadow else { return shadow }
+        resized.shadowOffset.height *= drawScale
+        resized.shadowBlurRadius *= drawScale
+        return resized
+    }
+
     /// Outline ring thickness used both for the colored ring and (so preview ==
     /// committed) the selection chrome.
     static let loupeOutlineWidth: CGFloat = 4.0
@@ -2527,21 +2624,22 @@ class Annotation {
 
     private func drawLoupe(in context: NSGraphicsContext) {
         let rect = boundingRect
-        guard rect.width > 10, rect.height > 10 else { return }
+        guard rect.width > 10 * drawScale, rect.height > 10 * drawScale else { return }
 
         let squareRect = loupeLensSquareRect
         let size = squareRect.width
         let colored = loupeOutlineEnabled
         let ringColor = outlineColor ?? .systemRed
+        let ringWidth = Self.loupeOutlineWidth * drawScale
 
         // Two-circle (rooted) magnifier: draw the connecting line + source ring
         // first, behind the lens. The lens samples the region under the SOURCE
         // circle, magnified to fill the lens.
-        if let src = loupeSourceRect, src.width > 4, src.height > 4 {
+        if let src = loupeSourceRect, src.width > 4 * drawScale, src.height > 4 * drawScale {
             let srcCenter = NSPoint(x: src.midX, y: src.midY)
             let lensCenter = NSPoint(x: squareRect.midX, y: squareRect.midY)
             let lineColor = colored ? ringColor : NSColor.white
-            let lineWidth = colored ? Self.loupeOutlineWidth * 0.6 : 2.0
+            let lineWidth = colored ? ringWidth * 0.6 : 2 * drawScale
             let srcRadius = min(src.width, src.height) / 2
             let lensRadius = size / 2
 
@@ -2567,7 +2665,7 @@ class Annotation {
             let srcSquare = NSRect(x: srcCenter.x - srcSize / 2, y: srcCenter.y - srcSize / 2,
                                    width: srcSize, height: srcSize)
             let srcRing = NSBezierPath(ovalIn: srcSquare)
-            srcRing.lineWidth = colored ? Self.loupeOutlineWidth : 2.0
+            srcRing.lineWidth = colored ? ringWidth : 2 * drawScale
             (colored ? ringColor : NSColor.white).setStroke()
             srcRing.stroke()
         }
@@ -2576,7 +2674,7 @@ class Annotation {
 
         // 1. Outer drop shadow
         context.saveGraphicsState()
-        Self.loupeOuterShadow.set()
+        resized(Self.loupeOuterShadow).set()
         NSColor.white.setFill()
         path.fill()
         context.restoreGraphicsState()
@@ -2597,16 +2695,15 @@ class Annotation {
 
         // 3. Border ring — colored solid ring, or the default gray gradient.
         let cgCtx = context.cgContext
-        let borderWidth: CGFloat = Self.loupeOutlineWidth
         if colored {
             context.saveGraphicsState()
-            let ring = NSBezierPath(ovalIn: squareRect.insetBy(dx: borderWidth / 2, dy: borderWidth / 2))
-            ring.lineWidth = borderWidth
+            let ring = NSBezierPath(ovalIn: squareRect.insetBy(dx: ringWidth / 2, dy: ringWidth / 2))
+            ring.lineWidth = ringWidth
             ringColor.setStroke()
             ring.stroke()
             context.restoreGraphicsState()
         } else {
-            let innerPath = NSBezierPath(ovalIn: squareRect.insetBy(dx: borderWidth, dy: borderWidth))
+            let innerPath = NSBezierPath(ovalIn: squareRect.insetBy(dx: ringWidth, dy: ringWidth))
             let ringPath = NSBezierPath()
             ringPath.append(path)
             ringPath.append(innerPath.reversed)
@@ -2625,8 +2722,8 @@ class Annotation {
 
         // 4. Inner shadow
         context.saveGraphicsState()
-        Self.loupeInnerShadow.set()
-        let holeRect = squareRect.insetBy(dx: -30, dy: -30)
+        resized(Self.loupeInnerShadow).set()
+        let holeRect = squareRect.insetBy(dx: -30 * drawScale, dy: -30 * drawScale)
         let innerHole = NSBezierPath(rect: holeRect)
         innerHole.append(NSBezierPath(ovalIn: squareRect).reversed)
         path.addClip()

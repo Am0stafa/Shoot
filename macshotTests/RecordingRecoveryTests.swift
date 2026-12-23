@@ -54,10 +54,10 @@ final class RecordingRecoveryTests: XCTestCase {
 
     /// What a crash leaves behind: the bytes of a take still being written,
     /// copied before `finishWriting` ran. Its completed ten-second fragments play.
-    private func writeAbandonedTake(to destination: URL) async throws {
+    private func writeAbandonedTake(to destination: URL, codec: VideoCodec = .h264) async throws {
         let source = scratch.appendingPathComponent(UUID().uuidString + ".mp4")
         let queue = DispatchQueue(label: "macshot.tests.recovery-writer")
-        let writer = try MP4WriterSession.make(queue: queue, url: source, width: 64, height: 64, fps: 30,
+        let writer = try MP4WriterSession.make(queue: queue, url: source, width: 64, height: 64, fps: 30, codec: codec,
                                                recordSystemAudio: false, recordMicAudio: false)
         let pixels = try RecordingMediaFixture.pixels()
         for frame in 0..<600 {
@@ -119,6 +119,17 @@ final class RecordingRecoveryTests: XCTestCase {
         XCTAssertEqual(try contents(), before)
     }
 
+    func testACutOffHEVCTakeIsOfferedLikeAnyOther() async throws {
+        try RecordingMediaFixture.skipWithoutHEVCEncoder()
+        let launch = Date()
+        let folder = try session(status: "recording", createdAt: launch.addingTimeInterval(-3600))
+        let movie = folder.appendingPathComponent("Take.mp4")
+        try await writeAbandonedTake(to: movie, codec: .hevc)
+        let takes = await RecordingRecovery.scan(root: root, createdBefore: launch)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(takes.first).duration, 8)
+        XCTAssertEqual(status(of: folder), "undelivered")
+    }
+
     /// Quit, or a finalization that failed, leaves a movie the user never
     /// got. It is offered like a cut-off take and keeps its own error.
     func testATakeThatNeverReachedTheUserIsOfferedWithItsOwnError() async throws {
@@ -134,6 +145,7 @@ final class RecordingRecoveryTests: XCTestCase {
         RecordingRecovery.acknowledge(takes)
         XCTAssertEqual(status(of: folder), "interrupted")
         XCTAssertEqual(try note(of: folder), cause)
+        XCTAssertEqual(RecordingSessionStore.manifest(in: folder)?.mayOpenMovie, true, "it played, so the library may show it")
     }
 
     func testOnlySessionsFromEarlierRunsAreConsidered() async throws {
@@ -183,6 +195,7 @@ final class RecordingRecoveryTests: XCTestCase {
         XCTAssertTrue(takes.isEmpty)
         for folder in [noMovie, damaged, damagedUndelivered, escaping] {
             XCTAssertEqual(status(of: folder), "interrupted", "a take that does not play is examined once")
+            XCTAssertEqual(RecordingSessionStore.manifest(in: folder)?.mayOpenMovie, false, "nor does the library open it")
             XCTAssertEqual(RecordingSessionStore.manifest(in: folder)?.filename, folder == escaping ? "../Take.mp4" : "Take.mp4")
         }
         XCTAssertEqual(try note(of: damagedUndelivered), "kept")
@@ -242,6 +255,31 @@ final class RecordingRecoveryTests: XCTestCase {
         let both = try XCTUnwrap(RecoveredRecordingsNotice.message(for: Array(takes.reversed()), locale: locale))
         XCTAssertEqual(both, String(format: L("Recovered %d unfinished recordings. The newest is from %@."), 2, newest))
         XCTAssertNil(RecoveredRecordingsNotice.message(for: [], locale: locale))
+    }
+
+    /// The user opened an offered take from the Recordings window, or moved it
+    /// to the Trash, while the notice was hidden for a recording. The others
+    /// go on waiting: nothing may come up in that recording.
+    @MainActor
+    func testATakeDealtWithElsewhereLeavesTheNotice() {
+        let takes = (0..<2).map { number in
+            RecordingRecovery.Take(directoryURL: root.appendingPathComponent("\(number)"), mediaURL: root.appendingPathComponent("\(number)/Take.mp4"),
+                                   createdAt: Date(timeIntervalSince1970: Double(number)), duration: 5)
+        }
+        RecoveredRecordingsNotice.setHidden(true)
+        defer {
+            takes.forEach { RecoveredRecordingsNotice.withdraw($0.directoryURL) }
+            RecoveredRecordingsNotice.setHidden(false)
+        }
+        RecoveredRecordingsNotice.present(takes)
+        XCTAssertEqual(RecoveredRecordingsNotice.offered, takes)
+        RecoveredRecordingsNotice.withdraw(takes[0].directoryURL)
+        XCTAssertEqual(RecoveredRecordingsNotice.offered, [takes[1]])
+        XCTAssertNil(RecoveredRecordingsNotice.panel)
+        RecoveredRecordingsNotice.withdraw(root.appendingPathComponent("another take"))
+        XCTAssertEqual(RecoveredRecordingsNotice.offered, [takes[1]])
+        RecoveredRecordingsNotice.withdraw(takes[1].directoryURL)
+        XCTAssertEqual(RecoveredRecordingsNotice.offered, [])
     }
 
     func testAMissingLibraryFindsNothing() async {

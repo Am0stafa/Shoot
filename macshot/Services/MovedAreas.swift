@@ -97,21 +97,6 @@ extension Annotation {
 
     // MARK: - Following the picture
 
-    /// Mirrors a moved area with the picture in `canvas`: `startPoint` and `endPoint` were
-    /// mirrored already, and the hole is filled again with the other covers.
-    func mirrorMovedPixels(horizontally: Bool, in canvas: NSRect) {
-        if let source = moveSourceRect {
-            moveSourceRect = NSRect(x: horizontally ? canvas.minX + canvas.maxX - source.maxX : source.minX,
-                                    y: horizontally ? source.minY : canvas.minY + canvas.maxY - source.maxY,
-                                    width: source.width, height: source.height)
-        }
-        guard isMovedArea, let picture = stampImage, let pixels = picture.backingCGImage else { return }
-        stampImage = Self.redrawn(pixels, size: picture.size) { context in
-            context.translateBy(x: horizontally ? CGFloat(pixels.width) : 0, y: horizontally ? 0 : CGFloat(pixels.height))
-            context.scaleBy(x: horizontally ? -1 : 1, y: horizontally ? 1 : -1)
-        }
-    }
-
     /// Leaves out what is past the edge of the picture, which fills `bounds`: pixels that
     /// can be seen nowhere, and a hole that is somewhere else. Nothing that keeps the
     /// picture may keep those.

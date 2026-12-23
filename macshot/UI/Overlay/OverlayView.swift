@@ -3787,126 +3787,6 @@ class OverlayView: NSView {
 
     // MARK: - Editor Image Transforms
 
-    func flipImageHorizontally() {
-        // A label still being typed (or lifted out for re-editing) has to be
-        // on the canvas to move with it and be part of the undo snapshot.
-        commitTextFieldIfNeeded()
-        commitOptionChange()
-        guard let original = screenshotImage,
-            let cgImage = original.backingCGImage
-        else { return }
-
-        let w = cgImage.width
-        let h = cgImage.height
-        // Preserve the source image's color space so colors stay correct
-        // (sRGB for a gray or CMYK file, which has no RGBA context).
-        let cs = cgImage.rgbaContextColorSpace
-        let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        guard
-            let ctx = CGContext(
-                data: nil, width: w, height: h,
-                bitsPerComponent: 8,
-                bytesPerRow: 0, space: cs,
-                bitmapInfo: bitmapInfo)
-        else { return }
-        ctx.translateBy(x: CGFloat(w), y: 0)
-        ctx.scaleBy(x: -1, y: 1)
-        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
-        guard let flipped = ctx.makeImage() else { return }
-
-        // Save state for undo, only once the flip exists: a failed one must
-        // not leave a step that changes nothing and clears redo.
-        let prevImage = original.copy() as! NSImage
-        undoStack.append(.imageTransform(previousImage: prevImage, previousSnappedWindowImage: nil,
-                                         annotationSnapshots: annotations.map { ($0, $0.clone()) }))
-        redoStack.removeAll()
-
-        screenshotImage = NSImage(cgImage: flipped, size: original.size)
-
-        // Mirror annotation X coordinates around the image center
-        let imgW = original.size.width
-        for ann in annotations {
-            ann.startPoint.x = selectionRect.minX + (selectionRect.maxX - ann.startPoint.x)
-            ann.endPoint.x = selectionRect.minX + (selectionRect.maxX - ann.endPoint.x)
-            if let cp = ann.controlPoint {
-                ann.controlPoint = NSPoint(
-                    x: selectionRect.minX + (selectionRect.maxX - cp.x), y: cp.y)
-            }
-            // Mirror freeform points
-            if let pts = ann.points {
-                ann.points = pts.map {
-                    NSPoint(x: selectionRect.minX + (selectionRect.maxX - $0.x), y: $0.y)
-                }
-            }
-            if let source = ann.loupeSourceRect {
-                ann.loupeSourceRect = NSRect(x: selectionRect.minX + (selectionRect.maxX - source.maxX),
-                                             y: source.minY, width: source.width, height: source.height)
-            }
-            ann.mirrorMovedPixels(horizontally: true, in: selectionRect)
-        }
-        rebindEffectSourcesToCanvas()
-        remakeCovers()
-
-        cachedCompositedImage = nil
-        needsDisplay = true
-    }
-
-    func flipImageVertically() {
-        commitTextFieldIfNeeded()
-        commitOptionChange()
-        guard let original = screenshotImage,
-            let cgImage = original.backingCGImage
-        else { return }
-
-        let w = cgImage.width
-        let h = cgImage.height
-        let cs = cgImage.rgbaContextColorSpace
-        let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        guard
-            let ctx = CGContext(
-                data: nil, width: w, height: h,
-                bitsPerComponent: 8,
-                bytesPerRow: 0, space: cs,
-                bitmapInfo: bitmapInfo)
-        else { return }
-        ctx.translateBy(x: 0, y: CGFloat(h))
-        ctx.scaleBy(x: 1, y: -1)
-        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
-        guard let flipped = ctx.makeImage() else { return }
-
-        let prevImage = original.copy() as! NSImage
-        undoStack.append(.imageTransform(previousImage: prevImage, previousSnappedWindowImage: nil,
-                                         annotationSnapshots: annotations.map { ($0, $0.clone()) }))
-        redoStack.removeAll()
-
-        screenshotImage = NSImage(cgImage: flipped, size: original.size)
-
-        // Mirror annotation Y coordinates around the image center
-        for ann in annotations {
-            ann.startPoint.y = selectionRect.minY + (selectionRect.maxY - ann.startPoint.y)
-            ann.endPoint.y = selectionRect.minY + (selectionRect.maxY - ann.endPoint.y)
-            if let cp = ann.controlPoint {
-                ann.controlPoint = NSPoint(
-                    x: cp.x, y: selectionRect.minY + (selectionRect.maxY - cp.y))
-            }
-            if let pts = ann.points {
-                ann.points = pts.map {
-                    NSPoint(x: $0.x, y: selectionRect.minY + (selectionRect.maxY - $0.y))
-                }
-            }
-            if let source = ann.loupeSourceRect {
-                ann.loupeSourceRect = NSRect(x: source.minX, y: selectionRect.minY + (selectionRect.maxY - source.maxY),
-                                             width: source.width, height: source.height)
-            }
-            ann.mirrorMovedPixels(horizontally: false, in: selectionRect)
-        }
-        rebindEffectSourcesToCanvas()
-        remakeCovers()
-
-        cachedCompositedImage = nil
-        needsDisplay = true
-    }
-
     /// Turn the picture and everything drawn on it by 90°, as if the
     /// flattened picture was turned. Editor only: the overlay shows the screen
     /// itself, which can't swap its sides.
@@ -9537,7 +9417,8 @@ class OverlayView: NSView {
     /// It leaves the canvas while the box is open; Escape puts it back where
     /// it was, and committing changes the same label as one undo step.
     func editTextAnnotation(_ annotation: Annotation) {
-        guard annotation.tool == .text else { return }
+        // Without its text it is a picture of the words, from a flip.
+        guard annotation.tool == .text, annotation.attributedText != nil else { return }
         commitTextFieldIfNeeded()
         // Cancel puts the label back, so it must be one of this canvas's.
         guard annotations.contains(where: { $0 === annotation }) else { return }

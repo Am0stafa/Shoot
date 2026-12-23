@@ -41,6 +41,53 @@ final class PrivateTextScrubberTests: XCTestCase {
         check("Impossible d'ouvrir l’image de l'écran.", "Impossible d'ouvrir l’image de l'écran.")
     }
 
+    /// Chinese and Japanese put no space before a quotation, so a name that begins with a bracket
+    /// or a symbol makes the first mark look like the last one.
+    func testNamesThatBeginWithABracketOrASymbolGo() {
+        check("未能存储文件“（报价）阿克米”，因为磁盘已满。", "未能存储文件“…”，因为磁盘已满。")
+        check("无法将“甲”移到“(乙)”。", "无法将“…”移到“…”。")
+        check("ファイル「【重要】見積書」を保存できませんでした。", "ファイル「…」を保存できませんでした。")
+        check("无法打开“（报价）阿克米", "无法打开“…")
+        check("Kan '(2) Offerte Acme' niet openen.", "Kan '…' niet openen.")
+        check("Kan ‘_offerte’ niet verplaatsen naar '#1 Acme'.", "Kan ‘…’ niet verplaatsen naar '…'.")
+        check("לא ניתן לשמור ב״(גיבוי) של אנה״.", "לא ניתן לשמור ב״…״.")
+        // Behind signs for the writing direction, which nobody sees.
+        check("\u{200F}״(הצעה) לאקמה״ כבר קיים.", "\u{200F}״…״ כבר קיים.")
+    }
+
+    /// The name goes on after a mark that seems to end it, or another name begins: both have to go.
+    func testWhatStandsBetweenTwoPossibleQuotationsGoes() {
+        check("Could not open \"27\"-display.psd\", the disk is full.", "Could not open \"…\", the disk is full.")
+        check("Der Name „27“-Plan Acme“, der schon benutzt wird.", "Der Name „…“, der schon benutzt wird.")
+        check("无法将\"甲\"移到\"(乙)丙\"文件夹", "无法将\"…\"文件夹")
+        check("The file ‘Users’ offers’ is locked.", "The file ‘…’ is locked.")
+        check("‘Users’ offers’에 접근할 수 없습니다.", "‘…’에 접근할 수 없습니다.")
+        check("The 27\", 5K display is asleep.", "The 27\", 5K display is asleep.")
+    }
+
+    /// As macOS writes them. Hebrew has the marks it quotes with inside of words too.
+    func testHebrewQuotationsGoAndAbbreviationsStay() {
+        check("לא ניתן לשמור את הקובץ ״הצעה לאקמה״ משום שאמצעי האחסון ״גיבוי״ מוגדר לקריאה בלבד.",
+              "לא ניתן לשמור את הקובץ ״…״ משום שאמצעי האחסון ״…״ מוגדר לקריאה בלבד.")
+        check("אין לך הרשאה לשמור את הקובץ ״דו״ח שנתי״ בתיקיה ״צ׳אט״.", "אין לך הרשאה לשמור את הקובץ ״…״ בתיקיה ״…״.")
+        check("הפרופיל ׳אנה׳ אינו מכיל צבעים.", "הפרופיל ׳…׳ אינו מכיל צבעים.")
+        check("הפרופיל ׳צ׳אט עם דנה׳ אינו מכיל צבעים.", "הפרופיל ׳…׳ אינו מכיל צבעים.")
+        check("הקובץ ״הצעה לאקמה” נעול.", "הקובץ ״…” נעול.")
+        check("לא ניתן לפתוח את ״הצעה לאקמה", "לא ניתן לפתוח את ״…")
+        let words = "שגיאת דוא״ל: דו״ח של 15 מ״מ בארה״ב, צ׳אט מס׳ 5"
+        check(words, words)
+    }
+
+    /// "In" and "and" are a letter that is written together with the quotation.
+    func testHebrewQuotationsBeginInsideOfAWord() {
+        check("לא ניתן היה לשמור ב״גיבוי של אנה״.", "לא ניתן היה לשמור ב״…״.")
+        check("אין מקום ב״א״ וב״גיבוי״", "אין מקום ב״…״ וב״…״")
+        check("לא ניתן לפתוח ב״הצעה לאקמה", "לא ניתן לפתוח ב״…")
+        check("לא ניתן לשמור ב׳גיבוי׳.", "לא ניתן לשמור ב׳…׳.")
+        // Latin names too.
+        check("לא ניתן להעביר מ״Acme״ ל׳Acme 2׳.", "לא ניתן להעביר מ״…״ ל׳…׳.")
+    }
+
     func testPathsFilesAndFoldersGo() {
         check("Not found: /Users/annas/Desktop/Offer.png", "Not found: <path>")
         check("Not found: /Users/annas/My Secret Folder/Offer for Acme.png (code 2)", "Not found: <path> (code 2)")

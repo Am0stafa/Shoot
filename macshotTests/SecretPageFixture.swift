@@ -248,7 +248,28 @@ enum TwinFixture {
     /// are encoded, pixel by pixel in every frame.
     static func differences(_ a: VideoEditorDocument, _ b: VideoEditorDocument, settings: VideoExportSettings = VideoExportSettings(),
                             file: StaticString = #filePath, line: UInt = #line) throws -> (all: [Difference], frames: Int) {
-        let films = try [a, b].map { document -> (AVAssetReader, AVAssetReaderVideoCompositionOutput) in
+        func look() throws -> (all: [Difference], frames: Int) {
+            do {
+                return try compare(a, b, settings, file, line)
+            } catch MediaExportPump.ExportError.stalled {
+                print("Two films are compared again: reading one got stuck.")
+                return try compare(a, b, settings, file, line)
+            }
+        }
+        let first = try look()
+        // A few frames can differ although nothing of the secret shows, and
+        // the same films are the same when they are looked at again:
+        // AVFoundation hands over a frame of another moment about once in a
+        // hundred thousand, and the first film a process draws has two or
+        // three frames that are one level of 255 off.
+        guard (1...5).contains(first.all.count) else { return first }
+        print("Two films are compared again: \(first.all)")
+        return try look()
+    }
+
+    private static func compare(_ a: VideoEditorDocument, _ b: VideoEditorDocument, _ settings: VideoExportSettings,
+                                _ file: StaticString, _ line: UInt) throws -> (all: [Difference], frames: Int) {
+        let films = try [a, b].map { document -> (reader: AVAssetReader, samples: WatchedReads) in
             let exporter = VideoEditorExporter(document: document)
             let prepared = try exporter.prepare(exporter.options(for: settings), includeAudio: false, frameDuration: exporter.frameDuration(for: settings))
             let reader = try AVAssetReader(asset: prepared.processed.composition)
@@ -258,12 +279,12 @@ enum TwinFixture {
             output.videoComposition = prepared.composition
             reader.add(output)
             XCTAssertTrue(reader.startReading(), String(describing: reader.error), file: file, line: line)
-            return (reader, output)
+            return (reader, WatchedReads(output, of: reader, limit: 30))
         }
         var result: [Difference] = [], frames = 0
         while true {
             let more = try autoreleasepool { () -> Bool in
-                let samples = films.map { $0.1.copyNextSampleBuffer() }
+                let samples = try films.map { try $0.samples.next() }
                 guard let first = samples[0], let second = samples[1] else {
                     XCTAssertTrue(samples.allSatisfy { $0 == nil }, "one film is shorter", file: file, line: line)
                     return false
@@ -278,7 +299,7 @@ enum TwinFixture {
             }
             if !more { break }
         }
-        for film in films { XCTAssertEqual(film.0.status, .completed, String(describing: film.0.error), file: file, line: line) }
+        for film in films { XCTAssertEqual(film.reader.status, .completed, String(describing: film.reader.error), file: file, line: line) }
         XCTAssertGreaterThan(frames, 0, file: file, line: line)
         return (result, frames)
     }

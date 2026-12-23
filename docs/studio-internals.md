@@ -74,6 +74,7 @@ hard to see.
 | `VoiceoverTiming.swift`, `VoiceoverWriter.swift` | Where a voiceover belongs; writing it while it is spoken |
 | `SoundEffect.swift`, `SoundEffectsFile.swift` | Click and key sounds |
 | `MediaExportPump.swift`, `VideoTranscoder.swift` | Reader to writer: one queue per track, watchdog, cancel |
+| `WriterInputFeed.swift` | Fills a writer's input, for exports and the recorder, also when macOS never asks for more |
 | `WatchedReads.swift` | Reads for everything that isn't a movie, which end when nothing comes any more |
 | `VideoExportJob.swift`, `VideoExportCheck.swift` | One export: write, check, try once more when over a size limit |
 | `VideoExportFormat.swift`, `VideoExportFrameRate.swift`, `VideoExportSizePlan.swift` | Formats, rates, and what fits under a number of bytes |
@@ -578,6 +579,9 @@ and the one before it is read.
   reader on one queue. 30 s without a sample end the first try and 60 s the second
   (`stallLimits`), see [Reading an edited film](#reading-an-edited-film). So anything slow
   must be ready before the pump starts.
+- Feed a writer's input with `AVAssetWriterInput.fillWhenReady`, never with
+  `requestMediaDataWhenReady` alone. macOS 27.2 misses about one request in a thousand,
+  more on a busy Mac: the input is ready, but its block is never called.
 - High is `VideoExportEncodingPlan` with quality `.high`: look-ahead 16, B-frames, a
   key frame every 2 s, minimum QP 18. Which properties apply is asked of the encoder
   when the export starts (`outputSettings(accepts:)`): an input raises an exception for

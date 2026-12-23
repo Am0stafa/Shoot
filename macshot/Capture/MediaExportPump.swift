@@ -65,7 +65,6 @@ final class MediaExportPump: @unchecked Sendable {
 
     /// One track's progress. Only its own queue touches it.
     private final class TrackState: @unchecked Sendable {
-        nonisolated(unsafe) var ended = false
         nonisolated(unsafe) var hasSamples = false
         nonisolated init() {}
     }
@@ -144,7 +143,7 @@ final class MediaExportPump: @unchecked Sendable {
         watchdog = timer
         timer.resume()
         for index in tracks.indices {
-            tracks[index].input.requestMediaDataWhenReady(on: trackQueues[index]) { [weak self] in self?.drain(index) }
+            tracks[index].input.fillWhenReady(on: trackQueues[index]) { [weak self] in self?.drain(index) ?? true }
         }
     }
 
@@ -238,10 +237,10 @@ final class MediaExportPump: @unchecked Sendable {
 
     // MARK: Track queues
 
-    nonisolated private func drain(_ index: Int) {
+    /// Whether nothing more will follow on this track.
+    nonisolated private func drain(_ index: Int) -> Bool {
         dispatchPrecondition(condition: .onQueue(trackQueues[index]))
         let track = tracks[index]
-        guard !states[index].ended else { return }
         while track.input.isReadyForMoreMediaData, !isStopped {
             let step: Result<Bool, Error> = autoreleasepool {
                 guard let sample = track.output.copyNextSampleBuffer() else { return .success(false) }
@@ -260,14 +259,14 @@ final class MediaExportPump: @unchecked Sendable {
             case .success(false): end(index)
             case .failure(let error): control.async { self.complete(.failure(error)) }
             }
-            return
+            return true
         }
+        return isStopped
     }
 
     /// The output has no more samples: its track is complete, or the reader
     /// gave up.
     nonisolated private func end(_ index: Int) {
-        states[index].ended = true
         if reader.status == .failed || reader.status == .cancelled {
             let error = reader.error ?? ExportError.readerFailed
             control.async { self.complete(.failure(error)) }

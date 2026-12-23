@@ -3,8 +3,8 @@ import Foundation
 // Build from the repository root:
 // swiftc -O -swift-version 5 -default-isolation MainActor -parse-as-library macshot/Services/MediaExportPace.swift \
 //   macshot/Services/AtomicMediaSave.swift macshot/Services/MediaExportCoordinator.swift \
-//   macshot/Services/Log.swift macshot/Services/PrivateTextScrubber.swift \
-//   macshot/Services/VideoSourceSnapshot.swift macshot/Capture/RecordingSessionStore.swift \
+//   macshot/Services/{Log,PrivateTextScrubber,RunningCopies}.swift \
+//   macshot/Services/VideoSourceSnapshot.swift macshot/Capture/{RecordingSessionStore,OpenRecording}.swift \
 //   macshot/Services/FilenameSanitizer.swift macshot/Capture/CursorTelemetry.swift macshot/Capture/RecordingMarkers.swift \
 //   macshot/Model/LenientDecoding.swift \
 //   scripts/benchmark-video-source.swift -o /tmp/macshot-source-benchmark

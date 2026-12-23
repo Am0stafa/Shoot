@@ -2,7 +2,7 @@ import AVFoundation
 import Darwin
 
 // Compile from the repository root:
-// swiftc -O -swift-version 5 -parse-as-library macshot/Services/AtomicMediaSave.swift macshot/Capture/{VideoEncodingSettings,VideoExportEncodingPlan,VideoExportSizePlan,VideoExportCheck,GIFFile,SafeNumerics,VideoFrameCadence,VideoTranscoder,MediaExportPump,AudioMixdown,AudioTail,PeakLimiter,SoundReader,SoundResampler}.swift scripts/benchmark-video-export.swift -o /tmp/macshot-export-benchmark
+// swiftc -O -swift-version 5 -parse-as-library macshot/Services/AtomicMediaSave.swift macshot/Capture/{VideoEncodingSettings,VideoExportEncodingPlan,VideoExportSizePlan,VideoExportCheck,GIFFile,SafeNumerics,VideoFrameCadence,VideoTranscoder,MediaExportPump,WriterInputFeed,AudioMixdown,AudioTail,PeakLimiter,SoundReader,SoundResampler}.swift scripts/benchmark-video-export.swift -o /tmp/macshot-export-benchmark
 // /tmp/macshot-export-benchmark /absolute/synthetic-input.mp4 /new/output-directory
 //
 // Read-only input, exclusive output directory. Compare the old live-capture

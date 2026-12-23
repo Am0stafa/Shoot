@@ -110,6 +110,19 @@ final class MediaExportPumpTests: XCTestCase {
         } catch { XCTAssertTrue(error is CancellationError, "\(error)") }
     }
 
+    /// AVFoundation can miss that an input takes more, and never ask again.
+    func testAnExportGetsThroughWhenTheWriterNeverAsks() async throws {
+        AVAssetWriterInput.neverAsksForTesting = true
+        defer { AVAssetWriterInput.neverAsksForTesting = false }
+        let rig = try await rig()
+        let started = ProcessInfo.processInfo.systemUptime
+        try await rig.pump.run()
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - started, 5)
+        let written = AVURLAsset(url: rig.url)
+        XCTAssertEqual(written.duration.seconds, 2, accuracy: 0.05)
+        XCTAssertEqual(written.tracks(withMediaType: .audio).count, 1)
+    }
+
     func testFinishingABigFileOnASlowDiskIsNotAStall() {
         XCTAssertEqual(MediaExportPump.finishLimit(duration: 5), MediaExportPump.stallLimit)
         // An hour of 1440p, 12 GB at high quality, on a disk that writes 20 MB/s.

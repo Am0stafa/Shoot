@@ -813,6 +813,32 @@ class RecordingWriterTests: XCTestCase {
 
     // MARK: Finalization keeps the take
 
+    /// When an input gets ready just as macshot starts to wait for it,
+    /// AVFoundation may never ask for the last frame and the sound that is
+    /// left. The take was given up as unfinished after 15 s.
+    func testATakeIsFinishedAlsoWhenTheWriterNeverAsksForItsEnd() async throws {
+        let url = directory.appendingPathComponent("never-asked.mp4")
+        let writer = try MP4WriterSession.make(queue: queue, url: url, width: 64, height: 64, fps: 30, codec: codec,
+            recordSystemAudio: true, recordMicAudio: true)
+        let pixels = try RecordingMediaFixture.pixels()
+        for frame in 0..<60 {
+            try await append(writer, time: 100 + Double(frame) / 30, buffer: pixels)
+            let sound = try RecordingMediaFixture.audio(samples: 1600,
+                pts: CMTime(value: Int64(4_800_000 + frame * 1600), timescale: 48_000), phaseSample: frame * 1600)
+            queue.sync { writer.handleMicSample(sound); writer.handleSystemAudioSample(sound) }
+        }
+        AVAssetWriterInput.neverAsksForTesting = true
+        defer { AVAssetWriterInput.neverAsksForTesting = false }
+        writer.requestStop(atSourceTime: CMTime(value: 103, timescale: 1))
+        let start = ProcessInfo.processInfo.systemUptime
+        try await writer.finish()
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 5)
+        let duration = try await AVURLAsset(url: url).load(.duration)
+        XCTAssertEqual(duration.seconds, 3, accuracy: 0.05)
+        XCTAssertEqual(try XCTUnwrap(try decodedTimes(url).last), 3 - 1.0 / 30, accuracy: 0.01, "the last frame lasts until the stop")
+        XCTAssertGreaterThanOrEqual(try decodedMicrophone(url).count, 60 * 1600 - 1)
+    }
+
     /// A writer warning still leaves a complete movie. It must come back with
     /// the warning, not be withheld.
     private func assertWarningFinishesThePlayableMovie(_ writer: MP4WriterSession, url: URL,

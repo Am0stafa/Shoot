@@ -361,10 +361,9 @@ final class MP4WriterSession: @unchecked Sendable {
             startFinishWriting()
         }
         if let input = videoInput {
-            var done = false
-            input.requestMediaDataWhenReady(on: queue) { [weak self] in
-                guard let self = self, !done, self.finalResult == nil else { return }
-                guard self.accepts(input) else { return }
+            input.fillWhenReady(on: queue) { [weak self] in
+                guard let self = self, self.finalResult == nil else { return true }
+                guard self.accepts(input) else { return false }
                 // Extend the final captured/heartbeat image to the exact stop
                 // time, without rounding the tail up to the next heartbeat.
                 let finalFrameTime = CMTimeSubtract(end, self.frameDuration)
@@ -374,26 +373,25 @@ final class MP4WriterSession: @unchecked Sendable {
                         self.fail(writer.error ?? WriterError.appendFailed)
                     }
                 }
-                done = true
                 input.markAsFinished()
                 finishedInput()
+                return true
             }
         }
         for (input, isMic) in [(audioInput, false), (micAudioInput, true)] {
             guard let input = input else { continue }
-            var done = false
-            input.requestMediaDataWhenReady(on: queue) { [weak self] in
-                guard let self = self, !done, self.finalResult == nil else { return }
+            input.fillWhenReady(on: queue) { [weak self] in
+                guard let self = self, self.finalResult == nil else { return true }
                 #if DEBUG
-                if self.encoderStalledForTesting { return }
+                if self.encoderStalledForTesting { return false }
                 #endif
                 self.drainAudio(isMic: isMic)
                 let empty = isMic ? self.pendingMicSamples.isEmpty : self.pendingAudioSamples.isEmpty
-                guard empty || self.firstError != nil else { return }
-                done = true
+                guard empty || self.firstError != nil else { return false }
                 if !isMic { self.systemAudioFinished = true }
                 input.markAsFinished()
                 finishedInput()
+                return true
             }
         }
         queue.asyncAfter(deadline: .now() + finalizationTimeout) { [weak self, weak writer] in

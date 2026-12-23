@@ -22,11 +22,4 @@ nonisolated enum ScrollCaptureAccess: Equatable {
     static var current: ScrollCaptureAccess {
         ScrollCaptureAccess(canPostEvents: CGPreflightPostEventAccess(), isTrusted: AXIsProcessTrusted())
     }
-
-    /// Has macOS ask for the permission. It shows an alert of its own the first
-    /// time and lists macshot in System Settings.
-    static func request() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
-    }
 }

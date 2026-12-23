@@ -87,7 +87,9 @@ final class ScrollCaptureHUDView: NSView {
         case .lost: return L("The page moved too far. Scroll back to where the image ends.")
         case .cannotScroll: return L("Auto Scroll can't move this page. Scroll it yourself, then press Done.")
         case .needsPermission:
-            return L("Auto Scroll needs the Accessibility permission in System Settings. You can scroll yourself instead.")
+            let permission = AppPermission.accessibility
+            return String(format: L("Auto Scroll needs the “%@” permission in System Settings. You can scroll yourself instead."),
+                          permission.nameInSettings() ?? permission.title)
         case .nearLimit: return L("Almost at the maximum length. The capture ends there and keeps everything.")
         }
     }

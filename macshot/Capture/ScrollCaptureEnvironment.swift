@@ -58,7 +58,7 @@ extension ScrollCaptureEnvironment {
             // Without the option macOS 26 often leaves the other app in the background.
             activate: { NSRunningApplication(processIdentifier: $0)?.activate(options: .activateIgnoringOtherApps) },
             access: { ScrollCaptureAccess.current },
-            requestAccess: ScrollCaptureAccess.request,
+            requestAccess: { AppPermission.accessibility.ask() },
             now: { ProcessInfo.processInfo.systemUptime },
             sleep: { try? await Task.sleep(nanoseconds: UInt64(max(0, $0) * 1_000_000_000)) },
             every: { interval, action in

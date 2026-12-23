@@ -115,9 +115,10 @@ final class AppPermissionTests: XCTestCase {
         XCTAssertNil(AppPermission.accessibility.nameInSettings(from: try page(#""OTHER" = "Other";"#)), "not the key itself")
         XCTAssertNil(AppPermission.accessibility.nameInSettings(from: nil))
 
-        // What this Mac's System Settings says is in the alert and on the page.
+        // What this Mac's System Settings says is in the alert, on the page and in the scroll capture bar.
         guard let name = AppPermission.accessibility.nameInSettings() else { return }
-        XCTAssertTrue(MissingPermission.autoScroll.alert().informativeText.contains(name))
+        XCTAssertTrue(MissingPermission.elementSnapping.alert().informativeText.contains(name))
+        XCTAssertTrue(ScrollCaptureHUDView.text(for: .needsPermission).contains(name))
         XCTAssertFalse(MissingPermission.microphone.alert().informativeText.contains(name))
         XCTAssertTrue(AppPermission.accessibility.note(for: .off).contains(name))
     }

@@ -1235,8 +1235,8 @@
 "The page moved too far. Scroll back to where the image ends." = "The page moved too far. Scroll back to where the image ends.";
 /* Scroll capture bar. "Done" is the button beside it. */
 "Auto Scroll can't move this page. Scroll it yourself, then press Done." = "Auto Scroll can't move this page. Scroll it yourself, then press Done.";
-/* Scroll capture bar. "Accessibility" is the list in System Settings › Privacy & Security. */
-"Auto Scroll needs the Accessibility permission in System Settings. You can scroll yourself instead." = "Auto Scroll needs the Accessibility permission in System Settings. You can scroll yourself instead.";
+/* Scroll capture bar. %@ is the name of a list in System Settings › Privacy & Security: Accessibility, or in macOS 27 “Device Control and Data Access”. */
+"Auto Scroll needs the “%@” permission in System Settings. You can scroll yourself instead." = "Auto Scroll needs the “%@” permission in System Settings. You can scroll yourself instead.";
 /* Scroll capture bar: the image is almost as long as it can get, down or sideways. */
 "Almost at the maximum length. The capture ends there and keeps everything." = "Almost at the maximum length. The capture ends there and keeps everything.";
 /* Scroll capture button: removes from the image what the last scroll added to it. */

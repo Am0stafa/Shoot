@@ -15,6 +15,7 @@ bug that is hard to see.
 - [Pins and previews](#pins-and-previews)
 - [The toolbars](#the-toolbars)
 - [Editors and history](#editors-and-history)
+- [Scroll capture](#scroll-capture)
 - [Text recognition: Join lines](#text-recognition-join-lines)
 - [Temporary files](#temporary-files)
 
@@ -321,6 +322,76 @@ redactions are this fork's.
   `isDoubleClickToCopyEnabled`.
 - The screenshot mark (`ScreenCaptureMetadata`) goes only on images the user saves or drags out, on
   the staged file before it is published. Not on history files, uploads, recordings or projects.
+
+## Scroll capture
+
+One `ScrollCaptureCoordinator` runs at a time. `ScrollCaptureController` follows the page,
+`ScrollCaptureEngine` matches and stitches, and `ScrollCaptureEnvironment` is everything outside
+macshot, so tests can scroll a drawn page.
+
+**Matching and stitching**
+
+- A frame that can't be placed is left out, never guessed at. `ScrollFrameMatcher.match` returns nil
+  unless the rows on screen in both frames are found again to the last sample (`ScrollRowMatcher`),
+  or most of what is visible lines up, or, beside a playing video, at least a whole line of text that
+  was nowhere else is there again. The stitcher then keeps its reference and reports `isLost`, the
+  bar asks the user to scroll back, and Auto Scroll takes a shorter step. Don't start over from the
+  current frame: that glues two parts of the page together that don't belong next to each other.
+- A mean difference can't tell the rows of a table apart: a whole row off costs less than the noise a
+  mean has to allow for. That is what `ScrollRowMatcher` is for. In a list, where most rows are
+  somewhere else as well, a place is refused when more rows speak against it than there are rows that
+  fit only there. A few may, because the row under the pointer often has a color of its own.
+- Rows are compared in groups of columns, and no group may reach from a sidebar into the page: it
+  would follow neither. `ScrollFrameMatcher.withMargins` says which columns are the page's.
+- A side is left out, and filled with its background, only if it is there again at another place
+  (`movesOnItsOwn`): a sidebar that scrolls at its own rate or comes to a stop. A video at the side
+  of the page doesn't follow the scroll either, but nothing of it is there again.
+- A strip goes on where the image ends, or above what has changed at the lower edge since the last
+  frame: a bar that lets the page shine through, a picture that has only now loaded, a video on its
+  way in. In one pair of frames they look the same, so nothing is held back on suspicion;
+  `ScrollStitcher.changedRow` goes up from the lower edge until the pixels are the same again.
+- Rows of the last scroll that are too few for a strip (a 24th of the window) wait for the next one
+  or the end: fewer seams, and sidebars are judged on more rows. So `status.pixelSize` can be a few
+  rows behind while the page rests; the finished image never is.
+
+**Auto Scroll**
+
+- Its speeds are 12, 20, 30 and 40 % of what scrolls, because the matcher places those exactly on
+  every kind of page that was measured. `ScrollStepSizeTests` checks them: run it after a change to
+  the matcher, and measure before making a step longer.
+- A step without movement isn't the end of a page yet; three in a row are
+  (`AutoScrollPlan.stillStepsAtTheEnd`), because a page can load more at its end, and only on a page
+  that Auto Scroll has moved before. Otherwise the user is told that it can't be scrolled.
+- It posts at `.cgSessionEventTap` and names a place on the page in each event; the pointer goes back
+  right behind it. Mouse utilities rewrite wheel events at the HID tap (#186), and a pointer resting
+  on the page hovers what scrolls under it.
+- A page is at rest when two looks at least 35 ms apart are the same. Closer together they can show
+  the same refresh of the display. The wait is bounded: a page with something playing never rests.
+
+**What is on screen meanwhile**
+
+- Frames show what is behind the overlay of the captured display, so nothing of macshot's may be
+  below that overlay (257): the preview is at 258 and the bar at 259. The anchor is the overlay the
+  capture was started from, never just any (#112).
+- What covers a page is another app's ordinary window (layer 0) in front of the page's window and over
+  the captured area, unless it was there at the start. Notifications, menus, panels, macshot's windows
+  and the page's own app don't count. Frames count as covered for 0.3 s longer than the window list
+  says: a window that is closing can still be seen.
+- A hint in the bar is its own line of text (`RecordingHUDHintPanel`): macOS shows no tooltips for an
+  app in the background.
+
+**How it ends**
+
+- Everything it takes from the Mac is in `ScrollCaptureControls` and given back by `stop()`. The
+  overlay's `reset()` ends a running capture first (`endScrollCaptureWithTheSession`), so a change of
+  Space, a display that goes and another capture all give the keys and the pointer back.
+- Escape, ⌃⌥A and ⌃⌥Z are hotkeys only while it runs: the active app doesn't get them. Return, Space
+  and ⌘C mean something in the page, so they count only while macshot is active.
+- Escape and Quit throw it away; everything else keeps it. One that loses its overlay delivers what it
+  has beyond the first frame (`interruptSession`), after the capture that took its place.
+- `OverlayViewDelegate` and `OverlayWindowControllerDelegate` methods with a default must be declared
+  in the protocol too. Declared in the extension only, the default is called even when the delegate
+  has its own: ⌘C in a scroll capture never copied because of that.
 
 ## Text recognition: Join lines
 

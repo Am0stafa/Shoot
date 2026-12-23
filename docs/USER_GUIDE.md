@@ -59,7 +59,7 @@ an editor window is open, minimized ones included.
 | Microphone | narration in recordings | first recording with the microphone on |
 | Camera | the webcam bubble | first recording with the camera on |
 | Input Monitoring | click highlights and keystroke overlays while recording | first recording that uses them |
-| Accessibility | scroll capture, and snapping to buttons and other parts of a window. macOS 27 calls it **Device Control and Data Access** | the first time you use either |
+| Accessibility | Auto Scroll in a scroll capture, and snapping to buttons and other parts of a window. macOS 27 calls it **Device Control and Data Access** | the first time you use either |
 | Speech Recognition | captions and removing pauses in Studio, on this Mac only. Not needed from macOS 26 on, except for a few languages | the first time you use either |
 
 **Settings › Permissions** shows which of them macshot has. The button beside
@@ -362,9 +362,38 @@ its own picture comes first.
 
 ## Scroll capture, OCR and history
 
-- **Scroll Capture**: select the scrolling area, click the Scroll Capture
-  button, then scroll at a steady pace. macshot stitches the frames, keeps
-  headers and sidebars once, and shows a live preview; click stop when done.
+### Scroll capture
+
+Select the part of the window that scrolls, click **Scroll Capture**, then
+scroll. Everything you scroll past becomes one image. Scrolling back up is fine:
+nothing is added twice, and headers, sidebars and banners appear once. Wide
+content works the same way: scroll sideways and the image grows to the right.
+
+The bar shows how long the image is, and beside the page you see its newest part.
+
+- **Done** (Return) keeps the image. **⌘C** copies it. **Esc** throws it away,
+  also from another app.
+- **Undo last part** (⌃⌥Z, or the arrow in the bar) takes back what the last
+  scroll added. Scroll on from there, or press it again.
+- Scrolled too far at once? The bar asks you to scroll back a little. When
+  macshot can place the page again it goes on by itself.
+- When another app's window covers the page, the capture waits until the page is
+  back. Notifications and menus don't matter.
+- Changing the Space or starting another capture ends it and keeps what it has.
+
+**Auto Scroll** in the bar, or ⌃⌥A in any app, scrolls to the end of the page by
+itself and stops there. Press it again to take over. The first time, macOS asks
+to allow macshot under **Accessibility** (macOS 27: **Device Control and Data
+Access**). Scrolling yourself needs no permission. Pause a video that fills the
+whole selection: while it plays, nothing shows how far the page has moved.
+If it stops earlier, the bar says why, and you go on by scrolling yourself.
+
+**Settings › Recording** has its speed, whether it starts by itself, and the longest
+image you want. The bar warns you before that length is reached; then the capture
+ends and you get everything up to there.
+
+### Text recognition
+
 - **OCR**: ⌃⇧⌘T, select, and the text is copied. The result window can
   translate it; QR codes and barcodes are detected with Open and Copy actions.
 - **Join lines**, at the bottom left of that window, puts every paragraph on
@@ -373,6 +402,9 @@ its own picture comes first.
   choice is remembered, also for text copied without the window (**Settings ›
   Capture › Join lines of the same paragraph**). With a translation open it
   translates whole paragraphs again, which usually reads better.
+
+### History
+
 - **History**: ⌃⇧⌘H opens the history panel. **Recent Captures** in the menu
   bar lists the newest 20, and **Show History Panel** at its end shows all. Several of them
   can become [one picture](#several-captures-in-one-picture).

@@ -75,10 +75,17 @@ macshot/
 │   ├── MicrophoneLevel.swift           # Level meter and "nothing heard" detector; only listens
 │   ├── CaptureCountdown.swift          # Delay countdown state machine (Esc from any app), CountdownPlan, RecordHotkeyAction
 │   ├── CaptureCountdownCoordinator.swift  # Owns the one pending countdown and all that can end it; TakeRequest
-│   ├── ScrollCaptureController.swift   # Scroll capture session: frame grabs, manual/auto scroll, HUD callbacks
+│   ├── ScrollCaptureCoordinator.swift  # The one scroll capture that may run: its overlay, its preview, what becomes of it however it ends
+│   ├── ScrollCaptureController.swift   # One scroll capture: following the user, Auto Scroll, waiting while the page is covered, undo, why it ended
+│   ├── ScrollCaptureEngine.swift       # Actor: matching and stitching off the main thread, one frame after the other
+│   ├── ScrollCaptureEnvironment.swift  # What a scroll capture sees and does outside macshot (frames, windows, pointer, events, time); tests replace it
+│   ├── ScrollCaptureInput.swift / ScrollCaptureAccess.swift / ScrollCaptureSettings.swift  # Auto Scroll's events / may macshot scroll other apps / settings, read once
+│   ├── ScrollCaptureTarget.swift / AutoScrollPlan.swift  # Pure: the page's window and what covers it / how far the next step goes, when the page ends
 │   ├── ScrollCanvas.swift / ScrollCaptureLimit.swift  # The one bitmap a scroll capture grows in / how long it may get
 │   ├── ScrollCaptureStitcher.swift     # Pure: picks the axis; horizontal scrolls go through a transposed ScrollStitcher
 │   ├── ScrollFrameMatcher.swift        # Pure: exact scroll shift, ignoring navbars, sidebars, fixed backgrounds, pinned boxes
+│   ├── ScrollRowMatcher.swift          # Pure: the rows of one frame found again in the next, sample for sample (tables, logs)
+│   ├── ScrollPinnedBottom.swift        # Pure: the bar that stays at the lower edge, and what changed there between two frames
 │   ├── ScrollStitcher.swift            # Pure: appends new rows; sticky content appears once (tested pixel-exact)
 │   ├── ScrollFrameAnalyzer.swift       # Pure pixel access + frozen header / scrollbar helpers
 │   ├── GIFExporter.swift              # Edited timeline → timestamped GIF frames
@@ -187,7 +194,9 @@ macshot/
 │   │   ├── MouseHighlightOverlay.swift # Click highlights during a recording
 │   │   ├── KeystrokeOverlay.swift      # Pressed keys during a recording (event tap)
 │   │   ├── WebcamOverlay.swift / WebcamPlacement.swift  # Webcam bubble + its pure geometry/persistence
-│   │   ├── ScrollCaptureHUDView.swift / ScrollCapturePreviewPanel.swift  # Scroll capture HUD panel + live preview
+│   │   ├── OverlayView+ScrollCapture.swift  # The overlay while a scroll capture runs, and what its keys do
+│   │   ├── ScrollCaptureControls.swift # Everything a scroll capture takes from the rest of the Mac (bar, keys, pointer) and gives back
+│   │   ├── ScrollCaptureHUDView.swift / ScrollCaptureHUDLayout.swift / ScrollCapturePreviewPanel.swift  # Its bar / pure: where everything in it sits / live preview
 │   │   ├── OverlayView+WindowSnapping.swift    # Window detection + snap highlight drawing
 │   │   ├── OverlayView+SnappedWindow.swift    # A window snap's own capture: waiting for it, showing it, exporting it
 │   │   ├── OverlayView+Redaction.swift / OverlayView+Censors.swift  # Automatic redaction: buttons, notices / covers made again after a change
@@ -291,7 +300,7 @@ macshotOCRService/                      # macshotOCR.xpc target, embedded in Con
 - Registers global hotkey via HotkeyManager
 - On trigger: ScreenCaptureManager captures all screens → creates one OverlayWindowController per screen
 - Implements `OverlayWindowControllerDelegate` — handles confirm, cancel, pin, OCR, recording, scroll capture, upload, delay
-- Manages: `overlayControllers[]`, `thumbnailControllers[]`, `pinBoard`, `ocrController`, `recordingEngine`, `countdowns`, `scrollCaptureController`
+- Manages: `overlayControllers[]`, `thumbnailControllers[]`, `pinBoard`, `ocrController`, `recordingEngine`, `countdowns`, `scrollCaptureSession` (`ScrollCaptureCoordinator`)
 
 #### OverlayView — The Main Interaction Surface
 The core canvas view. Handles selection state machine, annotation rendering, input routing, and toolbar positioning. Tool-specific creation/update/finish logic is delegated to `AnnotationToolHandler` implementations in `UI/Tools/`.
@@ -450,7 +459,7 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 ### Threading Model
 - **Capture:** Displays are captured one at a time, the one under the pointer first (on macOS 26 `replayd` serializes concurrent screenshot requests and charges far more per queued request), on both ScreenCaptureKit paths (`ScreenCaptureManager.captureOrder`): when the rect path gives up part way, the content-filter path captures only the displays not yet handed to `onCapture`. Before macOS 26, where the content-filter path is the only one, it still captures every display at once and installs them as one batch. Each display's overlay is shown as soon as its capture lands; keyboard focus stays on the display with a selection, else the one under the pointer, and a partial failure falls back only for the displays not yet shown. Nothing may bring an overlay up on a display before its capture lands (overlay windows are in captures): Capture Last Area's selection waits for its display (`LastSelectionRestore`, checked after every install, bound to its capture session by `restoreLastAreaSession`). With "Show capture overlay only on the display under the pointer" (`OverlayDisplayScope`), every display is still captured but only one gets an overlay: the pointer's, or for Capture Last Area the display its area is on, which is then captured first. `performCapture` reads that request from `restoreLastAreaSession`: `startCapture` has already cleared `pendingRestoreLastArea`. One display or one window alone is captured with `only:` / `captureWindow(...)`, always with a deadline.
 - **Recording:** SCStream output on background thread, main actor for state updates
-- **Scroll capture:** Frames grabbed every 50 ms while scrolling (a mouse wheel animates without events) plus a settled capture after; matching/stitching on main, serialized by `isCapturing`
+- **Scroll capture:** Frames grabbed every 50 ms while scrolling (a mouse wheel animates without events) plus a settled capture after; matching and stitching in the `ScrollCaptureEngine` actor. Following the user, Auto Scroll and finishing are one task (`work`), so only one of them runs at a time. More in [docs/capture-internals.md](docs/capture-internals.md#scroll-capture)
 - **OCR:** Accurate recognition runs in the `macshotOCR` XPC service, one request at a time; the fast fallback runs in-process on a serial GCD queue. Results to main
 - **Upload:** URLSession background task
 - **GIF:** Frame encoding on background thread
@@ -482,7 +491,7 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 - **Editor Window:** Standalone resizable window for post-capture editing, full annotation tools, zoom 0.1x–8x via NSScrollView
 - **Video Editor (Studio):** trim, cut, speed, freeze; zooms (automatic too), texts, overlays, drawings, censors; intro and outro cards, joined clips and pictures; music, voiceovers, volumes, ducking, microphone clean-up, click and key sounds; webcam layouts, placement, background blur and removal; captions; saved looks; fades and color. Exports MP4, HEVC, ProRes (with transparency), GIF, sound alone and single frames, with presets and size limits, or uploads. 1x/1.5x/2x preview speed; Remove Pauses & Filler Words (keeps whatever moves or changes on screen, and the user's texts, zooms and freezes)
 - **Screen Recording:** set up on the live screen; MP4 takes (Record GIF converts the finished take), configurable FPS (up to 120fps), system audio + microphone, webcam bubble, click highlights and keystroke overlays (redrawn and restyleable in Studio with "Editable pointer"), a selection border, a dimmed surround (not with "Hide recording controls") and a control HUD kept out of the capture, display kept awake while recording (not while paused)
-- **Scroll Capture:** Automatic scroll detection + stitching, vertical or horizontal (`ScrollCaptureStitcher` locks to the axis of the first strip it appends; Auto Scroll follows it). `ScrollFrameMatcher` matches only the columns that scroll, cancels fixed backgrounds and leaves out navbars (translucent too) and pinned boxes; `ScrollStitcher` shows headers, sidebars and bottom banners once
+- **Scroll Capture:** Automatic scroll detection + stitching to the very end of a page, vertical or horizontal (`ScrollCaptureStitcher` locks to the axis of the first strip it appends; Auto Scroll follows it). `ScrollFrameMatcher` matches only the columns that scroll, cancels fixed backgrounds and leaves out navbars (translucent too) and pinned boxes; `ScrollRowMatcher` tells the rows of a table or a log apart; `ScrollStitcher` shows headers, sidebars and bottom banners once. A frame that can't be placed is left out, and the bar asks the user to scroll back
 - **Redaction:** Censor tool with Solid (default), Pixelate, Blur, Erase, Scramble and Transparent; All Text, PII, Faces and People cover what they find (`SensitiveTextDetector`: tokens, keys, passwords, cards, addresses, contacts…). Every output waits for a search that still runs
 - **Barcode/QR Detection:** Live Vision detection with decoded payload, open/copy actions
 - **Floating Thumbnail:** Stackable, draggable, auto-dismiss, quick actions

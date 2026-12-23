@@ -57,6 +57,7 @@ hard to see.
 | `Transcription/SpeechEngine.swift`, `SpeechServices.swift` | Pure: which recognizer hears which language; everything taken from macOS, behind a protocol |
 | `Transcription/AnalyzerSpeech.swift`, `SpeechHearing.swift` | `SpeechAnalyzer` of macOS 26: its models, its answers as they come; pure: phrases and guesses into words |
 | `Transcription/SpeechSound.swift`, `SpeechAligner.swift` | A track read as one gapless channel; pure: words put where the voice is |
+| `Transcription/SpeechTurns.swift` | Pure: what was said in each of a recording's sounds, put together as one conversation |
 | `VideoCaptionTranscriber.swift` | `SFSpeechRecognizer`, for older systems and for languages the newer recognizers don't know |
 | `VideoInsertRenderer.swift`, `VideoInsertCardText.swift` | The insert that is playing; a card's text |
 | `VideoEditFade.swift` | Fade of the whole edit |
@@ -139,6 +140,9 @@ captions → inserts → fade of the whole edit.
   covers in a drawing, an opaque filled shape among them, are a layer of their own
   (`AnnotationLayerSnapshot.isCover`), there from the drawing's first frame to its last
   whatever entrance and exit it has.
+- While the camera moves, those covers are also painted into the recording's frame before
+  it is blurred (`covered(_:by:placed:…)`). A blur mixes each pixel with its neighbors, so
+  what a cover hides would show beside it.
 - Blur samples never share a transformed picture. Core Image can weight such a picture
   once for each sample that uses it, and the frame comes out too bright. Every sample
   goes from the recording to the canvas in one transform (`applyCamera(_:placed:…)`);
@@ -168,6 +172,10 @@ captions → inserts → fade of the whole edit.
   or over the webcam where that fills the picture (`webcamPicture(at:reopening:)`).
   Loupes and blurs keep pieces of what they are drawn on: over a plain frame they would
   bring back what the video hides.
+- A loupe in a drawing keeps the picture its lens had at Done. What something else hides
+  there, now or later, is painted over in it (`VideoRenderPlanner.hiddenPlaces(in:of:)`), at
+  the place it had when that picture was taken (`VideoAnnotationSegment.pictureTime`): the
+  page may have scrolled since. Anything new that can hide a part of a video belongs there.
 - `VideoEditFade` is measured on the finished video: the first and the last
   frame are fully black. Everything added to `renderScene` goes before it.
 - The old click effects tint in linear light and look darker than their color;
@@ -352,6 +360,17 @@ and the one before it is read.
   another region every time.
 - The recognizers' times are up to half a second early, so every transcript goes through
   `SpeechAligner`: 84 to 92 % of the words start within 0.1 s then, before it 38 to 47 %.
+- Captions listen to every track a player plays, or to the one `captionAudio` names, and to
+  voice-overs. `CaptionTranscription.sources(in:)` decides: not to a track whose volume is 0
+  or, from the second on, one that is silent. A voice-over's captions come first, then what
+  is said around them.
+- Several tracks become one conversation only in `SpeechTurns`. The microphone goes first;
+  what somebody else says at the same time comes up to 0.6 s later, or is left out. What the
+  microphone heard of a loudspeaker is dropped in favor of the Mac's own sound. It compares
+  what is said, never how long captions stay up: an answer begins before the question's
+  caption is gone.
+- Remove Pauses listens to every track, whatever is picked for captions and however loud it
+  is: a moment in which anybody speaks is no pause.
 - While captions are being made their list can't be edited, and nothing is in the project
   until they are done: Cancel leaves everything as it was.
 
@@ -602,7 +621,8 @@ UserDefaults, all exported with the settings:
   source's), `videoExportSizeLimit` (MB, missing = none),
   `videoExportTransparentBackground`, `gifExportLoop` (forever, once, threeTimes),
   `videoExportCustomPresets` (JSON).
-- Panels: `captionLanguage` (missing = the Mac's first language), `videoSpeedUpFactor`
+- Panels: `captionLanguage` (missing = the Mac's first language), `captionAudio` (all,
+  microphone, system; missing = all), `videoSpeedUpFactor`
   (Speed Up Idle Time and Typing, missing = 4).
 
 ## Tests and probes

@@ -111,6 +111,7 @@ macshot/
 │   ├── PIIRedactionPlanner.swift / SecretContinuation.swift  # Pure: what only several lines show (cards in pieces, wrapped tokens, private keys)
 │   ├── RedactionPreferences.swift      # What automatic redaction looks for and how it covers it
 │   ├── CensorFill.swift                # Covers of Erase and Scramble, made only from uncovered pixels around a censor
+│   ├── TransparentCover.swift          # The censor that leaves a hole: squares on a canvas, nothing in an output (`clearing`)
 │   ├── AnnotationCompositor.swift      # Drawing order of annotations, the final covers (sealCensors), loupes over redactions
 │   ├── RedactedCapturePolicy.swift / ProjectRedactions.swift  # What history and projects may keep of a redacted capture
 │   ├── RoundedCover.swift              # Censors and spotlights with round corners: every pixel the shape touches is covered
@@ -186,6 +187,7 @@ macshot/
 │   │   ├── OverlayView+WindowSnapping.swift    # Window detection + snap highlight drawing
 │   │   ├── OverlayView+SnappedWindow.swift    # A window snap's own capture: waiting for it, showing it, exporting it
 │   │   ├── OverlayView+Redaction.swift / OverlayView+Censors.swift  # Automatic redaction: buttons, notices / covers made again after a change
+│   │   ├── OverlayView+TransparentCover.swift  # Beautify's background in the hole of a see-through censor, the note about JPEG
 │   │   ├── OverlayView+MoveArea.swift  # Move Area on the canvas: when pixels are cut, picked, copied and deleted
 │   │   ├── RedactionGate.swift         # Searches that still run, and the output that waits for them
 │   │   ├── OverlayView+SavedSettings.swift    # Rereads every remembered drawing setting when a pooled overlay starts a capture
@@ -225,7 +227,7 @@ macshot/
 │   │   ├── RectangleToolHandler.swift  # Rectangle with corner radius, fill style, line style
 │   │   ├── FilledRectangleToolHandler.swift  # Opaque filled rectangle (redact)
 │   │   ├── EllipseToolHandler.swift    # Ellipse with fill style
-│   │   ├── PixelateToolHandler.swift   # Censor: solid, erase, scramble, pixelate, blur (`CensorMode`)
+│   │   ├── PixelateToolHandler.swift   # Censor: solid, erase, scramble, transparent, pixelate, blur (`CensorMode`)
 │   │   ├── HighlightToolHandler.swift  # Spotlight: dims what is outside
 │   │   ├── MoveAreaToolHandler.swift   # Frames a part of the screenshot; dragging it cuts and moves its pixels
 │   │   ├── LoupeToolHandler.swift      # Click-to-place 2x magnifier
@@ -426,7 +428,7 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 - Image: `imageFormat` (png/jpeg/heic/webp/avif), `imageQuality` (0.0–1.0), `downscaleRetina` (bool), `clipboardIncludesImageFormat` (bool, opt-in: adds the configured format ahead of PNG/TIFF on the clipboard)
 - Recording: `recordingFPS`, `recordingOnStop` (editor/finder/clipboard/save), `recordMicAudio` + `selectedMicDeviceUID`, `recordSystemAudio`, `recordWebcam` + `selectedCameraDeviceUID`, `webcamPosition`, `webcamShape`, `webcamSize`, `recordKeystroke` + `keystrokeShowAll`, `recordMouseHighlight`, `hideRecordingHUD`, `recordEditablePointer` (missing = on), `recordingAudioMergeMode` (merge/ask/separate, missing = merge) + `recordingAudioMergeMicVolume` and `recordingAudioMergeSystemVolume` (0–1, missing = 1), `recordingHideDesktopItems` (missing = off), `recordingHideNotifications` and `recordingHideMacshotWindows` (missing = on), `recordingExcludedBundleIDs`, `recordingVideoCodec` (`hevc`, missing = H.264), `recordRetinaAt1x` (missing = off). Speaker notes: `speakerNotesFontSize`, `speakerNotesScrollSpeed` (lines per minute), `speakerNotesOpacity`; `speakerNotesText` and `speakerNotesFrame` are never exported. `captureDelaySeconds` is also the recording countdown. There is no format key: Record GIF is chosen per take and converts the finished MP4.
 - History: `historySize`, `keepRedactedCapturesEditable` (missing = off: a capture with a redaction is kept flattened)
-- Redaction: `censorMode` (0 pixelate, 1 blur, 2 solid, 3 erase, 4 scramble; missing = solid), `autoRedactCensorMode` (same values, a choice of its own), `redactTypeChoices` (kind → on/off, only what the user changed; the older forms are still read)
+- Redaction: `censorMode` (0 pixelate, 1 blur, 2 solid, 3 erase, 4 scramble, 5 transparent; missing = solid), `autoRedactCensorMode` (same values, a choice of its own), `redactTypeChoices` (kind → on/off, only what the user changed; the older forms are still read)
 - Magnifier: `magnifierMode` (0 off, 1 press Option, 2 always; missing = 1), `magnifierColorFormat`
 - Tools: `enabledTools`, `knownToolRawValues`
 - Studio's panels: `captionLanguage` (spoken language of the captions, missing = the Mac's), `videoSpeedUpFactor` (Speed Up Idle Time and Typing, missing = 4)
@@ -474,7 +476,7 @@ Copy to clipboard, Save to file (PNG/JPEG/HEIC/WebP), Pin (floating always-on-to
 - **Video Editor (Studio):** trim, cut, speed, freeze; zooms (automatic too), texts, overlays, drawings, censors; intro and outro cards, joined clips and pictures; music, voiceovers, volumes, ducking, microphone clean-up, click and key sounds; webcam layouts, placement, background blur and removal; captions; saved looks; fades and color. Exports MP4, HEVC, ProRes (with transparency), GIF, sound alone and single frames, with presets and size limits, or uploads. 1x/1.5x/2x preview speed; Remove Pauses & Filler Words (keeps whatever moves or changes on screen, and the user's texts, zooms and freezes)
 - **Screen Recording:** set up on the live screen; MP4 takes (Record GIF converts the finished take), configurable FPS (up to 120fps), system audio + microphone, webcam bubble, click highlights and keystroke overlays (redrawn and restyleable in Studio with "Editable pointer"), a selection border, a dimmed surround (not with "Hide recording controls") and a control HUD kept out of the capture, display kept awake while recording (not while paused)
 - **Scroll Capture:** Automatic scroll detection + stitching, vertical or horizontal (`ScrollCaptureStitcher` locks to the axis of the first strip it appends; Auto Scroll follows it). `ScrollFrameMatcher` matches only the columns that scroll, cancels fixed backgrounds and leaves out navbars (translucent too) and pinned boxes; `ScrollStitcher` shows headers, sidebars and bottom banners once
-- **Redaction:** Censor tool with Solid (default), Pixelate, Blur, Erase and Scramble; All Text, PII, Faces and People cover what they find (`SensitiveTextDetector`: tokens, keys, passwords, cards, addresses, contacts…). Every output waits for a search that still runs
+- **Redaction:** Censor tool with Solid (default), Pixelate, Blur, Erase, Scramble and Transparent; All Text, PII, Faces and People cover what they find (`SensitiveTextDetector`: tokens, keys, passwords, cards, addresses, contacts…). Every output waits for a search that still runs
 - **Barcode/QR Detection:** Live Vision detection with decoded payload, open/copy actions
 - **Floating Thumbnail:** Stackable, draggable, auto-dismiss, quick actions
 - **Screenshot History:** Local storage with thumbnails, "Recent Captures" menu, visual history overlay panel, Edit Last Capture

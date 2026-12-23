@@ -1,3 +1,4 @@
+import Accelerate
 import CoreVideo
 import Foundation
 
@@ -62,6 +63,26 @@ nonisolated extension LumaPlane {
         for y in Int(part.minY)..<Int(part.maxY) where memcmp(bytes + y * width + left, other.bytes + y * width + left, count) != 0 { return false }
         return true
     }
+
+    /// The first to the last row that shows something else. A codec's noise
+    /// isn't something else.
+    func changedRows(since other: LumaPlane, by most: Float = 10) -> Range<Int>? {
+        guard width == other.width, height == other.height else { return 0..<height }
+        let mine = UnsafeMutablePointer<Float>.allocate(capacity: 2 * width), theirs = mine + width, count = vDSP_Length(width)
+        defer { mine.deallocate() }
+        func isOther(_ row: Int) -> Bool {
+            let a = bytes + row * width, b = other.bytes + row * width
+            guard memcmp(a, b, width) != 0 else { return false }
+            var difference: Float = 0
+            vDSP_vfltu8(a, 1, mine, 1, count)
+            vDSP_vfltu8(b, 1, theirs, 1, count)
+            vDSP_vsub(theirs, 1, mine, 1, mine, 1, count)
+            vDSP_maxmgv(mine, 1, &difference, count)
+            return difference > most
+        }
+        guard let first = (0..<height).first(where: isOther), let last = (first..<height).last(where: isOther) else { return nil }
+        return first..<last + 1
+    }
 }
 
 nonisolated extension MovieFrames {
@@ -74,7 +95,8 @@ nonisolated extension MovieFrames {
     func readBackwards(from end: Double, to start: Double, memory: Int = 200 << 20, cancellation: MediaExportCancellation,
                        _ body: (LumaPlane, Double) throws -> Bool) throws {
         let start = max(0, start)
-        var end = min(end, duration), length = 2.0
+        // Whoever goes back often only wants to see the last few frames.
+        var end = min(end, duration), length = 0.6
         while end - start > 0.000_1 {
             var piece = PlaneHistory(limit: memory)
             let from = max(start, end - length), last = end - 0.000_1

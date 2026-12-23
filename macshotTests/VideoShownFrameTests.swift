@@ -139,8 +139,8 @@ final class VideoShownFrameTests: XCTestCase {
 
             let follower = VideoCoverFollower(document: document), done = expectation(description: "followed")
             follower.onFinish = { _, outcome in
-                guard case .followed(let span, nil) = outcome else { return XCTFail("\(outcome)") }
-                XCTAssertEqual(span, item, "its edges stay")
+                guard case .followed(let result) = outcome else { return XCTFail("\(outcome)") }
+                XCTAssertEqual(result, .init(span: item, reach: .item), "its edges stay")
                 done.fulfill()
             }
             follower.follow(cover.id, from: start, reach: .item)

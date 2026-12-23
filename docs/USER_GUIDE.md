@@ -193,7 +193,7 @@ Pick a tool from the toolbar or press its key once a region is selected:
 | P | Pencil | M | Marker |
 | R | Rectangle | O | Ellipse |
 | T | Text | N | Number |
-| B | Censor (solid, erase, scramble, pixelate, blur) | H | Highlight (spotlight) |
+| B | Censor (solid, erase, scramble, transparent, pixelate, blur) | H | Highlight (spotlight) |
 | I | Color Sampler | G | Stamp / Emoji |
 | E | Open in Editor | F | Pin |
 | U | Upload | | |
@@ -226,6 +226,10 @@ row; point at one to read what it leaves of the original:
 - **Solid** (the default), **Erase** (continues the colors around it) and
   **Scramble** (random tiles in those colors) leave nothing. Use one of them
   for passwords and names.
+- **Transparent** cuts the area out: whatever you put the image on shows through,
+  such as a slide or a web page. Gray and white squares stand for it while you
+  edit, or the background when Beautify is on. A JPEG can't be see-through and
+  gets white there; macshot says so.
 - **Pixelate** and **Blur** look softer, but text under them can sometimes be
   read back.
 
@@ -718,8 +722,11 @@ two on a Mac with Apple silicon. Everything happens on your Mac. For a language 
 speech model for yet, macOS 26 and later download one from Apple first; the panel says so
 before you click.
 
-macshot listens to your microphone and to the voiceovers you added. Where a voiceover
-speaks, its words count, not those under it.
+Everyone gets captions: you, from the microphone, and whoever else is heard in the Mac's
+sound, such as the others in a call. Where two speak at once, you go first. If you want
+only one of them, pick **Microphone** or **System audio** under **Audio**, which is there
+when the recording has both. A sound you turned down to 0% in the Audio panel gets no
+captions. Where a voiceover speaks, its words count, not those under it.
 
 - **Correct them** in the list. Click a caption to go there; click it again, or press
   **Return**, to change its words. **Tab** goes to the next one, **Esc** puts the old words

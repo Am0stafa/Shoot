@@ -180,6 +180,8 @@ nonisolated final class ScreenFollower {
     private lazy var isOnly = !places(in: start.plane).contains { x, y in
         (abs(x - Int(start.rect.minX)) > 2 || abs(y - Int(start.rect.minY)) > 2) && vote(first, x, y, in: start.plane).showsAll
     }
+    /// For what is left of it when something lies on it.
+    private lazy var strips = StripComparison(start.rect, in: start.plane)
     /// Short pieces of its own rows, for looking through whole frames.
     private let seek: Look
     /// The last frame in which its page was there without a doubt, and where it
@@ -234,6 +236,19 @@ nonisolated final class ScreenFollower {
     ///   - hints: How far other things moved between the same frames.
     func step(in plane: LumaPlane, hints: [Shift] = []) -> Step {
         defer { previous = plane }
+        let from = (x: originX, y: originY), step = whereItIs(in: plane, hints: hints)
+        switch step {
+        case .here, .found: return step
+        case .hidden, .gone:
+            // A strip of it is too little to be found. But it goes along with its page.
+            for hint in hints where hint != .zero && strips.isAnyThere(at: from.x + hint.x, from.y + hint.y, in: plane) {
+                return finish((from.x + hint.x, from.y + hint.y, votes(from.x + hint.x, from.y + hint.y, in: plane)), in: plane)
+            }
+            return step
+        }
+    }
+
+    private func whereItIs(in plane: LumaPlane, hints: [Shift]) -> Step {
         let same = votes(originX, originY, in: plane)
         if same.isExact { return finish((originX, originY, same), in: plane) }
 
@@ -243,7 +258,7 @@ nonisolated final class ScreenFollower {
             if same.isSure { return stay((originX, originY, same), in: plane) }
             // Neither it nor anything around it, although nothing moved: one page
             // has faded into another, or something empty lies on top of them all.
-            return .gone
+            return gone(in: plane)
         case .page(let shift):
             // If that was the page the piece is on, it is there now, whatever
             // is in its old place. If not, something moved over it, and what is
@@ -293,6 +308,8 @@ nonisolated final class ScreenFollower {
         let isSame = abs(best.x - originX) <= 2 && abs(best.y - originY) <= 2
         if best.votes.isSure, !best.votes.isAnotherLine {
             if isSame { return stay(best, orAt: second, in: plane) }
+            // What still looks out where it was hasn't moved. This is another one.
+            if max(abs(best.x - originX), abs(best.y - originY)) > 3, same.changedLines == 0, case .here(let rect) = gone(in: plane) { return .here(rect) }
             // Nothing but its looks speaks for another place, so they have to be
             // its own, and what is around it has to be what was there in the last
             // frame or in the first.
@@ -310,7 +327,20 @@ nonisolated final class ScreenFollower {
            best.votes.exact >= 5 || best.votes.there.wrappedSum() >= 10 { return finish(best, in: plane) }
         // A corner of the page still looks out from under what lies on it.
         if same.exact >= 5, same.changedLines == 0 { return stay((originX, originY, same), in: plane) }
-        return .gone
+        return gone(in: plane)
+    }
+
+    /// Nobody knows where its page is. But it hasn't gone for as long as any of it is
+    /// where it was.
+    private func gone(in plane: LumaPlane) -> Step {
+        guard strips.isAnyThere(at: originX, originY, in: plane) else { return .gone }
+        (isHidden, isVague) = (false, false)
+        return .here(rect)
+    }
+
+    /// Whether anything of the piece is in sight there.
+    private func shows(_ place: Place, in plane: LumaPlane) -> Bool {
+        place.votes.showsPiece || strips.isAnyThere(at: place.x, place.y, in: plane)
     }
 
     /// The same place, or the one next to it: a page can creep on by less than
@@ -328,8 +358,9 @@ nonisolated final class ScreenFollower {
     /// Nothing says that its page has moved. What is still there may only be the
     /// desktop, or another page around the same place.
     private func stay(_ place: Place, orAt second: Place? = nil, in plane: LumaPlane) -> Step {
-        guard place.votes.showsPiece || place.votes.showsPage else { return .gone }
-        if !place.votes.showsPiece, !isVague {
+        let isInSight = shows(place, in: plane)
+        guard isInSight || place.votes.showsPage else { return .gone }
+        if !isInSight, !isVague {
             let before = Self.look(at: clear.rect, margin: margin, in: clear.plane, buffer: buffer, aroundLimit: 60)
             isVague = !vote(before, place.x, place.y, in: plane).isAmongTheSame
         }
@@ -339,12 +370,17 @@ nonisolated final class ScreenFollower {
     private func finish(_ place: Place, orAt second: Place? = nil, in plane: LumaPlane) -> Step {
         accept(place, in: plane)
         if place.votes.isClear, !isVague { clear = (plane, rect, isHidden) }
-        guard place.votes.showsPiece else { return .hidden(rect) }
+        guard !isHidden else { return .hidden(rect) }
         // Two places that are as good: it is in both.
         if place.votes.rank < 0.97, let second, second.votes.isWhole, second.votes.rank > place.votes.rank - 0.02 {
             return .here(rect.union(CGRect(x: CGFloat(second.x), y: CGFloat(second.y), width: rect.width, height: rect.height)))
         }
         return .here(rect)
+    }
+
+    /// Whether what is in its place looks just as it did in the first frame, to the letter.
+    func isAsItWas(in plane: LumaPlane) -> Bool {
+        LookComparison().isSame(start.plane, start.rect, plane, movedBy: Shift(x: originX - Int(start.rect.minX), y: originY - Int(start.rect.minY)))
     }
 
     // MARK: Finding it again
@@ -496,7 +532,7 @@ nonisolated final class ScreenFollower {
         originX = place.x
         originY = place.y
         rect = CGRect(x: CGFloat(place.x), y: CGFloat(place.y), width: rect.width, height: rect.height)
-        isHidden = !place.votes.showsPiece
+        isHidden = !shows(place, in: plane)
         if !isHidden { isVague = false }
         // The next frame may look like this one and no longer like the first.
         // Only the piece itself: what is around it now may be a window that has

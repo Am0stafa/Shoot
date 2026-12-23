@@ -253,6 +253,24 @@ final class ScreenFollowerTests: XCTestCase {
         }
     }
 
+    /// A page jumps, and only the tops of the letters are left at the window's edge. That
+    /// is too little to be found, but it goes along with its page.
+    func testAStripOfItGoesAlongWithItsPage() throws {
+        let page = SecretPage(width: 900, secretLine: 30), planes = try PlaneFixture(Self.size)
+        planes.noise = 2
+        let start = View(window: Self.window, scroll: page.secret.minY - 300)
+        // At the bottom of the window, and at the top.
+        for (jump, rows) in [(-363, 9), (-366, 6), (313, 8), (311, 10)] {
+            var view = start
+            view.scroll += CGFloat(jump)
+            let place = page.place(view)
+            XCTAssertEqual(page.visible(view, in: Self.size)?.height, CGFloat(rows))
+            let follower = try XCTUnwrap(ScreenFollower(page.place(start).insetBy(dx: -4, dy: -4), in: planes.plane { page.draw(start, showing: true, in: $0) }))
+            let step = follower.step(in: try planes.plane { page.draw(view, showing: true, in: $0) }, hints: [.init(x: 0, y: 7), .init(x: 0, y: -jump)])
+            XCTAssertEqual(step, .here(place.insetBy(dx: -4, dy: -4)), "\(rows) rows")
+        }
+    }
+
     /// Another window is dragged over it and on. It stayed where it was.
     func testAnotherWindowIsDraggedOverIt() throws {
         let page = SecretPage(width: 900, secretLine: 30), view = View(window: Self.window, scroll: page.secret.minY - 300)

@@ -181,7 +181,7 @@ final class VideoStudioMediaTests: XCTestCase {
             timeMap: [.init(compStart: 0, compEnd: source.duration.seconds, sourceStart: 0, factor: 1)],
             scene: scene, censorSegments: [], textSnapshots: [])
         let output = directory.appendingPathComponent("framed.mp4")
-        try await VideoTranscoder.export(.init(asset: source, videoTrack: track, audioTracks: [], composition: composition,
+        try await ExportFixture.write(.init(asset: source, videoTrack: track, audioTracks: [], composition: composition,
             timeRange: CMTimeRange(start: .zero, duration: source.duration), outputURL: output,
             videoSettings: VideoEncodingSettings.outputSettings(width: Int(layout.canvasSize.width),
                 height: Int(layout.canvasSize.height), fps: 30, codec: .h264, quality: .high),

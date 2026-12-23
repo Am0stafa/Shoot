@@ -126,7 +126,7 @@ final class VideoExportHighQualityTests: XCTestCase {
             timeRange: CMTimeRange(start: .zero, duration: asset.duration), outputURL: output,
             videoSettings: plan.outputSettings, decodedSize: nil, outputTransform: .identity)
         request.encodingPlan = plan
-        try await VideoTranscoder.export(request)
+        try await ExportFixture.write(request)
         let exported = try ExportedMovie.read(output)
         XCTAssertEqual(exported.size, size)
         XCTAssertEqual(exported.frameTimes.count, 3)

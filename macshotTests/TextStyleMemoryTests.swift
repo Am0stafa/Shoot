@@ -201,6 +201,89 @@ final class TextStyleMemoryTests: XCTestCase {
         }
     }
 
+    /// The lines of a label as they are drawn.
+    private func lines(_ label: Annotation) throws -> [String] {
+        let text = Annotation.scaled(try XCTUnwrap(label.attributedText), by: 1 / label.drawScale)
+        let storage = NSTextStorage(attributedString: text), layout = NSLayoutManager()
+        let column = NSTextContainer(size: NSSize(width: label.textDrawRect.width / label.drawScale - 8 + 0.01, height: 10_000))
+        column.lineFragmentPadding = 0
+        layout.addTextContainer(column)
+        storage.addLayoutManager(layout)
+        var lines: [String] = []
+        layout.enumerateLineFragments(forGlyphRange: layout.glyphRange(for: column)) { _, _, _, glyphs, _ in
+            lines.append((text.string as NSString).substring(with: layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)))
+        }
+        return lines
+    }
+
+    /// Makes the letters bold, much larger and regular again.
+    private func assertItsLinesStay(_ label: Annotation, count: Int, in view: OverlayView, _ situation: String) throws {
+        let box = label.textDrawRect, before = try lines(label)
+        XCTAssertEqual(before.count, count, situation)
+        view.selectAnnotations([label])
+        try toggle(.bold, in: view)
+        XCTAssertEqual(try lines(label), before, "bold, \(situation)")
+        XCTAssertGreaterThan(label.textDrawRect.width, box.width)
+        XCTAssertEqual(label.textDrawRect.height, box.height, accuracy: 0.01, "no empty line is left, \(situation)")
+        XCTAssertEqual(label.textDrawRect.minX, box.minX, "its top left corner stays")
+        XCTAssertEqual(label.textDrawRect.maxY, box.maxY, accuracy: 0.01)
+        for step in ["+", "−"] {
+            for _ in 0..<20 { try press(step, in: view) }
+            XCTAssertEqual(try lines(label), before, "\(step), \(situation)")
+        }
+        try toggle(.bold, in: view)
+        XCTAssertEqual(try lines(label), before, situation)
+        XCTAssertEqual(label.textDrawRect.width, box.width, accuracy: 1.01 * label.drawScale, situation)
+        XCTAssertEqual(label.textDrawRect.height, box.height, accuracy: 0.01, situation)
+        view.undo()
+        XCTAssertEqual(label.textDrawRect, box, situation)
+    }
+
+    /// Bold letters are wider: "Selected" became "Selecte" and "d".
+    func testASelectedLabelKeepsItsLinesInOtherLetters() throws {
+        try withDefaults(settings) {
+            let view = editor()
+            let one = try label("Selected", at: NSPoint(x: 20, y: 290), in: view)
+            let two = try label("A label with some words on two lines", at: NSPoint(x: 20, y: 200), in: view)
+            try assertItsLinesStay(one, count: 1, in: view, "as typed")
+            try assertItsLinesStay(two, count: 2, in: view, "as typed")
+
+            let size = try XCTUnwrap(view.pictureSize)
+            XCTAssertTrue(view.resizePicture(to: PictureSize(width: size.width / 2, height: size.height / 2)))
+            try assertItsLinesStay(one, count: 1, in: view, "on a picture half as large")
+            try assertItsLinesStay(two, count: 2, in: view, "on a picture half as large")
+        }
+    }
+
+    func testALabelDraggedToAnotherWidthKeepsItWhileThereIsRoom() throws {
+        for (dragged, expected) in [(-30, ["Some ", "words"]), (40, ["Some words"])] as [(CGFloat, [String])] {
+            try withDefaults(settings) {
+                let view = editor()
+                let label = try label("Some words", at: NSPoint(x: 20, y: 290), in: view)
+                label.textDrawRect.size.width += dragged
+                label.layOutLabel()
+                let width = label.textDrawRect.width
+                view.selectAnnotations([label])
+                try toggle(.bold, in: view)
+                XCTAssertEqual(label.textDrawRect.width, width)
+                XCTAssertEqual(try lines(label), expected)
+                for _ in 0..<20 { try press("+", in: view) }
+                XCTAssertGreaterThan(label.textDrawRect.width, width)
+                XCTAssertEqual(try lines(label), expected, "no word is cut in two")
+            }
+        }
+        try withDefaults(settings) {
+            let view = editor()
+            let label = try label("Selected", at: NSPoint(x: 20, y: 290), in: view)
+            label.isBold = true
+            label.reRenderTextImage()
+            XCTAssertEqual(try lines(label), ["Selecte", "d"], "as macshot left it before")
+            view.selectAnnotations([label])
+            try toggle(.bold, in: view)
+            XCTAssertEqual(try lines(label), ["Selected"])
+        }
+    }
+
     /// The swatch changed, the label didn't.
     func testAPickedColourReachesTheSelectedLabel() throws {
         try withDefaults(settings) {

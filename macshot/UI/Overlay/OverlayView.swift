@@ -9268,14 +9268,15 @@ class OverlayView: NSView {
         guard !labels.isEmpty else { return }
         toolOptionsRowView?.willChangeLabels(labels)
         for ann in labels {
-            ann.fontSize = textEditor.fontSize
-            ann.isBold = textEditor.bold
-            ann.isItalic = textEditor.italic
-            ann.isUnderline = textEditor.underline
-            ann.isStrikethrough = textEditor.strikethrough
-            ann.fontFamilyName = textEditor.fontFamily == "System" ? nil : textEditor.fontFamily
-            ann.textAlignment = textEditor.alignment
-            ann.reRenderTextImage()
+            ann.changeLetters {
+                ann.fontSize = textEditor.fontSize
+                ann.isBold = textEditor.bold
+                ann.isItalic = textEditor.italic
+                ann.isUnderline = textEditor.underline
+                ann.isStrikethrough = textEditor.strikethrough
+                ann.fontFamilyName = textEditor.fontFamily == "System" ? nil : textEditor.fontFamily
+                ann.textAlignment = textEditor.alignment
+            }
         }
         cachedCompositedImage = nil
         needsDisplay = true

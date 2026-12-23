@@ -132,7 +132,7 @@ nonisolated enum CoverFollowing {
     }
 
     /// - Returns: `places`, larger wherever one of `traces` could be seen as well.
-    private static func covering(_ traces: [Place], in places: [Place]) -> [Place] {
+    static func covering(_ traces: [Place], in places: [Place]) -> [Place] {
         var places = places
         for trace in traces {
             guard let first = places.firstIndex(where: { $0.end > trace.start }) else { continue }
@@ -181,9 +181,11 @@ nonisolated enum CoverFollowing {
         /// Reads in the other direction than this trail goes.
         private let otherWay: Reader?
         /// The last frame, and what is covered in it, in pixels.
-        private var plane: LumaPlane, time: Double, cover: CGRect
+        private var plane: LumaPlane, time: Double
+        private(set) var cover: CGRect
         /// Since when it isn't in sight.
         private var missing: Double?
+        var isInSight: Bool { missing == nil }
         /// Since when what is followed may be something else.
         private(set) var doubtSince: Double?
         /// Since when nobody knows whether the cover is where it has to be.

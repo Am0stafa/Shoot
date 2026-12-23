@@ -65,7 +65,7 @@ nonisolated enum CoverFollowing {
         func trail(in plane: LumaPlane, isBackwards: Bool) throws -> Trail {
             let box = CGRect(x: request.rect.minX * CGFloat(plane.width), y: request.rect.minY * CGFloat(plane.height),
                              width: request.rect.width * CGFloat(plane.width), height: request.rect.height * CGFloat(plane.height))
-            guard let trail = Trail(box, in: plane, at: time, isBackwards: isBackwards, otherWay: isBackwards ? read : readBackwards) else {
+            guard let trail = Trail(whole(box, in: plane.bounds), in: plane, at: time, isBackwards: isBackwards, otherWay: isBackwards ? read : readBackwards) else {
                 throw CoverFollowingError.nothingToSee
             }
             return trail
@@ -112,6 +112,15 @@ nonisolated enum CoverFollowing {
         let placed = [VideoCensorPath.Key(time: time, rect: request.rect, isUser: true)]
         guard let path = VideoCensorPath(keys: keys + placed, lost: lost, followed: span) else { throw CoverFollowingError.nothingToSee }
         return Outcome(path: path, span: span)
+    }
+
+    /// What touches the edge of the frame may go on behind it, and come into sight later:
+    /// a line of text at the bottom that is cut off.
+    private static func whole(_ box: CGRect, in frame: CGRect) -> CGRect {
+        let across = min(box.width, frame.width * 0.1), down = min(box.height, frame.height * 0.03)
+        let left = box.minX <= frame.minX + 1 ? across : 0, right = box.maxX >= frame.maxX - 1 ? across : 0
+        let top = box.minY <= frame.minY + 1 ? down : 0, bottom = box.maxY >= frame.maxY - 1 ? down : 0
+        return CGRect(x: box.minX - left, y: box.minY - top, width: box.width + left + right, height: box.height + top + bottom)
     }
 
     /// Where the cover is from one moment to another.
@@ -180,9 +189,14 @@ nonisolated enum CoverFollowing {
         private let size: CGSize, isBackwards: Bool
         /// Reads in the other direction than this trail goes.
         private let otherWay: Reader?
-        /// The last frame, and what is covered in it, in pixels.
+        /// The last frame, and where what is followed is in it, in pixels.
         private var plane: LumaPlane, time: Double
-        private(set) var cover: CGRect
+        private var piece: CGRect
+        /// How much more there is of it on every side: the edge of the first frame has cut
+        /// that off.
+        private let beyond: (left: CGFloat, top: CGFloat, right: CGFloat, bottom: CGFloat)
+        /// What is covered in the last frame, in pixels.
+        var cover: CGRect { whole(piece) }
         /// Since when it isn't in sight.
         private var missing: Double?
         var isInSight: Bool { missing == nil }
@@ -199,7 +213,7 @@ nonisolated enum CoverFollowing {
         private var faint: ScreenFollower.Found?
 
         /// - Parameters:
-        ///   - box: In pixels of the frame.
+        ///   - box: In pixels of the frame. It may reach further than that.
         ///   - otherWay: Without it the trail ends where it gets lost. Otherwise
         ///     it goes on, and looks for it until it is there again.
         init?(_ box: CGRect, in plane: LumaPlane, at time: Double, isBackwards: Bool, otherWay: Reader? = nil) {
@@ -212,7 +226,9 @@ nonisolated enum CoverFollowing {
             self.isBackwards = isBackwards
             self.otherWay = otherWay
             inSight = time
-            cover = box
+            let seen = box.intersection(plane.bounds)
+            piece = seen
+            beyond = (seen.minX - box.minX, seen.minY - box.minY, box.maxX - seen.maxX, box.maxY - seen.maxY)
         }
 
         /// - Parameter hints: How far other things moved between the last frame and this one.
@@ -262,7 +278,7 @@ nonisolated enum CoverFollowing {
                 case .here(let rect):
                     leaveTrace(at: since)
                     follower = original
-                    (cover, missing, doubtSince) = (rect, nil, nil)
+                    (piece, missing, doubtSince) = (rect, nil, nil)
                     return
                 case .found(let found): return try take(found, in: next, at: time, since: since)
                 case .hidden: break
@@ -275,18 +291,18 @@ nonisolated enum CoverFollowing {
             switch follower.step(in: next, hints: hints) {
             case .here(let rect):
                 missing = nil
-                cover = rect
+                piece = rect
             case .found(let found) where follower === original: try take(found, in: next, at: time, since: since)
             case .found(let found):
                 follower.resume(found, in: next)
                 missing = nil
-                cover = found.rect
+                piece = found.rect
             case .hidden(let rect):
                 if missing == nil {
                     missing = since
                     hold = CoverFollowing.holdWhenHidden
                 }
-                cover = rect
+                piece = rect
             case .gone where follower !== original && !isOriginalLost:
                 // The original is still under whatever lies on top of it.
                 leaveTrace(at: since)
@@ -295,7 +311,7 @@ nonisolated enum CoverFollowing {
                     hold = CoverFollowing.holdWhenGone
                 }
                 follower = original
-                cover = original.rect
+                piece = original.rect
                 doubtSince = nil
             case .gone:
                 lose(since: since)
@@ -323,7 +339,7 @@ nonisolated enum CoverFollowing {
             searched = nil
             lastSearch = -.infinity
             let more = max(12, follower.rect.height * 0.35)
-            cover = follower.rect.insetBy(dx: -more, dy: -more)
+            piece = follower.rect.insetBy(dx: -more, dy: -more)
         }
 
         /// Whether what has to be found again is there.
@@ -381,7 +397,7 @@ nonisolated enum CoverFollowing {
             follower = other
             if lostSince == nil { leaveTrace(at: since) }
             lostSince = nil
-            cover = found.rect
+            piece = found.rect
             searched = nil
             lastSearch = -.infinity
             guard !found.isHidden else {
@@ -416,7 +432,7 @@ nonisolated enum CoverFollowing {
         /// something that is only partly in sight can be followed, but not found.
         /// - Returns: Since when it is known where it was.
         private func goBack(from now: Double, to edge: Double, with found: CGRect, in next: LumaPlane, at time: Double) throws -> Double {
-            guard let otherWay, let other = Trail(found, in: next, at: time, isBackwards: !isBackwards) else { return now }
+            guard let otherWay, let other = Trail(whole(found), in: next, at: time, isBackwards: !isBackwards) else { return now }
             let was = places.last { $0.state != .waiting && (isBackwards ? $0.start > edge - 0.001 : $0.end < edge + 0.001) }?.rect
             /// Whether this trail has had it in the same place.
             func isThere() -> Bool { was?.insetBy(dx: -0.002, dy: -0.002).contains(normalized(other.cover)) == true }
@@ -504,6 +520,10 @@ nonisolated enum CoverFollowing {
                 }
             }
             return parts.reversed()
+        }
+
+        private func whole(_ rect: CGRect) -> CGRect {
+            CGRect(x: rect.minX - beyond.left, y: rect.minY - beyond.top, width: rect.width + beyond.left + beyond.right, height: rect.height + beyond.top + beyond.bottom)
         }
 
         private func normalized(_ rect: CGRect) -> CGRect {

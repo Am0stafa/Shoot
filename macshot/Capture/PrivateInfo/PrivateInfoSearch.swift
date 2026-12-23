@@ -86,6 +86,7 @@ private nonisolated extension PrivateInfoSearch {
         /// Everything that was read there, as it is compared. In memory only.
         var texts: Set<String>
         let backwards: TextTrail, forwards: TextTrail
+        let readAt: Double
         /// The same text before all of it was there.
         var earlier: [Sighting] = []
         var picture: CGImage?
@@ -95,6 +96,7 @@ private nonisolated extension PrivateInfoSearch {
                   let forwards = TextTrail(place, in: frame.plane, at: frame.time, isBackwards: false) else { return nil }
             kind = found.kind
             texts = [found.text]
+            readAt = frame.time
             self.backwards = backwards
             self.forwards = forwards
         }
@@ -188,7 +190,7 @@ private nonisolated extension PrivateInfoSearch {
             // A window that opens or a page that is zoomed shows what is there before or
             // after. What goes on for longer is a film.
             outcome.unread = Self.merged(unread + Self.merged(flashed).filter { $0.upperBound - $0.lowerBound >= 1 })
-            outcome.findings = Self.findings(done)
+            outcome.findings = PrivateFinding.limited(Self.findings(done))
             return outcome
         }
 
@@ -287,6 +289,19 @@ private nonisolated extension PrivateInfoSearch {
             return images.createCGImage(picture, from: CGRect(x: part.minX, y: CGFloat(frame.plane.height) - part.maxY, width: part.width, height: part.height))
         }
 
+        /// For the list of results: the first words of it, and what is around them.
+        private func smallPicture(of box: CGRect, in frame: Frame) -> CGImage? {
+            var area = box.insetBy(dx: -box.height * 2, dy: -box.height).intersection(frame.plane.bounds)
+            guard !area.isNull, area.height > 0 else { return nil }
+            let most = PrivateFinding.pictureSize
+            area.size.width = min(area.width, area.height * most.width / most.height)
+            guard let picture = picture(of: area, in: frame) else { return nil }
+            let scale = most.height / CGFloat(picture.height)
+            guard scale < 1 else { return picture }
+            let small = CIImage(cgImage: picture).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            return images.createCGImage(small, from: CGRect(x: 0, y: 0, width: max(1, small.extent.width.rounded(.down)), height: most.height))
+        }
+
         // MARK: Following
 
         /// - Returns: nil when it is being followed already.
@@ -351,7 +366,7 @@ private nonisolated extension PrivateInfoSearch {
                 unread.append(frame.time...frame.time + 0.1)
                 return nil
             }
-            follow.picture = picture(of: found.box.insetBy(dx: -found.box.height * 2, dy: -found.box.height), in: frame)
+            follow.picture = smallPicture(of: found.box, in: frame)
             return follow
         }
 
@@ -467,20 +482,20 @@ private nonisolated extension PrivateInfoSearch {
 
         /// One entry for every text, wherever and however often it was in sight.
         private static func findings(_ done: [(follow: Follow, sighting: Sighting, take: Double)]) -> [PrivateFinding] {
-            var groups: [(texts: Set<String>, kind: Kind, picture: CGImage?, sightings: [Double: [Sighting]])] = []
+            var groups: [(texts: Set<String>, kind: Kind, picture: CGImage?, readAt: Set<Double>, sightings: [Double: [Sighting]])] = []
             for (follow, sighting, take) in done.sorted(by: { $0.sighting.span.lowerBound < $1.sighting.span.lowerBound }) {
-                var group = (texts: follow.texts, kind: follow.kind, picture: follow.picture, sightings: [take: [sighting]])
+                var group = (texts: follow.texts, kind: follow.kind, picture: follow.picture, readAt: Set([follow.readAt]), sightings: [take: [sighting]])
                 while let index = groups.firstIndex(where: { !$0.texts.isDisjoint(with: group.texts) }) {
                     let other = groups.remove(at: index)
                     group = (group.texts.union(other.texts), other.kind.severity >= group.kind.severity ? other.kind : group.kind,
-                             other.picture ?? group.picture, other.sightings.merging(group.sightings, uniquingKeysWith: +))
+                             other.picture ?? group.picture, group.readAt.union(other.readAt), other.sightings.merging(group.sightings, uniquingKeysWith: +))
                 }
                 groups.append(group)
             }
             return groups.compactMap { group in
                 // Nothing goes from one take into the next.
                 let covers = group.sightings.values.flatMap { Sighting.bridged(Sighting.merged($0)) }.compactMap(\.cover).sorted { $0.span.lowerBound < $1.span.lowerBound }
-                return covers.isEmpty ? nil : PrivateFinding(kind: group.kind, covers: covers, picture: group.picture)
+                return covers.isEmpty ? nil : PrivateFinding(kind: group.kind, covers: covers, readAt: group.readAt.sorted(), picture: group.picture)
             }.sorted { ($0.covers[0].span.lowerBound) < ($1.covers[0].span.lowerBound) }
         }
     }

@@ -149,7 +149,32 @@ nonisolated struct PrivateFinding: Identifiable, @unchecked Sendable {
     let id = UUID()
     let kind: SensitiveTextDetector.Kind
     /// One for each time it was in sight, in the order of time.
-    let covers: [CoverFollowing.Outcome]
+    private(set) var covers: [CoverFollowing.Outcome]
+    /// When it was read, in the order of time.
+    let readAt: [Double]
     /// How it looked, for the list of results. It is never stored.
     let picture: CGImage?
+
+    /// A moment in which the text under a cover can be made out.
+    func moment(of cover: CoverFollowing.Outcome) -> Double {
+        readAt.first(where: cover.span.contains) ?? (cover.span.lowerBound + cover.span.upperBound) / 2
+    }
+
+    /// The largest picture, in pixels.
+    static let pictureSize = CGSize(width: 256, height: 56)
+
+    /// Every step that can be undone holds the whole project, with every place of every
+    /// cover. A page full of addresses that scrolls for a minute would make hundreds of
+    /// megabytes of that. With fewer places, each is larger.
+    static func limited(_ findings: [PrivateFinding], to most: Int = 12_000) -> [PrivateFinding] {
+        let count = findings.lazy.flatMap(\.covers).reduce(0) { $0 + $1.path.keys.count }
+        guard count > most else { return findings }
+        return findings.map { finding in
+            var finding = finding
+            finding.covers = finding.covers.map { cover in
+                .init(path: cover.path.coarsened(to: max(4, cover.path.keys.count * most / count)), span: cover.span)
+            }
+            return finding
+        }
+    }
 }

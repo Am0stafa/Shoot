@@ -21,7 +21,7 @@ nonisolated final class ReadMap {
             /// It was elsewhere in the last frame.
             case moved(Shift)
             /// It was here before, and has been read then.
-            case known
+            case known(Float)
             /// An edge runs through it: one part of it moved, the other stayed.
             case rows(Shift)
             case new
@@ -35,9 +35,11 @@ nonisolated final class ReadMap {
         fileprivate(set) var shifts: [Shift] = []
         /// Most of what is different has only moved.
         fileprivate var isMove = false
+        /// What was read while it was dark, and is lighter now.
+        fileprivate var lighter: [Int] = []
 
         /// Something other than noise is different.
-        var isChange: Bool { !sources.isEmpty }
+        var isChange: Bool { !sources.isEmpty || !lighter.isEmpty }
     }
 
     private struct Cell {
@@ -71,7 +73,11 @@ nonisolated final class ReadMap {
     private static let ticks = 250, tick = 0.1
     /// What was read in a cell before something else came: a caret that blinks,
     /// a pointer that passes, a menu that opens and closes.
-    private var known: [Int: [[UInt8]]] = [:]
+    private struct Look { let bytes: [UInt8], strength: Float }
+    private var known: [Int: [Look]] = [:]
+    /// How strong what is in a cell was when it was read. Text can't be read well
+    /// while it fades in, and it is the same text all the time.
+    private var strengths: [Float]
     private let knownLooks: Int
     private var recent: [Shift] = []
     private var searchesInVain = 0
@@ -110,6 +116,7 @@ nonisolated final class ReadMap {
         columns = (width + Self.cellWidth - 1) / Self.cellWidth
         rows = (height + Self.cellHeight - 1) / Self.cellHeight
         cells = Array(repeating: Cell(), count: columns * rows)
+        strengths = Array(repeating: .infinity, count: columns * rows)
         marks = LumaPlane(width: width, height: height)
         spare = LumaPlane(width: width, height: height)
         knownLooks = width * height > 9_000_000 ? 2 : 3
@@ -127,6 +134,7 @@ nonisolated final class ReadMap {
             let at = corner(cell), isEmpty = looks.isEmpty(plane, at.x, at.y)
             cells[cell] = Cell(isUnread: !isEmpty, isEmpty: isEmpty, since: isEmpty ? .infinity : time, changed: time)
             fill(marks, cell, isEmpty ? Self.read : Self.mark(at: time))
+            strengths[cell] = isEmpty ? LookComparison.noise : .infinity
         }
     }
 
@@ -138,8 +146,13 @@ nonisolated final class ReadMap {
             guard memcmp(old.bytes + y * width, next.bytes + y * width, width * Self.cellHeight) != 0 else { continue }
             for column in 0..<columns {
                 let x = min(column * Self.cellWidth, width - Self.cellWidth)
-                guard !isIdentical(old, next, x, y), !isSame(old, x, y, next, x, y) else { continue }
-                changed.append(row * columns + column)
+                let cell = row * columns + column
+                guard !isIdentical(old, next, x, y) else { continue }
+                guard !isSame(old, x, y, next, x, y) else {
+                    if !cells[cell].isUnread, looks.strength(next, x, y) > 3 * strengths[cell] { step.lighter.append(cell) }
+                    continue
+                }
+                changed.append(cell)
             }
         }
         guard !changed.isEmpty else { return step }
@@ -173,7 +186,7 @@ nonisolated final class ReadMap {
                 used[main, default: 0] += 1
             }
         }
-        for cell in left { step.sources.append((cell, isKnown(cell, next) ? .known : main.map { .rows($0) } ?? .new)) }
+        for cell in left { step.sources.append((cell, isKnown(cell, next).map { .known($0) } ?? main.map { .rows($0) } ?? .new)) }
         step.shifts = used.sorted { ($0.value, $1.key.y) > ($1.value, $0.key.y) }.map(\.key)
         step.isMove = main.map { used[$0, default: 0] * 2 >= open.count } ?? false
         // A pointer that goes on takes nothing along but itself. Text goes as a line,
@@ -195,8 +208,9 @@ nonisolated final class ReadMap {
         let mark = Self.mark(at: time)
         for (cell, source) in step.sources {
             let at = corner(cell)
-            // What was read here may come back.
-            if case .moved = source {} else if !cells[cell].isUnread, !cells[cell].isEmpty, !places.contains(where: { $0.intersects(rect(cell)) }) {
+            // What was read here may come back, unless it was only passing.
+            if case .moved = source {} else if !cells[cell].isUnread, !cells[cell].isEmpty, time - cells[cell].changed >= Self.settle,
+               !places.contains(where: { $0.intersects(rect(cell)) }) {
                 keep(old, cell)
             }
             var isNew = false
@@ -226,14 +240,26 @@ nonisolated final class ReadMap {
             if isNew, !step.isMove { cells[cell].unrest += 1 }
             cells[cell].changed = time
             if case .empty = source { cells[cell].isEmpty = true } else { cells[cell].isEmpty = false }
+            switch source {
+            case .known(let strength): strengths[cell] = strength
+            // Whatever may come out of it.
+            case .empty: strengths[cell] = LookComparison.noise
+            default: strengths[cell] = .infinity
+            }
+        }
+        for cell in step.lighter {
+            fill(spare, cell, mark)
+            strengths[cell] = .infinity
+            cells[cell].isEmpty = false
+            cells[cell].changed = time
         }
         swap(&marks, &spare)
-        for (cell, _) in step.sources { update(cell, at: time) }
+        for cell in step.sources.map(\.cell) + step.lighter { update(cell, at: time) }
         recent = Array((step.shifts + recent.filter { !step.shifts.contains($0) }).prefix(3))
     }
 
-    /// Everything in `areas` was read in the frame that is up until `time`.
-    func markRead(_ areas: [CGRect], until time: Double) {
+    /// Everything in `areas` was read in `plane`, the frame that is up until `time`.
+    func markRead(_ areas: [CGRect], on plane: LumaPlane, until time: Double) {
         for area in areas {
             guard let part = inside(area) else { continue }
             let touched = indices(touching: part)
@@ -241,6 +267,8 @@ nonisolated final class ReadMap {
             var isCalm = [Int: Bool]()
             for cell in touched {
                 isCalm[cell] = time - cells[cell].changed >= Self.settle
+                let at = corner(cell)
+                strengths[cell] = max(LookComparison.noise, looks.strength(plane, at.x, at.y))
                 if cells[cell].unrest >= Self.restless { cells[cell].pause = min(Self.longestPause, cells[cell].pause * 2) }
                 cells[cell].quiet = time + cells[cell].pause
             }
@@ -275,21 +303,35 @@ nonisolated final class ReadMap {
 
     // MARK: When to read, and what
 
+    struct Reading {
+        /// Where to read now.
+        var areas: [CGRect] = []
+        /// What goes without anybody having read it.
+        var missed: [CGRect] = []
+        /// The same in a picture that moves all the time: a film, or for a
+        /// moment a window that opens and a page that is zoomed.
+        var flashed: [CGRect] = []
+    }
+
     /// What to read of the frame that is up until `time`.
     /// - Parameter step: What the next frame does to it; nil for a last frame,
     ///   after which nothing is left to be read.
-    /// - Returns: Where to read now, and what goes without anybody having read it.
-    func reading(until time: Double, before step: Step?) -> (areas: [CGRect], missed: [CGRect]) {
+    func reading(until time: Double, before step: Step?) -> Reading {
         hurries = min(Self.mostHurries, hurries + max(0, time - hurriedAt) * Self.hurriesPerSecond)
         hurriedAt = time
-        guard let step else { return (areas(until: time, isLast: true), []) }
-        if isTimeToRead(until: time) { return (areas(until: time), []) }
-        guard !step.lost.isEmpty else { return ([], []) }
+        guard let step else { return Reading(areas: areas(until: time, isLast: true)) }
+        if isTimeToRead(until: time) { return Reading(areas: areas(until: time)) }
         // Nobody can read every frame of a film.
-        let missed = step.lost.filter(step.restless.contains)
-        guard missed.count < step.lost.count, hurries >= 1 else { return ([], boxes(around: step.lost).filter(canHoldText)) }
-        hurries -= 1
-        return (areas(until: time, isLast: true), boxes(around: missed).filter(canHoldText))
+        var reading = Reading(flashed: boxes(around: step.lost.filter(step.restless.contains)).filter(canHoldText))
+        let lost = step.lost.filter { !step.restless.contains($0) }
+        guard !lost.isEmpty else { return reading }
+        if hurries >= 1 {
+            hurries -= 1
+            reading.areas = areas(until: time, isLast: true)
+        } else {
+            reading.missed = boxes(around: lost).filter(canHoldText)
+        }
+        return reading
     }
 
     /// Whether the frame that is up until `time` should be read.
@@ -450,7 +492,7 @@ nonisolated final class ReadMap {
 
     /// Remembers what was read in a cell before it goes.
     private func keep(_ old: LumaPlane, _ cell: Int) {
-        guard !isKnown(cell, old) else { return }
+        guard isKnown(cell, old) == nil else { return }
         let at = corner(cell)
         var look = [UInt8](repeating: 0, count: Self.cellWidth * Self.cellHeight)
         look.withUnsafeMutableBufferPointer { buffer in
@@ -459,18 +501,19 @@ nonisolated final class ReadMap {
         }
         var looks = known[cell] ?? []
         if looks.count >= knownLooks { looks.removeFirst() }
-        looks.append(look)
+        looks.append(Look(bytes: look, strength: strengths[cell]))
         known[cell] = looks
     }
 
-    private func isKnown(_ cell: Int, _ plane: LumaPlane) -> Bool {
-        guard let kept = known[cell] else { return false }
-        let at = corner(cell)
-        return kept.contains { look in
-            look.withUnsafeBufferPointer { buffer in
+    /// - Returns: How strong it was when it was read; nil when it wasn't, or not well enough.
+    private func isKnown(_ cell: Int, _ plane: LumaPlane) -> Float? {
+        guard let kept = known[cell] else { return nil }
+        let at = corner(cell), strength = looks.strength(plane, at.x, at.y)
+        return kept.first { look in
+            strength <= 3 * look.strength && look.bytes.withUnsafeBufferPointer { buffer in
                 buffer.baseAddress.map { looks.isSame($0, Self.cellWidth, plane.bytes + at.y * width + at.x, width) } ?? false
             }
-        }
+        }?.strength
     }
 
     // MARK: Comparing
@@ -532,25 +575,51 @@ nonisolated final class ReadMap {
         }
         let paper = (counts.indices.max { counts[$0] < counts[$1] } ?? 0) * 8 + 4, contrast = max(most - paper, paper - least)
         guard contrast > 12 else { return false }
-        var written = 0, gone = 0
+        // It is still here, or was read here before. Or it has moved.
+        let kept = known[cell] ?? []
+        var written = 0, gone = 0, stayed = [Row](repeating: Row(), count: 1 + kept.count), moved = [Row](repeating: Row(), count: shifts.count)
         for row in 0..<Self.cellHeight {
-            var strokes = 0, still = 0
-            var moved = [Int](repeating: 0, count: shifts.count)
+            var strokes: UInt32 = 0
+            for index in stayed.indices { stayed[index] = Row() }
+            for index in moved.indices { moved[index] = Row() }
             for column in 0..<Self.cellWidth {
-                let value = Int(here[row * width + column])
+                let value = Int(here[row * width + column]), bit: UInt32 = 1 << UInt32(column)
                 guard abs(value - paper) * 3 > contrast else { continue }
-                strokes += 1
-                if abs(Int(next.bytes[(at.y + row) * width + at.x + column]) - value) * 4 < contrast { still += 1 }
+                strokes |= bit
+                func isLike(_ other: UInt8) -> Bool { abs(Int(other) - value) * 4 < contrast }
+                if isLike(next.bytes[(at.y + row) * width + at.x + column]) { stayed[0].bits |= bit }
+                for index in kept.indices where isLike(kept[index].bytes[row * Self.cellWidth + column]) { stayed[index + 1].bits |= bit }
                 for (index, shift) in shifts.enumerated() {
                     let x = at.x + column + shift.x, y = at.y + row + shift.y
-                    if x >= 0, x < width, y >= 0, y < height, abs(Int(next.bytes[y * width + x]) - value) * 4 < contrast { moved[index] += 1 }
+                    if x >= 0, x < width, y >= 0, y < height, isLike(next.bytes[y * width + x]) { moved[index].bits |= bit }
                 }
             }
-            guard strokes >= 2 else { continue }
+            guard strokes.nonzeroBitCount >= 2 else { continue }
             written += 1
-            if max(still, moved.max() ?? 0) * 10 < strokes * 7 { gone += 1 }
+            if Row.most(stayed, moved) * 10 < strokes.nonzeroBitCount * 7 { gone += 1 }
         }
         return written > 0 && gone * 2 >= written
+    }
+
+    /// The strokes in one row of a cell that can still be accounted for.
+    private struct Row {
+        var bits: UInt32 = 0
+
+        /// The side of a window may run through the row: what is on one side of it
+        /// stayed, or was read before the window came, and the other side has moved.
+        static func most(_ stayed: [Row], _ moved: [Row]) -> Int {
+            var most = stayed.lazy.map(\.bits.nonzeroBitCount).max() ?? 0
+            for other in moved {
+                most = max(most, other.bits.nonzeroBitCount)
+                for one in stayed {
+                    for edge in 1..<ReadMap.cellWidth {
+                        let left = UInt32.max >> UInt32(ReadMap.cellWidth - edge)
+                        most = max(most, (one.bits & left | other.bits & ~left).nonzeroBitCount, (other.bits & left | one.bits & ~left).nonzeroBitCount)
+                    }
+                }
+            }
+            return most
+        }
     }
 
     // MARK: What moved
@@ -583,8 +652,8 @@ nonisolated final class ReadMap {
         // there is nothing to be found.
         if explained() < 0.4, open.count >= 40 {
             searchesInVain += 1
-            if searchesInVain <= 3 || searchesInVain % 10 == 0, let shift = windowMove(from: old, to: next, changed: changed) {
-                consider([shift])
+            if searchesInVain <= 3 || searchesInVain % 10 == 0 {
+                consider(windowMoves(from: old, to: next, open: open))
                 if explained() >= 0.4 { searchesInVain = 0 }
             }
         } else {
@@ -603,15 +672,24 @@ nonisolated final class ReadMap {
 
     private func extent(of cells: [Int]) -> CGRect { cells.reduce(CGRect.null) { $0.union(rect($1)) } }
 
-    /// Follows the piece with the most in it.
-    private func windowMove(from old: LumaPlane, to next: LumaPlane, changed: [Int]) -> Shift? {
-        var counts: [Int: Int] = [:]
-        for cell in changed where !cells[cell].isEmpty { counts[cell / columns / 8 * columns + cell % columns / 8, default: 0] += 1 }
-        guard let fullest = counts.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }), fullest.value >= 8 else { return nil }
-        let piece = CGRect(x: fullest.key % columns * 8 * Self.cellWidth, y: fullest.key / columns * 8 * Self.cellHeight, width: 8 * Self.cellWidth, height: 8 * Self.cellHeight)
-        guard let follower = ScreenFollower(piece, in: old), case .here(let place) = follower.step(in: next) else { return nil }
-        let from = piece.intersection(old.bounds)
-        return Shift(x: Int(place.minX - from.minX), y: Int(place.minY - from.minY))
+    /// Looks for where some of the text in the next frame was in the last one.
+    private func windowMoves(from old: LumaPlane, to next: LumaPlane, open: [Int]) -> [Shift] {
+        // Longer ones may reach from the window into what is next to it.
+        let words = runs(of: open, gap: 0).filter { (2...8).contains($0.count) }.sorted { $0.count > $1.count }
+        var tried: [CGRect] = [], found: [Shift] = []
+        for word in words {
+            let piece = extent(of: word).insetBy(dx: 0, dy: -CGFloat(Self.cellHeight)).intersection(next.bounds)
+            guard !tried.contains(where: { $0.intersects(piece) }) else { continue }
+            tried.append(piece)
+            if let follower = ScreenFollower(piece, in: next), case .here(let place) = follower.step(in: old) {
+                let shift = Shift(x: Int(piece.minX - place.minX), y: Int(piece.minY - place.minY))
+                // Two that say the same.
+                if shift != .zero, found.contains(shift) { return [shift] }
+                found.append(shift)
+            }
+            if tried.count == 4 { break }
+        }
+        return found
     }
 }
 

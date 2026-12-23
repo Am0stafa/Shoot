@@ -136,6 +136,32 @@ nonisolated extension SecretPage {
     }
 }
 
+/// Text at a place, from the frame's top-left corner.
+nonisolated enum Sheet {
+    static func width(_ text: String, size: CGFloat = 15) -> CGFloat { (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size)]).width }
+
+    /// What a text covers. Its pixels stay inside of it.
+    static func rect(_ text: String, at point: CGPoint, size: CGFloat = 15) -> CGRect {
+        CGRect(x: point.x, y: point.y, width: width(text, size: size), height: (size * 1.25).rounded(.up)).insetBy(dx: -1, dy: -1).integral
+    }
+
+    static func write(_ text: String, at point: CGPoint, size: CGFloat = 15, ink: NSColor = .black, in context: CGContext) {
+        context.saveGState()
+        context.translateBy(x: 0, y: CGFloat(context.height))
+        context.scaleBy(x: 1, y: -1)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        (text as NSString).draw(at: point, withAttributes: [.font: NSFont.systemFont(ofSize: size), .foregroundColor: ink])
+        NSGraphicsContext.restoreGraphicsState()
+        context.restoreGState()
+    }
+
+    static func fill(_ rect: CGRect, gray: CGFloat, alpha: CGFloat = 1, in context: CGContext) {
+        context.setFillColor(CGColor(gray: gray, alpha: alpha))
+        context.fill(CGRect(x: rect.minX, y: CGFloat(context.height) - rect.maxY, width: rect.width, height: rect.height))
+    }
+}
+
 /// Two recordings that differ in nothing but a secret: one shows it, in the
 /// other it was never there. An edit that hides it makes exactly the same
 /// pictures from both.

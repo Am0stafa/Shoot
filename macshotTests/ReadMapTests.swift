@@ -15,7 +15,7 @@ final class ReadMapTests: XCTestCase {
     private final class Run {
         let map: ReadMap
         private(set) var plane: LumaPlane, time: Double
-        private(set) var reads: [(time: Double, areas: [CGRect])] = [], missed: [CGRect] = []
+        private(set) var reads: [(time: Double, areas: [CGRect])] = [], missed: [CGRect] = [], flashed: [CGRect] = []
 
         /// - Parameter isRead: Everything on `plane` was read long ago.
         init(_ plane: LumaPlane, at time: Double = 10, scale: CGFloat = 1, isRead: Bool = true) throws {
@@ -24,7 +24,7 @@ final class ReadMapTests: XCTestCase {
             self.time = time
             map.begin(with: plane, at: isRead ? time - 10 : time)
             guard isRead else { return }
-            map.markRead([plane.bounds], until: time - 5)
+            map.markRead([plane.bounds], on: plane, until: time - 5)
             XCTAssertFalse(map.isTimeToRead(until: time + 10))
         }
 
@@ -34,9 +34,10 @@ final class ReadMapTests: XCTestCase {
             let step = map.compare(plane, with: next), reading = map.reading(until: time, before: step)
             if !reading.areas.isEmpty {
                 reads.append((time, reading.areas))
-                map.markRead(reading.areas, until: time)
+                map.markRead(reading.areas, on: plane, until: time)
             }
             missed += reading.missed
+            flashed += reading.flashed
             map.go(step, from: plane, to: next, at: time, notKnowing: places)
             (plane, self.time) = (next, time)
             return step
@@ -61,21 +62,10 @@ final class ReadMapTests: XCTestCase {
         return count
     }
 
-    private func draw(_ text: String, at point: CGPoint, size: CGFloat = 15, in context: CGContext) {
-        context.saveGState()
-        context.translateBy(x: 0, y: CGFloat(context.height))
-        context.scaleBy(x: 1, y: -1)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-        (text as NSString).draw(at: point, withAttributes: [.font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.black])
-        NSGraphicsContext.restoreGraphicsState()
-        context.restoreGState()
-    }
-
     private func sheet(_ context: CGContext, _ texts: [(String, CGPoint)] = []) {
         context.setFillColor(CGColor(gray: 1, alpha: 1))
         context.fill(CGRect(origin: .zero, size: Self.size))
-        for (text, point) in texts { draw(text, at: point, in: context) }
+        for (text, point) in texts { Sheet.write(text, at: point, in: context) }
     }
 
     func testAllOfTheFirstFrameIsReadButForWhatIsEmpty() throws {
@@ -141,6 +131,51 @@ final class ReadMapTests: XCTestCase {
             // Its sides cut through cells, and what is in those may be read again.
             let inside = page.place(view).insetBy(dx: -40, dy: -40)
             XCTAssertFalse(run.unread.contains { $0.width > 120 && $0.intersects(inside) }, "\(dx) \(dy): \(run.unread)")
+        }
+    }
+
+    /// A window with a few words in it, dragged over a page.
+    func testAWindowWithLittleInItIsStillAWindow() throws {
+        let planes = try planes()
+        func plane(_ x: CGFloat) throws -> LumaPlane {
+            try planes.plane { context in
+                sheet(context, (0..<20).map { ("Line \($0 * 7_919 % 977) of a page that has many of them \($0 * 31)", CGPoint(x: 40, y: 10 + CGFloat($0) * 26)) })
+                Sheet.fill(CGRect(x: x, y: 60, width: 260, height: 300), gray: 0.7, in: context)
+                for line in 0..<10 { Sheet.write("Note \(line * 53)", at: CGPoint(x: x + 20, y: 70 + CGFloat(line) * 28), in: context) }
+            }
+        }
+        let run = try Run(try plane(60))
+        for index in 1...60 {
+            let change = run.go(to: try plane(60 + 6 * CGFloat(index)), at: 10 + Double(index) / 30)
+            XCTAssertEqual(change.shifts.first, .init(x: 6, y: 0), "frame \(index)")
+        }
+        XCTAssertTrue((run.missed + run.flashed).isEmpty, "\(run.missed) \(run.flashed)")
+    }
+
+    /// A page that comes out of the dark is read again once it is lighter: nobody
+    /// can read it before, and it looks the same all the time.
+    func testWhatWasReadInTheDarkIsReadAgain() throws {
+        let page = SecretPage(), planes = try planes()
+        planes.noise = 2
+        for frames in [8, 60, 300] {
+            func plane(_ light: CGFloat) throws -> LumaPlane {
+                try planes.plane { context in
+                    page.draw(View(window: Self.window), showing: true, in: context)
+                    Sheet.fill(CGRect(origin: .zero, size: Self.size), gray: 0.1, alpha: 1 - light, in: context)
+                }
+            }
+            let run = try Run(try plane(0))
+            for index in 1...frames { run.go(to: try plane(CGFloat(index) / CGFloat(frames)), at: 10 + Double(index) / 30) }
+            let full = run.time
+            run.rest(until: full + 2)
+            run.rest(until: full + 4)
+            // When it was read last, it was light enough.
+            let last = try XCTUnwrap(run.reads.last?.time), light = min(1, (last - 10) * 30 / Double(frames))
+            XCTAssertGreaterThan(light, 0.55, "\(frames) frames: \(run.reads.map(\.time))")
+            XCTAssertLessThan(run.reads.count, 12, "\(frames) frames: \(run.reads.map(\.time))")
+            let areas = run.reads.filter { min(1, ($0.time - 10) * 30 / Double(frames)) > 0.55 }.flatMap(\.areas)
+            XCTAssertEqual(uncovered(Self.body, by: areas, on: run.plane), 0, "\(frames) frames")
+            XCTAssertTrue(run.unread.isEmpty)
         }
     }
 
@@ -220,8 +255,8 @@ final class ReadMapTests: XCTestCase {
             try planes.plane { context in
                 sheet(context, (0..<14).map { ("Another line of text \($0 * 7_919 % 977)", CGPoint(x: 480, y: 40 + CGFloat($0) * 26 - moved)) })
                 for (row, (name, domain)) in rows.enumerated() {
-                    draw(names[name], at: CGPoint(x: 64, y: 60 + CGFloat(row) * 26 - moved), in: context)
-                    draw("at the host " + domains[domain], at: CGPoint(x: 160, y: 60 + CGFloat(row) * 26 - moved), in: context)
+                    Sheet.write(names[name], at: CGPoint(x: 64, y: 60 + CGFloat(row) * 26 - moved), in: context)
+                    Sheet.write("at the host " + domains[domain], at: CGPoint(x: 160, y: 60 + CGFloat(row) * 26 - moved), in: context)
                 }
             }
         }
@@ -277,7 +312,7 @@ final class ReadMapTests: XCTestCase {
             flashing.go(to: try planes.plane { page.draw(View(window: Self.window), showing: true, in: $0) }, at: 10 + Double(index) / 30)
         }
         XCTAssertLessThan(flashing.reads.count, 30)
-        XCTAssertFalse(flashing.missed.isEmpty)
+        XCTAssertFalse((flashing.missed + flashing.flashed).isEmpty)
     }
 
     func testItWaitsForThingsToSettleButNotForever() throws {
@@ -305,14 +340,14 @@ final class ReadMapTests: XCTestCase {
         func plane(_ index: Int) throws -> LumaPlane {
             try planes.plane { context in
                 sheet(context, [("The page beside it stays", CGPoint(x: 30, y: 40))])
-                for row in 0..<10 { draw(String(UInt64(index * 31 + row) &* 0x9E37_79B9_7F4A_7C15, radix: 36), at: CGPoint(x: 300, y: 100 + CGFloat(row) * 24), in: context) }
+                for row in 0..<10 { Sheet.write(String(UInt64(index * 31 + row) &* 0x9E37_79B9_7F4A_7C15, radix: 36), at: CGPoint(x: 300, y: 100 + CGFloat(row) * 24), in: context) }
             }
         }
         let run = try Run(try plane(0))
         for index in 1...450 { run.go(to: try plane(index), at: 10 + Double(index) / 30) }
         XCTAssertGreaterThan(run.reads.count, 2)
         XCTAssertLessThan(run.reads.count, 30, "\(run.reads.map(\.time))")
-        XCTAssertGreaterThan(run.missed.count, 300)
+        XCTAssertGreaterThan(run.flashed.count, 300)
         // Once it stops, it is read as soon as it has rested.
         let reads = run.reads.count
         run.rest(until: 25 + 4.1)

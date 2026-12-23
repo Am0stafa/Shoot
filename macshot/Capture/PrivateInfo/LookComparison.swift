@@ -34,12 +34,17 @@ nonisolated final class LookComparison {
     }
 
     func isEmpty(_ plane: LumaPlane, _ x: Int, _ y: Int, width: Int = partWidth, height: Int = partHeight) -> Bool {
-        let count = width * height
+        strength(plane, x, y, width: width, height: height) < Self.noise
+    }
+
+    /// How much contrast there is in a part, as a variance.
+    func strength(_ plane: LumaPlane, _ x: Int, _ y: Int, width: Int = partWidth, height: Int = partHeight) -> Float {
+        let count = vDSP_Length(width * height)
         load(plane.bytes + y * plane.width + x, plane.width, width, height, into: one)
         var mean: Float = 0, squares: Float = 0
-        vDSP_meanv(one, 1, &mean, vDSP_Length(count))
-        vDSP_measqv(one, 1, &squares, vDSP_Length(count))
-        return squares - mean * mean < Self.noise
+        vDSP_meanv(one, 1, &mean, count)
+        vDSP_measqv(one, 1, &squares, count)
+        return max(0, squares - mean * mean)
     }
 
     /// 1 for the same shape and 0 for shapes that have nothing in common; nil

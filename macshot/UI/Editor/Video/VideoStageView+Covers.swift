@@ -4,11 +4,16 @@ import AppKit
 /// and dragging it corrects a followed cover from that frame on.
 extension VideoStageOverlay {
 
+    /// The moment covers are drawn and moved for: the one in the picture. The
+    /// box has to lie on what the user sees, also where the playhead is a
+    /// frame further or in a part that is cut out.
+    private var coverTime: Double { stagePlayback?.shownSourceTime ?? currentSourceTime }
+
     /// Before the item's start and after its end, the place it has there.
-    func spot(of cover: VideoCensorSegment) -> CGRect { cover.spot(at: cover.nearest(to: currentSourceTime)) }
+    func spot(of cover: VideoCensorSegment) -> CGRect { cover.spot(at: cover.nearest(to: coverTime)) }
 
     func label(of cover: VideoCensorSegment) -> String {
-        let now = cover.nearest(to: currentSourceTime)
+        let now = cover.nearest(to: coverTime)
         let isUnsure = cover.unsure.contains { $0.lowerBound <= now && now < $0.upperBound }
         return isUnsure ? L("Check this place") : ""
     }
@@ -17,7 +22,7 @@ extension VideoStageOverlay {
     /// several are.
     func cover(at point: NSPoint) -> UUID? {
         guard mode == .selection, let stage, let playback = stagePlayback, playback.currentInsert == nil, let scene = playback.displayedScene else { return nil }
-        let canvas = stage.canvasRectInOverlay, size = scene.layout.canvasSize, time = currentSourceTime
+        let canvas = stage.canvasRectInOverlay, size = scene.layout.canvasSize, time = coverTime
         guard canvas.contains(point) else { return nil }
         let camera = scene.recordingCamera(at: time, laidOut: true).transform(canvasSize: size)
         guard abs(camera.a * camera.d - camera.b * camera.c) > 0.000_001 else { return nil }
@@ -30,7 +35,7 @@ extension VideoStageOverlay {
 
     /// - Parameter way: The cover's path when the drag began.
     func moveCover(_ id: UUID, to rect: CGRect, from way: VideoCensorPath?) {
-        let now = currentSourceTime
+        let now = coverTime
         document.edit([.render]) { project in
             guard let cover = project.censors.first(where: { $0.id == id }) else { return }
             cover.move(to: rect, at: cover.nearest(to: now), from: way)

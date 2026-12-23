@@ -138,6 +138,20 @@ nonisolated struct FrozenWindow {
             displays: screens.map { (global($0.frame), global($0.visibleFrame)) })
     }
 
+    /// The windows that can be in a picture of the screen that was asked for when the
+    /// list was `earlier` and has just arrived. That takes a third of a second, and
+    /// what came or went meanwhile may be in it.
+    @MainActor static func windowsOnScreen(since earlier: [WindowSelectionCandidate]) -> [WindowSelectionCandidate] {
+        adding(windowsOnScreen(), to: earlier)
+    }
+
+    /// Leaves out macshot's own new windows: they are the overlays of other displays.
+    static func adding(
+        _ now: [WindowSelectionCandidate], to earlier: [WindowSelectionCandidate]
+    ) -> [WindowSelectionCandidate] {
+        now.filter { window in window.ownerPID != getpid() && !earlier.contains { $0.id == window.id } } + earlier
+    }
+
     /// The Dock's window is as large as its display, and clear except for the
     /// Dock. As it is it would lie on every window, and any change on one, like
     /// a blinking caret, would look like the Dock covering it.

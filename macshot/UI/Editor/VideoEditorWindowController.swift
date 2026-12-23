@@ -40,9 +40,6 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     /// The Remove Pauses run in progress; one at a time.
     private var pauseTask: Task<Void, Never>?
     private var pauseRun: UUID?
-    /// The take's transcript, kept for this window so removing pauses again
-    /// (after an undo or a new trim) doesn't transcribe again.
-    private var transcript: VideoCaptionTranscriber.Transcript?
     /// True while a frame grab or the annotator window is up, so a second
     /// "Annotate" press (menu, shortcut, or edit) can't open a second window.
     private var isAnnotatorOpen = false
@@ -1051,35 +1048,6 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    // MARK: Captions
-
-    func generateCaptions() {
-        captionTask?.cancel()
-        showStatus(L("Transcribing…"), persist: true)
-        captionTask = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let transcript = try await VideoCaptionTranscriber.transcribe(asset: self.editorDocument.asset,
-                                                                             lease: self.editorDocument.source.lease)
-                guard !Task.isCancelled else { return }
-                self.transcript = transcript
-                let captions = CaptionSegmenter.captions(from: transcript.words, end: self.editorDocument.duration)
-                guard !captions.isEmpty else {
-                    self.showStatus(L("No speech was recognized"), isError: true)
-                    return
-                }
-                self.editorDocument.edit([.render, .segments]) { $0.captions = captions; $0.look.captions.show = true }
-                // The panel's buttons and caption settings depend on the result.
-                self.inspector.rebuildWhenFree()
-                self.showStatus(String(format: L("Added %d captions"), captions.count))
-            } catch {
-                // A cancelled recognition can fail with Speech's own error.
-                guard !Task.isCancelled, !(error is CancellationError) else { return }
-                self.showStatus(error.localizedDescription, isError: true)
-            }
-        }
-    }
-
     // MARK: Pauses
 
     /// A Remove Pauses run is transcribing or reading frames.
@@ -1102,15 +1070,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             defer { self.finishPauseRun(run) }
             do {
-                let transcript: VideoCaptionTranscriber.Transcript
-                if let cached = self.transcript {
-                    transcript = cached
-                } else {
-                    transcript = try await VideoCaptionTranscriber.transcribe(asset: self.editorDocument.asset,
-                                                                             lease: self.editorDocument.source.lease)
-                }
+                let transcript = try await self.editorDocument.transcription.recording()
                 guard !Task.isCancelled else { return }
-                self.transcript = transcript
                 let fillers = PauseTrimmer.fillers(forLanguage: transcript.language)
                 guard transcript.words.contains(where: { !PauseTrimmer.isFiller($0.text, fillers: fillers) }) else {
                     self.showStatus(L("No speech was recognized"), isError: true)
@@ -1299,6 +1260,7 @@ extension VideoEditorWindowController {
             if let s = map[args.first ?? ""] { inspector.show(section: s) }
         case "audio": return probeAudio(args)
         case "voiceover": return probeVoiceover(args)
+        case "captions": return probeCaptions(args)
         case "autozoom": autoZoom()
         case "deselect": doc.select(nil)
         case "select":

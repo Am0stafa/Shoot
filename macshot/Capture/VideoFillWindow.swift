@@ -172,6 +172,10 @@ nonisolated extension VideoSceneLayout {
         fill == nil ? videoRect.height / max(crop.height, 0.01) : min(videoRect.width, videoRect.height)
     }
 
+    /// Whether there is background beside a recording that fills its canvas: in a
+    /// file of another shape.
+    var hasSurround: Bool { fill != nil && drawsBackground }
+
     /// The recording's place as a canvas of its own, without the background a
     /// file of another shape has around it.
     var withoutSurround: VideoSceneLayout {

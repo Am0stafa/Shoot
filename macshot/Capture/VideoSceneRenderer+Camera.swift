@@ -69,10 +69,11 @@ nonisolated struct CameraMoment: Sendable {
 
     /// Places what keeps its place in the picture while the recording fills it:
     /// all of it fits into the recording's part of the canvas.
-    func still(on canvas: CGSize) -> CameraState {
-        let area = pose.area, scale = min(area.width / max(canvas.width, 1), area.height / max(canvas.height, 1))
-        let place = CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: area.midX - canvas.width / 2 * scale,
-                                      ty: area.midY - canvas.height / 2 * scale)
+    func still(on layout: VideoSceneLayout) -> CameraState {
+        let picture = layout.videoRect, area = pose.window
+        let scale = min(area.width / max(picture.width, 1), area.height / max(picture.height, 1))
+        let place = CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: area.midX - picture.midX * scale,
+                                      ty: area.midY - picture.midY * scale)
         return CameraState(zoom: scale, focus: CGPoint(x: 0.5, y: 0.5), placement: place)
     }
 }
@@ -161,7 +162,9 @@ nonisolated extension VideoSceneRenderer {
         if pose.fullness >= 1 { return stage }
         var result = image
         if moment.movesRecording {
-            let area = flipped(pose.area, height: canvas.height).intersection(canvas)
+            // A recording that fills the canvas has an edge of its own in a file of
+            // another shape.
+            let area = flipped(layout.fill == nil ? pose.area : pose.window, height: canvas.height).intersection(canvas)
             result = rounded(image, to: area, radius: pose.areaRadius)
                 .composited(over: movedRecording(content, moment: moment, layouts: layouts, scene: scene, time: time))
         }

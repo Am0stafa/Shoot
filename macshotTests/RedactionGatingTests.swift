@@ -32,7 +32,7 @@ final class RedactionGatingTests: XCTestCase {
         func answer(_ index: Int = 0, _ outcome: AutoRedactor.Outcome) { answers[index](outcome) }
 
         /// As the redactor covers a place it found.
-        func find(_ place: NSRect, search index: Int = 0) {
+        func find(_ place: NSRect, roughly: Bool = false, search index: Int = 0) {
             let censor = Annotation(tool: .pixelate, startPoint: place.origin,
                                     endPoint: NSPoint(x: place.maxX, y: place.maxY),
                                     color: .black, strokeWidth: 0)
@@ -41,7 +41,7 @@ final class RedactionGatingTests: XCTestCase {
             censor.sourceImageBounds = requests[index].imageBounds
             censor.groupID = UUID()
             censor.bakePixelate()
-            answer(index, .found([censor]))
+            answer(index, roughly ? .incomplete([censor]) : .found([censor]))
         }
     }
 
@@ -234,6 +234,7 @@ final class RedactionGatingTests: XCTestCase {
     func testAnUncoveredCaptureNeverLeavesByItself() throws {
         let outcomes: [(AutoRedactor.Outcome, String)] = [
             (.nothing, L("No sensitive text found")), (.failed, L("Text recognition failed, so nothing was redacted")),
+            (.incomplete([]), L("Some text could only be read roughly. Check the result, then repeat the last action.")),
         ]
         for (outcome, notice) in outcomes {
             try withOverlay { controller, view, searches, delegate in
@@ -245,6 +246,28 @@ final class RedactionGatingTests: XCTestCase {
                 controller.overlayViewDidRequestPin()
                 XCTAssertEqual(delegate.requests, ["pin"], "asked for again, it goes out as it is")
             }
+        }
+    }
+
+    /// What was found is covered, but there can be more. That is for the user
+    /// to see, not for whoever the capture was on its way to.
+    func testACaptureReadOnlyRoughlyNeverLeavesByItself() throws {
+        try withOverlay { controller, view, searches, delegate in
+            view.performAutoRedact()
+            controller.overlayViewDidRequestPin()
+            searches.find(secret, roughly: true)
+            XCTAssertEqual(delegate.requests, [])
+            XCTAssertEqual(view.annotations.map(\.boundingRect), [secret], "the covers stay")
+            XCTAssertEqual(view.overlayErrorMessage,
+                           L("Some text could only be read roughly. Check the result, then repeat the last action."))
+            controller.overlayViewDidRequestPin()
+            XCTAssertEqual(delegate.requests, ["pin"], "asked for again, it goes out")
+        }
+        try withOverlay { _, view, searches, _ in
+            view.performAutoRedact()
+            searches.find(secret, roughly: true)
+            XCTAssertEqual(view.overlayErrorMessage,
+                           L("Some text could only be read roughly. Check the result before you share it."))
         }
     }
 
@@ -281,6 +304,49 @@ final class RedactionGatingTests: XCTestCase {
             searches.find(secret)
             XCTAssertEqual(delegate.requests, ["pin"], "a smaller part of what was searched is fine")
         }
+    }
+
+    // MARK: - Long searches
+
+    /// After an update macOS prepares its text model for up to a minute. With
+    /// nothing but a spinner that looks like a hang.
+    func testALongSearchSaysThatItGoesOn() throws {
+        try withOverlay { controller, view, searches, _ in
+            view.performAutoRedact()
+            view.redactions.onLongSearch?()
+            XCTAssertEqual(view.overlayErrorMessage,
+                           L("Still searching. The first time this can take a minute. Press Esc to cancel."))
+            searches.find(secret)
+            XCTAssertNil(view.overlayErrorMessage, "it goes with the search")
+
+            view.performAutoRedact()
+            controller.overlayViewDidRequestPin()
+            view.redactions.onLongSearch?()
+            XCTAssertEqual(view.overlayErrorMessage, L("Waiting for the redaction to finish. Press Esc to cancel."),
+                           "another notice has its time first")
+            press(escapeIn: view)
+            XCTAssertEqual(view.overlayErrorMessage, L("Redaction cancelled"))
+        }
+    }
+
+    func testOnlyASearchThatIsStillRunningIsALongOne() {
+        let gate = RedactionGate()
+        gate.usualTime = 0.05
+        var answers: [(AutoRedactor.Outcome) -> Void] = []
+        gate.redactor = { _, completion in
+            answers.append(completion)
+            return nil
+        }
+        let long = expectation(description: "still searching")
+        long.assertForOverFulfill = false
+        gate.onLongSearch = { long.fulfill() }
+        gate.search(for: .init(subject: .faces, image: white(selection.size), imageBounds: selection, area: selection,
+                               cover: .solid, color: .black)) { _ in true }
+        wait(for: [long], timeout: 60)
+
+        answers[0](.nothing)
+        gate.onLongSearch = { XCTFail("it is over") }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
     }
 
     // MARK: - Cancelling

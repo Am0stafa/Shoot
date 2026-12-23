@@ -22,14 +22,45 @@ bug that is hard to see.
 
 A click on a window captures that window by itself
 (`ScreenCaptureManager.captureWindow`), with its macOS shadow unless
-`windowCaptureIncludesShadow` is off.
+`windowCaptureIncludesShadow` is off. `SnappedWindowCompositor` makes the picture from
+that capture and the frozen screen.
 
-- **A window snap is its own capture, everywhere.** While `exportsSnappedWindow`,
+- **A window snap has a picture of its own, everywhere.** While `exportsSnappedWindow`,
   every output renders from `snappedWindowImage` (`renderSnappedWindow`), never from
-  the frozen screen, and annotations are placed relative to
+  `screenshotImage`, and annotations are placed relative to
   `capturedRegionRect.origin`, not to the selection's. The overlay shows the same
-  pixels: `adoptSnappedWindow` puts them into `screenshotImage`, so censors, loupes,
-  OCR and the Color Sampler read what is exported.
+  pixels: where the picture isn't what the frozen screen shows, `adoptSnappedWindow`
+  puts it into `screenshotImage`, so censors, loupes, OCR and the Color Sampler read
+  what is exported.
+- **What was seen is what comes out.** A window's own capture is taken after the click,
+  when popovers have closed and videos have moved on. If nothing covered the window at
+  the freeze and it lies wholly on the display, its content comes from the frozen
+  screen, pixel for pixel (`FrozenContent`); its own capture adds only the clear
+  corners, their smooth edge and the shadow. In every other case its own capture is
+  used as a whole, with the sheets, popovers and menus of the freeze on it. Don't mix
+  the two any further: they show different moments.
+- The window list is read when a capture starts, before an overlay takes the keyboard
+  and popovers close, and again when a display's picture arrives: a notification that
+  came in between is on it (`FrozenWindow.windowsOnScreen(since:)`). The list belongs to
+  the capture; `reset()` drops it.
+- **A window in front covers another one only where the pixels say so**
+  (`FrozenWindow.covers`). Apps keep clear windows on top of everything, some as large
+  as the display. What can't be compared, such as a window that lies entirely under a
+  sheet, counts as a cover.
+- **Other apps' windows never get into the picture.** Sheets, popovers and menus are cut
+  out of the frozen screen with 80 points around them for their shadow, but without the
+  windows that cover the captured one and the room their shadows take
+  (`FrozenWindow.attachedAreas`).
+- **A capture is checked before it is used.** With its shadow, the window must have its
+  size in it (`isolateWindow`). Without, it must not be mostly empty (`isFilled`):
+  ScreenCaptureKit never scales a window up, so one with the pixels of a 1x display
+  fills a quarter of a 2x picture. If no way gives a usable capture, the frozen screen's
+  crop is used. The toolbar of a full-screen app is a window of its own; the clear strip
+  it leaves in the capture is filled from the frozen screen.
+- **A redaction is opaque in the picture of a see-through window.** Inside the window
+  (`WindowOutline`) a cover replaces the alpha of what it covers. Drawn source-atop, as
+  everything around the window still is, it kept the window's alpha, and the text under
+  it could be read on any other background.
 - The outputs can hold more than the overlay shows: a window that hangs off the
   display is exported whole. Whatever searches a capture for things to hide reads
   `redactionSource`, which covers all of it.
@@ -61,6 +92,11 @@ Capture Active Window and Capture Full Screen Instantly (`InstantCapture`).
 - The active window is one of the frontmost app. `FrontmostWindowSelection` never falls
   back to another app's window, except below macshot itself when a link made macshot the
   active app (`openedByLink`).
+- Capture Active Window goes the same way as a click. With a sheet, popover or menu open
+  it takes the display first, while they are up. Without one, the window's own capture is
+  the whole picture: a display takes about four times as long. Nobody sees anything before
+  it is saved, so a window that can't be captured ends in "Could not capture the window."
+  and not in a crop of the screen.
 
 ## The magnifier
 
@@ -108,16 +144,23 @@ Overlays are made once per display and reused (`OverlayPool`).
   drawn through `annotations.asDrawn(_:)`. Loupes magnify the original image, and these are what
   puts the redactions into their lenses. `sealCensors` needs all annotations of the canvas, because
   a cover depends on the redactions beside it and on where the selection ends.
-- **What changes the canvas image calls `remakeCovers()`** (a crop, a flip, an inversion). A quarter
-  turn turns the covers instead.
+- **What changes the canvas image calls `remakeCovers()`**: a crop, a flip, an inversion, another size, a
+  snapped window's picture that comes or goes. A cover made from the earlier picture can show what is
+  hidden in the new one. A quarter turn turns the covers instead.
+- **A picture is resampled with its covers on** (`OverlayView.resizePicture`). Resampling mixes a pixel with
+  those around it, so what is hidden would come out into the open beside its cover.
 - **`Annotation.isRedaction` decides what history and projects may keep.** A new tool that can
   hide something belongs there: censors, the old blur tool, opaque filled shapes, and the hole of an
   area that was moved out from under one. History stores such a capture flattened
   (`RedactedCapturePolicy`), a project asks (`ProjectRedactions`).
 - **Outputs wait for redactions.** Everything that lets the image leave the overlay or the editor
   starts with `waitsForRedactions`. A held output runs only if every search has covered
-  something. Nothing found, a failed search or a changed selection drops it with a notice, because
-  the user expected a redacted image. Failed is never treated as clean.
+  something. Nothing found, a search that failed or could read a part only roughly, or a changed
+  selection drops it with a notice, because the user expected a redacted image. Failed is never treated
+  as clean.
+- **Round corners cover every pixel their shape touches.** `CGContext.clip(to:roundingCornersOf:by:)`
+  puts the smooth edge past those pixels: one covered in part keeps part of the original. Draw every
+  cover through `Annotation.drawCover`. Text that macshot finds itself always gets square corners.
 - Text that is covered is never sent to the translation service.
 
 ## Automatic redaction
@@ -132,6 +175,9 @@ Overlays are made once per display and reused (`OverlayPool`).
   or push protection blocks the push.
 - Read large captures in pieces. Vision shrinks an image before it reads it: 11-point text is lost
   in a 3456-pixel-wide capture. `AutoRedactor.Region.pieces` cuts the original pixels.
+- Only the accurate text model counts. The fast one misses small text and garbles tokens, so with one
+  piece read by it the search is `incomplete`: the covers stay, and the user is asked to check. Every
+  piece without text gets a second opinion, because that is also what a broken service answers.
 
 ## Moved areas
 
@@ -223,6 +269,18 @@ redactions are this fork's.
   and the tests compare every tool with the turned flattened picture. Number badges keep their points
   and turn only their digits (`numberRotation`), because their handles drag the points directly. Use
   `boxOnCanvas`, not `boundingRect`, for the area an annotation covers.
+- **Another size is another number of pixels.** A pixel stays as large as it is in points, so the picture
+  and everything on it get larger or smaller on the canvas, and a saved file keeps its resolution. What
+  has a size of its own (a badge, an outline, a text's margins) takes `Annotation.drawScale` into account,
+  or is drawn in its first size and scaled as a whole (`isDrawnResized`). Pixels go through
+  `PictureResampler` (vImage): Core Graphics mixes the outermost ones with nothing, which leaves a dark or
+  clear line along the edges. The size in a save panel (`SaveOptionsView`) is for that one file and changes
+  nothing in the editor.
+- **A change in the options row is one undo step, stored late.** The row changes the selected annotation at
+  once and stores the step with the next thing that happens. Whatever pushes an undo entry of its own calls
+  `commitOptionChange()` first, or both are undone in the wrong order. Another selection does it by itself.
+- **Option turns a drag into one of copies** for as long as it is held (`dragCopies`). The annotations
+  themselves go back to where they were, with their covers: a redaction that is copied never uncovers.
 - **One fit.** ⌘1, the zoom menu, opening, turning and cropping a picture, and undoing those all go
   through `fitEditorCanvasToWindow` (`EditorFit.swift`). The scroll view's insets (what the toolbars
   cover) are screen points, the clip view's bounds count the document's: divide by the magnification.

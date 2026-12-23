@@ -108,13 +108,12 @@ final class CaptionListView: NSView {
         table.setAccessibilityLabel(L("Captions"))
 
         scroll.documentView = table
-        scroll.drawsBackground = false
+        scroll.backgroundColor = NSColor(white: 1, alpha: 0.045)
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
         scroll.borderType = .noBorder
         scroll.wantsLayer = true
-        scroll.layer?.backgroundColor = NSColor(white: 1, alpha: 0.045).cgColor
         scroll.layer?.cornerRadius = 10
         scroll.layer?.masksToBounds = true
 
@@ -164,20 +163,22 @@ final class CaptionListView: NSView {
         fit()
     }
 
-    /// Shows what is recognized so far, or the project's captions again.
+    /// Shows what is recognized so far, or the project's captions again. Until
+    /// something was heard, those are what it shows, but nothing can be edited.
     func show(partial captions: [VideoCaptionSegment]?) {
-        guard captions != nil || partial != nil else { return }
+        guard captions != partial else { return }
         finishEditing()
-        let followed = partial == nil || scroll.contentView.bounds.maxY >= table.frame.height - 30
+        let isNews = captions.map { $0 != self.captions } ?? false
+        let followed = partial == nil || partial == self.captions || scroll.contentView.bounds.maxY >= table.frame.height - 30
         partial = captions
         table.reloadData()
         fit()
-        for view in [searchRow] { view.isHidden = captions != nil }
+        searchRow.isHidden = captions != nil
         updateTools()
         showMatches()
         if captions == nil {
             showSelection(again: true)
-        } else if followed, table.numberOfRows > 0 {
+        } else if isNews, followed, table.numberOfRows > 0 {
             // New words come in at the end.
             table.scrollRowToVisible(table.numberOfRows - 1)
         }

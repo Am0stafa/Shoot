@@ -5,7 +5,7 @@ import Foundation
 enum VideoProjectFolder {
     /// Whether a file there is an edit. A take can have one for each of its
     /// movies, and someone may have copied one.
-    static func isProject(_ name: String) -> Bool {
+    nonisolated static func isProject(_ name: String) -> Bool {
         let name = name.lowercased()
         return name.contains(".project") && name.hasSuffix(".json")
     }

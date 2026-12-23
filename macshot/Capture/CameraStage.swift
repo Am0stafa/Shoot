@@ -214,7 +214,9 @@ nonisolated enum CameraStage {
             pose.windowRadius = tiles.radius
             pose.area = tiles.recording
             pose.areaRadius = tiles.radius
-            pose.areaScale = tiles.recording.width / max(layout.videoRect.width, 1)
+            // A window is narrower than the canvas in a file of another shape, and its
+            // tile shows more than the window.
+            pose.areaScale = tiles.recording.width / max(fills ? canvas.width : layout.videoRect.width, 1)
             pose.camera = context.isCutOut ? grounded(tiles.camera, above: tiles.recording, canvas: canvas) : tiles.camera
             // Not below the floor they stand on.
             pose.reach = CGRect(x: 0, y: 0, width: canvas.width, height: pose.camera.maxY)

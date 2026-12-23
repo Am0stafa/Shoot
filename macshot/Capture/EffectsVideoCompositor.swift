@@ -281,6 +281,8 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
 
     // MARK: - Rendering context
 
+    /// Read by the editor to know which frame a paused preview shows.
+    let drawn = DrawnTimes()
     private let renderQueue = CancellableRenderQueue()
     private let cameraMatte = CameraMatteFeed()
     private lazy var ciContext: CIContext = {
@@ -328,6 +330,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
                 }
                 self.render(request: request, instruction: instruction,
                             sourceBuffer: sourceBuffer, outBuf: outBuf)
+                self.drawn.add(request.compositionTime)
             }
         }, onCancel: {
             request.finishCancelledRequest()

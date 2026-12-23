@@ -310,12 +310,18 @@ nonisolated enum VideoSceneRenderer {
             composed = applyCamera(composed, time: time, scene: scene, camera: camera, laidOut: moment != nil)
         }
 
+        // In a file of another shape there is background beside a recording that
+        // fills the canvas. What lies on the recording ends where it does, as at the
+        // canvas's edge, so it is put together on a clear layer as well.
+        let surrounded = layout.hasSurround && moment?.movesRecording != true ? composed : nil
+        if surrounded != nil { composed = CIImage.empty() }
+
         // 4. Texts, media and drawings. What starts while the webcam fills the
         // picture lies on the webcam, everything else on the recording. What hides
         // something always lies on the recording too, and moves with it.
         // Where the recording fills the canvas, texts and media keep their place in
         // the picture instead: with the recording they would glide out of it.
-        let still = layout.fill == nil ? camera : moment?.still(on: layout.canvasSize) ?? .identity
+        let still = layout.fill == nil ? camera : moment?.still(on: layout) ?? .identity
         func drawItems(on image: CIImage, camera: CameraState, still: CameraState, onWebcam: Bool) -> CIImage {
             draw(texts: texts, overlayFrames: overlayFrames, annotationLayers: annotationLayers, on: image, camera: camera,
                  still: still, onWebcam: onWebcam, time: time, compositionTime: compositionTime, scene: scene)
@@ -326,6 +332,8 @@ nonisolated enum VideoSceneRenderer {
         if let cursor = scene.cursor?.layer(at: time), cursor.style.show {
             composed = drawCursor(on: composed, cursor: cursor, time: time, scene: scene, camera: camera, laidOut: moment != nil)
         }
+
+        if let surrounded { composed = composed.cropped(to: videoRect).composited(over: surrounded) }
 
         // 6. Webcam and what lies on it, keystrokes, captions — fixed to the screen.
         if let moment, let webcam = scene.webcam, let webcamFrame {

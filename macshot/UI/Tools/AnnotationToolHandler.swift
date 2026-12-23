@@ -13,6 +13,7 @@ protocol AnnotationCanvas: AnyObject {
     var arrowReversed: Bool { get }
     var currentRectFillStyle: RectFillStyle { get }
     var currentRectCornerRadius: CGFloat { get }
+    var currentCensorMode: CensorMode { get }
     var currentMeasureInPoints: Bool { get }
     var currentMeasureClampToSelection: Bool { get }
     /// Image-wide real-world scale new measure lines are labelled with.

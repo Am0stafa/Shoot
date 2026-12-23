@@ -271,6 +271,7 @@ nonisolated enum VideoSceneRenderer {
             .concatenating(CGAffineTransform(scaleX: videoRect.width / max(cropRect.width, 1),
                                              y: videoRect.height / max(cropRect.height, 1)))
             .concatenating(CGAffineTransform(translationX: videoRect.minX, y: videoRect.minY))
+        frame = covered(frame, by: annotationLayers, placed: place, time: time, scene: scene, camera: camera, laidOut: moment != nil)
         // Scaling blends an image's border with whatever lies outside it.
         let source = layout.fillsEdges ? frame.clampedToExtent() : frame.cropped(to: cropRect)
         // A recording that fills the canvas moves behind the canvas's edges. What
@@ -341,6 +342,24 @@ nonisolated enum VideoSceneRenderer {
         composed = drawCaption(at: compositionTime, source: time, clock: captionClock, on: composed, scene: scene)
         return VideoInsertRenderer.cover(composed.cropped(to: canvas), at: compositionTime, layers: scene.inserts,
                                          frames: insertFrames, canvas: canvas)
+    }
+
+    /// The recording's frame with what a drawing hides painted over, while the
+    /// camera moves. The drawing comes after the camera, whose motion blur would
+    /// leave faint copies of what is hidden beside the cover. On a still frame the
+    /// drawing is enough.
+    /// - Parameter place: From the frame's pixels to the canvas, before the camera.
+    private static func covered(_ frame: CIImage, by layers: [EffectsCompositionInstruction.AnnotationLayerSnapshot], placed place: CGAffineTransform,
+                                time: Double, scene: VideoSceneSnapshot, camera: CameraState, laidOut: Bool) -> CIImage {
+        let shutter = maxShutter * Double(scene.cameraMotionBlur)
+        guard shutter > 0, scene.recordingCamera(at: time - shutter, of: time, laidOut: laidOut) != camera else { return frame }
+        // One that the user has made see-through would get darker by the second layer.
+        let covers = layers.filter { $0.isCover && (VideoKeyframes.sample($0.keyframes, at: time - $0.startTime)?.opacity ?? 1) > 0.999 }
+            .compactMap { placeAnnotationLayer($0, time: time, layout: scene.layout, cameraTransformCI: place.inverted(), H: scene.layout.canvasSize.height) }
+        guard !covers.isEmpty else { return frame }
+        // As pixels of its own: every sample of the blur has its own transform, and
+        // what they share must not have one (`applyCamera`).
+        return covers.reduce(frame) { $1.composited(over: $0) }.cropped(to: frame.extent).insertingIntermediate(cache: false)
     }
 
     /// What hides something the webcam shows, where it was drawn: on a canvas that

@@ -7,17 +7,26 @@ final class VideoCoverFollower {
     enum Reach {
         /// From the item's start to its end.
         case item
-        /// As long as what it hides can be seen. The item gets those edges.
+        /// From the first to the last time that what it hides can be seen in
+        /// the recording. The item gets those edges.
         case whileVisible
     }
 
     enum Outcome: Equatable {
-        /// Nil for the moment when it was in sight all the time.
-        case followed(ClosedRange<Double>, lostAt: Double?)
+        case followed(Followed)
         /// The cover was moved or removed while the movie was read.
         case changedMeanwhile
         case failed(String)
         case cancelled
+    }
+
+    /// What came of it.
+    struct Followed: Equatable {
+        /// The item, from its start to its end.
+        let span: ClosedRange<Double>
+        /// Where nobody could see whether the box is right.
+        var unsure: [ClosedRange<Double>] = []
+        let reach: Reach
     }
 
     private let document: VideoEditorDocument
@@ -73,7 +82,7 @@ final class VideoCoverFollower {
                     }
                     let item = self.document.project.censors.first { $0.id == id }
                     let covered = (item?.startTime ?? 0)...max(item?.startTime ?? 0, item?.endTime ?? 0)
-                    outcome = .followed(covered, lostAt: item?.path?.unsure(in: covered).first?.lowerBound)
+                    outcome = .followed(Followed(span: covered, unsure: item?.path?.unsure(in: covered) ?? [], reach: reach))
                 } else {
                     outcome = .changedMeanwhile
                 }

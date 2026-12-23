@@ -256,6 +256,7 @@ final class ScreenFollowerTests: XCTestCase {
             for (index, step) in result.steps.enumerated() {
                 switch step {
                 case .here(let rect), .hidden(let rect): XCTAssertEqual(rect.midY, place.midY, accuracy: 0.5, "frame \(index + 1) \(step)")
+                case .found(let found): XCTFail("frame \(index + 1): it never moved: \(found)")
                 case .gone:
                     // Only while next to nothing of the page can be seen.
                     let window = CGRect(x: 60, y: 760 - CGFloat(index + 1) * distance, width: 420, height: 260)
@@ -275,13 +276,43 @@ final class ScreenFollowerTests: XCTestCase {
         let follower = try XCTUnwrap(ScreenFollower(page.place(view).insetBy(dx: -4, dy: -4), in: first))
         let next = try fixture.plane { other.draw(View(window: Self.window, scroll: 700), showing: true, in: $0) }
         XCTAssertEqual(follower.step(in: next), .gone)
-        XCTAssertFalse(follower.isBack(in: next))
+        XCTAssertNil(follower.isBack(in: next))
         // The window goes back to the page.
-        XCTAssertTrue(follower.isBack(in: first))
+        XCTAssertEqual(follower.isBack(in: first)?.isAtHome, true)
         let moved = try fixture.plane { page.draw(View(window: Self.window, scroll: view.scroll - 77), showing: true, in: $0) }
-        XCTAssertFalse(follower.isBack(in: moved))
-        XCTAssertEqual(try XCTUnwrap(follower.find(in: moved)).midY, page.place(view).midY + 77, accuracy: 0.5)
+        XCTAssertNil(follower.isBack(in: moved))
+        let found = try XCTUnwrap(follower.find(in: moved))
+        XCTAssertEqual(found.rect.midY, page.place(view).midY + 77, accuracy: 0.5)
+        XCTAssertTrue(found.isAtHome)
         XCTAssertNil(follower.find(in: next))
+    }
+
+    /// The same text elsewhere is another one, unless it was the only one and
+    /// its page is gone. Then nobody can know.
+    func testTheSameTextIsNotTheSamePlace() throws {
+        let fixture = try PlaneFixture(Self.size), copies: Set<Int> = [22, 27, 33, 38]
+        for (rows, name) in [(copies, "in other rows"), ([], "on another page")] {
+            let page = SecretPage(width: 900, secretLine: 30, copies: rows), view = View(window: Self.window, scroll: page.secret.minY - 300)
+            let start = page.place(view).insetBy(dx: -4, dy: -4)
+            let follower = try XCTUnwrap(ScreenFollower(start, in: fixture.plane { page.draw(view, showing: true, in: $0) }))
+            // Another page that has the text 90 px further down.
+            let other = SecretPage(width: 900, lines: 70, lineHeight: 34, secretLine: 20)
+            let there = View(window: Self.window, scroll: other.secret.minY - 390)
+            let elsewhere = try fixture.plane { other.draw(there, showing: true, in: $0) }
+            let place = other.place(there).insetBy(dx: -4, dy: -4)
+            XCTAssertEqual(follower.step(in: elsewhere), .gone, name)
+            XCTAssertEqual(follower.rect, start.integral, "\(name): it stays where it was")
+            let same = follower.find(in: elsewhere)
+            XCTAssertEqual(same?.isAtHome, rows.isEmpty ? false : nil, name)
+            if let same { XCTAssertEqual(same.rect.midY, place.midY, accuracy: 1) }
+            // Its page is back, scrolled so far that only other rows show the text.
+            let below = try fixture.plane { page.draw(View(window: Self.window, scroll: page.secret.maxY + 30), showing: true, in: $0) }
+            XCTAssertNil(follower.find(in: below), name)
+            let back = View(window: Self.window, scroll: view.scroll - 120)
+            let found = try XCTUnwrap(follower.find(in: fixture.plane { page.draw(back, showing: true, in: $0) }), name)
+            XCTAssertEqual(found.rect.midY, page.place(back).midY, accuracy: 0.5, name)
+            XCTAssertTrue(found.isAtHome, name)
+        }
     }
 
     func testNothingToKnowItBy() throws {

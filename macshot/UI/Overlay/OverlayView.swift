@@ -420,10 +420,13 @@ class OverlayView: NSView {
                     // Load text annotation properties into textEditor so toolbar shows correct state
                     if ann.tool == .text {
                         textEditor.restoreState(from: ann)
+                    } else {
+                        textEditor.showRememberedStyle()
                     }
                     toolOptionsRowView?.rebuild(forAnnotation: ann)
                     repositionToolbars()
                 } else if selectedAnnotations.isEmpty {
+                    textEditor.showRememberedStyle()
                     if let tool = currentTool as AnnotationTool? {
                         toolOptionsRowView?.rebuild(for: tool)
                         repositionToolbars()
@@ -680,7 +683,6 @@ class OverlayView: NSView {
 
     // Color picker target
     enum ColorPickerTarget { case drawColor, textBg, textOutline, textGlyphStroke, annotationOutline, loupeOutline }
-    private var colorPickerTarget: ColorPickerTarget = .drawColor
 
     // Beautify toolbar animation
     private var beautifyToolbarAnimProgress: CGFloat = 1.0  // 0..1, 1 = fully settled
@@ -9254,11 +9256,15 @@ class OverlayView: NSView {
         needsDisplay = true
     }
 
-    /// Apply current text formatting from textEditor to selected text annotations (when not actively editing).
+    /// A text option was picked: the next label starts with it, and the selected ones change now
+    /// (an open box has changed already).
     func applyTextFormattingToSelectedAnnotations() {
+        textEditor.rememberStyle()
         guard textEditor.textView == nil else { return }  // skip if actively editing
-        var changed = false
-        for ann in selectedAnnotations where ann.tool == .text {
+        let labels = selectedAnnotations.filter { $0.tool == .text }
+        guard !labels.isEmpty else { return }
+        toolOptionsRowView?.willChangeLabels(labels)
+        for ann in labels {
             ann.fontSize = textEditor.fontSize
             ann.isBold = textEditor.bold
             ann.isItalic = textEditor.italic
@@ -9267,12 +9273,9 @@ class OverlayView: NSView {
             ann.fontFamilyName = textEditor.fontFamily == "System" ? nil : textEditor.fontFamily
             ann.textAlignment = textEditor.alignment
             ann.reRenderTextImage()
-            changed = true
         }
-        if changed {
-            cachedCompositedImage = nil
-            needsDisplay = true
-        }
+        cachedCompositedImage = nil
+        needsDisplay = true
     }
 
     /// Apply current glyph-stroke state to the live NSTextView (if open).
@@ -9295,18 +9298,18 @@ class OverlayView: NSView {
 
     /// Apply text background/outline toggle to selected text annotations.
     func applyTextBgOutlineToSelectedAnnotations() {
+        textEditor.rememberStyle()
         guard textEditor.textView == nil else { return }
-        var changed = false
-        for ann in selectedAnnotations where ann.tool == .text {
+        let labels = selectedAnnotations.filter { $0.tool == .text }
+        guard !labels.isEmpty else { return }
+        toolOptionsRowView?.willChangeLabels(labels)
+        for ann in labels {
             ann.textBgColor = textEditor.bgEnabled ? textEditor.bgColor : nil
             ann.textOutlineColor = textEditor.outlineEnabled ? textEditor.outlineColor : nil
             ann.textGlyphStrokeColor = textEditor.glyphStrokeEnabled ? textEditor.glyphStrokeColor : nil
             ann.reRenderTextImage()
-            changed = true
         }
-        if changed {
-            cachedCompositedImage = nil
-        }
+        cachedCompositedImage = nil
     }
 
     /// Returns currentColor with opacity applied for tools that respect it.
@@ -11163,7 +11166,6 @@ class OverlayView: NSView {
     }
 
     func showColorPickerPopover(target: ColorPickerTarget, anchorView: NSView? = nil, anchorRect: NSRect = .zero) {
-        colorPickerTarget = target
         let picker = ColorPickerView()
         let initialColor: NSColor
         switch target {
@@ -11189,7 +11191,7 @@ class OverlayView: NSView {
 
         picker.onColorChanged = { [weak self] color in
             guard let self = self else { return }
-            self.applyPickedColor(color)
+            self.applyPickedColor(color, for: target)
             picker.saveToSelectedSlot(color)
             // Update toolbar color swatches without rebuilding (which destroys the popover anchor)
             self.toolOptionsRowView?.updateSwatchColors()
@@ -11220,27 +11222,20 @@ class OverlayView: NSView {
         }
     }
 
-    private func applyPickedColor(_ color: NSColor) {
-        switch colorPickerTarget {
+    func applyPickedColor(_ color: NSColor, for target: ColorPickerTarget) {
+        switch target {
         case .drawColor:
             currentColor = color
             applyColorToTextIfEditing()
             applyColorToSelectedAnnotation()
         case .textBg:
             textEditor.bgColor = color
-            if let data = try? NSKeyedArchiver.archivedData(withRootObject: color, requiringSecureCoding: false) {
-                UserDefaults.standard.set(data, forKey: "textBgColor")
-            }
+            applyTextBgOutlineToSelectedAnnotations()
         case .textOutline:
             textEditor.outlineColor = color
-            if let data = try? NSKeyedArchiver.archivedData(withRootObject: color, requiringSecureCoding: false) {
-                UserDefaults.standard.set(data, forKey: "textOutlineColor")
-            }
+            applyTextBgOutlineToSelectedAnnotations()
         case .textGlyphStroke:
             textEditor.glyphStrokeColor = color
-            if let data = try? NSKeyedArchiver.archivedData(withRootObject: color, requiringSecureCoding: false) {
-                UserDefaults.standard.set(data, forKey: "textGlyphStrokeColor")
-            }
             applyGlyphStrokeToLiveTextView()
             applyTextBgOutlineToSelectedAnnotations()
         case .annotationOutline:
@@ -11291,6 +11286,7 @@ class OverlayView: NSView {
     }
 
     func reset() {
+        commitOptionChange()  // its step goes away with the others, not into the next capture
         cancelRedactions()
         presetSession = PresetSession()
         frozenScreenUnderSnappedWindow = nil  // the image goes away, don't put it back

@@ -24,15 +24,22 @@ enum AutoRedactor {
     enum Outcome {
         case found([Annotation])
         case nothing
+        /// Covers for what was found. Some of the text was only read by the fast
+        /// model, so there can be more: this must not pass for a full search.
+        case incomplete([Annotation])
         /// The area could not be searched. That is not the same as `nothing`:
         /// it must not pass for clean.
         case failed
     }
 
-    /// Reads the lines of an image. `emptyIsPlausible` says that an answer
-    /// without any text needs no second opinion.
-    typealias TextReader = @Sendable (_ image: CGImage, _ emptyIsPlausible: Bool,
-                                      _ completion: @escaping ([OCRTextObservation], Error?) -> Void) -> Void
+    /// How to read a piece of the image; see `VisionOCR.readText`.
+    nonisolated struct ReadingOptions: Sendable {
+        var emptyIsPlausible: Bool
+        var waitsForAccurateModel: Bool
+    }
+
+    typealias TextReader = @Sendable (_ image: CGImage, _ options: ReadingOptions,
+                                      _ completion: @escaping (Result<OCRReading, Error>) -> Void) -> Void
 
     /// Searches the request's area and calls `completion` once, on the main
     /// actor and never before this returns. Cancelling the task saves the rest
@@ -48,14 +55,16 @@ enum AutoRedactor {
         }
         let subject = request.subject
         let detector = SensitiveTextDetector(kinds: RedactionPreferences.enabledKinds)
-        let deliver: @MainActor ([CGRect]?) async -> Void = { places in
-            guard let places else { return completion(.failed) }
-            completion(places.isEmpty ? .nothing : .found(await censors(over: places, for: request)))
+        let deliver: @MainActor (Findings?) async -> Void = { findings in
+            guard let findings else { return completion(.failed) }
+            let censors = await censors(over: findings.places, for: request)
+            guard findings.isComplete else { return completion(.incomplete(censors)) }
+            completion(censors.isEmpty ? .nothing : .found(censors))
         }
         // The search is the task itself. In a task of its own it would hear of a
         // cancellation only once the main actor has time to pass it on.
         return Task.detached(priority: .userInitiated) {
-            await deliver(await places(of: subject, in: region, detector: detector, readText: readText))
+            await deliver(await findings(of: subject, in: region, detector: detector, readText: readText))
         }
     }
 
@@ -114,73 +123,75 @@ enum AutoRedactor {
         private static let pieceLength: CGFloat = 1024
     }
 
-    nonisolated static let recognizeText: TextReader = { image, emptyIsPlausible, completion in
-        VisionOCR.readText(in: image, includeCharacterBoxes: true, emptyIsPlausible: emptyIsPlausible) { result in
-            switch result {
-            case .success(let reading): completion(reading.lines, nil)
-            case .failure(let error): completion([], error)
-            }
-        }
+    nonisolated static let recognizeText: TextReader = { image, options, completion in
+        VisionOCR.readText(in: image, includeCharacterBoxes: true, emptyIsPlausible: options.emptyIsPlausible,
+                           waitsForAccurateModel: options.waitsForAccurateModel, completionHandler: completion)
+    }
+
+    private nonisolated struct Findings {
+        var places: [CGRect]
+        var isComplete = true
     }
 
     /// The places to cover, or nil when part of the region could not be searched.
-    private nonisolated static func places(of subject: Subject, in region: Region, detector: SensitiveTextDetector,
-                                           readText: TextReader) async -> [CGRect]? {
+    private nonisolated static func findings(of subject: Subject, in region: Region, detector: SensitiveTextDetector,
+                                             readText: TextReader) async -> Findings? {
+        func text(_ places: (Page) -> [CGRect]) async -> Findings? {
+            guard let pages = await read(region, with: readText) else { return nil }
+            return Findings(places: merged(pages.flatMap(places)), isComplete: pages.allSatisfy(\.reading.isAccurate))
+        }
         switch subject {
         case .faces:
-            return await detected(by: VNDetectFaceRectanglesRequest(), in: region)
+            return await detected(by: VNDetectFaceRectanglesRequest(), in: region).map { Findings(places: $0) }
         case .people:
-            return await detected(by: VNDetectHumanRectanglesRequest(), in: region)
+            return await detected(by: VNDetectHumanRectanglesRequest(), in: region).map { Findings(places: $0) }
         case .allText:
-            return await read(region, with: readText).map { pages in
-                merged(pages.flatMap { page in page.lines.map { padded(page.region.onCanvas($0.boundingBox)) } })
-            }
+            return await text { page in page.reading.lines.map { padded(page.region.onCanvas($0.boundingBox)) } }
         case .sensitiveText:
-            return await read(region, with: readText).map { pages in
-                merged(pages.flatMap { sensitivePlaces(in: $0, detector: detector) })
-            }
+            return await text { sensitivePlaces(in: $0, detector: detector) }
         }
     }
 
     private nonisolated struct Page {
         let region: Region
-        let lines: [OCRTextObservation]
+        let reading: OCRReading
     }
 
     /// One reading after the other: the OCR service works on one at a time.
     private nonisolated static func read(_ region: Region, with readText: TextReader) async -> [Page]? {
         var pages: [Page] = []
-        func add(_ part: Region, emptyIsPlausible: Bool) async -> Bool {
+        func add(_ part: Region, emptyIsPlausible: Bool = false) async -> Bool {
             guard !Task.isCancelled else { return false }
-            let (lines, error) = await withCheckedContinuation { continuation in
-                readText(part.image, emptyIsPlausible) { continuation.resume(returning: ($0, $1)) }
+            // With one piece read roughly the search is incomplete whatever comes
+            // now, and the user has waited long enough for the accurate model.
+            let options = ReadingOptions(emptyIsPlausible: emptyIsPlausible,
+                                         waitsForAccurateModel: pages.allSatisfy(\.reading.isAccurate))
+            let result = await withCheckedContinuation { continuation in
+                readText(part.image, options) { continuation.resume(returning: $0) }
             }
-            pages.append(Page(region: part, lines: lines))
-            return error == nil
+            guard case .success(let reading) = result else { return false }
+            pages.append(Page(region: part, reading: reading))
+            return true
         }
+        // A piece without text is nothing unusual, but it is also what a broken
+        // service answers. So each of them gets a second opinion.
         let pieces = region.pieces
-        guard pieces.count > 1 else { return await add(region, emptyIsPlausible: false) ? pages : nil }
-        // A piece without text is nothing unusual, but the OCR service would be
-        // taken for broken and restarted, and what follows read by a model that
-        // garbles tokens. Only when all of them are empty is that worth checking.
         for piece in pieces {
-            guard await add(piece, emptyIsPlausible: true) else { return nil }
+            guard await add(piece) else { return nil }
         }
-        if pages.allSatisfy(\.lines.isEmpty) {
-            for piece in pieces {
-                guard await add(piece, emptyIsPlausible: false) else { return nil }
-            }
-        }
-        // For lines that are too long for a piece, in large type.
+        guard pieces.count > 1 else { return pages }
+        // For lines that are too long for a piece, in large type. Of a large
+        // image Vision reads nothing else, and often nothing at all.
         return await add(region, emptyIsPlausible: true) ? pages : nil
     }
 
     private nonisolated static func sensitivePlaces(in page: Page, detector: SensitiveTextDetector) -> [CGRect] {
-        let matches = detector.matches(in: page.lines.map {
+        let lines = page.reading.lines
+        let matches = detector.matches(in: lines.map {
             SensitiveTextDetector.Line(text: $0.text, bounds: page.region.onCanvas($0.boundingBox))
         })
         return SensitiveTextDetector.covering(matches).map { index, range in
-            padded(page.region.onCanvas(page.lines[index].coverBox(for: range)))
+            padded(page.region.onCanvas(lines[index].coverBox(for: range)))
         }
     }
 

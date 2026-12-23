@@ -1946,3 +1946,11 @@
 "There isn't enough memory for an image of this size." = "There isn't enough memory for an image of this size.";
 /* Next to the slider that rounds the corners of a censor, and shown once when they become round. */
 "Outside the rounded corners, the original stays visible." = "Outside the rounded corners, the original stays visible.";
+
+/* r2-redaction-fixes */
+/* Over the screenshot when automatic redaction is done, but macOS could not read some of the text well: private text can be left. */
+"Some text could only be read roughly. Check the result before you share it." = "Some text could only be read roughly. Check the result before you share it.";
+/* The same, when the user had already asked to copy, save or pin the screenshot. That was not done. */
+"Some text could only be read roughly. Check the result, then repeat the last action." = "Some text could only be read roughly. Check the result, then repeat the last action.";
+/* Over the screenshot while automatic redaction takes long. After an update macOS prepares its text recognition first. */
+"Still searching. The first time this can take a minute. Press Esc to cancel." = "Still searching. The first time this can take a minute. Press Esc to cancel.";

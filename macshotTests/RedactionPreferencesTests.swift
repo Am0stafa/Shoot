@@ -44,6 +44,24 @@ final class RedactionPreferencesTests: XCTestCase {
         }
     }
 
+    /// The toolbar and Studio's Privacy panel show the same list in a popover.
+    func testTheListOpensAtItsTopAndTellsWhoShowsIt() {
+        withChoices([:]) {
+            var changes = 0
+            let list = RedactTypeMenu.list { changes += 1 }, window = NSWindow(contentRect: list.frame, styleMask: .borderless, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentView?.addSubview(list)
+            window.contentView?.layoutSubtreeIfNeeded()
+            guard let picker = list.documentView as? ListPickerView, let first = RedactTypeMenu.rows[0] else { return XCTFail("the rows") }
+            XCTAssertLessThan(list.frame.height, picker.frame.height, "it scrolls")
+            XCTAssertEqual(list.documentVisibleRect.maxY, picker.frame.height, accuracy: 0.5)
+            picker.onSelect?(0)
+            XCTAssertEqual(changes, 1)
+            XCTAssertFalse(RedactionPreferences.isEnabled(first))
+            XCTAssertEqual(picker.items[0].isSelected, false)
+        }
+    }
+
     func testChoicesMadeInOlderVersionsAreKept() {
         // A list of what was on; the kinds that came later have their default.
         withChoices(["enabledRedactTypes": ["email", "ipv4"]]) {

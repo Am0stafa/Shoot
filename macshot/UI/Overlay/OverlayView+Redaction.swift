@@ -48,19 +48,17 @@ enum RedactTypeMenu {
         guard rows.indices.contains(row), let kind = rows[row] else { return }
         RedactionPreferences.setEnabled(!RedactionPreferences.isEnabled(kind), for: kind)
     }
-}
 
-extension OverlayView {
-
-    func showRedactTypePopover(anchorRect: NSRect, anchorView: NSView? = nil) {
-        if PopoverHelper.toggleClosedIfOpen() { return }
+    /// The rows, for a popover. Several can be clicked while it is open. The whole list
+    /// is taller than the room above the toolbar on a small display, so it scrolls.
+    static func list(onChange: @escaping () -> Void = {}) -> NSScrollView {
         let picker = ListPickerView()
-        picker.items = RedactTypeMenu.items
+        picker.items = items
         picker.onSelect = { [weak picker] row in
-            RedactTypeMenu.toggle(row: row)
-            picker?.items = RedactTypeMenu.items
+            toggle(row: row)
+            picker?.items = items
+            onChange()
         }
-        // The whole list is taller than the room above the toolbar on a small display.
         let full = picker.preferredSize
         let size = NSSize(width: full.width, height: min(350, full.height))
         picker.frame.size.width = size.width
@@ -70,15 +68,24 @@ extension OverlayView {
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
         scrollView.documentView = picker
+        picker.scroll(NSPoint(x: 0, y: picker.frame.height))
+        return scrollView
+    }
+}
+
+extension OverlayView {
+
+    func showRedactTypePopover(anchorRect: NSRect, anchorView: NSView? = nil) {
+        if PopoverHelper.toggleClosedIfOpen() { return }
+        let list = RedactTypeMenu.list()
         if let anchor = anchorView {
             PopoverHelper.show(
-                scrollView, size: size, relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
+                list, size: list.frame.size, relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
         } else {
             PopoverHelper.showAtPoint(
-                scrollView, size: size, at: NSPoint(x: anchorRect.maxX + 4, y: anchorRect.midY),
+                list, size: list.frame.size, at: NSPoint(x: anchorRect.maxX + 4, y: anchorRect.midY),
                 in: self, preferredEdge: .maxX)
         }
-        picker.scroll(NSPoint(x: 0, y: picker.frame.height))
     }
 }
 

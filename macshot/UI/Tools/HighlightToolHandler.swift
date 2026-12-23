@@ -9,6 +9,8 @@ import Cocoa
 /// annotation only carries its rect + `dimOpacity`.
 final class HighlightToolHandler: AnnotationToolHandler {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     let tool: AnnotationTool = .highlight
 
     static let dimOpacityKey = "highlightDimOpacity"

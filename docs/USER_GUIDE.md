@@ -208,6 +208,8 @@ Shortcuts. Useful habits:
   Arrow keys nudge the selection by 1 point (10 with Shift).
 - Right-click a line or arrow to add a bend point.
 - **Measure** can be calibrated to real units with **Set Scale**.
+- A new text label starts with the style you picked last: font, size, bold, alignment,
+  background and outline. Opening an older label doesn't change that.
 - Hold **Option** while you drag selected annotations to drag a copy of them; the
   originals stay. Let go of the mouse button before the key.
 - **Radius** in the options of **Highlight** rounds the corners of the spotlight.
@@ -242,6 +244,8 @@ macshot can find things by itself. In the Censor tool's options, next to
 passwords, keys and tokens), **All Text** every line, **Faces** and **People**
 what they say. The arrow beside PII opens the list of what it looks for. URLs,
 host names and domains are at its end, and off until you check them.
+A password that looks like any other word is found by the English word before,
+beside or above it, such as Password, PIN or API key.
 
 - What is found gets the style chosen in **Settings › Tools › Automatic
   Redaction** (Solid unless you change it). One ⌘Z takes all of it back.
@@ -329,14 +333,32 @@ several regions, and **⌘V** to paste an image as a layer. **Rotate Left** and
 tool you had before is active again; **Esc** cancels the crop.
 
 The size in the top bar, such as 2880 × 1800, is a button: it makes the picture
-smaller or larger, with everything drawn on it. To change only a file, leave the picture
-as it is and choose the size in the save panel: 100 %, 50 % or a width of your own. The
-panel shows how large the file will be.
+smaller or larger, with everything drawn on it.
+
+Every save panel for a picture has a **Format** and a **Size** for that one file: 100 %,
+50 % or a width of your own. It shows how large the file will be. In a **PDF** the text of
+the picture can be selected, copied and searched for, except what a redaction hides.
 
 **⇧⌘S** saves an editable `.macshot` project (the image plus every annotation);
 **⌥⇧⌘S** is Save Project As. Double-clicking a `.macshot` file opens it again
 with all annotations editable. macshot never makes itself the default app for
 ordinary images or videos.
+
+### Several captures in one picture
+
+Press ⌃⇧⌘H for Recent Captures and ⌘-click the captures that belong together
+(⇧-click takes everything in between). They are numbered in the order they will
+have. Then press **Return** or the button at the top left. From an open editor,
+right-click **Add Capture** or choose **File › Combine with Recent Captures...**;
+its own picture comes first.
+
+- **Layout** puts them **Side by Side**, **Stacked** or in a **Grid**. With **Same
+  height** or **Same width** they line up.
+- **Spacing** and **Background** decide what is between and around them: nothing, a
+  color, or your Beautify background.
+- Drag a capture onto another one to swap them.
+- **Open in Editor** makes a new capture of it. The ones it is made of stay as they
+  are. Each goes in as you would copy it, so what a redaction hides stays hidden.
 
 ## Scroll capture, OCR and history
 
@@ -352,7 +374,8 @@ ordinary images or videos.
   Capture › Join lines of the same paragraph**). With a translation open it
   translates whole paragraphs again, which usually reads better.
 - **History**: ⌃⇧⌘H opens the history panel. **Recent Captures** in the menu
-  bar lists the newest 20, and **Show History Panel** at its end shows all.
+  bar lists the newest 20, and **Show History Panel** at its end shows all. Several of them
+  can become [one picture](#several-captures-in-one-picture).
   Reopening a capture keeps its annotations editable, unless it has a redaction
   (see [Hiding something in a capture](#hiding-something-in-a-capture)).
 - Saved images are marked as screenshots, as macOS marks its own. In Spotlight
@@ -880,7 +903,8 @@ feature being shown.
 - **Recording**: frame rate, audio, keystrokes, the editable pointer, the
   recordings folder, the clean-up and what happens after recording.
 - **Shortcuts**: global hotkeys, tool keys, undo and redo chords.
-- **Uploads**: imgbb, Google Drive and S3 accounts (not in macshot Offline).
+- **Uploads**: imgbb, Google Drive and S3 accounts (not in macshot Offline). Some S3
+  services want the bucket's name in the host: set **Addressing** to **Virtual host**.
 - **Permissions**: what macshot may use, and a button to change it.
 - **About**: the build's version and commit, and **Copy Diagnostics** for bug
   reports.

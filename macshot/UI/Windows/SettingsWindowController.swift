@@ -148,6 +148,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var s3EndpointField: NSTextField!
     private var s3RegionField: NSTextField!
     private var s3BucketField: NSTextField!
+    private var s3AddressingPopup: NSPopUpButton!
     private var s3AccessKeyField: NSTextField!
     private var s3SecretKeyField: NSSecureTextField!
     private var s3PublicURLField: NSTextField!
@@ -2443,6 +2444,13 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         s3BucketField.action = #selector(s3FieldChanged(_:))
         stack.addArrangedSubview(labeledRow(L("Bucket:"), controls: [s3BucketField]))
 
+        s3AddressingPopup = NSPopUpButton()
+        s3AddressingPopup.addItems(withTitles: [L("Path (host/bucket)"), L("Virtual host (bucket.host)")])
+        s3AddressingPopup.selectItem(at: UserDefaults.standard.bool(forKey: "s3VirtualHostAddressing") ? 1 : 0)
+        s3AddressingPopup.target = self
+        s3AddressingPopup.action = #selector(s3AddressingChanged(_:))
+        stack.addArrangedSubview(labeledRow(L("Addressing:"), controls: [s3AddressingPopup]))
+
         s3AccessKeyField = NSTextField()
         s3AccessKeyField.placeholderString = "AKIAIOSFODNN7EXAMPLE"
         s3AccessKeyField.font = UIFonts.monospaced(ofSize: 11, weight: .regular)
@@ -2794,6 +2802,10 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         UserDefaults.standard.set(s3SecretKeyField.stringValue, forKey: "s3SecretAccessKey")
         UserDefaults.standard.set(s3PublicURLField.stringValue, forKey: "s3PublicURLBase")
         UserDefaults.standard.set(s3PathPrefixField.stringValue, forKey: "s3PathPrefix")
+    }
+
+    @objc private func s3AddressingChanged(_ sender: NSPopUpButton) {
+        UserDefaults.standard.set(sender.indexOfSelectedItem == 1, forKey: "s3VirtualHostAddressing")
     }
 
     @objc private func s3PublicReadChanged(_ sender: NSButton) {

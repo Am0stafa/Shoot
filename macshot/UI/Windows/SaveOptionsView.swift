@@ -1,14 +1,21 @@
 import Cocoa
 
-/// Below the file name in the save panel: how large the picture is in this one file, and how
-/// large that makes the file. Nothing here is remembered.
+/// Below the file name in the save panel: the format of this one file, how large the picture is in
+/// it, and how large that makes the file. Nothing here is remembered.
 final class SaveOptionsView: NSView, NSTextFieldDelegate {
 
     private let image: ImageEncoder.PreparedImage
     /// What is saved without a choice.
     private let fullSize: PictureSize
     private var size: PictureSize
+    private var format: ImageEncoder.Format
+    private let isSeeThrough: Bool
+    private let faintCovers: [CGRect]?
+    private var reading: (size: PictureSize, words: Task<[PDFImage.Word], Never>)?
 
+    let formats = NSPopUpButton(frame: .zero, pullsDown: false)
+    /// The panel has to know which kind of file it asks for.
+    var onFormat: ((ImageEncoder.Format) -> Void)?
     let sizes = NSPopUpButton(frame: .zero, pullsDown: false)
     let widthField = NSTextField()
     private lazy var customWidth = NSStackView(views: [NSTextField(labelWithString: L("Width")), widthField])
@@ -18,10 +25,14 @@ final class SaveOptionsView: NSView, NSTextFieldDelegate {
     /// Encoding is the only way to know how large the file gets. It runs beside the panel.
     private(set) var measuring: Task<Void, Never>?
 
-    init(_ image: ImageEncoder.PreparedImage) {
+    /// A PDF gets no text from `faintCovers`, and none at all without them, see `ImageSaveService`.
+    init(_ image: ImageEncoder.PreparedImage, faintCovers: [CGRect]? = nil) {
         self.image = image
+        self.faintCovers = faintCovers
         fullSize = image.size
         size = fullSize
+        format = image.format
+        isSeeThrough = ImageEncoder.isSeeThrough(image.image.pixels)
         super.init(frame: .zero)
         build()
         measure()
@@ -32,11 +43,31 @@ final class SaveOptionsView: NSView, NSTextFieldDelegate {
     /// What is written.
     var output: ImageEncoder.PreparedImage {
         var output = image
+        output.format = format
         output.outputSize = size
         return output
     }
 
+    /// What can be selected in a PDF. It is read while the panel is open, so that saving seldom
+    /// waits for it. Nil for the other formats.
+    var words: Task<[PDFImage.Word], Never>? {
+        guard format == .pdf, let faintCovers else { return nil }
+        if let reading, reading.size == size { return reading.words }
+        let output = output
+        let words = Task { await PDFImage.words(in: output, outside: faintCovers) }
+        reading = (size, words)
+        return words
+    }
+
     private func build() {
+        let available = ImageEncoder.availableFormats + [.pdf]
+        for choice in available {
+            formats.addItem(withTitle: choice.displayName)
+            formats.lastItem?.representedObject = choice.rawValue
+        }
+        formats.selectItem(at: available.firstIndex(of: format) ?? 0)
+        formats.target = self
+        formats.action = #selector(formatChosen)
         for (title, percent) in [("100%", 100), ("50%", 50), (L("Custom"), 0)] {
             sizes.addItem(withTitle: title)
             sizes.lastItem?.tag = percent
@@ -52,14 +83,19 @@ final class SaveOptionsView: NSView, NSTextFieldDelegate {
         result.textColor = .secondaryLabelColor
         result.font = UIFonts.monospacedDigit(ofSize: NSFont.systemFontSize)
 
-        let row = NSStackView(views: [NSTextField(labelWithString: L("Size:")), sizes, customWidth, result])
-        row.spacing = 8
+        let sizeRow = NSStackView(views: [sizes, customWidth, result])
+        sizeRow.spacing = 8
+        let grid = NSGridView(views: [[NSTextField(labelWithString: L("Format:")), formats],
+                                      [NSTextField(labelWithString: L("Size:")), sizeRow]])
+        grid.column(at: 0).xPlacement = .trailing
+        grid.rowAlignment = .firstBaseline
+        grid.columnSpacing = 8
+        grid.rowSpacing = 8
         notice.textColor = .secondaryLabelColor
-        if image.format == .jpeg, ImageEncoder.isSeeThrough(image.image.pixels) {
-            notice.stringValue = ImageEncoder.jpegTransparencyWarning
-        }
-        notice.isHidden = notice.stringValue.isEmpty
-        let content = NSStackView(views: [row, notice])
+        // Its line is there for every format, as the panel doesn't grow for it.
+        notice.isHidden = !isSeeThrough
+        updateNotice()
+        let content = NSStackView(views: [grid, notice])
         content.orientation = .vertical
         content.translatesAutoresizingMaskIntoConstraints = false
         addSubview(content)
@@ -70,6 +106,18 @@ final class SaveOptionsView: NSView, NSTextFieldDelegate {
         ])
         // Room for a custom width and the size of a large file, so nothing moves out of the panel.
         frame.size = NSSize(width: 480, height: content.fittingSize.height + 24)
+    }
+
+    private func updateNotice() {
+        notice.stringValue = format == .jpeg && isSeeThrough ? ImageEncoder.jpegTransparencyWarning : ""
+    }
+
+    @objc private func formatChosen() {
+        guard let raw = formats.selectedItem?.representedObject as? String, let chosen = ImageEncoder.Format(rawValue: raw) else { return }
+        format = chosen
+        updateNotice()
+        onFormat?(chosen)
+        measure()
     }
 
     @objc private func sizeChosen() {
@@ -100,6 +148,7 @@ final class SaveOptionsView: NSView, NSTextFieldDelegate {
             // Not for every digit that is typed.
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
             guard !Task.isCancelled else { return }
+            _ = self?.words
             let bytes = try? await MediaExportIO.perform { autoreleasepool { output.encode()?.count } }
             guard !Task.isCancelled, let self, let bytes = bytes ?? nil else { return }
             self.result.stringValue = pixels + " · "

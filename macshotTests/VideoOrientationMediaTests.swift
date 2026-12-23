@@ -113,7 +113,7 @@ final class VideoOrientationMediaTests: XCTestCase {
                             plan: ExportFixture.plan(.high, size: size), frameDuration: built.frameDuration,
                             sourceLease: nil, outputURL: destination).export(to: destination)
                     } else {
-                        try await VideoTranscoder.export(.init(asset: built.composition, videoTrack: built.videoTrack,
+                        try await ExportFixture.write(.init(asset: built.composition, videoTrack: built.videoTrack,
                             audioTracks: [], composition: composition, timeRange: range,
                             outputURL: destination, videoSettings: VideoEncodingSettings.outputSettings(
                                 width: Int(size.width), height: Int(size.height), fps: 30, codec: .h264, quality: .high),

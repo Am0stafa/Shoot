@@ -83,7 +83,7 @@ final class VideoFrameCadenceTests: XCTestCase {
             timeRange: CMTimeRange(start: .zero, duration: CMTime(value: 9, timescale: 1)))
         XCTAssertTrue(instruction.containsTweening)
         let outputURL = directory.appendingPathComponent("rendered.mp4")
-        try await VideoTranscoder.export(.init(asset: asset, videoTrack: track, audioTracks: [],
+        try await ExportFixture.write(.init(asset: asset, videoTrack: track, audioTracks: [],
             composition: composition, timeRange: CMTimeRange(start: .zero, duration: CMTime(value: 9, timescale: 1)),
             outputURL: outputURL, videoSettings: VideoEncodingSettings.outputSettings(
                 width: 32, height: 32, fps: 30, codec: .h264, quality: .medium),

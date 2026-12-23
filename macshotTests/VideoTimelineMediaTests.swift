@@ -86,7 +86,7 @@ final class VideoTimelineMediaTests: XCTestCase {
                 renderSize: size, duration: built.composition.duration, frameDuration: built.frameDuration)
         }
         let destination = directory.appendingPathComponent(UUID().uuidString + ".mp4")
-        try await VideoTranscoder.export(.init(asset: built.composition, videoTrack: built.videoTrack,
+        try await ExportFixture.write(.init(asset: built.composition, videoTrack: built.videoTrack,
             audioTracks: built.audioTracks, composition: composition,
             timeRange: CMTimeRange(start: .zero, duration: built.composition.duration), outputURL: destination,
             videoSettings: VideoEncodingSettings.outputSettings(width: 64, height: 64, fps: 30, codec: .h264, quality: .high),
@@ -114,7 +114,7 @@ final class VideoTimelineMediaTests: XCTestCase {
             renderSize: composition.renderSize, baseTransform: .identity, timeMap: built.timeMap,
             zoomSegments: [], censorSegments: [])]
         let destination = directory.appendingPathComponent("timeline.mp4")
-        try await VideoTranscoder.export(.init(asset: built.composition, videoTrack: built.videoTrack,
+        try await ExportFixture.write(.init(asset: built.composition, videoTrack: built.videoTrack,
             audioTracks: built.audioTracks, composition: composition,
             timeRange: CMTimeRange(start: .zero, duration: built.composition.duration), outputURL: destination,
             videoSettings: VideoEncodingSettings.outputSettings(width: 64, height: 64, fps: 30, codec: .h264, quality: .high),
@@ -312,7 +312,7 @@ final class VideoTimelineMediaTests: XCTestCase {
         let asset = AVAsset(url: source)
         let video = try XCTUnwrap(asset.tracks(withMediaType: .video).first)
         let destination = directory.appendingPathComponent("long-export.mp4")
-        try await VideoTranscoder.export(.init(asset: asset, videoTrack: video, audioTracks: [], composition: nil,
+        try await ExportFixture.write(.init(asset: asset, videoTrack: video, audioTracks: [], composition: nil,
             timeRange: CMTimeRange(start: .zero, duration: asset.duration), outputURL: destination,
             videoSettings: VideoEncodingSettings.outputSettings(width: 64, height: 64, fps: 30, codec: .h264, quality: .low),
             decodedSize: nil, outputTransform: .identity))

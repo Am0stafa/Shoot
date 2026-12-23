@@ -5,6 +5,8 @@ import Cocoa
 /// Captures composited image source for pixelate/blur baking.
 final class PixelateToolHandler: AnnotationToolHandler {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     let tool: AnnotationTool = .pixelate
     static let cornerRadiusKey = "censorCornerRadius"
 

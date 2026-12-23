@@ -4,6 +4,8 @@ import Cocoa
 /// Draws a measurement line with shift-constrain to 45° angles and snap guides.
 final class MeasureToolHandler: AnnotationToolHandler {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     let tool: AnnotationTool = .measure
 
     func start(at point: NSPoint, canvas: AnnotationCanvas) -> Annotation? {

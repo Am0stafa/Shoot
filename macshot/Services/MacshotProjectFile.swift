@@ -36,9 +36,11 @@ enum MacshotProjectFile {
         let annotationsJSON: Data?
         let editStateJSON: Data?
         let appVersion: String
+        let isFaintlyCovered: Bool
 
         @MainActor init(rawImage: NSImage, flattenedImage: NSImage?, annotations: [Annotation],
-                        editState: CaptureEditState?) throws {
+                        editState: CaptureEditState?, isFaintlyCovered: Bool = false) throws {
+            self.isFaintlyCovered = isFaintlyCovered
             raw = try HistoryImageSnapshot.Image(rawImage)
             flattened = try flattenedImage.map { try HistoryImageSnapshot.Image($0) }
             if annotations.isEmpty {
@@ -74,7 +76,8 @@ enum MacshotProjectFile {
                 imagePointHeight: Double(raw.pointSize.height),
                 flattenedPNG: flattenedPNG,
                 annotationsJSON: annotationsJSON,
-                editStateJSON: editStateJSON)
+                editStateJSON: editStateJSON,
+                isFaintlyCovered: isFaintlyCovered)
             let encoder = PropertyListEncoder()
             encoder.outputFormat = .binary
             return try encoder.encode(archive)
@@ -89,6 +92,8 @@ enum MacshotProjectFile {
         let flattenedPointSize: CGSize?
         let annotationsJSON: Data?
         let editStateJSON: Data?
+        /// Pixelate or Blur is painted into `image`, see `FaintCovers.swift`.
+        let isFaintlyCovered: Bool
     }
 
     /// An opened project, ready for the editor.
@@ -147,7 +152,8 @@ enum MacshotProjectFile {
         }
         return DecodedArchive(image: image, imagePointSize: pointSize, flattened: flattened,
                               flattenedPointSize: flattenedSize,
-                              annotationsJSON: archive.annotationsJSON, editStateJSON: archive.editStateJSON)
+                              annotationsJSON: archive.annotationsJSON, editStateJSON: archive.editStateJSON,
+                              isFaintlyCovered: archive.isFaintlyCovered ?? false)
     }
 
     /// Materialize annotations and edit state. Main thread (Annotation is UI state).
@@ -252,10 +258,12 @@ nonisolated struct MacshotProjectArchive: Codable, Sendable {
     var flattenedPNG: Data?
     var annotationsJSON: Data?
     var editStateJSON: Data?
+    /// Missing in the files of versions that didn't note it.
+    var isFaintlyCovered: Bool?
 
     init(format: String, version: Int, appVersion: String, savedAt: Date?, imagePNG: Data?,
          imagePointWidth: Double?, imagePointHeight: Double?, flattenedPNG: Data?,
-         annotationsJSON: Data?, editStateJSON: Data?) {
+         annotationsJSON: Data?, editStateJSON: Data?, isFaintlyCovered: Bool?) {
         self.format = format
         self.version = version
         self.appVersion = appVersion
@@ -266,6 +274,7 @@ nonisolated struct MacshotProjectArchive: Codable, Sendable {
         self.flattenedPNG = flattenedPNG
         self.annotationsJSON = annotationsJSON
         self.editStateJSON = editStateJSON
+        self.isFaintlyCovered = isFaintlyCovered
     }
 
     init(from decoder: Decoder) throws {
@@ -280,6 +289,7 @@ nonisolated struct MacshotProjectArchive: Codable, Sendable {
         flattenedPNG = c.decodeOptional(.flattenedPNG)
         annotationsJSON = c.decodeOptional(.annotationsJSON)
         editStateJSON = c.decodeOptional(.editStateJSON)
+        isFaintlyCovered = c.decodeOptional(.isFaintlyCovered)
     }
 }
 

@@ -2,7 +2,8 @@ import Foundation
 import CoreGraphics
 
 /// What only the lines together show, on top of `SensitiveTextDetector`'s rules:
-/// cards read in pieces, a CVV beside its card, and the rest of a wrapped secret.
+/// cards read in pieces, a CVV beside its card, a secret beside or below its name,
+/// and the rest of a wrapped one.
 /// Bounds use image points, so proximity is relative to text height rather than
 /// a fixed fraction of the screenshot (which changes with the crop's shape).
 nonisolated enum PIIRedactionPlanner {
@@ -124,6 +125,7 @@ nonisolated enum PIIRedactionPlanner {
                 append(Match(lineIndex: i, kind: .cvv, range: range))
             }
         }
+        for match in SecretLabels.matches(in: lines, kinds: detector.kinds) { append(match) }
         for match in SecretContinuation.matches(after: matches, in: lines, detector: detector) { append(match) }
         return matches
     }
@@ -143,7 +145,7 @@ nonisolated enum PIIRedactionPlanner {
             rect.width > 0 && rect.height > 0
     }
 
-    private static func sameRow(_ a: CGRect, _ b: CGRect) -> Bool {
+    static func sameRow(_ a: CGRect, _ b: CGRect) -> Bool {
         min(a.maxY, b.maxY) - max(a.minY, b.minY) >= min(a.height, b.height) * 0.6 &&
             max(a.height, b.height) <= min(a.height, b.height) * 2
     }

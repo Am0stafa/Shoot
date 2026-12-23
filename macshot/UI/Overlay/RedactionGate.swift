@@ -13,6 +13,8 @@ import Cocoa
 @MainActor
 final class RedactionGate {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     typealias Redactor = (AutoRedactor.Request, @escaping (AutoRedactor.Outcome) -> Void) -> Task<Void, Never>?
 
     /// Replaced in tests.

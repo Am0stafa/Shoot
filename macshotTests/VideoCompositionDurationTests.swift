@@ -44,7 +44,7 @@ final class VideoCompositionDurationTests: XCTestCase {
                 }
 
                 let output = directory.appendingPathComponent(UUID().uuidString + ".mp4")
-                try await VideoTranscoder.export(.init(asset: asset, videoTrack: track, audioTracks: [], composition: composition,
+                try await ExportFixture.write(.init(asset: asset, videoTrack: track, audioTracks: [], composition: composition,
                     timeRange: CMTimeRange(start: .zero, duration: asset.duration), outputURL: output,
                     videoSettings: ExportFixture.plan(.high, size: layout.renderSize).outputSettings,
                     decodedSize: nil, outputTransform: .identity))

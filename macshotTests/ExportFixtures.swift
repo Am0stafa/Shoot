@@ -4,6 +4,20 @@ import XCTest
 /// Movies, headless editors and plans the export tests share.
 @MainActor
 enum ExportFixture {
+    /// Writes a movie as the app does. Reading an edited film can get stuck
+    /// inside macOS, about one time in 700, and gets through when it starts
+    /// over (docs/studio-internals.md, "Reading an edited film").
+    static func write(_ request: VideoTranscoder.Request) async throws {
+        var first = request
+        first.stallLimit = 20
+        do {
+            try await VideoTranscoder.export(first)
+        } catch MediaExportPump.ExportError.stalled {
+            try? FileManager.default.removeItem(at: request.outputURL)
+            try await VideoTranscoder.export(request)
+        }
+    }
+
     /// An H.264 take: frame `index` is whatever `draw` paints, one second
     /// holds `fps` of them. Every tone gets a mono AAC track of its own.
     /// - Parameters:

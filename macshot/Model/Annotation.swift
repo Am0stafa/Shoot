@@ -161,6 +161,10 @@ enum ArrowStyle: Int, CaseIterable {
 }
 
 class Annotation {
+    // Avoid the synthesized isolated deinitializer crashing on older Swift runtimes
+    // when discarding annotations (swiftlang/swift#88036, reproduced on macOS 15).
+    deinit {}
+
     let tool: AnnotationTool
     var startPoint: NSPoint
     var endPoint: NSPoint
@@ -447,12 +451,17 @@ class Annotation {
     /// decides what history and project files may keep of the original.
     var isRedaction: Bool {
         switch tool {
-        case .pixelate, .blur, .filledRectangle: return true
+        case .pixelate, .blur: return true
+        case .filledRectangle: return color.alphaComponent > 0.9
         case .rectangle, .ellipse: return rectFillStyle == .fill && color.alphaComponent > 0.9
         case .moveArea: return hidesOriginal
         default: return false
         }
     }
+
+    /// What a filled shape is painted with: one that counts as a redaction is opaque. Under
+    /// 97 % black a text is gone to the eye, but back after a change of the levels.
+    private var fillColor: NSColor { isRedaction ? color.withAlphaComponent(1) : color }
 
     /// Whether nothing at all of what is under it can be seen: everything that
     /// counts as a redaction but Pixelate and Blur.
@@ -1720,7 +1729,7 @@ class Annotation {
                 oc.setStroke()
                 outlinePath.stroke()
             }
-            color.setFill()
+            fillColor.setFill()
             NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius).fill()
 
         case .strokeAndFill:
@@ -1866,7 +1875,7 @@ class Annotation {
                 oc.setStroke()
                 outlinePath.stroke()
             }
-            color.setFill()
+            fillColor.setFill()
             NSBezierPath(ovalIn: rect).fill()
 
         case .strokeAndFill:
@@ -2037,7 +2046,8 @@ class Annotation {
                 let disc = b * b - 4 * a * c
                 guard a > 0, disc >= 0 else { return innerBase }
                 let root = sqrt(disc)
-                let candidates = [(-b - root) / (2 * a), (-b + root) / (2 * a)]
+                let roots: [CGFloat] = [(-b - root) / (2 * a), (-b + root) / (2 * a)]
+                let candidates = roots
                     .filter { $0 >= 0 && $0 <= 1 }
                     .sorted()
                 guard let t = candidates.first else { return innerBase }

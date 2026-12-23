@@ -67,11 +67,62 @@ extension OverlayView {
     }
 }
 
-private extension TextEditingController {
+extension BeautifyConfig {
+    /// What `OverlayView.beautifyConfig` would be for the next capture, without one.
+    static var saved: BeautifyConfig {
+        let defaults = UserDefaults.standard
+        var config = BeautifyConfig(
+            mode: defaults.style("beautifyMode") ?? .window,
+            styleIndex: defaults.integer(forKey: "beautifyStyleIndex"),
+            padding: defaults.number("beautifyPadding", or: 48).rounded(),
+            cornerRadius: defaults.number("beautifyCornerRadius", or: 10),
+            shadowRadius: defaults.number("beautifyShadowRadius", or: 20),
+            bgRadius: 0,
+            backgroundBlur: defaults.number("beautifyBgBlur", or: 0),
+            backgroundEnabled: defaults.flag("beautifyBackgroundEnabled", or: true))
+        if config.styleIndex == -1 {
+            config.customBackgroundImage = defaults.data(forKey: "beautifyCustomBgImageData").flatMap(NSImage.init(data:))
+            config.prepareBackgroundCache()
+        }
+        return config
+    }
+}
+
+extension TextEditingController {
+    /// The next label starts like the one styled last, as Studio's texts do.
+    func rememberStyle() {
+        let defaults = UserDefaults.standard
+        if !formatsOnlyPart {  // a word made bold says nothing about the next label
+            defaults.set(Double(fontSize), forKey: "textFontSize")
+            defaults.set(fontFamily, forKey: "textFontFamily")
+            defaults.set(bold, forKey: "textBold")
+            defaults.set(italic, forKey: "textItalic")
+            defaults.set(underline, forKey: "textUnderline")
+            defaults.set(strikethrough, forKey: "textStrikethrough")
+        }
+        defaults.set(Self.alignmentNames[alignment], forKey: "textAlignment")
+        defaults.set(bgEnabled, forKey: "textBgEnabled")
+        defaults.setColor(bgColor, forKey: "textBgColor")
+        defaults.set(outlineEnabled, forKey: "textOutlineEnabled")
+        defaults.setColor(outlineColor, forKey: "textOutlineColor")
+        defaults.set(glyphStrokeEnabled, forKey: "textGlyphStrokeEnabled")
+        defaults.setColor(glyphStrokeColor, forKey: "textGlyphStrokeColor")
+    }
+
+    /// The numbers of centered and right differ between Apple silicon and Intel, and settings can be
+    /// taken to another Mac.
+    private static let alignmentNames: [NSTextAlignment: String] = [.left: "left", .center: "center", .right: "right"]
+
     func reloadSavedStyle() {
         let defaults = UserDefaults.standard
         fontSize = defaults.number("textFontSize", or: 20)
         fontFamily = defaults.string(forKey: "textFontFamily") ?? "System"
+        bold = defaults.bool(forKey: "textBold")
+        italic = defaults.bool(forKey: "textItalic")
+        underline = defaults.bool(forKey: "textUnderline")
+        strikethrough = defaults.bool(forKey: "textStrikethrough")
+        let name = defaults.string(forKey: "textAlignment")
+        alignment = Self.alignmentNames.first { $0.value == name }?.key ?? .left
         bgEnabled = defaults.bool(forKey: "textBgEnabled")
         bgColor = defaults.color("textBgColor") ?? NSColor.black.withAlphaComponent(0.5)
         outlineEnabled = defaults.bool(forKey: "textOutlineEnabled")
@@ -96,5 +147,10 @@ private extension UserDefaults {
 
     func color(_ key: String) -> NSColor? {
         data(forKey: key).flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSColor.self, from: $0) }
+    }
+
+    func setColor(_ color: NSColor, forKey key: String) {
+        guard let data = try? NSKeyedArchiver.archivedData(withRootObject: color, requiringSecureCoding: false) else { return }
+        set(data, forKey: key)
     }
 }

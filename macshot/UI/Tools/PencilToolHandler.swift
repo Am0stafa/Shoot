@@ -4,6 +4,8 @@ import Cocoa
 /// Accumulates points on drag, applies Chaikin smoothing on finish.
 final class PencilToolHandler: AnnotationToolHandler {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     let tool: AnnotationTool = .pencil
 
     /// Shift-constrain direction for freeform drawing. 0 = undecided, 1 = horizontal, 2 = vertical.

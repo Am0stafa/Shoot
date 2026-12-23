@@ -91,4 +91,44 @@ final class HUDAppearanceTests: XCTestCase {
             XCTAssertEqual(ToolbarLayout.appearance?.name, .aqua)
         }
     }
+
+    /// The title of Done has the system's text color: on a dark Mac it was white on the light toolbar.
+    @MainActor
+    func testDoneCanBeReadWithEveryToolbarAndSystemAppearance() throws {
+        func luminance(_ color: NSColor) throws -> CGFloat {
+            let rgb = try XCTUnwrap(color.usingColorSpace(.sRGB))
+            func linear(_ value: CGFloat) -> CGFloat { value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
+            return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
+        }
+        let cream = NSColor(srgbRed: 0.98, green: 0.94, blue: 0.85, alpha: 1)
+        let toolbars: [(String, HUDAppearance, NSColor?)] = [("dark", .dark, nil), ("light", .light, nil), ("custom", .dark, cream)]
+        for system in [NSAppearance.Name.aqua, .darkAqua] {
+            for (name, look, custom) in toolbars {
+                try withDefaults([HUDAppearance.defaultsKey: look.rawValue, "toolbarBgColor": nil]) {
+                    if let custom { ToolbarLayout.saveBgColor(custom) }
+                    let window = NSView(frame: NSRect(x: 0, y: 0, width: 700, height: 32))
+                    window.appearance = NSAppearance(named: system)
+                    let bar = EditorTopBarView(frame: window.bounds)
+                    window.addSubview(bar)
+                    bar.showDoneButton()
+                    bar.layoutSubtreeIfNeeded()
+                    let done = try XCTUnwrap(bar.subviews.compactMap { $0 as? NSButton }.first { $0.title == L("Done") })
+                    let picture = try XCTUnwrap(done.bitmapImageRepForCachingDisplay(in: done.bounds))
+                    done.cacheDisplay(in: done.bounds, to: picture)
+
+                    let background = try luminance(ToolbarLayout.bgColor)
+                    var contrast: CGFloat = 1
+                    for y in 0..<picture.pixelsHigh {
+                        for x in 0..<picture.pixelsWide {
+                            // The middle of a stroke, not its soft edges.
+                            guard let color = picture.colorAt(x: x, y: y), color.alphaComponent > 0.8 else { continue }
+                            let luminance = try luminance(color)
+                            contrast = max(contrast, (max(luminance, background) + 0.05) / (min(luminance, background) + 0.05))
+                        }
+                    }
+                    XCTAssertGreaterThan(contrast, 4.5, "\(name) toolbar, \(system.rawValue)")
+                }
+            }
+        }
+    }
 }

@@ -141,6 +141,7 @@ class EditorTopBarView: NSView {
     }
 
     private func applyHUDColors() {
+        appearance = ToolbarLayout.appearance  // the title of Done takes its color from it
         layer?.backgroundColor = ToolbarLayout.bgColor.cgColor
         bottomBorder.layer?.backgroundColor = (ToolbarLayout.usesLightPalette
             ? NSColor(white: 0.82, alpha: 1.0) : NSColor(white: 0.25, alpha: 1.0)).cgColor

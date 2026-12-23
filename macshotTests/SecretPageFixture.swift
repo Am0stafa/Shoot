@@ -23,8 +23,9 @@ nonisolated final class SecretPage: @unchecked Sendable {
     /// - Parameters:
     ///   - lines: How many lines the page has.
     ///   - similar: Every line reads almost the same, like the rows of a list.
+    ///   - copies: Lines that show the same text as the secret. They always do.
     init(width: Int = 480, lines: Int = 60, lineHeight: CGFloat = 26, fontSize: CGFloat = 15, secretLine: Int = 12,
-         secret text: String = "jane.roe@example.com", similar: Bool = false, dark: Bool = false) {
+         secret text: String = "jane.roe@example.com", similar: Bool = false, copies: Set<Int> = [], dark: Bool = false) {
         self.width = width
         height = Int(CGFloat(lines) * lineHeight)
         let ink = dark ? NSColor(white: 0.9, alpha: 1) : NSColor.black, paper = CGColor(gray: dark ? 0.12 : 1, alpha: 1)
@@ -48,7 +49,8 @@ nonisolated final class SecretPage: @unchecked Sendable {
                     if showing { (text as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: attributes) }
                     (" for access" as NSString).draw(at: CGPoint(x: x + size.width, y: y), withAttributes: attributes)
                 } else {
-                    let words = similar ? "Contact user\(line % 10).name@company\(line / 10).test for access"
+                    let words = copies.contains(line) ? before + text + " again, \(line * 37)"
+                        : similar ? "Contact user\(line % 10).name@company\(line / 10).test for access"
                         : (0..<9).map { String(UInt32(truncatingIfNeeded: (line &* 7919 &+ $0 &* 104_729) &* 2_654_435_761), radix: 36) }.joined(separator: " ")
                     (words as NSString).draw(at: CGPoint(x: 16, y: y), withAttributes: attributes)
                 }

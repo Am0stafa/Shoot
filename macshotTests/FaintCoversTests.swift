@@ -37,11 +37,11 @@ final class FaintCoversTests: XCTestCase {
         }
         XCTAssertEqual([shape(.blur, place)].faintCovers, [place], "from an older version")
         for tool in [AnnotationTool.filledRectangle, .rectangle, .ellipse] {
-            XCTAssertEqual([shape(tool, place)].faintCovers, [], "\(tool)")
-            XCTAssertEqual([shape(tool, place, alpha: 0.95)].faintCovers, [place], "a fill that lets something through, \(tool)")
+            for (alpha, expected) in [(1, []), (0.95, []), (0.85, [place]), (0.3, [])] as [(CGFloat, [NSRect])] {
+                XCTAssertEqual([shape(tool, place, alpha: alpha)].faintCovers, expected, "\(tool), opacity \(alpha)")
+            }
         }
-        XCTAssertEqual([shape(.rectangle, place, alpha: 0.3), shape(.arrow, place), shape(.highlight, place)].faintCovers, [],
-                       "these hide nothing")
+        XCTAssertEqual([shape(.arrow, place), shape(.highlight, place)].faintCovers, [], "these hide nothing")
     }
 
     func testALensThatMagnifiesOneIsOneToo() {

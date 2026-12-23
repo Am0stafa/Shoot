@@ -10,8 +10,12 @@ extension Annotation {
         case .pixelate, .blur: return hidesCompletely ? nil : hiddenArea
         // The covers that were on these pixels when they were cut are a part of them now.
         case .moveArea: return isMovedArea && isCutFromRedaction ? movedPixelsRect : nil
-        // A fill counts as a redaction even when it is a little see-through.
-        default: return isRedaction && color.alphaComponent < 1 ? hiddenArea : nil
+        // A fill that is less see-through than this counts as a redaction, and is opaque. Whoever paints
+        // over something with more than half of the color means to hide it as well.
+        case .filledRectangle: return !isRedaction && color.alphaComponent > 0.5 ? hiddenArea : nil
+        case .rectangle, .ellipse:
+            return !isRedaction && rectFillStyle == .fill && color.alphaComponent > 0.5 ? hiddenArea : nil
+        default: return nil
         }
     }
 }

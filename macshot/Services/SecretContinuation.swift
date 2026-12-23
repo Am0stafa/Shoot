@@ -139,7 +139,7 @@ nonisolated enum SecretContinuation {
     /// The next line down or up in the same column of text, no more than
     /// `within` line heights away. Of several beside each other, the one that
     /// starts where this one does.
-    private static func neighbor(of index: Int, down: Bool, in lines: [Line], within gaps: CGFloat) -> Int? {
+    static func neighbor(of index: Int, down: Bool, in lines: [Line], within gaps: CGFloat) -> Int? {
         let line = lines[index].bounds
         let candidates = lines.indices.filter { other in
             let next = lines[other].bounds
@@ -156,11 +156,11 @@ nonisolated enum SecretContinuation {
             .min { abs(lines[$0].bounds.minX - line.minX) < abs(lines[$1].bounds.minX - line.minX) }
     }
 
-    private static func sameColumn(_ a: CGRect, _ b: CGRect) -> Bool {
+    static func sameColumn(_ a: CGRect, _ b: CGRect) -> Bool {
         min(a.maxX, b.maxX) > max(a.minX, b.minX)
     }
 
-    private static func isUsable(_ rect: CGRect) -> Bool {
+    static func isUsable(_ rect: CGRect) -> Bool {
         [rect.minX, rect.minY, rect.width, rect.height].allSatisfy(\.isFinite) && rect.width > 0 && rect.height > 0
     }
 }

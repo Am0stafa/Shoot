@@ -343,6 +343,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         // inspector's refresh is cheap, so this is safe unconditionally.
         stage.overlay.needsDisplay = true
         stage.cameraBubble.refresh()
+        // A cover is on the webcam only while that fills the picture.
+        if case .annotation? = editorDocument.selection { stage.updateCameraSuspension() }
         inspector.refreshLiveValues()
     }
 

@@ -173,6 +173,42 @@ final class VideoFillCameraTests: XCTestCase {
         }
     }
 
+    /// A cover that starts on the webcam is also on the recording, which comes back
+    /// and moves. The stage's handles are where it shows at the playhead.
+    func testACoverOnTheWebcamIsWorkedOnWhereItShows() async throws {
+        let resting = try XCTUnwrap(document.fillWindow).resting
+        // In the window both where it rests and where the pointer is at the end.
+        let square = Annotation(tool: .filledRectangle, startPoint: NSPoint(x: 370, y: 160), endPoint: NSPoint(x: 410, y: 200),
+                                color: NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1), strokeWidth: 2)
+        let cover = VideoAnnotationSegment(startTime: 1.5, endTime: 6, canvasSize: FilledTakeFixture.size,
+                                           annotationData: try XCTUnwrap(AnnotationSerializer.encode([square])))
+        document.edit([.render, .segments]) {
+            $0.look.camera.show = true
+            $0.cameraLayouts = [VideoCameraLayoutSegment(startTime: 1, endTime: 3, layout: .fullScreen, transition: 0.3)]
+            $0.annotations = [cover]
+        }
+        let playback = VideoEditorPlayback(document: document), stage = VideoStageView(document: document, playback: playback)
+        defer { stage.tearDown(); playback.tearDown() }
+        stage.frame = NSRect(x: 0, y: 0, width: 700, height: 416)
+        stage.layoutSubtreeIfNeeded()
+        playback.rebuild()
+        document.select(.annotation(cover.id))
+        let canvas = stage.canvasRectInOverlay, scale = 202 / canvas.width
+        var places: [CGFloat] = []
+        for time in [2.0, 5] {
+            playback.seek(toSource: time)
+            stage.updateCameraSuspension()
+            let picture = try await take.picture(at: time)
+            let shown = try XCTUnwrap(FilledTakeFixture.box(in: picture, of: isTitle))
+            let handles = try XCTUnwrap(stage.overlay.selectionRect)
+            XCTAssertEqual((handles.midX - canvas.minX) * scale, shown.midX, accuracy: 1.5, "at \(time) s")
+            XCTAssertEqual((handles.midY - canvas.minY) * scale, shown.midY, accuracy: 1.5, "at \(time) s")
+            places.append(shown.midX)
+        }
+        XCTAssertEqual(places[0], 390 - resting.minX * 640, accuracy: 1.5, "on the webcam it keeps its place in the picture")
+        XCTAssertGreaterThan(abs(places[0] - places[1]), 40, "on the recording it moves with that")
+    }
+
     // MARK: Inserts and holds
 
     /// One of the canvas's shape fills it like the recording. Another is shown

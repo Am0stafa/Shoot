@@ -447,12 +447,17 @@ class Annotation {
     /// decides what history and project files may keep of the original.
     var isRedaction: Bool {
         switch tool {
-        case .pixelate, .blur, .filledRectangle: return true
+        case .pixelate, .blur: return true
+        case .filledRectangle: return color.alphaComponent > 0.9
         case .rectangle, .ellipse: return rectFillStyle == .fill && color.alphaComponent > 0.9
         case .moveArea: return hidesOriginal
         default: return false
         }
     }
+
+    /// What a filled shape is painted with: one that counts as a redaction is opaque. Under
+    /// 97 % black a text is gone to the eye, but back after a change of the levels.
+    private var fillColor: NSColor { isRedaction ? color.withAlphaComponent(1) : color }
 
     /// Whether nothing at all of what is under it can be seen: everything that
     /// counts as a redaction but Pixelate and Blur.
@@ -1720,7 +1725,7 @@ class Annotation {
                 oc.setStroke()
                 outlinePath.stroke()
             }
-            color.setFill()
+            fillColor.setFill()
             NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius).fill()
 
         case .strokeAndFill:
@@ -1866,7 +1871,7 @@ class Annotation {
                 oc.setStroke()
                 outlinePath.stroke()
             }
-            color.setFill()
+            fillColor.setFill()
             NSBezierPath(ovalIn: rect).fill()
 
         case .strokeAndFill:

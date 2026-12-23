@@ -3,9 +3,18 @@ import AVFoundation
 import UniformTypeIdentifiers
 
 extension VideoEditorExporter {
-    /// The frame an export shows where `playback` stands, full size.
+    /// The frame an export shows where `playback` stands, full size, once its
+    /// covers are finished.
+    func frameJob(under playback: VideoEditorPlayback, settings: VideoExportSettings) throws -> VideoAfterCovers<VideoFrameGrab.Request> {
+        try frameJob(at: playback.currentCompositionTime, trim: playback.editRange, settings: settings)
+    }
+
+    /// The frame of an edit that has nothing to wait for.
     func frameRequest(under playback: VideoEditorPlayback, settings: VideoExportSettings) throws -> VideoFrameGrab.Request {
-        try frameRequest(at: playback.currentCompositionTime, trim: playback.editRange, settings: settings)
+        try frameJob(under: playback, settings: settings).now()
+    }
+    func frameRequest(at time: Double, trim: ClosedRange<Double>, settings: VideoExportSettings) throws -> VideoFrameGrab.Request {
+        try frameJob(at: time, trim: trim, settings: settings).now()
     }
 
     /// The frame an export shows at `time`, full size.
@@ -14,7 +23,7 @@ extension VideoEditorExporter {
     ///     take. Unlike a time in the recording, it tells the start of a
     ///     freeze from its end.
     ///   - trim: When the edit starts and ends on that clock.
-    func frameRequest(at time: Double, trim: ClosedRange<Double>, settings: VideoExportSettings) throws -> VideoFrameGrab.Request {
+    func frameJob(at time: Double, trim: ClosedRange<Double>, settings: VideoExportSettings) throws -> VideoAfterCovers<VideoFrameGrab.Request> {
         var options = VideoRenderPlanner.Options()
         // No encoder, so no limit but memory.
         options.maxDimension = 8192
@@ -25,17 +34,20 @@ extension VideoEditorExporter {
         // has no such moment, so that is a frame of the whole take.
         let slack = frameDuration.seconds / 2
         let isKept = time > trim.lowerBound - slack && time < trim.upperBound + slack
-        let range = isKept ? document.project.trimStart...document.project.trimEnd : 0...document.duration
-        let prepared = try prepare(options, includeAudio: false, frameDuration: frameDuration, range: range)
-        let canvas = prepared.composition.renderSize, density = max(1, document.pixelsPerPoint)
-        return VideoFrameGrab.Request(
-            asset: prepared.processed.composition,
-            videoTracks: [prepared.processed.videoTrack] + Self.additionalVideoTracks(prepared.processed),
-            composition: prepared.composition,
-            time: VideoFrameGrab.frameTime(at: isKept ? time - trim.lowerBound : time, frameDuration: frameDuration,
-                                           duration: prepared.processed.duration),
-            pointSize: CGSize(width: canvas.width / density, height: canvas.height / density),
-            isTransparent: options.transparentBackground, sourceLease: document.source.lease)
+        let density = max(1, document.pixelsPerPoint), duration = document.duration
+        return try VideoAfterCovers(document) { project in
+            let range = isKept ? project.trimStart...project.trimEnd : 0...duration
+            let prepared = try self.prepare(options, project: project, includeAudio: false, frameDuration: frameDuration, range: range)
+            let canvas = prepared.composition.renderSize
+            return VideoFrameGrab.Request(
+                asset: prepared.processed.composition,
+                videoTracks: [prepared.processed.videoTrack] + Self.additionalVideoTracks(prepared.processed),
+                composition: prepared.composition,
+                time: VideoFrameGrab.frameTime(at: isKept ? time - trim.lowerBound : time, frameDuration: frameDuration,
+                                               duration: prepared.processed.duration),
+                pointSize: CGSize(width: canvas.width / density, height: canvas.height / density),
+                isTransparent: options.transparentBackground, sourceLease: self.document.source.lease)
+        }
     }
 }
 
@@ -85,12 +97,16 @@ extension VideoEditorWindowController {
                            use: @escaping @MainActor (CGImage, CGSize, VideoExportReporter) async throws -> Void) {
         let reporter = VideoExportReporter(owner: self)
         do {
-            let request = try exporter.frameRequest(under: playback, settings: exportSettings)
-            MediaExportCoordinator.shared.start(title: title, status: L("Exporting..."), operation: { _, _ in
+            let frame = try exporter.frameJob(under: playback, settings: exportSettings)
+            let job = MediaExportCoordinator.shared.start(title: title, status: frame.status ?? L("Exporting..."), operation: { _, report in
+                let request = try await frame.make { report($0) }
                 try await use(try await VideoFrameGrab.image(request), request.pointSize, reporter)
             }, completion: { result in
-                if case .failure(let error) = result { reporter.failed(failure + ": " + error.localizedDescription) }
+                guard case .failure(let error) = result, !(error is CancellationError) else { return }
+                reporter.failed(failure + ": " + error.localizedDescription)
             })
+            // Its Cancel is the only way to stop waiting.
+            if frame.status != nil { MediaExportProgressController.show(for: job, above: window) }
         } catch {
             reporter.failed(failure + ": " + error.localizedDescription)
         }

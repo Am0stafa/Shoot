@@ -128,15 +128,15 @@ final class VideoCoverFollowerTests: XCTestCase {
     /// look.
     func testTheStatusSaysWhereToLook() {
         func text(_ span: ClosedRange<Double>, unsure: [ClosedRange<Double>] = [], _ reach: VideoCoverFollower.Reach = .whileVisible, takes: Bool = false) -> String {
-            VideoEditorWindowController.message(.init(span: span, unsure: unsure, reach: reach), of: 10, isOneOfSeveralTakes: takes) { String(Int($0)) }
+            VideoCoverFollower.Followed(span: span, unsure: unsure, reach: reach).message(of: 10, isOneOfSeveralTakes: takes) { String(Int($0)) }
         }
         XCTAssertEqual(text(2...8, unsure: [], .item), "The box follows from 2 to 8.")
-        XCTAssertEqual(text(2...8), "The box follows from 2 to 8. It wasn't found before or after that.")
+        XCTAssertEqual(text(2...8), "The box follows from 2 to 8. What it hides wasn't found before or after that.")
         XCTAssertEqual(text(0...10), "The box follows from 0 to 10.")
         XCTAssertEqual(text(2...8, takes: true), "The box follows from 2 to 8. Only this take was searched.")
-        XCTAssertEqual(text(2...8, unsure: [4...6]), "Couldn't follow it from 4 to 6. Check the box there.")
-        XCTAssertEqual(text(2...8, unsure: [4...8], .item), "Couldn't follow it from 4 on. Check the box there.")
-        XCTAssertEqual(text(2...8, unsure: [3...4, 5...6]), "Couldn't follow it in 2 places. Check the box there.")
+        XCTAssertEqual(text(2...8, unsure: [4...6]), "The box couldn't follow from 4 to 6. Check it there.")
+        XCTAssertEqual(text(2...8, unsure: [4...8], .item), "The box couldn't follow from 4 on. Check it there.")
+        XCTAssertEqual(text(2...8, unsure: [3...4, 5...6]), "The box couldn't follow in 2 places. Check it there.")
     }
 
     // MARK: Copies, nudges and edges

@@ -7,6 +7,7 @@ hard to see.
 
 - [Files](#files)
 - [What is drawn, and in which order](#what-is-drawn-and-in-which-order)
+- [Covers that follow](#covers-that-follow)
 - [Filling the canvas](#filling-the-canvas)
 - [Clocks](#clocks)
 - [Inserts: clips, pictures and title cards](#inserts-clips-pictures-and-title-cards)
@@ -34,6 +35,7 @@ hard to see.
 | `VideoAudioClip.swift`, `VideoAudioClip+Editing.swift`, `VideoSoundEffectsStyle.swift` | Added sounds, volumes (`VideoAudioSettings`), click and key sounds |
 | `VideoCameraLayoutSegment.swift` | Webcam layouts |
 | `VideoMarker.swift` | Timeline markers |
+| `VideoCensorSegment.swift`, `VideoCensorPath.swift` | Covers, and where a cover is that follows what it hides |
 | `VideoChapters.swift`, `VideoTimecode.swift` | Pure: markers into chapters for YouTube; a time somebody typed |
 | `VideoOutputClock.swift` (`+Import`) | Source time to finished-video time, and back for imported subtitles |
 | `VideoCaptionWord.swift`, `VideoCaptionEditing.swift`, `VideoCaptionLooks.swift` | When each word of a caption is said; correcting, splitting and joining captions without losing that; styles |
@@ -77,6 +79,9 @@ hard to see.
 | `VideoExportFormat.swift`, `VideoExportFrameRate.swift`, `VideoExportSizePlan.swift` | Formats, rates, and what fits under a number of bytes |
 | `VideoFrameGrab.swift` | One frame of the edited video as a picture |
 | `VideoColor.swift` | What a frame's color values mean, from its tags: for the compositor, GIFs and pictures of a frame |
+| `VideoCensorPictures.swift` | Covers for the pictures along the timeline |
+| `PrivateInfo/CoverFollowing.swift`, `ScreenFollower.swift` | A cover through the recording, both ways; a piece of the screen found again in the next frame |
+| `PrivateInfo/MovieFrames.swift`, `LumaPlane.swift`, `PlaneHistory.swift` | A recording's frames one after the other, forwards or backwards, in a fixed amount of memory |
 | `GIFExporter.swift`, `GIFEncoder.swift`, `GIFFile.swift` | GIFs, and reading a finished one |
 | `VideoMediaInfo.swift` | What an imported file is |
 
@@ -113,6 +118,8 @@ hard to see.
 | `VideoOverlayEditing.swift` | Pure: moving, scaling and timing overlays |
 | `CaptionListView.swift` | The captions as a list to correct |
 | `CaptionTranscription.swift` | The job behind Generate Captions and Remove Pauses: language, progress, what was heard |
+| `VideoCoverFollower.swift`, `VideoUnfinishedCovers.swift` | The job behind Follow; what files wait for |
+| `VideoInspector+Covers.swift`, `VideoStageView+Covers.swift`, `VideoTimelineView+Covers.swift` | A cover's panel, its box on the stage, its bars on the timeline |
 | `VideoProjectFolder.swift` | Which files beside a movie are edits, and which copies none of them uses |
 | `VideoJobProgressView.swift` | What a job in the background is doing, how far it is, and Cancel |
 | `CameraLayoutArt.swift` | Background, shadow and border of pictures a layout moves |
@@ -192,6 +199,74 @@ captions → inserts → fade of the whole edit.
   before the compositor gets its frames, and those have no color space attached,
   only tags: `EffectsVideoCompositor` asks `VideoColor.space(of:)` before it falls
   back to sRGB, or grays come out ten steps lighter.
+
+## Covers that follow
+
+A cover (`VideoCensorSegment`: blurred, pixelated or solid) can go along with
+what it hides when a page scrolls or a window moves. One mistake here publishes
+somebody's password, so every rule leans to one side: too much covered, for too
+long, rather than a single frame too little.
+
+- `VideoCensorPath` says where the cover is at every moment of the recording. Its times
+  belong to the recording, not to the item: moving the item's edges never shifts the path
+  under it. A key holds until the next one. What a screen recording shows jumps from frame
+  to frame, and a straight line between two places would be wrong in every frame but two.
+- Two questions, two answers. `rect(at:)` is what gets covered: everywhere the path is
+  within `margin` (0.034 s, about a frame) of the moment, because a frame's time reaches
+  the renderer through several clocks. `spot(at:)` is the box on the stage that the user
+  drags. Whatever paints asks the first, through `VideoCensorSegment` or
+  `VideoCensorSnapshot`.
+- `VideoCensorSegment.rect` is everywhere the path ever is. An older build, or a path that
+  can't be read, then covers too much and never the wrong place.
+- What isn't known is kept, not hidden. `lost` holds the stretches in which following had
+  lost its target and the cover waits where it was last sure; `followed` how far anybody
+  has looked. `unsure(in:)` joins them, and the timeline, the panel ("Show Me", "The Box Is
+  Right") and exports all ask that.
+- Dragging the box corrects the path from that frame on, up to the next place the user has
+  set or to where following had lost its target. Before that frame nobody knows since when
+  the old place was wrong, so there the cover lies on both.
+- A path has at most 4,000 keys. Beyond that, neighbors become one key that is in both
+  places. Stored values are rounded outwards.
+
+Following (`CoverFollowing`, run by `VideoCoverFollower`) reads the recording once
+forwards and once backwards from the frame on screen; ask
+`playback.startOfFollowing(…)` for that frame, a paused preview can show the one before
+the playhead's.
+
+- `ScreenFollower` compares pixels and doesn't track an object: what moves on a screen is
+  moved as it is, by whole pixels and by any distance. The piece is cut into blocks that
+  vote, each by its shape, so a selection, a fade or a pointer over it doesn't fool it. What
+  lies around the piece votes too. In a list that scrolls by whole rows the next row nearly
+  passes for the piece: one letter that differs speaks against a place, and what is there now
+  is looked up in the frame before.
+- Out of sight isn't the end. While its page is there and says where it is, the cover goes
+  along. When the page is gone too, the cover waits in its last place, larger. Either way all
+  of the frame is searched every `searchEvery` seconds (another page can have the same
+  toolbar), and what comes back is followed back to the frame it came in.
+- "Follow While Visible" looks through the whole take, not until the target is first gone.
+  The item then lasts from the first to the last time it was seen, and a little longer
+  (`holdWhenHidden`, `holdWhenGone`): things fade, and the last rows of a line hold too
+  little to be recognized.
+- Never from one take of a joined recording into the next (`CoverFollowing.span`): what
+  looks alike there is something else.
+- `MovieFrames` has a reader of its own and hands on one frame at a time; `PlaneHistory` keeps
+  the last ones as brightness only, within a fixed amount of memory. An hour-long take
+  needs no more than a short one.
+
+What is made while a cover is still being worked out waits for it:
+
+- `VideoUnfinishedCovers` belongs to the document and knows the work that goes on.
+  `VideoAfterCovers` takes the project at the click, waits for the work that concerns
+  it, puts the result into that copy and only then builds the export. Every output that has
+  a picture goes through it, or it shows the cover standing still.
+- It doesn't go out when following was stopped, failed or was overtaken by a change of the
+  box, nor when the box may be wrong in a part that the file shows: nobody has looked there yet.
+- The work belongs to whoever needs it. Closing the editor doesn't stop it while an export
+  waits, and it stops once nobody does.
+
+The pictures along the timeline come straight from the recording and never see the
+compositor. `VideoCensorSnapshot.paint` blackens what is covered in them, whatever the
+style: a blur of a picture that small would hide too little.
 
 ## Filling the canvas
 

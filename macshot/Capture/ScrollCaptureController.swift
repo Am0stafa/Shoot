@@ -1,7 +1,5 @@
 import Cocoa
-import os.log
-
-private let scrollCaptureLog = Logger(subsystem: "com.sw33tlie.macshot.macshot", category: "scroll-capture")
+import os
 
 /// What the HUD shows of a running scroll capture.
 struct ScrollCaptureStatus: Equatable {
@@ -179,7 +177,7 @@ final class ScrollCaptureController {
         let pointer = last.flatMap(pointerRect), axis = preferredAxis
         self.ending = ending
         phase = .finishing
-        scrollCaptureLog.info("finished: \(String(describing: ending), privacy: .public), \(self.progress.length) px")
+        Log.capture.info("Scroll capture finished: \(String(describing: ending), privacy: .public), \(self.progress.length) px")
         stopWork()
         work = Task {
             if let last { _ = await engine.add(last, pointer: pointer, preferredAxis: axis) }
@@ -233,7 +231,7 @@ final class ScrollCaptureController {
         if covered != isCovered {
             isCovered = covered
             pointerNeedsPlace = true
-            scrollCaptureLog.info("page \(covered ? "covered" : "back", privacy: .public)")
+            Log.capture.info("Scroll capture: page \(covered ? "covered" : "back", privacy: .public)")
             showStatus()
         }
         return covered
@@ -467,7 +465,7 @@ final class ScrollCaptureController {
     }
 
     private func autoScrollEnded(_ reason: AutoScrollPlan.Stop) {
-        scrollCaptureLog.info("Auto Scroll stopped: \(String(describing: reason), privacy: .public)")
+        Log.capture.info("Auto Scroll stopped: \(String(describing: reason), privacy: .public)")
         switch reason {
         case .endOfPage: finish(.endOfPage)
         case .lostPage: stopAutoScroll(.lost)

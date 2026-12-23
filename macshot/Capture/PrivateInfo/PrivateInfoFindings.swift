@@ -59,7 +59,7 @@ nonisolated struct Sighting: Equatable, Sendable {
                 rect = places.last?.rect ?? .null
                 for sighting in sightings where sighting.places[0].start == end { rect = rect.union(sighting.places[0].rect) }
             }
-            if let last = places.last, last.rect == rect {
+            if let last = places.last, last.rect == rect, (last.state == .seen) == isSeen {
                 places[places.count - 1].end = end
             } else {
                 places.append(Place(start: start, end: end, rect: rect, state: isSeen ? .seen : .hidden))
@@ -67,6 +67,23 @@ nonisolated struct Sighting: Equatable, Sendable {
         }
         result.places = places
         result.seen = sightings.reduce(result.seen) { min($0.lowerBound, $1.seen.lowerBound)...max($0.upperBound, $1.seen.upperBound) }
+        return result
+    }
+
+    /// The times it was in sight. What lay on it for longer than `most` isn't covered
+    /// because of it.
+    func split(after most: Double) -> [Sighting] {
+        var result: [Sighting] = [], start = span.lowerBound, from = seen.lowerBound, index = 0
+        while index < places.count {
+            let first = index
+            while index < places.count, places[index].state != .seen { index += 1 }
+            guard index > first else { index += 1; continue }
+            let gone = max(places[first].start, seen.lowerBound), back = min(places[index - 1].end, seen.upperBound), hold = CoverFollowing.holdWhenHidden
+            guard back - gone > max(most, 2 * hold), gone > from else { continue }
+            if let part = Sighting(places, from: start, to: gone + hold, seen: from...gone) { result.append(part) }
+            (start, from) = (back - hold, back)
+        }
+        if let last = Sighting(places, from: start, to: span.upperBound, seen: from...max(from, seen.upperBound)) { result.append(last) }
         return result
     }
 

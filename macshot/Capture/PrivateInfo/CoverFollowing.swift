@@ -186,6 +186,9 @@ nonisolated enum CoverFollowing {
         /// Since when it isn't in sight.
         private var missing: Double?
         var isInSight: Bool { missing == nil }
+        /// Out of sight, but its page is there and says where it is.
+        var isBehind: Bool { missing != nil && lostSince == nil && !follower.isVague }
+        var isAsItWas: Bool { follower.isAsItWas(in: plane) }
         /// Since when what is followed may be something else.
         private(set) var doubtSince: Double?
         /// Since when nobody knows whether the cover is where it has to be.
@@ -212,8 +215,9 @@ nonisolated enum CoverFollowing {
             cover = box
         }
 
+        /// - Parameter hints: How far other things moved between the last frame and this one.
         /// - Returns: false when there is nothing more to look for.
-        func look(at next: LumaPlane, at time: Double) throws -> Bool {
+        func look(at next: LumaPlane, at time: Double, hints: [ScreenFollower.Shift] = []) throws -> Bool {
             // Going back, a frame showed until the one that was looked at before.
             let since = isBackwards ? self.time : time
             if !isBackwards { add(from: self.time, to: time) }
@@ -221,7 +225,7 @@ nonisolated enum CoverFollowing {
             if !isSameSize {
                 if lostSince == nil { lose(since: since) }
             } else {
-                try follow(in: next, at: time, since: since)
+                try follow(in: next, at: time, since: since, hints: hints)
             }
             if isSameSize, otherWay != nil {
                 if !isSearching {
@@ -250,11 +254,11 @@ nonisolated enum CoverFollowing {
             }
         }
 
-        private func follow(in next: LumaPlane, at time: Double, since: Double) throws {
+        private func follow(in next: LumaPlane, at time: Double, since: Double, hints: [ScreenFollower.Shift]) throws {
             // Something lies on top of the original, and what is followed is
             // somewhere else. As soon as any of the original looks out, it is the one.
             if follower !== original, !isOriginalLost, !next.equals(plane, in: original.area) {
-                switch original.step(in: next) {
+                switch original.step(in: next, hints: hints) {
                 case .here(let rect):
                     leaveTrace(at: since)
                     follower = original
@@ -268,7 +272,7 @@ nonisolated enum CoverFollowing {
                 }
             }
             guard lostSince == nil, !next.equals(plane, in: follower.area) else { return }
-            switch follower.step(in: next) {
+            switch follower.step(in: next, hints: hints) {
             case .here(let rect):
                 missing = nil
                 cover = rect

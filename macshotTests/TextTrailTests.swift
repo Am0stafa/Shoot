@@ -71,8 +71,9 @@ final class TextTrailTests: XCTestCase {
         }
     }
 
-    /// Something opens over it for a moment. It is the same text afterwards,
-    /// but not after a long time.
+    /// Something lies on it for a while, and it is the same text afterwards. It is
+    /// waited for as long as its page is there without it, but not forever, and not
+    /// when another page is there.
     func testAPauseDoesNotEndIt() throws {
         let planes = try PlaneFixture(Self.size), open = try form(20, isFull: true, with: planes)
         // Its page is still there around the menu.
@@ -80,13 +81,30 @@ final class TextTrailTests: XCTestCase {
             context.setFillColor(CGColor(gray: 0.9, alpha: 1))
             context.fill(CGRect(x: 190, y: 480 - 260, width: 220, height: 90))
         }
-        for (pause, goesOn) in [(0.6, true), (1.4, false)] {
+        let other = try planes.plane { context in
+            context.setFillColor(CGColor(gray: 0.95, alpha: 1))
+            context.fill(CGRect(origin: .zero, size: Self.size))
+            for line in 0..<12 { Sheet.write("Another page, line \(line * 6_101 % 877)", at: CGPoint(x: 90, y: 20 + CGFloat(line) * 31), in: context) }
+        }
+        for (over, pause, goesOn) in [(menu, 0.6, true), (menu, 5, true), (menu, 21, false), (other, 0.2, false)] {
             let trail = try XCTUnwrap(TextTrail(place(20).insetBy(dx: -9, dy: -4), in: open, at: 0, isBackwards: false))
             XCTAssertTrue(try trail.look(at: open, at: 1))
             var isFollowed = true
-            for time in stride(from: 2.0, to: 2 + pause, by: 0.1) where isFollowed { isFollowed = try trail.look(at: menu, at: time) }
+            for time in stride(from: 2.0, to: 2 + pause, by: 0.1) where isFollowed { isFollowed = try trail.look(at: over, at: time) }
             if isFollowed { isFollowed = try trail.look(at: open, at: 2 + pause) }
             XCTAssertEqual(isFollowed, goesOn, "\(pause)")
+            guard goesOn else { continue }
+            XCTAssertEqual(trail.isInSight, true, "\(pause)")
+            try trail.finish(at: 2.5 + pause)
+            // What lay on it for long isn't covered because of it.
+            let sight = trail.sight, sighting = try XCTUnwrap(Sighting(sight.places, from: 0, to: sight.end, seen: 0...trail.inSight))
+            let parts = sighting.split(after: 1)
+            XCTAssertEqual(parts.count, pause > 1 ? 2 : 1, "\(pause)")
+            XCTAssertEqual(parts.first?.span.lowerBound, 0)
+            XCTAssertEqual(parts.last?.span.upperBound, 2.5 + pause)
+            guard pause > 1 else { continue }
+            XCTAssertEqual(parts[0].span.upperBound, 2.3, accuracy: 0.001, "a little longer than it was in sight")
+            XCTAssertEqual(parts[1].span.lowerBound, 1.7 + pause, accuracy: 0.001)
         }
     }
 }

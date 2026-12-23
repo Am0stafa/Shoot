@@ -3,51 +3,6 @@ import XCTest
 
 /// Stands in for the text recognition: it knows what the film shows, and gives
 /// it as Vision would, a few pixels short of the letters.
-nonisolated final class ScreenReaderStub: @unchecked Sendable {
-    struct Line {
-        let text: String
-        /// Of the letters, in pixels from the top-left corner.
-        let rect: CGRect
-    }
-
-    private let lock = NSLock()
-    private let lines: @Sendable (Double) -> [Line]
-    private var pictures: [PrivateInfoSearch.Picture] = []
-    /// What to answer instead, by the number of the reading.
-    var answer: @Sendable (Int, OCRReading) -> Result<OCRReading, Error>? = { .success($1) }
-
-    init(lines: @escaping @Sendable (Double) -> [Line]) { self.lines = lines }
-
-    var reads: [PrivateInfoSearch.Picture] {
-        lock.lock()
-        defer { lock.unlock() }
-        return pictures
-    }
-
-    func read(_ picture: PrivateInfoSearch.Picture, _ options: AutoRedactor.ReadingOptions, _ completion: @escaping (Result<OCRReading, Error>) -> Void) {
-        lock.lock()
-        pictures.append(picture)
-        let number = pictures.count - 1
-        lock.unlock()
-        let area = picture.area
-        let read = lines(picture.time).filter { area.insetBy(dx: -1, dy: -1).contains($0.rect) }.map { line -> OCRTextObservation in
-            let short = CGRect(x: line.rect.minX, y: line.rect.minY + 3, width: line.rect.width, height: line.rect.height - 5)
-            func box(_ range: Range<Int>) -> CGRect {
-                let letter = short.width / CGFloat(line.text.count)
-                return CGRect(x: (short.minX + letter * CGFloat(range.lowerBound) - area.minX) / area.width, y: 1 - (short.maxY - area.minY) / area.height,
-                              width: letter * CGFloat(range.count) / area.width, height: short.height / area.height)
-            }
-            let text = line.text
-            return OCRTextObservation(text: text, boundingBox: box(0..<text.count)) { range in
-                box(text.distance(from: text.startIndex, to: range.lowerBound)..<text.distance(from: text.startIndex, to: range.upperBound))
-            }
-        }
-        // Nil: it hangs.
-        guard let answer = answer(number, OCRReading(lines: read, isAccurate: true)) else { return }
-        DispatchQueue.global().async { completion(answer) }
-    }
-}
-
 /// Every frame of a file hides what a search has found in the recording, from
 /// the first letter that comes into sight to the last one.
 @MainActor

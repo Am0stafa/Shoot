@@ -107,6 +107,19 @@ final class ScrollRowMatcherTests: XCTestCase {
         }
     }
 
+    /// A documentation page has a sidebar on both sides. They scroll along until the header
+    /// is gone and stop there. In that one step they go less far than the page, and there is
+    /// more in them than in the page between them.
+    func testThePageIsToldFromTheSidebarsBesideIt() throws {
+        for (name, content) in [("text", ScrollPage.Content.text), ("little text", .sparse), ("a table", .rows), ("pictures", .pictures)] {
+            let page = ScrollPage(width: 700, viewport: 500, length: 3000, content: content,
+                                  leftSide: 154, rightSide: 189, sideRate: 1, sideEnd: 130)
+            for step in [60, 200] {
+                XCTAssertEqual(try match(page, from: 100, by: step)?.shift, step, "\(name): \(step) pixels")
+            }
+        }
+    }
+
     /// The row under the pointer is often drawn in another color, and it is
     /// another row in every frame. In a table of nearly equal rows that must not
     /// look like another part of it.

@@ -157,9 +157,20 @@ nonisolated enum ScrollFrameMatcher {
         // found in part next to the right shift, so a page that went just past
         // it would seem to match at its edge.
         let range = -maximumBackShift...maximumShift, reach = ScrollRowMatcher.reach
-        let rowMatcher = ScrollRowMatcher(previous: previous, current: current, bands: withMargins(bands, change: change, current: current),
-                                          pinnedBottom: pinnedBottom)
-        var rows = rowMatcher.match(in: (range.lowerBound - reach)...(range.upperBound + reach), expected: hint)
+        let margins = withMargins(bands, change: change, current: current)
+        var rowMatcher = ScrollRowMatcher(previous: previous, current: current, bands: margins, pinnedBottom: pinnedBottom)
+        let places = (range.lowerBound - reach)...(range.upperBound + reach)
+        // Sidebars that went a way of their own say nothing about the page. If it isn't clear
+        // without them where it is, everything is weighed as if there were none.
+        var sides = rowMatcher.sides(previous: previous, current: current), rows: ScrollRowMatcher.Match?
+        if let page = sides.page(of: current.columnCount) {
+            let between = ScrollRowMatcher(previous: previous, current: current,
+                                           bands: margins.compactMap { $0.overlaps(page) ? $0.clamped(to: page) : nil },
+                                           pinnedBottom: pinnedBottom)
+            rows = between.match(in: places, expected: hint)
+            if rows?.isConclusive == true { rowMatcher = between } else { (rows, sides) = (nil, ScrollRowMatcher.Sides()) }
+        }
+        rows = rows ?? rowMatcher.match(in: places, expected: hint)
         if let found = rows, !range.contains(found.shift) {
             if found.isConclusive { return nil }
             rows = nil
@@ -268,7 +279,8 @@ nonisolated enum ScrollFrameMatcher {
             result.followingRows = min(overlapRows, edges.top * blockRows)
                 ..< max(min(overlapRows, edges.top * blockRows), min(overlapRows, (lastBlock + 1 - edges.bottom) * blockRows))
             let sampleWidth = Double(current.width) / Double(current.columnCount)
-            let pixelColumn = { (index: Int) in current.columns[band.lowerBound + kept[index]] }
+            func column(_ index: Int) -> Int { band.lowerBound + kept[index] }
+            let pixelColumn = { (index: Int) in current.columns[column(index)] }
             // Columns at the side of the scrolling area that mostly don't
             // follow this scroll (a sidebar that scrolls slower, then sticks):
             // stitching them would garble them, so they're filled like a
@@ -283,6 +295,9 @@ nonisolated enum ScrollFrameMatcher {
             }
             if divergent.left != nil, !isOnItsOwn(0) { divergent.left = nil }
             if divergent.right != nil, !isOnItsOwn(groups.count - 1) { divergent.right = nil }
+            // Sides found by their rows are known to the column.
+            if let last = sides.left { divergent.left = groups.lastIndex { column($0.lowerBound) <= last } }
+            if let first = sides.right { divergent.right = groups.firstIndex { column($0.upperBound - 1) >= first } }
             let bandLeft = Int(Double(band.lowerBound) * sampleWidth)
             let bandRight = Int((Double(band.upperBound + 1) * sampleWidth).rounded(.up))
             // Groups are coarse: the side usually ends inside the next group
@@ -309,16 +324,16 @@ nonisolated enum ScrollFrameMatcher {
             }
             let reach = cur.width / 4
             if let inner = divergent.left {
-                let last = extend(from: groups[inner].upperBound - 1, by: 1, limit: reach)
-                let right = Int((Double(pixelColumn(last)) + sampleWidth / 2).rounded(.up))
+                let last = sides.left ?? column(extend(from: groups[inner].upperBound - 1, by: 1, limit: reach))
+                let right = Int((Double(current.columns[last]) + sampleWidth / 2).rounded(.up))
                 if right > bandLeft {
                     result.fixedSides.append(bandLeft..<min(right, current.width))
                     result.divergentSides.append(bandLeft..<min(right, current.width))
                 }
             }
             if let inner = divergent.right {
-                let first = extend(from: groups[inner].lowerBound, by: -1, limit: reach)
-                let left = max(0, Int(Double(pixelColumn(first)) - sampleWidth / 2))
+                let first = sides.right ?? column(extend(from: groups[inner].lowerBound, by: -1, limit: reach))
+                let left = max(0, Int(Double(current.columns[first]) - sampleWidth / 2))
                 if bandRight > left {
                     result.fixedSides.append(left..<bandRight)
                     result.divergentSides.append(left..<bandRight)

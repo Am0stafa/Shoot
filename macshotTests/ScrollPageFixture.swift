@@ -37,6 +37,8 @@ struct ScrollPage {
     var rightSide = 0
     /// How far the sides move for each pixel the page moves (0: they stay put).
     var sideRate = 0.0
+    /// Where the sides stop, as a sidebar does that sticks to the top.
+    var sideEnd = Int.max
     /// A part of the page that looks different at every `moment`.
     var video: CGRect?
 
@@ -139,7 +141,7 @@ struct ScrollPage {
     }
 
     private func drawSides(_ context: CGContext, offset: Int, height: Int) {
-        let own = Int((Double(offset) * sideRate).rounded())
+        let own = min(sideEnd, Int((Double(offset) * sideRate).rounded()))
         for (columns, first) in [(0..<leftSide, 40_000), ((width - rightSide)..<width, 70_000)] where !columns.isEmpty {
             for line in max(0, own / 26 - 1)...((own + height) / 26 + 1) {
                 Self.words(context, line: first + line, y: line * 26 - own + 7, columns: columns, height: 10)

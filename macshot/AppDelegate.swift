@@ -122,6 +122,7 @@ private let sigtermHandler: @convention(c) (Int32) -> Void = { _ in
 /// Tracks whether the first (cursor-display) overlay has already been shown,
 /// so only that one marks the capture INTERACTIVE.
 private final class ProgressiveOverlayState {
+    deinit {}  // as in Annotation: goes when a capture is on screen
     var shownAny = false
     /// Controllers already showing their display's capture.
     var installed = Set<ObjectIdentifier>()

@@ -89,6 +89,8 @@ enum StampEmojis {
 /// Click-to-place: creates a stamp annotation immediately on mouseDown.
 final class StampToolHandler: AnnotationToolHandler {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     let tool: AnnotationTool = .stamp
 
     func start(at point: NSPoint, canvas: AnnotationCanvas) -> Annotation? {

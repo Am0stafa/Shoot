@@ -108,6 +108,8 @@ extension OverlayWindowControllerDelegate {
 @MainActor
 class OverlayWindowController {
 
+    deinit {}  // as in Annotation
+
     weak var overlayDelegate: OverlayWindowControllerDelegate?
     var capturedWindowTitle: String?
     /// Frontmost app when the capture started (for the `{app}` filename token).

@@ -4,6 +4,8 @@ import Cocoa
 /// Shift-constrains to square. Applies corner radius, fill style, and line style.
 final class RectangleToolHandler: AnnotationToolHandler {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     let tool: AnnotationTool = .rectangle
 
     func start(at point: NSPoint, canvas: AnnotationCanvas) -> Annotation? {

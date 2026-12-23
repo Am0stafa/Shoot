@@ -4,6 +4,8 @@ import Cocoa
 /// Draws a straight line from start to end, with shift-constrain to 45° angles and snap guides.
 final class LineToolHandler: AnnotationToolHandler {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     let tool: AnnotationTool = .line
 
     func start(at point: NSPoint, canvas: AnnotationCanvas) -> Annotation? {

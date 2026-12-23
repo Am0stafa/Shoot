@@ -186,6 +186,14 @@ Overlays are made once per display and reused (`OverlayPool`).
   The raw values of `Kind` are stored in settings: never rename one. Rules accept Vision's mistakes
   (lost letters, spaces after dots, split tokens) and err towards covering. URLs, host names and
   domains stay off by default.
+- A password has no shape of its own. Only the words around it give it away: before it in a line
+  (`PlainSecret`), or beside, above or at the head of its column (`SecretLabels`). The same words stand
+  in front of types, states, test results and prose, so a rule there is worth as much as its test on
+  ordinary text; both kinds are in `PlainSecretTests`. The names are English.
+- `SecretLabels` needs the whole page, each line with its place. Given one line at a time it finds nothing,
+  and nothing says so.
+- `LookalikeLetters` puts back the Latin letters that Vision took for Cyrillic or Greek ones. Every UTF-16
+  unit keeps its place, so a range in one text is a range in the other.
 - What only several lines show (cards read in pieces, wrapped tokens, private keys) is in
   `PIIRedactionPlanner` and `SecretContinuation`.
 - Never write a realistic token into a test: put it together at run time (`DetectorTestSupport`),

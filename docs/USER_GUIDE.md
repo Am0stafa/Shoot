@@ -244,6 +244,8 @@ macshot can find things by itself. In the Censor tool's options, next to
 passwords, keys and tokens), **All Text** every line, **Faces** and **People**
 what they say. The arrow beside PII opens the list of what it looks for. URLs,
 host names and domains are at its end, and off until you check them.
+A password that looks like any other word is found by the English word before,
+beside or above it, such as Password, PIN or API key.
 
 - What is found gets the style chosen in **Settings › Tools › Automatic
   Redaction** (Solid unless you change it). One ⌘Z takes all of it back.

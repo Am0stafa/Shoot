@@ -1134,7 +1134,7 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
     private func mark(_ entry: HistoryEntry, andBetween: Bool = false) {
         guard HistoryMarks.canMark(entry) else { return NSSound.beep() }
         if andBetween {
-            marks.extend(to: entry.id, in: filteredIndices.map { entries[$0] }.filter(HistoryMarks.canMark).map(\.id))
+            marks.extend(to: entry.id, in: filteredIndices.map { entries[$0] }.filter { HistoryMarks.canMark($0) }.map(\.id))
         } else {
             marks.toggle(entry.id)
         }

@@ -42,7 +42,7 @@ final class CombineView: NSView {
     private(set) var rendering: Task<Void, Never>?
 
     init(_ captures: [CombinableCapture]) {
-        items = captures.map(Item.init)
+        items = captures.map { Item($0) }
         super.init(frame: NSRect(x: 0, y: 0, width: 760, height: 560))
         build()
         update()

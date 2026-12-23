@@ -17,6 +17,7 @@ hard to see.
 - [Webcam layouts, placement and background](#webcam-layouts-placement-and-background)
 - [Looks](#looks)
 - [Export](#export)
+- [Reading an edited film](#reading-an-edited-film)
 - [Panels and timeline](#panels-and-timeline)
 - [What is stored](#what-is-stored)
 - [Tests and probes](#tests-and-probes)
@@ -71,6 +72,7 @@ hard to see.
 | `VoiceoverTiming.swift`, `VoiceoverWriter.swift` | Where a voiceover belongs; writing it while it is spoken |
 | `SoundEffect.swift`, `SoundEffectsFile.swift` | Click and key sounds |
 | `MediaExportPump.swift`, `VideoTranscoder.swift` | Reader to writer: one queue per track, watchdog, cancel |
+| `WatchedReads.swift` | Reads for everything that isn't a movie, which end when nothing comes any more |
 | `VideoExportJob.swift`, `VideoExportCheck.swift` | One export: write, check, try once more when over a size limit |
 | `VideoExportFormat.swift`, `VideoExportFrameRate.swift`, `VideoExportSizePlan.swift` | Formats, rates, and what fits under a number of bytes |
 | `VideoFrameGrab.swift` | One frame of the edited video as a picture |
@@ -136,6 +138,10 @@ captions → inserts → fade of the whole edit.
 - Timed effects are half-open: the frame at an item's end belongs to what comes
   next (1 µs tolerance). Censors, and what hides something in a drawing, still cover
   that frame.
+- A cover begins with the frame of the recording that is up at its start
+  (`VideoRenderPlanner.coverStart`), not in the middle of it: a file would show what it
+  hides for a moment too short to notice. A frame that has been up for more than 0.1 s
+  everyone can see, so there it starts where it was put.
 - What hides something never fades. `Annotation.isRedaction` decides, not the tool:
   covers in a drawing, an opaque filled shape among them, are a layer of their own
   (`AnnotationLayerSnapshot.isCover`), there from the drawing's first frame to its last
@@ -464,8 +470,8 @@ and the one before it is read.
   for every frame's own mask and fails rather than writing the room.
 - An export loads the model before it reads anything (`needed(by:)?.warmUp()`): the
   first time on a Mac the model is compiled for about a minute, and a reader that
-  waits that long is stopped by `MediaExportPump.stallLimit`. One frame may take 30 s
-  (`CameraSegmenting.patience`), which has to stay below that limit.
+  waits that long looks stuck. One frame may take 30 s (`CameraSegmenting.patience`), which
+  has to stay below `MediaExportPump.stallLimit`.
 - The stage's camera handles lie under `VideoStageOverlay`: the handles of a selected
   item win.
 
@@ -494,19 +500,20 @@ and the one before it is read.
   `MediaExportPump` → writer. The session hung for good twice in about 4,000 exports,
   and its best preset halves the frame rate of 60 fps above 1080p.
 - `MediaExportPump` reads every track on its own queue; never read two outputs of one
-  reader on one queue. 60 s without a sample (`stallLimit`) fail the export, and a
-  stuck read is left behind after 5 s. So anything slow must be ready before the pump
-  starts.
+  reader on one queue. 30 s without a sample end the first try and 60 s the second
+  (`stallLimits`), see [Reading an edited film](#reading-an-edited-film). So anything slow
+  must be ready before the pump starts.
 - High is `VideoExportEncodingPlan` with quality `.high`: look-ahead 16, B-frames, a
   key frame every 2 s, minimum QP 18. Which properties apply is asked of the encoder
   when the export starts (`outputSettings(accepts:)`): an input raises an exception for
   one it doesn't know, and the software encoder (above 4096 px, virtual machines)
   knows fewer.
-- Everything a movie's export needs from the editor is read when the button is clicked
-  (`VideoEditorExporter.Order`). An export that has to wait first, for a sound that is
-  being cleaned up or listened to, is a job of its own (`VideoExportJob(after:)`): it
-  shows what it waits for, can be cancelled, and starts its progress over once it
-  writes. What was edited meanwhile isn't in it.
+- Everything an export needs from the editor is read when the button is clicked
+  (`VideoEditorExporter.Order`). One that has to wait first, for a sound that is being
+  cleaned up or listened to or for a box that is still being followed, is a job of its
+  own (`VideoExportJob(after:)`, `VideoAfterCovers` for GIFs and pictures): it shows what
+  it waits for, can be cancelled, and starts its progress over once it writes. What was
+  edited meanwhile isn't in it, only what it waited for.
 - **Transparent files.** Only what is a picture is in them: the recording, clips,
   pictures and their shadows, texts, the webcam, a card with a color of its own. The
   background isn't, nor the black beside an unframed picture. The fade goes to nothing,
@@ -543,6 +550,39 @@ and the one before it is read.
   on the preview's clock: a freeze is one source time but many moments.
 - A preset is only what its format uses (`applied(to:)`); picking one never edits the
   video.
+
+## Reading an edited film
+
+AVFoundation has three faults with edited films. All were reproduced in small tools
+without any of macshot's code (macOS 27.2), and nothing may rely on their absence.
+
+- **A single frame can take forever.** A reader whose `timeRange` begins inside a
+  stretched piece (a freeze, a still insert, some speeds) never delivers its first frame
+  at certain moments, always the same ones: 21 of 60 in a freeze of 5 s. So one frame is
+  read from a film that holds nothing but that frame (`VideoFrameGrab.moment(of:)`).
+- **A whole film can stop halfway, forever**, about one in 700. Every loop over a reader
+  goes through `MediaExportPump` or `WatchedReads`, which throw `.stalled` when nothing
+  comes for a while. An export then starts over once, says so (`onRestart`), and has
+  more patience in the second try.
+- **A film with two video tracks can get a frame that is one too late**, about one in
+  100,000. Nothing in the app can tell. The places of a cover that follows are wide enough
+  in time for it (`VideoCensorPath.margin`), and a test that compares whole films makes one
+  with only a few wrong frames a second time (`VideoStudioTogetherTests.lookTwice`).
+
+**Never cancel a reader while it is being read from.** Apple's header forbids it, and the
+app crashes. A read that hangs is left behind with its reader until the app quits; a dozen
+of them did no harm to others. `AVAssetWriter.cancelWriting()` waits for the append that is
+running and then deletes the file at its *path*, so nobody may start over into that path
+before it is back: then the export ends with `.timedOut` instead.
+
+A sample cursor counts on the clock of the file's samples, not on the track's. They differ
+in a movie that was trimmed without being written again (Photos, QuickTime Player) and in
+files with B-frames, macshot's own exports among them. Ask
+`VideoCompositionBuilder.frameRange(at:in:fallbackDuration:)`, which knows both.
+
+Where a frame of the recording starts at exactly the time of a frame of the file, in a part
+at another speed, AVFoundation's rounding decides which of the two shows. Tests accept both
+there and nowhere else.
 
 ## Panels and timeline
 

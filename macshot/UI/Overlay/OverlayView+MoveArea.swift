@@ -115,7 +115,6 @@ extension OverlayView {
             lift(copy, under: annotations)
         }
         copy.moveSourceRect = nil
-        copy.isCutFromRedaction = false
         copy.bakedBlurNSImage = nil
         copy.coverSurroundings = CensorFill.Surroundings()
         return copy

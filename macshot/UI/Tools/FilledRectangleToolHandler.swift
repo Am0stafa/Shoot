@@ -4,6 +4,8 @@ import Cocoa
 /// Shift-constrains to square. No corner radius or line style — just an opaque filled rect.
 final class FilledRectangleToolHandler: AnnotationToolHandler {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     let tool: AnnotationTool = .filledRectangle
 
     func start(at point: NSPoint, canvas: AnnotationCanvas) -> Annotation? {

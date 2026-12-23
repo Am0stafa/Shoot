@@ -65,9 +65,8 @@ final class ImageEncoderTests: XCTestCase {
     }
 
     func testOnlyLossyFormatsExposeAQualitySlider() {
-        XCTAssertFalse(ImageEncoder.Format.png.hasQuality, "PNG is lossless — showing a quality slider would be a lie")
-        for format in ImageEncoder.Format.allCases where format != .png {
-            XCTAssertTrue(format.hasQuality, "\(format) is a lossy codec and needs a quality control")
+        for format in ImageEncoder.Format.allCases {
+            XCTAssertEqual(format.hasQuality, ![.png, .pdf].contains(format), "\(format): a slider that does nothing would be a lie")
         }
     }
 

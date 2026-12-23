@@ -6,6 +6,8 @@ import Vision
 /// Smart mode: detects text lines via Vision OCR and snaps the marker to cover them with a straight highlight.
 final class MarkerToolHandler: AnnotationToolHandler {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     let tool: AnnotationTool = .marker
 
     /// Shift-constrain direction for freeform drawing. 0 = undecided, 1 = horizontal, 2 = vertical.

@@ -4,6 +4,8 @@ import Cocoa
 /// Same as line but also applies arrow style.
 final class ArrowToolHandler: AnnotationToolHandler {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     let tool: AnnotationTool = .arrow
 
     func start(at point: NSPoint, canvas: AnnotationCanvas) -> Annotation? {

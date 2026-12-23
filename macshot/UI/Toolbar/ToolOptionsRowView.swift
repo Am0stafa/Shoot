@@ -10,8 +10,9 @@ class ToolOptionsRowView: NSView {
     private(set) var editingAnnotation: Annotation?
     /// Snapshot taken before the first property edit, for undo.
     private var editingSnapshot: Annotation?
-    /// With no spotlight selected, its options change all of them together: each with how it was before.
-    private var spotlightSnapshots: [(Annotation, Annotation)] = []
+    /// Annotations that the options change together, each with how it was before: all spotlights while
+    /// none is selected, or several selected labels.
+    private var groupSnapshots: [(Annotation, Annotation)] = []
     private weak var cornerRadiusSlider: NSSlider?
     /// What goes on a second line where the window is too narrow for one: a separator, which isn't
     /// needed there, and the options after it.
@@ -119,17 +120,24 @@ class ToolOptionsRowView: NSView {
 
     /// Push the undo entry if we have a snapshot (i.e., at least one property was changed).
     func commitEditingSnapshot() {
-        commitSpotlights()
+        commitGroup()
         guard let ann = editingAnnotation, let snapshot = editingSnapshot else { return }
         overlayView?.pushPropertyChangeUndo(annotation: ann, snapshot: snapshot)
         editingSnapshot = nil
     }
 
-    private func commitSpotlights() {
-        guard !spotlightSnapshots.isEmpty else { return }
-        overlayView?.undoStack.append(.annotationsChange(annotationSnapshots: spotlightSnapshots))
+    private func commitGroup() {
+        guard !groupSnapshots.isEmpty else { return }
+        overlayView?.undoStack.append(.annotationsChange(annotationSnapshots: groupSnapshots))
         overlayView?.redoStack.removeAll()
-        spotlightSnapshots = []
+        groupSnapshots = []
+    }
+
+    /// Call before the options change the selected labels, so that it can be undone.
+    func willChangeLabels(_ labels: [Annotation]) {
+        ensureSnapshot()
+        guard editingAnnotation == nil, groupSnapshots.isEmpty else { return }
+        groupSnapshots = labels.map { ($0, $0.clone()) }
     }
 
     /// Take a snapshot before the first edit so we can undo.
@@ -146,7 +154,7 @@ class ToolOptionsRowView: NSView {
             change(ann)
         } else {
             let spotlights = ov.annotations.filter { $0.tool == .highlight }
-            if spotlightSnapshots.isEmpty { spotlightSnapshots = spotlights.map { ($0, $0.clone()) } }
+            if groupSnapshots.isEmpty { groupSnapshots = spotlights.map { ($0, $0.clone()) } }
             spotlights.forEach(change)
         }
         // Highlight bakes nothing: drawn again, the dim has its new strength and shape.
@@ -156,7 +164,7 @@ class ToolOptionsRowView: NSView {
 
     /// Rebuild the options row for the given tool. Call when tool or state changes.
     func rebuild(for tool: AnnotationTool) {
-        commitSpotlights()
+        commitGroup()
         // Remove old subviews
         subviews.forEach { $0.removeFromSuperview() }
         secondLine = []
@@ -1834,10 +1842,19 @@ class ToolOptionsRowView: NSView {
 
 
 
-    @objc private func boldToggled() { overlayView?.textEditor.toggleBold(); overlayView.map { $0.applyTextFormattingToSelectedAnnotations(); $0.needsDisplay = true; rebuild(for: $0.currentTool) } }
-    @objc private func italicToggled() { overlayView?.textEditor.toggleItalic(); overlayView.map { $0.applyTextFormattingToSelectedAnnotations(); $0.needsDisplay = true; rebuild(for: $0.currentTool) } }
-    @objc private func underlineToggled() { overlayView?.textEditor.toggleUnderline(); overlayView.map { $0.applyTextFormattingToSelectedAnnotations(); $0.needsDisplay = true; rebuild(for: $0.currentTool) } }
-    @objc private func strikethroughToggled() { overlayView?.textEditor.toggleStrikethrough(); overlayView.map { $0.applyTextFormattingToSelectedAnnotations(); $0.needsDisplay = true; rebuild(for: $0.currentTool) } }
+    @objc private func boldToggled() { toggleTextStyle { $0.toggleBold() } }
+    @objc private func italicToggled() { toggleTextStyle { $0.toggleItalic() } }
+    @objc private func underlineToggled() { toggleTextStyle { $0.toggleUnderline() } }
+    @objc private func strikethroughToggled() { toggleTextStyle { $0.toggleStrikethrough() } }
+
+    private func toggleTextStyle(_ toggle: (TextEditingController) -> Void) {
+        guard let ov = overlayView else { return }
+        toggle(ov.textEditor)
+        ov.applyTextFormattingToSelectedAnnotations()
+        ov.needsDisplay = true
+        // A label can be selected with another tool: its options stay.
+        rebuild(for: editingAnnotation?.tool ?? ov.currentTool)
+    }
 
     @objc private func measureScaleClicked(_ sender: NSButton) {
         overlayView?.beginMeasureScale(anchorView: sender)
@@ -1913,7 +1930,6 @@ class ToolOptionsRowView: NSView {
         picker.onSelect = { [weak ov] family in
             guard let ov = ov else { return }
             ov.textEditor.fontFamily = family
-            UserDefaults.standard.set(family, forKey: "textFontFamily")
             ov.textEditor.applyFontSizeChange()
             ov.applyTextFormattingToSelectedAnnotations()
             ov.rebuildToolbarLayout()
@@ -1946,7 +1962,6 @@ class ToolOptionsRowView: NSView {
     @objc private func fontSizeDecreased() {
         guard let ov = overlayView else { return }
         ov.textEditor.fontSize = max(8, ov.textEditor.fontSize - 1)
-        UserDefaults.standard.set(Double(ov.textEditor.fontSize), forKey: "textFontSize")
         ov.textEditor.applyFontSizeChange()
         ov.textEditor.resizeToFit()
         ov.applyTextFormattingToSelectedAnnotations()
@@ -1957,7 +1972,6 @@ class ToolOptionsRowView: NSView {
     @objc private func fontSizeIncreased() {
         guard let ov = overlayView else { return }
         ov.textEditor.fontSize = min(200, ov.textEditor.fontSize + 1)
-        UserDefaults.standard.set(Double(ov.textEditor.fontSize), forKey: "textFontSize")
         ov.textEditor.applyFontSizeChange()
         ov.textEditor.resizeToFit()
         ov.applyTextFormattingToSelectedAnnotations()
@@ -1968,7 +1982,6 @@ class ToolOptionsRowView: NSView {
     @objc private func textBgToggled(_ sender: NSButton) {
         guard let ov = overlayView else { return }
         ov.textEditor.bgEnabled = sender.state == .on
-        UserDefaults.standard.set(ov.textEditor.bgEnabled, forKey: "textBgEnabled")
         // Update swatch opacity
         if let swatch = viewWithTag(975) { swatch.layer?.opacity = ov.textEditor.bgEnabled ? 1.0 : 0.3 }
         ov.applyTextBgOutlineToSelectedAnnotations()
@@ -1978,7 +1991,6 @@ class ToolOptionsRowView: NSView {
     @objc private func textOutlineToggled(_ sender: NSButton) {
         guard let ov = overlayView else { return }
         ov.textEditor.outlineEnabled = sender.state == .on
-        UserDefaults.standard.set(ov.textEditor.outlineEnabled, forKey: "textOutlineEnabled")
         if let swatch = viewWithTag(976) { swatch.layer?.opacity = ov.textEditor.outlineEnabled ? 1.0 : 0.3 }
         ov.applyTextBgOutlineToSelectedAnnotations()
         ov.needsDisplay = true
@@ -1999,7 +2011,6 @@ class ToolOptionsRowView: NSView {
     @objc private func textGlyphStrokeToggled(_ sender: NSButton) {
         guard let ov = overlayView else { return }
         ov.textEditor.glyphStrokeEnabled = sender.state == .on
-        UserDefaults.standard.set(ov.textEditor.glyphStrokeEnabled, forKey: "textGlyphStrokeEnabled")
         if let swatch = viewWithTag(977) { swatch.layer?.opacity = ov.textEditor.glyphStrokeEnabled ? 1.0 : 0.3 }
         ov.applyGlyphStrokeToLiveTextView()
         ov.applyTextBgOutlineToSelectedAnnotations()

@@ -1969,3 +1969,28 @@
 /* Tooltip of the censor style "Transparent". */
 "Leaves nothing: what is behind the image shows through" = "Leaves nothing: what is behind the image shows through";
 "JPEG has no transparency. Transparent areas will be white." = "JPEG has no transparency. Transparent areas will be white.";
+/* Title of a window that puts several screenshots into one picture. "Captures" are screenshots. */
+"Combine Captures" = "Combine Captures";
+/* Menu item of one screenshot in the history: begins choosing others that go into one picture with it. */
+"Combine..." = "Combine...";
+/* Button. The number is how many screenshots were chosen. */
+"Combine %d..." = "Combine %d...";
+"Choose captures to combine" = "Choose captures to combine";
+"Combine with Recent Captures..." = "Combine with Recent Captures...";
+"Add Capture. Right-click to combine with recent captures." = "Add Capture. Right-click to combine with recent captures.";
+/* Next to "Side by Side": one screenshot below the other. */
+"Stacked" = "Stacked";
+/* Next to "Side by Side" and "Stacked": screenshots in rows and columns. */
+"Grid" = "Grid";
+"Spacing" = "Spacing";
+/* Checkboxes: the larger screenshots are made as small as the smallest one. */
+"Same height" = "Same height";
+"Same width" = "Same width";
+"Drag a capture onto another one to swap them" = "Drag a capture onto another one to swap them";
+"The captures couldn't be combined." = "The captures couldn't be combined.";
+"One of them may be damaged, or there isn't enough memory for all of them." = "One of them may be damaged, or there isn't enough memory for all of them.";
+/* How the bucket is named in the address of an S3 service. */
+"Addressing:" = "Addressing:";
+"Path (host/bucket)" = "Path (host/bucket)";
+"Virtual host (bucket.host)" = "Virtual host (bucket.host)";
+"The bucket can't be part of this endpoint's host. Choose the path instead." = "The bucket can't be part of this endpoint's host. Choose the path instead.";

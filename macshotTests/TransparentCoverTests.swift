@@ -280,7 +280,7 @@ final class TransparentCoverTests: XCTestCase {
                 for (image, isSeeThrough) in [(picture, true), (Secrecy.capture(scale: 2, seed: 7, under: rect), false)] {
                     let options = SaveOptionsView(try ImageEncoder.PreparedImage(image))
                     XCTAssertEqual(options.notice.stringValue, warns && isSeeThrough ? ImageEncoder.jpegTransparencyWarning : "")
-                    XCTAssertEqual(options.notice.isHidden, !(warns && isSeeThrough))
+                    XCTAssertEqual(options.notice.isHidden, !isSeeThrough, "its line stays, another format may need it")
                 }
             }
         }

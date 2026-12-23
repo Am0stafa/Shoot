@@ -47,4 +47,15 @@ extension OverlayView {
                                       visible: selected.isEmpty ? nil : selected) else { return }
         cachedCompositedImage = nil  // drawn with the covers from before, like the layer it drops too
     }
+
+    /// Where large letters can still be made out under Pixelate, Blur and the like on `picture`,
+    /// which an output made of this canvas: parts of its width and height from the bottom left.
+    func faintCovers(on picture: NSImage) -> [CGRect] {
+        guard picture.size.width > 0, picture.size.height > 0 else { return [] }
+        let region = capturedRegionRect
+        let origin = beautifyEnabled ? BeautifyRenderer.contentRect(forImageSize: region.size, config: beautifyConfig).origin : .zero
+        let toPicture = CGAffineTransform(scaleX: 1 / picture.size.width, y: 1 / picture.size.height)
+            .translatedBy(x: origin.x - region.minX, y: origin.y - region.minY)
+        return annotations.faintCovers.map { $0.applying(toPicture) }
+    }
 }

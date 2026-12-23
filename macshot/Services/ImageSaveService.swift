@@ -146,6 +146,7 @@ enum ImageSaveService {
         panelLevel: NSWindow.Level? = nil,
         sheetWindow: NSWindow? = nil,
         activateApp: Bool = true,
+        faintCovers: [CGRect]? = nil,
         copyPathToClipboard: Bool? = nil,
         completion: Completion? = nil
     ) {
@@ -168,6 +169,7 @@ enum ImageSaveService {
                 panelLevel: panelLevel,
                 sheetWindow: sheetWindow,
                 activateApp: activateApp,
+                faintCovers: faintCovers,
                 copyPathToClipboard: copyPathToClipboard,
                 completion: completion)
         }
@@ -206,6 +208,9 @@ enum ImageSaveService {
         }
     }
 
+    /// `faintCovers`: where text under Pixelate and Blur could still be read, see
+    /// `OverlayView.faintCovers(on:)`. A PDF gets no text from there, and none at all when nobody
+    /// knows (nil).
     static func showSavePanel(
         for image: NSImage,
         suggestedFilename: String? = nil,
@@ -214,13 +219,15 @@ enum ImageSaveService {
         panelLevel: NSWindow.Level? = nil,
         sheetWindow: NSWindow? = nil,
         activateApp: Bool = true,
+        faintCovers: [CGRect]? = nil,
         copyPathToClipboard: Bool? = nil,
         completion: Completion? = nil
     ) {
         guard let prepared = prepare(image, completion: completion) else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [prepared.format.utType]
-        let options = SaveOptionsView(prepared)
+        let options = SaveOptionsView(prepared, faintCovers: faintCovers)
+        options.onFormat = { [weak panel] in panel?.allowedContentTypes = [$0.utType] }
         panel.accessoryView = options
         panel.nameFieldStringValue = suggestedFilename
             ?? (defaultRelativePath(windowTitle: windowTitle, appName: appName, format: prepared.format) as NSString).lastPathComponent
@@ -238,7 +245,7 @@ enum ImageSaveService {
                 return
             }
             let accessing = url.startAccessingSecurityScopedResource()
-            writePreparedImage(options.output, to: url, chooseAvailableName: false,
+            writePreparedImage(options.output, words: options.words, to: url, chooseAvailableName: false,
                                lease: SaveDirectoryLease(alreadyAccessing: accessing ? url : nil),
                                copyPathToClipboard: copyPathToClipboard, completion: completion)
         }
@@ -273,7 +280,9 @@ enum ImageSaveService {
     /// `subfoldersBelow`: an existing save folder under which missing template
     /// subfolders ({yyyy}/{MM}/...) may be created. The folder itself is never
     /// recreated: a vanished save folder must fail and be reported.
-    static func writePreparedImage(_ prepared: ImageEncoder.PreparedImage, to url: URL,
+    /// `words`: what can be selected in a PDF, if it is recognized in time.
+    static func writePreparedImage(_ prepared: ImageEncoder.PreparedImage, words: Task<[PDFImage.Word], Never>? = nil,
+                                   to url: URL,
                                    chooseAvailableName: Bool, lease: SaveDirectoryLease? = nil,
                                    subfoldersBelow root: URL? = nil,
                                    copyPathToClipboard: Bool? = nil,
@@ -281,11 +290,12 @@ enum ImageSaveService {
         let shouldCopyPath = copyPathToClipboard ?? copyPathAfterSave
         let markAsScreenshot = ScreenCaptureMetadata.isEnabled
         MediaExportCoordinator.shared.start(title: url.lastPathComponent, status: L("Saving..."), operation: { cancellation, _ in
+            let text = await PDFImage.text(of: words)
             let savedURL = try await MediaExportIO.perform {
                 defer { withExtendedLifetime(lease) {} }
                 return try autoreleasepool {
                     try cancellation.check()
-                    guard let data = prepared.encode() else { throw CocoaError(.fileWriteUnknown) }
+                    guard let data = prepared.encode(words: text) else { throw CocoaError(.fileWriteUnknown) }
                     if chooseAvailableName {
                         try createSubfolders(for: url, below: root)
                         return try writeWithoutOverwriting(

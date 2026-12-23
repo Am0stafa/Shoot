@@ -161,6 +161,18 @@ final class ScreenFollowerTests: XCTestCase {
         }
     }
 
+    /// Two rows with the same text. After a step of one row the other one is where
+    /// this one was.
+    func testRowsThatReadTheSame() throws {
+        for copies in [[31], [29], [29, 31], [28, 29, 31, 32]] as [Set<Int>] {
+            let page = SecretPage(width: 900, lines: 90, secretLine: 30, copies: copies), start = page.secret.minY - 300
+            for speed in [26, -26, 52, -52, 7] as [CGFloat] {
+                let views = (0...8).map { View(window: Self.window, scroll: start + CGFloat($0) * speed) }
+                assertFollowed("rows \(copies.sorted()) by \(speed)", try follow(page, views))
+            }
+        }
+    }
+
     /// What a codec leaves of a still picture isn't still.
     func testNoiseMovesNothing() throws {
         let page = SecretPage(width: 900, secretLine: 30, dark: true), start = page.secret.minY - 500

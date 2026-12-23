@@ -27,6 +27,9 @@ nonisolated final class TextTrail {
     private var plane: LumaPlane, time: Double
     private let isBackwards: Bool
     private(set) var isOver = false
+    /// It has come into sight again since. The first frames of that may have been too little
+    /// to know it by.
+    private(set) var hasBeenAway = false
 
     /// - Parameter box: In pixels of the frame.
     init?(_ box: CGRect, in plane: LumaPlane, at time: Double, isBackwards: Bool) {
@@ -46,6 +49,7 @@ nonisolated final class TextTrail {
         guard !isOver else { return false }
         let before = trail.cover, wasInSight = trail.isInSight
         let goesOn = try trail.look(at: next, at: time, hints: hints)
+        if !wasInSight, trail.isInSight { hasBeenAway = true }
         if wasInSight, !trail.isInSight, let rest = try rest(of: before, in: next, at: time) {
             // Going back, the last frame was up until the one after it came.
             let edge = isBackwards ? self.time : time

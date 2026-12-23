@@ -87,6 +87,32 @@ nonisolated struct Sighting: Equatable, Sendable {
         return result
     }
 
+    /// A text that was followed twice has one cover.
+    static func merged(_ sightings: [Sighting]) -> [Sighting] {
+        var result: [Sighting] = []
+        for var sighting in sightings {
+            while let index = result.firstIndex(where: { $0.goesAlong(with: sighting) }), let one = joined([result[index], sighting]) {
+                result.remove(at: index)
+                sighting = one
+            }
+            result.append(sighting)
+        }
+        return result
+    }
+
+    /// Whether both are in the same place for as long as there are two of them.
+    private func goesAlong(with other: Sighting) -> Bool {
+        guard max(seen.lowerBound, other.seen.lowerBound) <= min(seen.upperBound, other.seen.upperBound) else { return false }
+        func size(_ rect: CGRect) -> CGFloat { rect.isNull ? 0 : rect.width * rect.height }
+        var next = 0
+        for place in places {
+            while next < other.places.count, other.places[next].end <= place.start { next += 1 }
+            for there in other.places[next...].prefix(while: { $0.start < place.end })
+            where size(there.rect.intersection(place.rect)) <= 0.5 * min(size(there.rect), size(place.rect)) { return false }
+        }
+        return true
+    }
+
     /// One text that came and went several times.
     /// - Returns: The same sightings, but those that are only interrupted by some
     ///   frames in which it couldn't be made out are one.

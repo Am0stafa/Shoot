@@ -1,8 +1,6 @@
 import AVFoundation
 import XCTest
 
-/// Stands in for the text recognition: it knows what the film shows, and gives
-/// it as Vision would, a few pixels short of the letters.
 /// Every frame of a file hides what a search has found in the recording, from
 /// the first letter that comes into sight to the last one.
 @MainActor
@@ -204,5 +202,67 @@ final class PrivateInfoSearchTests: XCTestCase {
             Self.page(context, moved: top(frame), gap: 20...20)
             if showing { Sheet.write(Self.secret, at: at(frame), in: context) }
         }, lines: { frame in (0...380).contains(at(frame).y) ? [.init(text: Self.secret, rect: Sheet.rect(Self.secret, at: at(frame)))] : [] }))
+    }
+
+    // MARK: Known only by a word beside it or above it
+
+    private nonisolated static func line(_ text: String, _ at: CGPoint) -> ScreenReaderStub.Line { .init(text: text, rect: Sheet.rect(text, at: at)) }
+
+    /// The name of a field has been read when its value scrolls in.
+    func testAFormThatScrollsIn() async throws {
+        nonisolated func top(_ frame: Int) -> CGFloat { 12 * CGFloat(min(max(0, frame - 20), 5)) }
+        nonisolated func label(_ frame: Int) -> CGPoint { CGPoint(x: 40, y: 354 - top(frame)) }
+        nonisolated func value(_ frame: Int) -> CGPoint { CGPoint(x: 40, y: 400 - top(frame)) }
+        let outcome = try await assertCovered("a form", Film(frames: 60, draw: { context, frame, showing in
+            Self.page(context, moved: top(frame), gap: 14...17)
+            Sheet.write("Password", at: label(frame), in: context)
+            if showing { Sheet.write("swordfish", at: value(frame), in: context) }
+        }, lines: { frame in [Self.line("Password", label(frame)), Self.line("swordfish", value(frame))] }))
+        XCTAssertEqual(outcome.findings.first?.kind, .secretAssignment)
+    }
+
+    /// Someone clicks "Show" at the far side of the window, twice.
+    func testAValueThatIsShown() async throws {
+        let label = CGPoint(x: 40, y: 154), value = CGPoint(x: 440, y: 154)
+        nonisolated func isShown(_ frame: Int) -> Bool { (30..<48).contains(frame) || (90..<120).contains(frame) }
+        try await assertCovered("shown", Film(frames: 135, draw: { context, frame, showing in
+            Self.page(context)
+            Sheet.write("Password", at: label, in: context)
+            if showing, isShown(frame) { Sheet.write("swordfish", at: value, in: context) }
+        }, lines: { frame in [Self.line("Password", label)] + (isShown(frame) ? [Self.line("swordfish", value)] : []) }))
+    }
+
+    /// Someone looks at the end of a table, and scrolls up to its head. By then the last
+    /// rows have been out of sight for a while.
+    func testATableWhoseHeadComesLast() async throws {
+        nonisolated func top(_ frame: Int) -> CGFloat { 260 - 26 * CGFloat(min(max(0, frame - 20) / 2, 10)) }
+        let words = ["swordfish", "sunflower", "lighthouse", "marmalade", "driftwood", "buttercup", "windmill", "paperclip", "snowflake", "honeycomb", "waterfall", "moonlight"]
+        nonisolated func cells(_ frame: Int) -> [(text: String, at: CGPoint, isSecret: Bool)] {
+            let head = [("User", 60.0), ("Password", 200), ("Role", 420)].map { ($0.0, CGPoint(x: $0.1, y: 20 - top(frame)), false) }
+            return head + (0..<24).flatMap { row -> [(String, CGPoint, Bool)] in
+                let y = 46 + 26 * CGFloat(row) - top(frame)
+                return [("jane\(row)", CGPoint(x: 60, y: y), false), (words[row % 12] + (row < 12 ? "" : "s"), CGPoint(x: 200, y: y), true), ("viewer", CGPoint(x: 420, y: y), false)]
+            }
+        }
+        let outcome = try await assertCovered("a table", Film(frames: 60, findings: 24, draw: { context, frame, showing in
+            Sheet.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height), gray: 1, in: context)
+            for cell in cells(frame) where showing || !cell.isSecret { Sheet.write(cell.text, at: cell.at, in: context) }
+        }, lines: { frame in cells(frame).map { Self.line($0.text, $0.at) } }))
+        XCTAssertGreaterThan(outcome.findings.filter { ($0.covers.first?.span.upperBound ?? 9) < 1.6 }.count, 6)
+    }
+
+    /// A form in one tab, and an article in another one. When the form is there again,
+    /// only its value is read once more.
+    func testAFormThatComesBack() async throws {
+        let label = CGPoint(x: 40, y: 154), value = CGPoint(x: 440, y: 154)
+        nonisolated func isForm(_ frame: Int) -> Bool { !(30..<75).contains(frame) }
+        nonisolated func top(_ frame: Int) -> CGFloat { 16 * CGFloat(min(max(0, frame - 45), 12)) }
+        let outcome = try await assertCovered("two tabs", Film(frames: 100, draw: { context, frame, showing in
+            Self.page(context, seed: isForm(frame) ? 0 : 50, moved: isForm(frame) ? 0 : top(frame), gap: isForm(frame) ? 6...6 : 99...99)
+            guard isForm(frame) else { return }
+            Sheet.write("Password", at: label, in: context)
+            if showing { Sheet.write("swordfish", at: value, in: context) }
+        }, lines: { isForm($0) ? [Self.line("Password", label), Self.line("swordfish", value)] : [] }))
+        XCTAssertEqual(outcome.findings.first?.covers.count, 2)
     }
 }

@@ -204,6 +204,18 @@ final class VideoAnnotationSegmentTests: XCTestCase {
         XCTAssertFalse(segment.hasTransform)
     }
 
+    /// A drawing from before it was kept has its picture from its start.
+    func testTheTimeOfItsPictureIsKept() throws {
+        let segment = VideoAnnotationSegment(startTime: 1, endTime: 3, canvasSize: CGSize(width: 10, height: 10), annotationData: try arrowData(), pictureTime: 1.5)
+        let project = VideoProject(sourceDuration: 10, look: VideoLook())
+        project.annotations = [segment]
+        XCTAssertEqual(try XCTUnwrap(project.copy()).annotations[0].pictureTime, 1.5)
+        segment.pictureTime = nil
+        let copy = try XCTUnwrap(project.copy())
+        XCTAssertNil(copy.annotations[0].pictureTime)
+        XCTAssertFalse(String(decoding: copy.encoded(), as: UTF8.self).contains("pictureTime"))
+    }
+
     func testScaleClampsToTheModelRange() {
         let segment = VideoAnnotationSegment(startTime: 0, endTime: 3, canvasSize: CGSize(width: 10, height: 10),
                                              annotationData: Data(), scale: 50)

@@ -124,4 +124,105 @@ final class VideoDrawingPictureTests: XCTestCase {
             XCTAssertGreaterThan(red(after, place.offsetBy(dx: 0, dy: 0.3)), 60, "the recording")
         }
     }
+
+    // MARK: What is hidden later
+
+    private static let points = CGSize(width: 320, height: 180)
+    /// What a loupe magnifies, and its lens, in canvas points.
+    private static let spot = NSRect(x: 40, y: 20, width: 40, height: 40), lens = NSRect(x: 200, y: 5, width: 80, height: 80)
+
+    /// Quarters of a picture, from the lower left and row by row.
+    private static let quarters: [Mark] = [.red, .blue, .yellow, .magenta]
+    private static func lensPicture() -> NSImage {
+        let side = 160
+        return ImageProbe.makeImage(width: side, height: side) { context in
+            for (index, mark) in quarters.enumerated() {
+                context.setFillColor(mark.color)
+                context.fill(CGRect(x: index % 2 * side / 2, y: index / 2 * side / 2, width: side / 2, height: side / 2))
+            }
+        }
+    }
+
+    /// A drawing whose loupe has that picture in its lens.
+    private func loupeDrawing(from start: Double, to end: Double, with others: [Annotation] = []) throws -> VideoAnnotationSegment {
+        let lens = Self.lens
+        let loupe = Annotation(tool: .loupe, startPoint: lens.origin, endPoint: NSPoint(x: lens.maxX, y: lens.maxY), color: .black, strokeWidth: lens.width)
+        loupe.loupeMagnification = 2
+        loupe.loupeSourceRect = Self.spot
+        loupe.bakedBlurNSImage = Self.lensPicture()
+        return try drawing([loupe] + others, from: start, to: end, on: Self.points)
+    }
+
+    /// A place on the recording, given in canvas points from its lower left corner.
+    private func place(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
+        let size = Self.points
+        return CGRect(x: x / size.width, y: 1 - (y + height) / size.height, width: width / size.width, height: height / size.height)
+    }
+    private func censor(_ place: CGRect, _ style: VideoCensorSegment.Style, from start: Double = 0, to end: Double = 2) -> VideoCensorSegment {
+        VideoCensorSegment(startTime: start, endTime: end, rect: place, style: style)
+    }
+
+    /// The colors at canvas points of the frame at 1 s.
+    private func colors(of document: VideoEditorDocument, at points: [NSPoint], _ edit: (VideoProject) -> Void) throws -> [[Int]] {
+        document.edit([.segments, .render]) { project in
+            (project.annotations, project.censors) = ([], [])
+            edit(project)
+        }
+        let shot = try XCTUnwrap(try InsertFixture.preview(document, at: [1]).first), size = Self.points
+        return points.map { shot.color($0.x / size.width, 1 - $0.y / size.height) }
+    }
+
+    /// In a lens it is painted over at the place it had on the lens's own frame.
+    /// The rest of the lens stays as it was.
+    func testALensHidesWhatIsHiddenLaterAndNothingElse() async throws {
+        let document = try await InsertFixture.document(in: directory, frames: 60), drawing = try loupeDrawing(from: 0.5, to: 1.5), lens = Self.lens
+        drawing.pictureTime = 1.4
+        let middles = (0..<4).map { index in NSPoint(x: lens.midX + (index % 2 == 0 ? -20 : 20), y: lens.midY + (index < 2 ? -20 : 20)) }
+        func check(_ expected: [Mark], _ name: String, line: UInt = #line, _ edit: (VideoProject) -> Void) throws {
+            let shown = try colors(of: document, at: middles) { project in
+                project.annotations = [drawing]
+                edit(project)
+            }
+            XCTAssertEqual(shown.map { Mark($0) }, expected, name, line: line)
+        }
+        /// A quarter of the spot.
+        func quarter(_ column: Int, _ row: Int) -> CGRect { place(40 + CGFloat(column) * 20, 20 + CGFloat(row) * 20, 20, 20) }
+
+        try check(Self.quarters, "nothing hidden") { _ in }
+        try check([.black, .blue, .yellow, .magenta], "a solid cover") { $0.censors = [self.censor(quarter(0, 0), .solid)] }
+        try check([.black, .blue, .yellow, .magenta], "and a blur on it") { $0.censors = [.solid, .blur].map { self.censor(quarter(0, 0), $0) } }
+        try check(Self.quarters, "beside the spot") { $0.censors = [self.censor(self.place(84, 20, 20, 20), .solid)] }
+        try check(Self.quarters, "over before the lens shows") { $0.censors = [self.censor(quarter(0, 0), .solid, to: 0.4)] }
+        try check(Self.quarters, "not begun when it goes") { $0.censors = [self.censor(quarter(0, 0), .solid, from: 1.6)] }
+
+        let gray = try XCTUnwrap(NSColor(cgColor: Mark.gray.color))
+        func box() -> Annotation { self.box(quarter(1, 1), on: Self.points) { $0.rectFillStyle = .fill; $0.color = gray } }
+        let other = try self.drawing([box()], from: 0, to: 2, on: Self.points)
+        try check([.red, .blue, .yellow, .gray], "a box of another drawing, in its color") { $0.annotations.append(other) }
+        let same = try loupeDrawing(from: 0.5, to: 1.5, with: [box()])
+        try check([.red, .blue, .yellow, .gray], "a box of the same drawing") { $0.annotations = [same] }
+
+        // It went from one quarter to the next, and on after the frame of the lens.
+        let following = censor(quarter(0, 0), .solid)
+        following.path = VideoCensorPath(keys: [VideoCensorPath.Key(time: 0, rect: quarter(0, 0)), VideoCensorPath.Key(time: 1.2, rect: quarter(1, 0)),
+                                                VideoCensorPath.Key(time: 1.45, rect: quarter(1, 1))])
+        try check([.red, .black, .yellow, .magenta], "a cover that follows") { $0.censors = [following] }
+    }
+
+    /// Blur and Pixelate show something of what they cover, so a lens gets no more
+    /// of it than one color.
+    func testALensShowsOneColorWhereTheVideoIsBlurred() async throws {
+        let document = try await InsertFixture.document(in: directory, frames: 60), drawing = try loupeDrawing(from: 0, to: 2), lens = Self.lens
+        let lower = [-24, -4, 4, 24].map { NSPoint(x: lens.midX + $0, y: lens.midY - 20) }, upper = [-20, 20].map { NSPoint(x: lens.midX + $0, y: lens.midY + 20) }
+        for style in [VideoCensorSegment.Style.blur, .pixelate] {
+            let shown = try colors(of: document, at: lower + upper) { project in
+                project.annotations = [drawing]
+                project.censors = [self.censor(self.place(40, 20, 40, 20), style)]
+            }
+            for color in shown.prefix(4) {
+                for (value, middle) in zip(color, [125, 45, 125]) { XCTAssertEqual(value, middle, accuracy: 12, "\(style): \(color)") }
+            }
+            XCTAssertEqual(shown.suffix(2).map { Mark($0) }, [.yellow, .magenta], "\(style)")
+        }
+    }
 }

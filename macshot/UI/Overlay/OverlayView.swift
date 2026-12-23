@@ -5922,6 +5922,11 @@ class OverlayView: NSView {
         return parent.convert(scrollView.frame, from: scrollView.superview)
     }
 
+    /// How long a toolbar strip and its options can be.
+    var toolbarRoom: CGFloat {
+        (isEditorMode ? chromeParentView ?? self : self).bounds.width - 2 * ToolbarPlacement.margin
+    }
+
     /// Reposition toolbar strips based on current selection/bounds. Cheap — safe to call from draw().
     private func repositionToolbars() {
         guard let bottomStrip = bottomStripView, let rightStrip = rightStripView else { return }
@@ -5973,8 +5978,8 @@ class OverlayView: NSView {
 
         let rightSize = rightStrip.frame.size
 
-        bottomStrip.maximumLength = (isEditorMode ? chromeParentView ?? self : self).bounds.width
-            - 2 * ToolbarPlacement.margin
+        bottomStrip.maximumLength = toolbarRoom
+        toolOptionsRowView?.fit()
         // A hidden bottom bar must not push the right bar out of its way.
         let bottomSize = bottomHasButtons ? bottomStrip.frame.size : .zero
 
@@ -5986,7 +5991,8 @@ class OverlayView: NSView {
                 x: cb.maxX - rightSize.width - 20, y: cb.maxY - rightSize.height - 36)
             rightStrip.autoresizingMask = [.minXMargin, .minYMargin]
         } else {
-            let optRowH: CGFloat = 38  // options row height + gap
+            // The options row and the gap to it.
+            let optRowH = (toolHasOptionsRow ? toolOptionsRowView?.frame.height ?? 34 : 34) + 4
 
             // ── 1. Position right bar (anchored to selection edge) ──
             let rightMargin: CGFloat = 50
@@ -9318,6 +9324,7 @@ class OverlayView: NSView {
     private func startAnnotation(at point: NSPoint, modifiers: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
         // No drawing in recording setup mode
         guard !isRecording else { return }
+        commitOptionChange()
 
         // Click-to-select: if clicking on an existing annotation, select it instead of
         // starting a new annotation. Pencil and marker use long-press instead (so taps

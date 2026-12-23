@@ -1944,3 +1944,5 @@
 "That is too large." = "That is too large.";
 "Enter a number." = "Enter a number.";
 "There isn't enough memory for an image of this size." = "There isn't enough memory for an image of this size.";
+/* Next to the slider that rounds the corners of a censor, and shown once when they become round. */
+"Outside the rounded corners, the original stays visible." = "Outside the rounded corners, the original stays visible.";

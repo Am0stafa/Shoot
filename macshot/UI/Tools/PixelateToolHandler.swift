@@ -6,6 +6,7 @@ import Cocoa
 final class PixelateToolHandler: AnnotationToolHandler {
 
     let tool: AnnotationTool = .pixelate
+    static let cornerRadiusKey = "censorCornerRadius"
 
     func start(at point: NSPoint, canvas: AnnotationCanvas) -> Annotation? {
         let mode = CensorMode.current
@@ -17,6 +18,10 @@ final class PixelateToolHandler: AnnotationToolHandler {
             strokeWidth: canvas.currentStrokeWidth
         )
         annotation.censorMode = mode
+        // Text that is found in it is covered with square corners.
+        if !UserDefaults.standard.bool(forKey: "censorTextOnly") {
+            annotation.rectCornerRadius = Annotation.savedCornerRadius(Self.cornerRadiusKey)
+        }
         // Solid mode doesn't need a source image; all others do
         if mode != .solid {
             annotation.sourceImage = canvas.screenshotImage

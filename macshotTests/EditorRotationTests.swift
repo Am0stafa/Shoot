@@ -141,6 +141,11 @@ final class EditorRotationTests: XCTestCase {
             Sample(name: "filled rectangle", annotation: make(.filledRectangle, 12, 20, 90, 60)),
             Sample(name: "ellipse", annotation: make(.ellipse, 40, 20, 130, 70) { $0.rotation = -0.7 }),
             Sample(name: "highlight", annotation: make(.highlight, 12, 20, 90, 60)),
+            Sample(name: "round highlight", annotation: make(.highlight, 12, 20, 90, 60) { $0.rectCornerRadius = 15 }),
+            Sample(name: "round censor", annotation: make(.pixelate, 20, 20, 100, 60) {
+                $0.censorMode = .solid
+                $0.rectCornerRadius = 15
+            }),
             Sample(name: "number", annotation: make(.number, 40, 40, 110, 80, width: 3) {
                 $0.number = 14
                 $0.outlineColor = .white

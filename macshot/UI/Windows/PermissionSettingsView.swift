@@ -250,7 +250,7 @@ extension AppPermission {
     }
 
     /// The page of System Settings › Privacy & Security.
-    static var settingsPage: Bundle? { Bundle(path: "/System/Library/ExtensionKit/Extensions/SecurityPrivacyExtension.appex") }
+    nonisolated static var settingsPage: Bundle? { Bundle(path: "/System/Library/ExtensionKit/Extensions/SecurityPrivacyExtension.appex") }
 
     /// A sentence for whoever looks for it there.
     var whereInSettings: String? { nameInSettings().map { String(format: L("System Settings calls it “%@”."), $0) } }

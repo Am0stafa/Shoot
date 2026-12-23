@@ -25,6 +25,8 @@ final class ScrollCaptureCoordinator {
     }
 
     private final class Session {
+        deinit {}  // as in Annotation: goes with the capture
+
         let controller: ScrollCaptureController
         var overlay: OverlayWindowController?
         var preview: ScrollCapturePreviewPanel?

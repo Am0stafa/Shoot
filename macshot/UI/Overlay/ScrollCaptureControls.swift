@@ -6,6 +6,8 @@ import Cocoa
 /// back, whichever way the capture ends.
 final class ScrollCaptureControls {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     typealias Action = OverlayView.ScrollCaptureKeyAction
 
     /// How keys and movements are taken. Each returns how to give them back, or
@@ -100,7 +102,12 @@ final class ScrollCaptureControls {
 /// the stitcher still leaves the pointer and what is right around it out.
 private final class PointerMovementHold {
 
-    private final class Tap { var port: CFMachPort? }
+    deinit {}  // as in Annotation: goes with the capture
+
+    private final class Tap {
+        deinit {}  // as in Annotation
+        var port: CFMachPort?
+    }
     private let tap: Unmanaged<Tap>
     private let port: CFMachPort
     private let source: CFRunLoopSource

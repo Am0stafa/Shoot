@@ -43,6 +43,8 @@ struct ScrollCaptureStatus: Equatable {
 @MainActor
 final class ScrollCaptureController {
 
+    deinit {}  // as in Annotation: goes with the capture
+
     /// Why the capture ended.
     enum Ending: Equatable {
         case stopped

@@ -5,6 +5,8 @@ import Cocoa
 /// Grows from the vertical center, scales down smoothly when approaching screen edges.
 class ScrollCapturePreviewPanel: NSPanel {
 
+    deinit {}  // as in Annotation: goes with the capture
+
     private let imageView = NSImageView()
     private let captureRect: NSRect
     private let targetScreen: NSScreen

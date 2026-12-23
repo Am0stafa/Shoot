@@ -128,6 +128,25 @@ final class TextStyleMemoryTests: XCTestCase {
         }
     }
 
+    /// The color sampler has no options, and an editor starts with it when it was used last.
+    func testASelectedLabelShowsItsOptionsWhateverTheToolIs() throws {
+        try withDefaults(settings) {
+            let first = editor()
+            let old = try label("Old", at: NSPoint(x: 20, y: 290), in: first)
+            first.currentTool = .colorSampler
+            defer { OverlayView.resetRememberedTool() }
+            let view = EditorRotationTests.makeEditor(width: 400, height: 300)
+            XCTAssertEqual(view.currentTool, .colorSampler)
+            view.annotations.append(old)
+            view.currentTool = .select
+            view.selectAnnotations([old])
+            XCTAssertFalse(try row(view).isHidden)
+            XCTAssertTrue(try row(view).editingAnnotation === old)
+            view.selectAnnotations([])
+            XCTAssertTrue(try row(view).isHidden, "the tool has none")
+        }
+    }
+
     func testAChangedLabelGivesItsWholeStyleToTheNextOne() throws {
         try withDefaults(settings) {
             let view = editor()

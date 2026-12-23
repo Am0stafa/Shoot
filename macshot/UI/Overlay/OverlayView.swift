@@ -5903,14 +5903,15 @@ class OverlayView: NSView {
             }
         }
 
+        // Also for a tool without options: a selected annotation shows its own there.
+        if toolOptionsRowView == nil {
+            let row = ToolOptionsRowView()
+            row.overlayView = self
+            parent.addSubview(row)
+            toolOptionsRowView = row
+        }
         // Rebuild options row content
         if toolHasOptionsRow {
-            if toolOptionsRowView == nil {
-                let row = ToolOptionsRowView()
-                row.overlayView = self
-                parent.addSubview(row)
-                toolOptionsRowView = row
-            }
             // Don't overwrite annotation-specific options when editing a selected annotation
             if let ann = selectedAnnotation, toolOptionsRowView?.editingAnnotation === ann {
                 // Already showing this annotation's options — skip rebuild

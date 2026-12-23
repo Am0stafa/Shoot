@@ -351,4 +351,19 @@ extension VideoAnnotationSegment {
         return VideoAnnotationSegment(startTime: start, endTime: end, canvasSize: canvasSize,
                                       annotationData: try XCTUnwrap(AnnotationSerializer.encode(boxes)), entrance: .draw, exit: .fade)
     }
+
+    /// A drawing with a loupe over an area that small, in the same points, and in
+    /// its lens what the Annotate window puts there: the frame at `time`.
+    @MainActor
+    static func magnifying(_ area: CGRect, on document: VideoEditorDocument, at time: Double, from start: Double, to end: Double) async throws -> VideoAnnotationSegment {
+        let size = canvasSize(forContent: document.contentSize)
+        let loupe = Annotation(tool: .loupe, startPoint: NSPoint(x: 470, y: 10), endPoint: NSPoint(x: 630, y: 170), color: .black, strokeWidth: 160)
+        loupe.loupeMagnification = 2
+        loupe.loupeSourceRect = NSRect(x: area.midX - 40, y: size.height - area.midY - 40, width: 80, height: 80)
+        loupe.sourceImage = NSImage(cgImage: try await VideoEditorExporter(document: document).recordingPicture(at: time), size: size)
+        loupe.sourceImageBounds = NSRect(origin: .zero, size: size)
+        loupe.bakedBlurNSImage = try XCTUnwrap(loupe.loupePicture(pixelsPerPoint: 1))
+        return VideoAnnotationSegment(startTime: start, endTime: end, canvasSize: size, annotationData: try XCTUnwrap(data(for: [loupe])),
+                                      entrance: .pop, exit: .fade, pictureTime: time)
+    }
 }

@@ -194,4 +194,47 @@ final class VideoDrawingSecrecyTests: XCTestCase {
             XCTAssertTrue(area.insetBy(dx: -1, dy: -1).contains(changed) && changed.insetBy(dx: -1, dy: -1).contains(area), "\(changed) instead of \(area) at \(time) s")
         }
     }
+
+    // MARK: Loupes
+
+    /// Its lens keeps the frame it was drawn on, with the secret on it.
+    func testALoupeShowsNothingThatIsCoveredLater() async throws {
+        let documents = try await documents(), area = secret.insetBy(dx: -8, dy: -8), size = Self.size
+        var loupes: [VideoAnnotationSegment] = []
+        for document in documents { loupes.append(try await .magnifying(secret, on: document, at: 1, from: 1, to: 2.4)) }
+        func differences(_ edit: (VideoProject) -> Void) throws -> [TwinFixture.Difference] {
+            for (document, loupe) in zip(documents, loupes) {
+                document.edit([.segments, .render]) { project in
+                    (project.annotations, project.censors) = ([loupe], [])
+                    edit(project)
+                }
+            }
+            return try TwinFixture.differences(documents[0], documents[1]).all
+        }
+        XCTAssertGreaterThan(try differences { _ in }.count, 20, "it shows")
+
+        func censor(from start: Double) -> VideoCensorSegment {
+            VideoCensorSegment(startTime: start, endTime: 3, rect: CGRect(x: area.minX / size.width, y: area.minY / size.height,
+                                                                         width: area.width / size.width, height: area.height / size.height), style: .solid)
+        }
+        // Drawn half as large in another place, then put over it on the stage.
+        let small = CGRect(x: 40, y: 300, width: area.width / 2, height: area.height / 2)
+        let moved = try VideoAnnotationSegment.covering([(small, .filledRectangle)], canvasSize: size, from: 0, to: 3)
+        moved.offset = CGPoint(x: (area.midX - small.midX) / size.width, y: (area.midY - small.midY) / size.height)
+        (moved.scale, moved.rotation) = (2, .pi)
+        let box = try cover(secret)
+        let cases: [(name: String, from: Double, edit: (VideoProject) -> Void)] = [
+            ("Studio's cover", 0, { $0.censors = [censor(from: 0)] }),
+            ("one that begins while the lens is there", 1.49, { $0.censors = [censor(from: 1.5)] }),
+            ("a box in a later drawing", 0, { $0.annotations.append(box) }),
+            ("a box in an earlier drawing", 0, { $0.annotations.insert(box, at: 0) }),
+            ("a box that was moved there", 0, { $0.annotations.append(moved) }),
+        ]
+        for (name, from, edit) in cases {
+            var shown = try differences(edit).filter { $0.time > from }
+            // See `FollowedCensorTests.check`.
+            if !shown.isEmpty, shown.allSatisfy({ $0.most <= 1 }) { shown = try differences(edit).filter { $0.time > from } }
+            XCTAssertTrue(shown.isEmpty, "\(name): \(shown.count) frames show some of it: \(shown.prefix(3))")
+        }
+    }
 }

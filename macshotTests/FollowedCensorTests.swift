@@ -123,4 +123,17 @@ final class FollowedCensorTests: XCTestCase {
         for document in documents { gifs.append(try Data(contentsOf: await InsertFixture.export(document, "gif", to: directory))) }
         XCTAssertEqual(gifs[0], gifs[1], "the same file, byte for byte")
     }
+
+    /// A loupe keeps the frame it was drawn on. By the time the drawing shows, which
+    /// was moved in the timeline since, the page has scrolled on.
+    func testALoupeHidesItWhereItWasWhenItWasDrawn() async throws {
+        let page = SecretPage(), documents = try await documents(page), cover = try cover(page)
+        let drawn = 40, place = page.place(SecretPage.journey(drawn))
+        XCTAssertFalse(place.intersects(page.place(SecretPage.journey(57)).insetBy(dx: -4, dy: -4)))
+        var loupes: [VideoAnnotationSegment] = []
+        for document in documents { loupes.append(try await .magnifying(place, on: document, at: Double(drawn) / 30, from: 1.9, to: 2.8)) }
+        try check("with a loupe", documents, cover) { project in
+            project.annotations = [project === documents[0].project ? loupes[0] : loupes[1]]
+        }
+    }
 }

@@ -44,7 +44,8 @@ final class CaptionListView: NSView {
     init(document: VideoEditorDocument, host: Host) {
         self.document = document
         self.host = host
-        super.init(frame: NSRect(x: 0, y: 0, width: VideoInspectorView.panelWidth - 32, height: 300))
+        // The divider beside the panel takes one point of it.
+        super.init(frame: NSRect(x: 0, y: 0, width: VideoInspectorView.panelWidth - 33, height: 300))
         translatesAutoresizingMaskIntoConstraints = false
         build()
         refresh()
@@ -249,11 +250,21 @@ final class CaptionListView: NSView {
         return bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
     }
 
-    /// As tall as its captions, up to half of the panel.
+    /// As tall as its captions, up to half of the panel, or 240 points. In a small
+    /// window it ends where the panel does, or the newest caption would come in
+    /// out of sight.
     private func fit() {
-        let count = table.numberOfRows, room = max(240, (superview?.enclosingScrollView?.contentView.bounds.height ?? 0) / 2)
+        guard let panel = superview?.enclosingScrollView?.contentView.bounds.height else { return }
+        // While captions are made, how far they are stands above the list.
+        let count = table.numberOfRows, room = max(min(240, panel - 110), panel / 2, 120)
         let height = min(count > 0 ? table.rect(ofRow: count - 1).maxY : 0, room.rounded())
         if listHeight.constant != height { listHeight.constant = height }
+    }
+
+    /// The panel is built anew now and then, and puts the list back.
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        fit()
     }
 
     private func updateTools() {

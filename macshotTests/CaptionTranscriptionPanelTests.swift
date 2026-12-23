@@ -16,8 +16,9 @@ final class CaptionTranscriptionPanelTests: XCTestCase {
     }
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
 
-    private func open(_ captions: [VideoCaptionSegment] = [], microphone: Bool = true, system: Bool = false) async throws -> CaptionPanelFixture {
-        let take = try await StudioAudioFixture.take(in: directory, seconds: 10, fps: 10, microphone: microphone ? { _ in 0 } : nil,
+    private func open(_ captions: [VideoCaptionSegment] = [], seconds: Double = 10, microphone: Bool = true,
+                      system: Bool = false) async throws -> CaptionPanelFixture {
+        let take = try await StudioAudioFixture.take(in: directory, seconds: seconds, fps: 10, microphone: microphone ? { _ in 0 } : nil,
                                                      system: system ? { _ in 0 } : nil)
         let document = try await StudioAudioFixture.document(for: take, in: directory)
         document.transcription = CaptionTranscription(document: document, speech: speech)
@@ -130,6 +131,31 @@ final class CaptionTranscriptionPanelTests: XCTestCase {
         XCTAssertNil(list.partial)
         XCTAssertNotNil(shown.find(NSButton.self) { $0.title == L("Regenerate Captions") })
         XCTAssertEqual(shown.document.project.captions.map(\.text), ["So here is the new one."])
+    }
+
+    /// The newest words are what one follows. 308 points is the panel of the
+    /// smallest window.
+    func testTheNewestCaptionIsInSight() async throws {
+        for height in [308, 360, 640] {
+            let shown = try await open(seconds: 40), transcription = shown.document.transcription
+            shown.panel.frame.size.height = CGFloat(height)
+            speech.say((0..<14).flatMap { Word.spoken("This is caption number \($0).", from: Double($0) * 2.5) },
+                       in: shown.document.source.mediaURL.lastPathComponent)
+            speech.isHeld = true
+            let task = Task { try await transcription.generate() }
+            try await wait { transcription.progress?.share == 1 }
+            try await settle(shown)
+            let table = shown.table, newest = table.rect(ofRow: table.numberOfRows - 1)
+            XCTAssertEqual(table.numberOfRows, 14)
+            XCTAssertTrue(table.visibleRect.contains(newest), "\(newest) isn't in \(table.visibleRect) of a panel of \(height)")
+            speech.isHeld = false
+            _ = try await task.value
+            try await settle(shown)
+            let tall = shown.list.frame.height
+            shown.list.refresh()
+            shown.window.layoutIfNeeded()
+            XCTAssertEqual(shown.list.frame.height, tall, "it was too short in a panel of \(height)")
+        }
     }
 
     func testFirstCaptionsBringTheListAndTheStyles() async throws {

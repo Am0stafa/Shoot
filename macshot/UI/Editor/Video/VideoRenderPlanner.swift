@@ -70,9 +70,6 @@ final class VideoRenderPlanner {
         let hides: [VideoAnnotationRasterizer.HiddenPlace]
     }
     private var annotationCache: [UUID: AnnotationCacheEntry] = [:]
-    private var coverStarts: [Double: Double] = [:]
-    /// Seconds.
-    private static let longestUnnoticed = 0.1
     private var cameraAsset: AVAsset?
     private let cameraArt = CameraLayoutArt()
     /// Finds the person for the camera's background effect. The preview and
@@ -493,16 +490,17 @@ final class VideoRenderPlanner {
         for segment in drawings { rasterize(segment, hiding: annotationCache[segment.id]?.spec.hidden ?? []) }
         // What each of them hides is known now, and a loupe in another may show it.
         for segment in drawings { rasterize(segment, hiding: hiddenPlaces(in: segment, of: project)) }
+        let covering = document.coverTimes(of: project)
         for segment in drawings {
             guard let entry = annotationCache[segment.id] else { continue }
-            let coversFrom = coverStart(segment.startTime)
+            let covers = covering(segment.startTime, segment.endTime)
             for base in entry.bases {
                 result.append(.init(segmentID: segment.id, startTime: segment.startTime, endTime: segment.endTime,
                                     rect: full, image: base.image, layerIndex: 0, fadeIn: segment.fadeIn, fadeOut: segment.fadeOut,
                                     entrance: segment.entrance == .none ? .none : .fade, exit: segment.exit == .none ? .none : .fade,
                                     stagger: 0, reveal: nil,
                                     pivot: entry.pivot, offset: segment.offset, scale: segment.scale, rotation: segment.rotation,
-                                    keyframes: segment.keyframes, isCover: base.isCover, coversFrom: coversFrom))
+                                    keyframes: segment.keyframes, isCover: base.isCover, covers: covers))
             }
             for (index, layer) in entry.layers.enumerated() {
                 result.append(.init(segmentID: segment.id, startTime: segment.startTime, endTime: segment.endTime,
@@ -511,34 +509,17 @@ final class VideoRenderPlanner {
                                     entrance: segment.entrance, exit: segment.exit, stagger: segment.stagger,
                                     reveal: layer.reveal,
                                     pivot: entry.pivot, offset: segment.offset, scale: segment.scale, rotation: segment.rotation,
-                                    keyframes: segment.keyframes, isCover: layer.isCover, coversFrom: coversFrom))
+                                    keyframes: segment.keyframes, isCover: layer.isCover, covers: covers))
             }
         }
         return result
     }
 
     private func censorSnapshots(_ project: VideoProject) -> [VideoCensorSnapshot] {
-        VideoCensorSnapshot.ordered(project.censors.filter { $0.endTime > $0.startTime }.map {
-            VideoCensorSnapshot($0, shownFrom: coverStart($0.startTime))
+        let covering = document.coverTimes(of: project)
+        return VideoCensorSnapshot.ordered(project.censors.filter { $0.endTime > $0.startTime }.map {
+            VideoCensorSnapshot($0, covers: covering($0.startTime, $0.endTime))
         })
-    }
-
-    /// When a cover that starts at `time` is first there: with the frame that is up
-    /// then. The playhead or a dragged edge is often in the middle of a frame, and
-    /// the file would show what the cover hides for the rest of it, too short to
-    /// notice when looking through the video. A frame that has been up for longer
-    /// can be seen by everyone, so there the cover starts where it was put.
-    private func coverStart(_ time: Double) -> Double {
-        if let known = coverStarts[time] { return known }
-        // A drag asks for many.
-        if coverStarts.count > 1_000 { coverStarts.removeAll() }
-        let shown = document.asset.tracks(withMediaType: .video).first.flatMap {
-            try? VideoCompositionBuilder.frameRange(at: CMTime(seconds: time, preferredTimescale: 1_000_000_000), in: $0,
-                                                    fallbackDuration: document.frameDuration)
-        }?.start.seconds ?? time
-        let start = time - shown <= Self.longestUnnoticed ? min(shown, time) : time
-        coverStarts[time] = start
-        return start
     }
 
     /// What something else in the video hides of what the drawing's loupes show, where
@@ -546,10 +527,11 @@ final class VideoRenderPlanner {
     private func hiddenPlaces(in segment: VideoAnnotationSegment, of project: VideoProject) -> [VideoAnnotationRasterizer.HiddenPlace] {
         typealias HiddenPlace = VideoAnnotationRasterizer.HiddenPlace
         guard let magnified = annotationCache[segment.id]?.magnified, !magnified.isEmpty else { return [] }
-        let taken = segment.pictureTime ?? segment.startTime
+        let taken = segment.pictureTime ?? segment.startTime, covering = document.coverTimes(of: project)
         /// The time of the pictures, or the closest to it at which a cover is there. Nil
         /// for one that isn't there then nor while the drawing shows.
         func moment(from start: Double, to end: Double) -> Double? {
+            let covers = covering(start, end), start = covers.start, end = covers.end
             guard start < segment.endTime && end > segment.startTime || start <= taken && taken <= end else { return nil }
             return min(max(taken, start), end)
         }

@@ -120,6 +120,7 @@ hard to see.
 | `VideoOverlayEditing.swift` | Pure: moving, scaling and timing overlays |
 | `CaptionListView.swift` | The captions as a list to correct |
 | `CaptionTranscription.swift` | The job behind Generate Captions and Remove Pauses: language, progress, what was heard |
+| `VideoCoverFrames.swift` | Which frames of the recording a cover hides, and the covers for pictures of it |
 | `VideoCoverFollower.swift`, `VideoUnfinishedCovers.swift` | The job behind Follow; what files wait for |
 | `VideoInspector+Covers.swift`, `VideoStageView+Covers.swift`, `VideoTimelineView+Covers.swift` | A cover's panel, its box on the stage, its bars on the timeline |
 | `VideoProjectFolder.swift` | Which files beside a movie are edits, and which copies none of them uses |
@@ -147,10 +148,11 @@ captions → inserts → fade of the whole edit.
 - Timed effects are half-open: the frame at an item's end belongs to what comes
   next (1 µs tolerance). Censors, and what hides something in a drawing, still cover
   that frame.
-- A cover begins with the frame of the recording that is up at its start
-  (`VideoRenderPlanner.coverStart`), not in the middle of it: a file would show what it
-  hides for a moment too short to notice. A frame that has been up for more than 0.1 s
-  everyone can see, so there it starts where it was put.
+- A cover begins and ends with a whole frame of the recording (`VideoCoverFrames`), not in
+  the middle of it: a file would show what it hides for a moment too short to notice. What
+  everyone can see, because it is up for more than 0.1 s in the recording and in the edit,
+  stays as it was put. Whatever hides something gets its times from
+  `document.coverTimes(of:)`, never from the item itself.
 - What hides something never fades. `Annotation.isRedaction` decides, not the tool:
   covers in a drawing, an opaque filled shape among them, are a layer of their own
   (`AnnotationLayerSnapshot.isCover`), there from the drawing's first frame to its last
@@ -216,8 +218,7 @@ long, rather than a single frame too little.
 - Two questions, two answers. `rect(at:)` is what gets covered: everywhere the path is
   within `margin` (0.034 s, about a frame) of the moment, because a frame's time reaches
   the renderer through several clocks. `spot(at:)` is the box on the stage that the user
-  drags. Whatever paints asks the first, through `VideoCensorSegment` or
-  `VideoCensorSnapshot`.
+  drags. Whatever paints asks the first, through `VideoCensorSnapshot` or `PictureCover`.
 - `VideoCensorSegment.rect` is everywhere the path ever is. An older build, or a path that
   can't be read, then covers too much and never the wrong place.
 - What isn't known is kept, not hidden. `lost` holds the stretches in which following had
@@ -267,8 +268,9 @@ What is made while a cover is still being worked out waits for it:
   waits, and it stops once nobody does.
 
 The pictures along the timeline come straight from the recording and never see the
-compositor. `VideoCensorSnapshot.paint` blackens what is covered in them, whatever the
-style: a blur of a picture that small would hide too little.
+compositor. `PictureCover.paint` blackens what is covered in them, by a drawing too
+(`document.pictureCovers()`) and whatever the style: a blur of a picture that small would
+hide too little.
 
 ## Filling the canvas
 

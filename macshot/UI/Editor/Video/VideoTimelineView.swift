@@ -582,7 +582,7 @@ final class VideoTimelineView: NSView {
 
     private func drawThumbnails(in clip: NSRect, dirty: NSRect) {
         guard thumbnails.count > 0, let context = NSGraphicsContext.current?.cgContext else { return }
-        let covers = document.project.censors.map(VideoCensorSnapshot.init)
+        let covers = document.pictureCovers()
         context.saveGState()
         context.interpolationQuality = .medium
         for tile in thumbnailTiles(in: dirty) {
@@ -593,7 +593,7 @@ final class VideoTimelineView: NSView {
             context.scaleBy(x: 1, y: -1)
             context.draw(frame.image, in: tile.rect)
             context.restoreGState()
-            VideoCensorSnapshot.paint(covers, over: tile.rect, shown: frame.shown, for: frame.time, in: context)
+            PictureCover.paint(covers, over: tile.rect, shown: frame.shown, for: frame.time, in: context)
         }
         context.restoreGState()
         // Soften thumbnails so chips and handles read clearly.

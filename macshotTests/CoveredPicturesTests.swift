@@ -74,16 +74,30 @@ final class CoveredPicturesTests: XCTestCase {
             XCTAssertNil(try TwinFixture.difference(covered[0], covered[1]), "\(style)")
             XCTAssertNotNil(try TwinFixture.difference(open[1], covered[1]), "\(style): black boxes")
         }
+        // An opaque shape in a drawing hides what is under it as well, also one that was
+        // moved, enlarged and turned there.
+        let canvas = VideoAnnotationSegment.canvasSize(forContent: Self.size), seen = (0..<Self.frames).filter { page.visible(Self.view($0), in: Self.size) != nil }
+        let way = seen.map { page.place(Self.view($0)) }.reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -4, dy: -4)
+        let area = way.applying(CGAffineTransform(scaleX: canvas.width / Self.size.width, y: canvas.height / Self.size.height))
+        for isMoved in [false, true] {
+            let half = area.insetBy(dx: area.width / 4, dy: area.height / 4)
+            let drawing = try VideoAnnotationSegment.covering([(isMoved ? half.offsetBy(dx: 40, dy: 0) : area, .filledRectangle)], canvasSize: canvas, from: 0, to: 2)
+            if isMoved { (drawing.offset, drawing.scale, drawing.rotation) = (CGPoint(x: -40 / canvas.width, y: 0), 2, .pi) }
+            for document in documents { document.edit([.segments, .render]) { ($0.censors, $0.annotations) = ([], [drawing]) } }
+            let covered = try pictures()
+            XCTAssertNil(try TwinFixture.difference(covered[0], covered[1]), "a drawing, moved: \(isMoved)")
+            XCTAssertNotNil(try TwinFixture.difference(open[1], covered[1]))
+        }
     }
 
     /// A picture that stands for a moment in a long still frame.
     func testAPictureOfALongFrameIsCoveredFromWhereTheCoverStarts() throws {
-        let censor = VideoCensorSnapshot(VideoCensorSegment(startTime: 4, endTime: 6, rect: CGRect(x: 0.25, y: 0.5, width: 0.25, height: 0.25)))
+        let cover = PictureCover(times: CoverTimes(start: 4, end: 6), place: { _ in CGRect(x: 0.25, y: 0.5, width: 0.25, height: 0.25) })
         func covered(shown: Double, for time: Double) throws -> Int {
             let context = SecretPage.context(80, 40)
             context.setFillColor(CGColor(gray: 1, alpha: 1))
             context.fill(CGRect(x: 0, y: 0, width: 80, height: 40))
-            VideoCensorSnapshot.paint([censor], over: CGRect(x: 0, y: 0, width: 80, height: 40), shown: shown, for: time, in: context)
+            PictureCover.paint([cover], over: CGRect(x: 0, y: 0, width: 80, height: 40), shown: shown, for: time, in: context)
             let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt32.self)
             return (0..<80 * 40).filter { bytes[$0] & 0xFF == 0 }.count
         }

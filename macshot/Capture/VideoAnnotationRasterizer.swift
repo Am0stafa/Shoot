@@ -16,13 +16,10 @@ import AppKit
 enum VideoAnnotationRasterizer {
 
     /// Snapshot of inputs that affect the rendered pixels. `annotationData`
-    /// can carry baked pixelate/stamp/text images, so the cache key hashes
-    /// it (count + hash) instead of holding/comparing a copy — like
-    /// `VideoTextRasterizer.Spec`, two specs that compare equal are assumed
-    /// to produce identical pixels.
+    /// can carry baked pixelate/stamp/text images. Two specs that compare equal
+    /// produce identical pixels.
     struct Spec: Hashable {
-        let dataCount: Int
-        let dataHash: Int
+        let data: Data
         let pixelWidth: Int
         let pixelHeight: Int
         /// What the rest of the video hides, where the drawing's loupes show it.
@@ -39,8 +36,8 @@ enum VideoAnnotationRasterizer {
     }
 
     static func spec(for segment: VideoAnnotationSegment, pixelSize: CGSize, hidden: [HiddenPlace] = []) -> Spec {
-        Spec(dataCount: segment.annotationData.count, dataHash: segment.annotationData.hashValue,
-             pixelWidth: max(1, Int(pixelSize.width.rounded())), pixelHeight: max(1, Int(pixelSize.height.rounded())), hidden: hidden)
+        Spec(data: segment.annotationData, pixelWidth: max(1, Int(pixelSize.width.rounded())),
+             pixelHeight: max(1, Int(pixelSize.height.rounded())), hidden: hidden)
     }
 
     /// One rendered layer: a small cropped image, where it sits in the

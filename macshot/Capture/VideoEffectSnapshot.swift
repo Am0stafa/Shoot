@@ -34,6 +34,19 @@ enum VideoEffectTiming {
     }
 }
 
+/// When a cover covers, in the recording's time (`VideoCoverFrames`).
+struct CoverTimes: Sendable {
+    let start: Double
+    let end: Double
+    /// Whether the frame that begins exactly at `end` is covered too. Not when that
+    /// is the end of the last covered frame.
+    var coversEnd = true
+
+    nonisolated func opacity(at time: Double, fadeIn: Double = 0, fadeOut: Double = 0) -> CGFloat {
+        VideoEffectTiming.opacity(at: time, start: start, end: end, fadeIn: fadeIn, fadeOut: fadeOut, coversEnd: coversEnd)
+    }
+}
+
 /// Copies every field before a request leaves the main actor. No renderer
 /// retains a mutable editor segment, even while the user drags its handles.
 struct VideoZoomSnapshot: Sendable {
@@ -74,8 +87,8 @@ struct VideoZoomSnapshot: Sendable {
 struct VideoCensorSnapshot: Sendable {
     let id: UUID
     let startTime: Double
-    /// From when on it covers (`VideoRenderPlanner.coverStart`).
-    let shownFrom: Double
+    /// From when to when it covers.
+    let covers: CoverTimes
     let endTime: Double
     let rect: CGRect
     let style: VideoCensorSegment.Style
@@ -86,12 +99,14 @@ struct VideoCensorSnapshot: Sendable {
     /// exactly as large as that. One the user has drawn is as it always was.
     let isExact: Bool
 
-    @MainActor init(_ segment: VideoCensorSegment) { self.init(segment, shownFrom: segment.startTime) }
+    @MainActor init(_ segment: VideoCensorSegment) {
+        self.init(segment, covers: CoverTimes(start: segment.startTime, end: segment.endTime))
+    }
 
-    @MainActor init(_ segment: VideoCensorSegment, shownFrom: Double) {
+    @MainActor init(_ segment: VideoCensorSegment, covers: CoverTimes) {
         id = segment.id
         startTime = segment.startTime
-        self.shownFrom = shownFrom
+        self.covers = covers
         endTime = segment.endTime
         rect = segment.rect
         style = segment.style
@@ -102,8 +117,7 @@ struct VideoCensorSnapshot: Sendable {
     }
 
     nonisolated func opacity(at time: Double) -> CGFloat {
-        VideoEffectTiming.opacity(at: time, start: shownFrom, end: endTime,
-                                  fadeIn: fadeIn, fadeOut: fadeOut, coversEnd: true)
+        covers.opacity(at: time, fadeIn: fadeIn, fadeOut: fadeOut)
     }
 
     /// Where the cover is at a moment of the recording, normalized with a

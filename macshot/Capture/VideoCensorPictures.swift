@@ -1,16 +1,20 @@
-import CoreImage
+import CoreGraphics
 import Foundation
 
-/// Covers for the pictures along the timeline: they come straight from the
+/// A cover for the pictures along the timeline: they come straight from the
 /// recording, not out of the compositor.
+@MainActor
+struct PictureCover {
+    let times: CoverTimes
+    /// What it hides at a moment of the recording, normalized with a top-left origin.
+    let place: (Double) -> CGRect
 
-nonisolated extension VideoCensorSnapshot {
-    /// Everything this hides in a picture taken at `time`, normalized with a
-    /// top-left origin. Nil when it hides nothing then. A cover that fades in
-    /// counts from its first moment.
+    /// Everything this hides in a picture taken at `time`. Nil when it hides nothing
+    /// then. A cover that fades in counts from its first moment.
     func hides(at time: Double) -> CGRect? {
-        guard time.isFinite, endTime > startTime, time >= startTime - VideoCensorPath.margin, time <= endTime + VideoCensorPath.margin else { return nil }
-        return place(at: min(max(time, startTime), endTime))
+        guard time.isFinite, times.end > times.start, time >= times.start - VideoCensorPath.margin,
+              time <= times.end + VideoCensorPath.margin else { return nil }
+        return place(min(max(time, times.start), times.end))
     }
 
     /// Paints over what is hidden in a small picture of the recording, drawn in
@@ -20,7 +24,7 @@ nonisolated extension VideoCensorSnapshot {
     ///   - shown: The moment of the frame that is on the picture.
     ///   - time: The moment it stands for. The frame may have been on screen
     ///     since long before the cover starts.
-    static func paint(_ covers: [VideoCensorSnapshot], over rect: CGRect, shown: Double, for time: Double, in context: CGContext) {
+    static func paint(_ covers: [PictureCover], over rect: CGRect, shown: Double, for time: Double, in context: CGContext) {
         let hidden = covers.compactMap { $0.hides(at: shown) ?? $0.hides(at: time) }
         guard !hidden.isEmpty else { return }
         context.saveGState()

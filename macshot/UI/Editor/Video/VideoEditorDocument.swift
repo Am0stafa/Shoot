@@ -66,6 +66,9 @@ final class VideoEditorDocument {
     private(set) lazy var sounds = VideoSoundLibrary(document: self)
     /// Where the window goes while the recording fills the canvas.
     let followPaths = VideoFollowPaths()
+    /// Which frames of the recording a cover hides.
+    private(set) lazy var coverFrames = VideoCoverFrames(picture: asset.tracks(withMediaType: .video).first, frameDuration: frameDuration)
+    let drawingCovers = VideoDrawingCovers()
     /// What a file has to wait for.
     let unfinishedCovers = VideoUnfinishedCovers()
     /// Turns speech into captions. Tests give it another recognizer.

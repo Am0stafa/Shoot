@@ -2762,6 +2762,16 @@ class Annotation {
         let rect = boundingRect
         guard rect.width > 2, rect.height > 2 else { return }
 
+        // It stands in for the picture's own text. When a flip swapped its corners it is
+        // mirrored like that: a cover on a part of it stays on the same words.
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        let mirror = NSAffineTransform()
+        mirror.translateX(by: rect.midX, yBy: rect.midY)
+        mirror.scaleX(by: startPoint.x > endPoint.x ? -1 : 1, yBy: startPoint.y > endPoint.y ? -1 : 1)
+        mirror.translateX(by: -rect.midX, yBy: -rect.midY)
+        mirror.concat()
+
         // Background: use `color` (sampled avg color stored at creation time)
         // with a slight blur-like fill behind text
         let bgColor = color

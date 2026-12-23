@@ -178,6 +178,10 @@ final class EditorRotationTests: XCTestCase {
             Sample(name: "loupe", annotation: make(.loupe, 70, 30, 130, 90) {
                 $0.loupeSourceRect = NSRect(x: 15, y: 10, width: 30, height: 30)
             }, part: NSRect(x: 85, y: 45, width: 30, height: 30)),
+            // Its label stays readable: the end left of it.
+            Sample(name: "measure line", annotation: make(.measure, 12, 20, 140, 20),
+                   part: NSRect(x: 5, y: 10, width: 30, height: 30)),
+            Sample(name: "blur from an older version", annotation: make(.blur, 20, 20, 100, 60)),
         ]
         for style in ArrowStyle.allCases {
             samples.append(Sample(name: "arrow \(style)", annotation: make(.arrow, 20, 30, 120, 70) {
@@ -417,7 +421,7 @@ final class EditorRotationTests: XCTestCase {
     // MARK: - Undo
 
     /// Every property but the picture references, which undo swaps as a whole.
-    private func state(of annotation: Annotation) -> [String: String] {
+    static func state(of annotation: Annotation) -> [String: String] {
         Reflect.describedProperties(of: annotation).filter {
             !["sourceImage", "sourceImageBounds", "outlineGlowImage", "outlineGlowRect"].contains($0.key)
         }
@@ -428,25 +432,25 @@ final class EditorRotationTests: XCTestCase {
             for sample in Self.samples() {
                 let editor = Self.editor(with: sample)
                 let picture = try XCTUnwrap(editor.screenshotImage?.backingCGImage)
-                let original = state(of: sample.annotation)
+                let original = Self.state(of: sample.annotation)
                 let before = editor.captureSelectedRegion()
 
                 editor.rotateImage(turn)
-                let turnedState = state(of: sample.annotation)
+                let turnedState = Self.state(of: sample.annotation)
                 let after = editor.captureSelectedRegion()
                 XCTAssertNotEqual(original, turnedState, sample.name)
                 XCTAssertEqual(editor.undoStack.count, 1, "\(sample.name): a turn is one step")
 
                 for _ in 0..<2 {
                     editor.undo()
-                    XCTAssertEqual(state(of: sample.annotation), original, "\(sample.name), undone")
+                    XCTAssertEqual(Self.state(of: sample.annotation), original, "\(sample.name), undone")
                     XCTAssertEqual(editor.selectionRect.size, NSSize(width: 150, height: 100))
                     XCTAssertTrue(editor.screenshotImage?.backingCGImage === picture, "the picture itself, not a copy turned back")
                     XCTAssertEqual(try Self.difference(editor.captureSelectedRegion(), before), 0, sample.name)
                     XCTAssertTrue(editor.undoStack.isEmpty)
 
                     editor.redo()
-                    XCTAssertEqual(state(of: sample.annotation), turnedState, "\(sample.name), redone")
+                    XCTAssertEqual(Self.state(of: sample.annotation), turnedState, "\(sample.name), redone")
                     XCTAssertEqual(editor.selectionRect.size, NSSize(width: 100, height: 150))
                     XCTAssertEqual(try Self.difference(editor.captureSelectedRegion(), after), 0, sample.name)
                     XCTAssertTrue(editor.redoStack.isEmpty)

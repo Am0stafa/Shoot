@@ -30,29 +30,34 @@ enum QuarterTurn: CaseIterable {
 // MARK: - The picture
 
 extension NSImage {
-    /// This picture turned by 90°. Its pixels move one to one, so a Retina
-    /// capture keeps its scale and its colors.
-    func turned(_ turn: QuarterTurn) -> NSImage? {
+    /// This picture turned by 90°.
+    func turned(_ turn: QuarterTurn) -> NSImage? { withPixelsMoved(by: turn.transform) }
+
+    /// Turns or mirrors this picture: `transform` gets its size, in points or in pixels. Its
+    /// pixels move one to one, so a Retina capture keeps its scale and its colors.
+    func withPixelsMoved(by transform: (NSSize) -> CGAffineTransform) -> NSImage? {
         guard size.width > 0, size.height > 0 else { return nil }
-        let turnedSize = NSSize(width: size.height, height: size.width)
+        let inPoints = transform(size)
+        let newSize = NSRect(origin: .zero, size: size).applying(inPoints).size
         guard let pixels = ownPixels else {
             // No pixels to keep: stay sharp at every size.
-            return NSImage(size: turnedSize, flipped: false) { [self] _ in
+            return NSImage(size: newSize, flipped: false) { [self] _ in
                 guard let context = NSGraphicsContext.current?.cgContext else { return false }
-                context.concatenate(turn.transform(from: size))
+                context.concatenate(inPoints)
                 draw(in: NSRect(origin: .zero, size: size))
                 return true
             }
         }
         let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        guard let context = CGContext(
-            data: nil, width: pixels.height, height: pixels.width, bitsPerComponent: 8, bytesPerRow: 0,
-            space: pixels.rgbaContextColorSpace, bitmapInfo: bitmapInfo) else { return nil }
         let bounds = CGRect(x: 0, y: 0, width: pixels.width, height: pixels.height)
+        let inPixels = transform(bounds.size), canvas = bounds.applying(inPixels)
+        guard let context = CGContext(
+            data: nil, width: Int(canvas.width), height: Int(canvas.height), bitsPerComponent: 8, bytesPerRow: 0,
+            space: pixels.rgbaContextColorSpace, bitmapInfo: bitmapInfo) else { return nil }
         context.interpolationQuality = .none
-        context.concatenate(turn.transform(from: bounds.size))
+        context.concatenate(inPixels)
         context.draw(pixels, in: bounds)
-        return context.makeImage().map { NSImage(cgImage: $0, size: turnedSize) }
+        return context.makeImage().map { NSImage(cgImage: $0, size: newSize) }
     }
 }
 
@@ -65,22 +70,14 @@ extension Annotation {
         let transform = turn.transform(from: canvas)
 
         if turnsByRotation {
-            let center = NSPoint(x: boundingRect.midX, y: boundingRect.midY)
-            let target = center.applying(transform)
-            move(dx: target.x - center.x, dy: target.y - center.y)
+            moveCenter(by: transform)
             rotation = turn.angle(from: rotation)
             return
         }
 
         // A shape rotated by some angle keeps it: its box with the sides
         // swapped, at that angle, is the old shape a quarter turn further.
-        startPoint = startPoint.applying(transform)
-        endPoint = endPoint.applying(transform)
-        controlPoint = controlPoint?.applying(transform)
-        points = points?.map { $0.applying(transform) }
-        anchorPoints = anchorPoints?.map { $0.applying(transform) }
-        loupeSourceRect = loupeSourceRect?.applying(transform)
-        moveSourceRect = moveSourceRect?.applying(transform)
+        movePlaces(by: transform)
         if tool == .number { numberRotation = turn.angle(from: numberRotation) }
         if let picture = stampImage { stampImage = picture.turned(turn) ?? picture }
         // A censor's pixels turn too. Baking it again would need a source,
@@ -90,6 +87,31 @@ extension Annotation {
         // What the cover leaves out is still beside it.
         coverSurroundings.hidden = coverSurroundings.hidden.map { $0.applying(transform) }
         coverSurroundings.visible = coverSurroundings.visible?.applying(transform)
+    }
+
+    /// Everything with a place on the picture. The box of a text goes by `moveCenter`.
+    func movePlaces(by transform: CGAffineTransform) {
+        if isMovedArea {
+            // Where its pixels are drawn. A copy can lie half a pixel off, and that half could be
+            // rounded to the other side now, out from under a cover.
+            let place = movedPixelsRect
+            startPoint = place.origin
+            endPoint = NSPoint(x: place.maxX, y: place.maxY)
+        }
+        startPoint = startPoint.applying(transform)
+        endPoint = endPoint.applying(transform)
+        controlPoint = controlPoint?.applying(transform)
+        points = points?.map { $0.applying(transform) }
+        anchorPoints = anchorPoints?.map { $0.applying(transform) }
+        loupeSourceRect = loupeSourceRect?.applying(transform)
+        moveSourceRect = moveSourceRect?.applying(transform)
+    }
+
+    /// Moves it as it is to where its middle goes.
+    func moveCenter(by transform: CGAffineTransform) {
+        let center = NSPoint(x: boundingRect.midX, y: boundingRect.midY)
+        let target = center.applying(transform)
+        move(dx: target.x - center.x, dy: target.y - center.y)
     }
 
     /// Text and emoji are drawn upright in their box, whatever its shape: they

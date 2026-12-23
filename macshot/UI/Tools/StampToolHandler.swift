@@ -66,8 +66,12 @@ enum StampEmojis {
             return true
         }
         img.setName(emoji)
+        img.accessibilityDescription = emoji
         return img
     }
+
+    /// Whether `renderEmoji` drew it.
+    static func isEmoji(_ image: NSImage?) -> Bool { image?.accessibilityDescription != nil && image?.ownPixels == nil }
 
     /// Show a file picker to load a custom stamp image.
     static func loadStampImage(completion: @escaping (NSImage) -> Void) {

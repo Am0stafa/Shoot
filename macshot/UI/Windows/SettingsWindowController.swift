@@ -2141,10 +2141,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
                                         target: self, action: #selector(editablePointerChanged(_:)))
         editableCheckbox.state = AppDelegate.recordsEditablePointer ? .on : .off
         stack.addArrangedSubview(indented(editableCheckbox))
-        let editableNote = NSTextField(wrappingLabelWithString: L("When recordings open in the editor, the pointer is recorded separately so you can smooth, resize, restyle or hide it, and add zooms that follow it."))
-        editableNote.font = NSFont.systemFont(ofSize: 10)
-        editableNote.textColor = .secondaryLabelColor
-        editableNote.preferredMaxLayoutWidth = 420
+        let editableNote = NSTextField.settingsNote(L("When recordings open in the editor, the pointer is recorded separately so you can smooth, resize, restyle or hide it, and add zooms that follow it."))
         stack.addArrangedSubview(indented(editableNote))
         stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
 
@@ -2159,10 +2156,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
                                 target: self, action: #selector(autoZoomNewRecordingsChanged(_:)))
         autoZoomCheckbox = autoZoom
         stack.addArrangedSubview(indented(autoZoom))
-        let autoZoomNote = NSTextField(wrappingLabelWithString: L("Place zooms automatically the first time a recording opens."))
-        autoZoomNote.font = NSFont.systemFont(ofSize: 10)
-        autoZoomNote.textColor = .secondaryLabelColor
-        autoZoomNote.preferredMaxLayoutWidth = 420
+        let autoZoomNote = NSTextField.settingsNote(L("Place zooms automatically the first time a recording opens."))
         stack.addArrangedSubview(indented(autoZoomNote))
         stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
         refreshVideoLookRows()
@@ -2296,7 +2290,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         func note(_ label: NSTextField) -> NSView {
             label.font = .systemFont(ofSize: 10)
             label.textColor = .secondaryLabelColor
-            label.preferredMaxLayoutWidth = 420
+            label.preferredMaxLayoutWidth = NSTextField.settingsNoteWidth
             return indented(label)
         }
         let settings = recordingLibrarySettings
@@ -2322,10 +2316,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         recordingAudioMergePopup.action = #selector(recordingAudioMergeChanged(_:))
         stack.addArrangedSubview(labeledRow(L("Audio tracks:"), controls: [recordingAudioMergePopup]))
         stack.setCustomSpacing(2, after: stack.arrangedSubviews.last!)
-        let note = NSTextField(wrappingLabelWithString: L("For recordings with microphone and system audio that aren't opened in the editor. Most players and websites play only the first track."))
-        note.font = NSFont.systemFont(ofSize: 10)
-        note.textColor = .secondaryLabelColor
-        note.preferredMaxLayoutWidth = 420
+        let note = NSTextField.settingsNote(L("For recordings with microphone and system audio that aren't opened in the editor. Most players and websites play only the first track."))
         stack.addArrangedSubview(indented(note))
         stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
 

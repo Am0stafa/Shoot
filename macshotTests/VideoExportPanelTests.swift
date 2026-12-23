@@ -97,7 +97,7 @@ final class VideoExportPanelTests: XCTestCase {
 
     func testThePanelFollowsItsRows() {
         let panel = panel()
-        XCTAssertEqual(panel.frame.width, VideoExportPanel.width)
+        XCTAssertEqual(panel.frame.width, VideoExportPanel.widths.lowerBound, "English needs no more")
         XCTAssertEqual(panel.frame.size, panel.fittingSize)
         let tall = panel.frame.height
         pick(VideoExportFormat.audio.title, in: panel.formatMenu)
@@ -105,7 +105,7 @@ final class VideoExportPanelTests: XCTestCase {
         XCTAssertEqual(panel.frame.size, panel.fittingSize)
         for format in VideoExportFormat.available {
             pick(format.title, in: panel.formatMenu)
-            XCTAssertEqual(panel.frame.width, VideoExportPanel.width, "\(format) is wider than the panel")
+            XCTAssertEqual(panel.frame.width, VideoExportPanel.widths.lowerBound, "\(format) is wider than the panel")
             XCTAssertEqual(owner.changes.last?.format, format)
         }
     }
@@ -115,7 +115,7 @@ final class VideoExportPanelTests: XCTestCase {
     func testControlsKeepTheirPlace() {
         let panel = panel()
         let place = panel.formatMenu.convert(panel.formatMenu.bounds, to: panel)
-        XCTAssertGreaterThan(place.width, VideoExportPanel.width / 2)
+        XCTAssertGreaterThan(place.width, panel.frame.width / 2)
         func check(_ what: String) {
             let now = panel.formatMenu.convert(panel.formatMenu.bounds, to: panel)
             XCTAssertEqual(now.minX, place.minX, accuracy: 0.5, what)
@@ -132,6 +132,34 @@ final class VideoExportPanelTests: XCTestCase {
         for preset in VideoExportPresetStore.builtIns {
             pick(preset.name, in: panel.presetMenu)
             check(preset.name)
+        }
+    }
+
+    /// A text that is cut off can say something else: in Russian “Save As…” lost
+    /// everything but “Save”.
+    func testEveryTextFitsInEveryLanguage() {
+        defer { LanguageManager.shared.useForTesting(nil) }
+        let languages = Bundle(for: Self.self).localizations.filter { $0 != "Base" }
+        XCTAssertGreaterThan(languages.count, 30)
+        for language in languages {
+            LanguageManager.shared.useForTesting(language)
+            let panel = panel(), width = panel.frame.width
+            XCTAssertTrue(VideoExportPanel.widths.contains(width), "\(language): \(width)")
+            for format in VideoExportFormat.available {
+                pick(format.title, in: panel.formatMenu)
+                panel.layoutSubtreeIfNeeded()
+                XCTAssertEqual(panel.frame.width, width, "\(language), \(format): the controls moved")
+                for view in descendants(of: panel) where !view.isHiddenOrHasHiddenAncestor {
+                    let text: String
+                    switch view {
+                    case let button as NSButton: text = button.title
+                    case let segments as NSSegmentedControl: text = segments.label(forSegment: 0) ?? ""
+                    case let label as NSTextField where !label.isEditable && label.cell?.wraps == false: text = label.stringValue
+                    default: continue
+                    }
+                    XCTAssertGreaterThanOrEqual(view.bounds.width + 1, view.intrinsicContentSize.width, "\(language), \(format): \(text)")
+                }
+            }
         }
     }
 

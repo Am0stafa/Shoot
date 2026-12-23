@@ -34,9 +34,13 @@ final class VideoExportPanel: NSView, NSTextFieldDelegate {
     /// What the name field is for.
     private enum Naming: Equatable { case save, rename(id: String) }
 
-    static let width: CGFloat = 348
+    /// As wide as the texts of a language need, and the same for every format:
+    /// the controls must not move about.
+    static let widths: ClosedRange<CGFloat> = 348...448
     /// Labels get no more than this in any language: the menus need the rest.
-    private static let widestLabel: CGFloat = 116
+    private static let widestLabel: CGFloat = 150
+    /// What the menus need for a size, a rate and the like.
+    private static let narrowestControls: CGFloat = 190
     static let sizeLimits = [10, 25, 50]
     private static let qualities: [VideoQuality] = [.high, .medium, .low]
     private static let gifRates = [10, 15, 20, 25, 30]
@@ -60,6 +64,7 @@ final class VideoExportPanel: NSView, NSTextFieldDelegate {
     private var nameButton: VideoPillButton!, saveButton: VideoPillButton!, revealButton: VideoPillButton!
     /// Everything that starts an export.
     private var exportButtons: [VideoPillButton] = []
+    private var buttonRows: [NSStackView] = []
     private let formatHint = VideoExportPanel.note(), noticeText = VideoExportPanel.note()
     let summary = VideoEditorStyle.label("", size: 11.5, color: VideoEditorStyle.textSecondary)
     /// A warning, or why the export can't start.
@@ -75,7 +80,7 @@ final class VideoExportPanel: NSView, NSTextFieldDelegate {
     init(settings: VideoExportSettings, owner: VideoExportPanelOwner) {
         self.settings = settings
         self.owner = owner
-        super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 300))
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.widths.lowerBound, height: 300))
         appearance = NSAppearance(named: .darkAqua)
         let content = NSStackView(views: [form, progressView])
         content.orientation = .vertical
@@ -86,11 +91,11 @@ final class VideoExportPanel: NSView, NSTextFieldDelegate {
         NSLayoutConstraint.activate([
             content.topAnchor.constraint(equalTo: topAnchor), content.bottomAnchor.constraint(equalTo: bottomAnchor),
             content.leadingAnchor.constraint(equalTo: leadingAnchor), content.trailingAnchor.constraint(equalTo: trailingAnchor),
-            content.widthAnchor.constraint(equalToConstant: Self.width),
             form.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -32),
             progressView.widthAnchor.constraint(equalTo: form.widthAnchor),
         ])
         buildForm()
+        content.widthAnchor.constraint(equalToConstant: widthForTexts()).isActive = true
         follow(owner.activeExportJob)
         reload()
         setFrameSize(fittingSize)
@@ -143,11 +148,31 @@ final class VideoExportPanel: NSView, NSTextFieldDelegate {
         }
     }
 
+    /// Also decides how the buttons share it: equally as long as that fits.
+    private func widthForTexts() -> CGFloat {
+        // Not `presetMenu`: the user's own names may be of any length.
+        let names = NSPopUpButton()
+        names.controlSize = presetMenu.controlSize
+        names.font = presetMenu.font
+        names.addItems(withTitles: [L("Custom")] + VideoExportPresetStore.builtIns.map(\.name))
+        let controls = [names, formatMenu, quality.control, gifRate.control, loop.control].map { ceil($0.intrinsicContentSize.width) }
+        var needs = [grid.column(at: 0).width + grid.columnSpacing + max(Self.narrowestControls, controls.max() ?? 0)]
+        let margins: CGFloat = 32
+        for row in buttonRows {
+            let widths = row.arrangedSubviews.map { ceil($0.intrinsicContentSize.width) }
+            let gaps = row.spacing * CGFloat(widths.count - 1), equal = (widths.max() ?? 0) * CGFloat(widths.count) + gaps
+            let fits = equal + margins <= Self.widths.upperBound
+            row.distribution = fits ? .fillEqually : .fillProportionally
+            needs.append(fits ? equal : widths.reduce(gaps, +))
+        }
+        return min(max((needs.max() ?? 0) + margins, Self.widths.lowerBound), Self.widths.upperBound)
+    }
+
     private func buttonRow(_ buttons: [VideoPillButton]) -> NSStackView {
         let row = NSStackView(views: buttons)
         row.spacing = 8
-        row.distribution = .fillEqually
         form.addArrangedSubview(row)
+        buttonRows.append(row)
         return row
     }
 

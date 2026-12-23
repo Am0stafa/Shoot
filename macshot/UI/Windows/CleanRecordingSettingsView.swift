@@ -47,14 +47,17 @@ final class CleanRecordingSettingsView: NSStackView {
 }
 
 extension NSTextField {
-    /// The small gray text below a setting, as wide as the Settings window has
-    /// room for beside its label column.
+    /// What the Settings window has room for beside its label column. A note that
+    /// counts on more loses its last line in some languages.
+    static let settingsNoteWidth: CGFloat = 390
+
+    /// The small gray text below a setting.
     static func settingsNote(_ text: String) -> NSTextField {
         let note = NSTextField(wrappingLabelWithString: text)
         note.isSelectable = false
         note.font = NSFont.systemFont(ofSize: 10)
         note.textColor = .secondaryLabelColor
-        note.preferredMaxLayoutWidth = 390
+        note.preferredMaxLayoutWidth = settingsNoteWidth
         return note
     }
 }

@@ -41,6 +41,30 @@ final class PrivateTextScrubberTests: XCTestCase {
         check("Impossible d'ouvrir l’image de l'écran.", "Impossible d'ouvrir l’image de l'écran.")
     }
 
+    /// Chinese and Japanese put no space before a quotation, so a name that begins with a bracket
+    /// or a symbol makes the first mark look like the last one.
+    func testNamesThatBeginWithABracketOrASymbolGo() {
+        check("未能存储文件“（报价）阿克米”，因为磁盘已满。", "未能存储文件“…”，因为磁盘已满。")
+        check("无法将“甲”移到“(乙)”。", "无法将“…”移到“…”。")
+        check("ファイル「【重要】見積書」を保存できませんでした。", "ファイル「…」を保存できませんでした。")
+        check("无法打开“（报价）阿克米", "无法打开“…")
+        check("Kan '(2) Offerte Acme' niet openen.", "Kan '…' niet openen.")
+        check("Kan ‘_offerte’ niet verplaatsen naar '#1 Acme'.", "Kan ‘…’ niet verplaatsen naar '…'.")
+        check("לא ניתן לשמור ב״(גיבוי) של אנה״.", "לא ניתן לשמור ב״…״.")
+        // Behind signs for the writing direction, which nobody sees.
+        check("\u{200F}״(הצעה) לאקמה״ כבר קיים.", "\u{200F}״…״ כבר קיים.")
+    }
+
+    /// The name goes on after a mark that seems to end it, or another name begins: both have to go.
+    func testWhatStandsBetweenTwoPossibleQuotationsGoes() {
+        check("Could not open \"27\"-display.psd\", the disk is full.", "Could not open \"…\", the disk is full.")
+        check("Der Name „27“-Plan Acme“, der schon benutzt wird.", "Der Name „…“, der schon benutzt wird.")
+        check("无法将\"甲\"移到\"(乙)丙\"文件夹", "无法将\"…\"文件夹")
+        check("The file ‘Users’ offers’ is locked.", "The file ‘…’ is locked.")
+        check("‘Users’ offers’에 접근할 수 없습니다.", "‘…’에 접근할 수 없습니다.")
+        check("The 27\", 5K display is asleep.", "The 27\", 5K display is asleep.")
+    }
+
     /// As macOS writes them. Hebrew has the marks it quotes with inside of words too.
     func testHebrewQuotationsGoAndAbbreviationsStay() {
         check("לא ניתן לשמור את הקובץ ״הצעה לאקמה״ משום שאמצעי האחסון ״גיבוי״ מוגדר לקריאה בלבד.",

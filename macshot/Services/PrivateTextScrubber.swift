@@ -33,32 +33,35 @@ nonisolated struct PrivateTextScrubber: Sendable {
     ]
     private static let marks = Set(enders.keys).union(enders.values.flatMap { $0 })
     /// These are mostly something else, such as an apostrophe: they begin a
-    /// quotation only at the start of a word, and when something ends it.
+    /// quotation only after a space or a sign, and when something ends it.
     private static let rarelyQuotes: Set<Character> = ["'", "’", "`", "\u{5F3}"]
     private static let hebrewMarks: Set<Character> = ["\u{5F4}", "\u{5F3}"]
     /// Words of one letter that are written together with the next one: in, the, and, as, to, from, that.
     private static let hebrewPrefixes: Set<Character> = ["ב", "ה", "ו", "כ", "ל", "מ", "ש"]
 
-    private enum Role { case begins, ends, stray }
+    private enum Role { case begins, ends, stray, either }
 
     /// What stands in quotation marks becomes "…". A quotation that never
     /// ends takes the rest of the text with it.
     static func removingQuotations(from text: String) -> String {
         let characters = Array(text)
-        guard characters.contains(where: marks.contains) else { return text }
+        /// Where each mark stands last. Looked up instead of searched for: a server's text can be long.
+        var lastPlaces: [Character: Int] = [:]
+        for (index, character) in characters.enumerated() where marks.contains(character) { lastPlaces[character] = index }
+        guard !lastPlaces.isEmpty else { return text }
         var kept: [Character] = []
         /// The marks that wait for their ends: names hold quotations too.
         var open: [Character] = []
-        /// Where the last "…" ends in `kept`.
-        var lastQuotation: Int?
+        /// What began the last quotation, and where its "…" ends in `kept`.
+        var last: (mark: Character, end: Int)?
         for (index, character) in characters.enumerated() {
-            switch role(at: index, in: characters, open: open.last) {
+            switch role(at: index, in: characters, open: open.last, last: last?.mark, lastPlaces: lastPlaces) {
             case nil:
                 if open.isEmpty { kept.append(character) }
             case .begins:
                 if open.isEmpty {
                     kept += [character, "…"]
-                    lastQuotation = kept.count
+                    last = (character, kept.count)
                 }
                 open.append(character)
             case .ends:
@@ -68,8 +71,12 @@ nonisolated struct PrivateTextScrubber: Sendable {
                 guard open.isEmpty else { continue }
                 // Nothing began it: the name went on after the mark that
                 // seemed to end it, as in "5"-screen.png".
-                if let lastQuotation { kept.removeSubrange(lastQuotation...) }
+                if let last { kept.removeSubrange(last.end...) }
                 kept.append(character)
+            case .either:
+                // The last name went on, or another one begins.
+                if let last { kept.removeSubrange(last.end...) }
+                open.append(character)
             }
         }
         return String(kept)
@@ -78,11 +85,12 @@ nonisolated struct PrivateTextScrubber: Sendable {
     /// The same mark begins a quotation in one language and ends it in
     /// another, so its place decides first: at the start of a word it begins,
     /// at the end of one it ends.
-    private static func role(at index: Int, in text: [Character], open: Character?) -> Role? {
+    private static func role(at index: Int, in text: [Character], open: Character?, last: Character?,
+                             lastPlaces: [Character: Int]) -> Role? {
         let mark = text[index]
         guard marks.contains(mark) else { return nil }
-        let before = index > 0 ? text[index - 1] : nil
-        let after = index + 1 < text.count ? text[index + 1] : nil
+        let before = text[..<index].last { !isInvisible($0) }
+        let after = text[(index + 1)...].first { !isInvisible($0) }
         let startsWord = isEdge(before) && !isEdge(after)
         let endsWord = !isEdge(before) && isEdge(after)
         // Before the apostrophes: behind a Hebrew letter ׳ also quotes Latin names.
@@ -94,18 +102,33 @@ nonisolated struct PrivateTextScrubber: Sendable {
         if rarelyQuotes.contains(mark), !isEdge(before), let after, after.isLetter,
            let scalar = after.unicodeScalars.first, scalar.value < 0x250 { return nil }
 
-        let canBegin = enders[mark] != nil
+        let ends = enders[mark] ?? [], canBegin = !ends.isEmpty
         if let open, enders[open]?.contains(mark) == true, !(startsWord && canBegin) { return .ends }
+
+        let isBeforeSpace = after?.isWhitespace ?? true
+        let isEnded = !isBeforeSpace && ends.contains { lastPlaces[$0, default: index] > index }
+        let canEndLast = open == nil && last.flatMap { enders[$0] }?.contains(mark) == true
         if rarelyQuotes.contains(mark) {
-            let isEnded = text[(index + 1)...].contains { enders[mark]?.contains($0) == true }
-            return startsWord && isEnded ? .begins : nil
+            if isEdge(before), isEnded { return .begins }
+            return !isEdge(before) && canEndLast ? .stray : nil
         }
-        return canBegin && !endsWord ? .begins : .stray
+        guard canBegin else { return .stray }
+        guard endsWord else { return .begins }
+        // It still begins a name with a bracket or a symbol in front, where
+        // no space stands before a quotation: 文件“（甲）乙”. But not in 27", 5K.
+        guard open == nil, !isBeforeSpace else { return .stray }
+        if canEndLast { return isEnded ? .either : .stray }
+        return isEnded || !ends.contains(mark) ? .begins : .stray
     }
 
     private static func isEdge(_ character: Character?) -> Bool {
         guard let character else { return true }
         return character.isWhitespace || character.isPunctuation || character.isSymbol
+    }
+
+    /// A sign for the writing direction.
+    private static func isInvisible(_ character: Character) -> Bool {
+        character.unicodeScalars.first?.properties.generalCategory == .format
     }
 
     /// Hebrew has these marks inside of words too: דו״ח, צ׳אט. But it also writes short words

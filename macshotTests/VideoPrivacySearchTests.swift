@@ -7,6 +7,7 @@ import XCTest
 @MainActor
 final class VideoPrivacySearchTests: XCTestCase {
     private var directory: URL!
+    private var panel: VideoInspectorView?, window: NSWindow?
 
     override func setUpWithError() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -14,6 +15,8 @@ final class VideoPrivacySearchTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        panel?.tearDown()
+        (panel, window) = (nil, nil)
         try FileManager.default.removeItem(at: directory)
     }
 
@@ -308,4 +311,130 @@ final class VideoPrivacySearchTests: XCTestCase {
         try await self.search(document, meanwhile: ask)
         try await assertFails(waiting, "The recording couldn't be searched for private information. Export again to do without it.")
     }
+
+    // MARK: The panel
+
+    private func show(_ document: VideoEditorDocument) -> VideoInspectorView {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 900), styleMask: .titled, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let panel = VideoInspectorView(document: document)
+        panel.frame = window.contentLayoutRect
+        window.contentView?.addSubview(panel)
+        document.privacySearch.onChange = { [weak panel] in panel?.privacySearchChanged() }
+        document.privacySearch.onProgress = { [weak panel] in panel?.refreshLiveValues() }
+        panel.show(section: .privacy)
+        (self.panel, self.window) = (panel, window)
+        return panel
+    }
+
+    private func all<V: NSView>(_ type: V.Type, in view: NSView) -> [V] {
+        view.subviews.flatMap { sub -> [V] in
+            guard !sub.isHidden else { return [] }
+            return ((sub as? V).map { [$0] } ?? []) + all(type, in: sub)
+        }
+    }
+
+    private func texts(_ view: NSView) -> [String] { all(NSTextField.self, in: view).map(\.stringValue) }
+    private func button(_ title: String, in view: NSView) -> VideoPillButton? { all(VideoPillButton.self, in: view).first { $0.title == title || $0.attributedTitle.string == title } }
+
+    func testThePanel() async throws {
+        let many = (0..<30).map { Words(text: "user\(10 + $0)@example.com", at: CGPoint(x: 120 + CGFloat($0 / 15) * 250, y: 12 + CGFloat($0 % 15) * 25), frames: [5...35]) }
+        let document = try await document(many + [Self.card].map { Words(text: $0.text, at: CGPoint(x: 120, y: 384), frames: [40...59]) }, frames: 60)
+        let search = document.privacySearch, panel = show(document)
+        XCTAssertTrue(button("Find Private Information", in: panel)?.isEnabled == true)
+        XCTAssertEqual(all(VideoFindingRow.self, in: panel).count, 0)
+
+        try await self.search(document) {
+            XCTAssertNil(button("Find Private Information", in: panel))
+            XCTAssertNotNil(button("Cancel", in: panel), "\(texts(panel))")
+            XCTAssertTrue(texts(panel).contains("Reading what is on screen…"))
+        }
+        let results = try XCTUnwrap(search.results)
+        XCTAssertEqual(results.entries.count, 31)
+        XCTAssertTrue(texts(panel).contains("Found: 31. Nothing is hidden yet. Choose what to hide."), "\(texts(panel))")
+        XCTAssertFalse(texts(panel).contains { $0.contains("user1") || $0.contains("4111") }, "it shows pictures, never what was read")
+        XCTAssertEqual(all(VideoFindingRow.self, in: panel).count, 1 + 12, "the first ones of each kind")
+        try XCTUnwrap(button("Show 18 More", in: panel)).performClick(nil)
+        var rows = all(VideoFindingRow.self, in: panel)
+        XCTAssertEqual(rows.count, 31)
+        XCTAssertNil(button("Show 18 More", in: panel))
+        XCTAssertTrue(rows.allSatisfy { $0.accessibilityLabel()?.contains("0:0") == true }, "\(rows.compactMap { $0.accessibilityLabel() }.prefix(2))")
+        panel.layoutSubtreeIfNeeded()
+        XCTAssertTrue(rows.allSatisfy { abs($0.frame.width - (VideoInspectorView.panelWidth - 32 - 8)) <= 1 }, "\(rows[0].frame)")
+
+        // One of them is left out, then all addresses, then all but the card.
+        func boxes() -> [VideoChoiceBox] { all(VideoChoiceBox.self, in: panel) }
+        func heading(_ title: String) throws -> VideoChoiceBox { try XCTUnwrap(boxes().first { $0.attributedTitle.string == title }) }
+        XCTAssertEqual(try heading("Emails").state, .on)
+        try XCTUnwrap(all(VideoChoiceBox.self, in: rows[4]).first).performClick(nil)
+        XCTAssertEqual(search.chosen.count, 30)
+        XCTAssertEqual(try heading("Emails").state, .mixed)
+        XCTAssertNotNil(button("Hide Selected (30)", in: panel))
+        try heading("Emails").performClick(nil)
+        XCTAssertEqual(search.chosen.count, 31, "the first click on the heading chooses all")
+        try heading("Emails").performClick(nil)
+        XCTAssertEqual(search.chosen.count, 1)
+        XCTAssertEqual(try heading("Emails").state, .off)
+        try heading("Credit Cards").performClick(nil)
+        XCTAssertEqual(button("Hide Selected", in: panel)?.isEnabled, false)
+        try heading("Emails").performClick(nil)
+        try XCTUnwrap(button("Hide Selected (30)", in: panel)).performClick(nil)
+        XCTAssertEqual(document.project.censors.count, 30)
+        try await settle()
+        XCTAssertTrue(texts(panel).contains("Found: 31. Hidden: 30."), "\(texts(panel))")
+        XCTAssertEqual(try heading("Emails").isEnabled, false)
+        XCTAssertNotNil(button("Remove These Covers", in: panel))
+        rows = all(VideoFindingRow.self, in: panel)
+        XCTAssertEqual(rows.count, 31, "they stay in the list")
+        XCTAssertEqual(rows.filter { all(VideoChoiceBox.self, in: $0).isEmpty }.count, 30, "without a checkbox")
+        // Undo gives it back.
+        document.undo()
+        try await settle()
+        XCTAssertTrue(texts(panel).contains("Found: 31. Nothing is hidden yet. Choose what to hide."))
+        XCTAssertNil(button("Remove These Covers", in: panel))
+        XCTAssertEqual(try heading("Emails").state, .on)
+        document.redo()
+        try heading("Credit Cards").performClick(nil)
+        try XCTUnwrap(button("Hide Selected (1)", in: panel)).performClick(nil)
+        try await settle()
+        XCTAssertTrue(texts(panel).contains("Everything that was found is hidden."))
+        XCTAssertNil(button("Hide Selected", in: panel))
+
+        // One of the covers knows the others.
+        document.select(.censor(document.project.censors[3].id))
+        try XCTUnwrap(button("Remove All 30 Covers of This Search", in: panel)).performClick(nil)
+        XCTAssertEqual(document.project.censors.map(\.finding), ["credit_card"])
+        XCTAssertNil(document.selection)
+        try XCTUnwrap(button("Clear List", in: panel)).performClick(nil)
+        try await settle()
+        XCTAssertEqual(all(VideoFindingRow.self, in: panel).count, 0)
+        XCTAssertNotNil(button("Find Private Information", in: panel))
+        XCTAssertEqual(document.project.censors.count, 1, "what is hidden stays hidden")
+    }
+
+    func testThePanelSaysWhatItDoesNotKnow() async throws {
+        let document = try await document([]), search = document.privacySearch, panel = show(document)
+        let clean = "No private information was found."
+        try await self.search(document)
+        XCTAssertTrue(texts(panel).contains(clean), "\(texts(panel))")
+
+        let rough = Self.reader([])
+        rough.answer = { .success(OCRReading(lines: $1.lines, isAccurate: false)) }
+        search.readText = { rough.read($0, $1, $2) }
+        try await self.search(document)
+        XCTAssertFalse(texts(panel).contains(clean))
+        XCTAssertTrue(texts(panel).contains { $0.hasPrefix("The text on screen couldn't be read from 0:00.00 to 0:03.00") }, "\(texts(panel))")
+        XCTAssertTrue(texts(panel).contains { $0.hasPrefix("Text recognition doesn't work") })
+        XCTAssertNotNil(button("Show Me", in: panel))
+        XCTAssertNotNil(button("Search Again", in: panel))
+
+        // Another panel is left alone.
+        panel.show(section: .zoom)
+        let title = panel.titleLabel.stringValue
+        try await self.search(document)
+        XCTAssertEqual(panel.titleLabel.stringValue, title)
+        XCTAssertFalse(texts(panel).contains { $0.hasPrefix("The text on screen") })
+    }
+
+    private func settle() async throws { for _ in 0..<5 { try await Task.sleep(nanoseconds: 10_000_000) } }
 }

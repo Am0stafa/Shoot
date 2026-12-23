@@ -47,8 +47,12 @@ extension VideoEditorWindowController {
     /// Goes to the next stretch of the item in which nobody knows whether the
     /// box is right, from the playhead on.
     func showUnsurePlace(ofCover id: UUID) {
-        guard let unsure = editorDocument.project.censors.first(where: { $0.id == id })?.unsure,
-              let next = unsure.first(where: { $0.lowerBound > playback.currentSourceTime + 0.01 }) ?? unsure.first else { return }
+        goToNext(of: editorDocument.project.censors.first { $0.id == id }?.unsure ?? [])
+    }
+
+    /// Goes to the next one of these stretches, from the playhead on.
+    func goToNext(of places: [ClosedRange<Double>]) {
+        guard let next = places.first(where: { $0.lowerBound > playback.currentSourceTime + 0.01 }) ?? places.first else { return }
         playback.pause()
         // Its first frame, not the one before.
         seekAndReveal(min(next.lowerBound + 0.002, next.upperBound))

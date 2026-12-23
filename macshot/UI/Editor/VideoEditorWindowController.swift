@@ -137,6 +137,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         playback = VideoEditorPlayback(document: editorDocument)
         exporter = VideoEditorExporter(document: editorDocument)
         coverFollower = makeCoverFollower()
+        connectPrivacySearch()
 
         let visible = screen.visibleFrame
         let width = min(visible.width * 0.9, max(1100, visible.width * 0.84))
@@ -371,6 +372,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         dullParts.cancel()
         cancelPauseRun()
         coverFollower?.tearDown()
+        editorDocument?.privacySearch.tearDown()
         // Commit what is still being typed before the final save.
         stage?.tearDown()
         inspector?.endTyping()
@@ -506,6 +508,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         let overlayItem = item(L("Overlay…"), "square.stack.3d.up", nil, #selector(addOverlayAction))
         menu.addItem(overlayItem)
         menu.addItem(item(L("Blur"), "eye.slash", nil, #selector(addBlurAction)))
+        menu.addItem(item(L("Find Private Information…"), "hand.raised", nil, #selector(findPrivateInformationAction)))
         menu.addItem(.separator())
         let clipItem = item(L("Clip or Picture…"), "film.stack", nil, #selector(addInsertMediaAction))
         menu.addItem(clipItem)

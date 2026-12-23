@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 /// build their rows with the internal helpers below.
 final class VideoInspectorView: NSView {
     enum Section: Int, CaseIterable {
-        case background, cursor, zoom, keystrokes, camera, audio, captions, timeline
+        case background, cursor, zoom, keystrokes, camera, audio, captions, privacy, timeline
 
         var symbol: String {
             switch self {
@@ -21,6 +21,7 @@ final class VideoInspectorView: NSView {
             case .camera: return "person.crop.square"
             case .audio: return "speaker.wave.2"
             case .captions: return "captions.bubble"
+            case .privacy: return "hand.raised"
             case .timeline: return "timeline.selection"
             }
         }
@@ -34,6 +35,7 @@ final class VideoInspectorView: NSView {
             case .camera: return L("Camera")
             case .audio: return L("Audio")
             case .captions: return L("Captions")
+            case .privacy: return L("Privacy")
             case .timeline: return L("Speed & Markers")
             }
         }
@@ -217,6 +219,7 @@ final class VideoInspectorView: NSView {
             case .camera: buildCameraPanel()
             case .audio: buildAudioPanel()
             case .captions: buildCaptionsPanel()
+            case .privacy: buildPrivacyPanel()
             case .timeline: buildTimelinePanel()
             }
         }
@@ -225,6 +228,8 @@ final class VideoInspectorView: NSView {
         }
         content.layoutSubtreeIfNeeded()
         scroll.contentView.scroll(to: .zero)
+        // Some of what lies on the picture belongs to a panel.
+        controller?.stage?.overlay.needsDisplay = true
     }
 
     /// Rebuilds the panel where it is scrolled to, for a control that changes
@@ -783,6 +788,7 @@ final class VideoInspectorView: NSView {
                          change: [.render, .segments]) { p, i in p.censors.first { $0.id == id }?.style = styles[i] })
             add(note(L("Use Solid to hide sensitive information: blur and pixelation can sometimes be reversed.")))
             buildFollowingRows(id: id)
+            addSearchOfCover(id: id)
         case .text(let id):
             titleLabel.stringValue = L("Text")
             buildTextPanel(id: id)

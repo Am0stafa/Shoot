@@ -56,6 +56,16 @@ nonisolated enum ScrollFrameMatcher {
 
     // MARK: - Match
 
+    /// What became of a few rows of the page between two frames.
+    enum Stretch: Equatable {
+        /// There is something in it, and all of it followed the scroll.
+        case followed
+        /// Something in it didn't.
+        case changed
+        /// Too little to tell, such as a blank stretch.
+        case unclear
+    }
+
     struct Match: Equatable {
         /// Pixels the content moved up: positive when the page scrolled down,
         /// negative when it scrolled back up, zero when nothing moved.
@@ -82,6 +92,10 @@ nonisolated enum ScrollFrameMatcher {
         /// sidebar catching up or coming to a stop): strong evidence, unlike
         /// a column that merely looked still in this pair.
         var divergentSides: [Range<Int>] = []
+        /// What became of the page from the top of the current frame down to the end
+        /// of what both frames show, `blockRows` rows at a time. Without its divergent
+        /// sides. Empty unless the content moved down.
+        var stretches: [Stretch] = []
     }
 
     /// Below this mean per-sample difference a column or row counts as unchanged.
@@ -301,6 +315,8 @@ nonisolated enum ScrollFrameMatcher {
             }
             let excludedGroups = Set((divergent.left.map { Array(0...$0) } ?? [])
                                      + (divergent.right.map { Array($0..<groups.count) } ?? []))
+            result.stretches = stretches(atShift, shift: chosen.shift, cur: cur, groups: groups, excluding: excludedGroups,
+                                         level: level, threshold: mismatch)
             result.dynamicRects = dynamicRects(unexplained, shift: chosen.shift, height: height, groups: groups,
                                                edges: edges, excludedGroups: excludedGroups,
                                                pixelColumn: pixelColumn, sampleWidth: sampleWidth)
@@ -321,12 +337,7 @@ nonisolated enum ScrollFrameMatcher {
         for (block, cost) in costs.enumerated() {
             let row = block / groups.count, columns = groups[block % groups.count]
             guard let cost, (row + 1) * blockRows <= end else { continue }
-            var sum: Float = 0, count = 0
-            for y in (row * blockRows)..<min(cur.height, (row + 1) * blockRows) {
-                for column in columns { sum += abs(cur.values[y * cur.width + column]) }
-                count += columns.count
-            }
-            let detail = sum / Float(max(1, count))
+            let detail = blockDetail(of: cur, rows: (row * blockRows)..<min(cur.height, (row + 1) * blockRows), columns: columns)
             guard detail >= 0.25 * level else { continue }
             detailed += 1
             if cost <= 0.35 * detail { fitting += 1 }
@@ -521,6 +532,34 @@ nonisolated enum ScrollFrameMatcher {
         }
         let top = band(rows.indices)
         return (top > 0 ? top + 1 : 0, { let b = band(rows.indices.reversed()); return b > 0 ? b + 1 : 0 }())
+    }
+
+    /// What became of each row of blocks both frames show. Unlike `edgeBands` it says
+    /// so for every one, however much of the page changed.
+    static func stretches(_ costs: [Float?], shift: Int, cur: Features, groups: [Range<Int>], excluding: Set<Int>,
+                          level: Float, threshold: Float) -> [Stretch] {
+        let overlap = cur.height - shift
+        return stride(from: 0, to: overlap, by: blockRows).map { top in
+            // A few rows at the end say little.
+            guard overlap - top >= blockRows / 2 else { return .unclear }
+            var follows = false
+            for index in groups.indices where !excluding.contains(index) {
+                guard let cost = costs[top / blockRows * groups.count + index] else { continue }
+                if cost > threshold { return .changed }
+                let detail = blockDetail(of: cur, rows: top..<min(overlap, top + blockRows), columns: groups[index])
+                if detail >= 0.25 * level, cost <= 0.35 * detail { follows = true }
+            }
+            return follows ? .followed : .unclear
+        }
+    }
+
+    /// How much there is to see in a block: 0 where it is plain.
+    private static func blockDetail(of features: Features, rows: Range<Int>, columns: Range<Int>) -> Float {
+        var sum: Float = 0
+        for row in rows {
+            for column in columns { sum += abs(features.values[row * features.width + column]) }
+        }
+        return sum / Float(max(1, rows.count * columns.count))
     }
 
     /// Regions of unexplained blocks that lie fully inside the overlap, as

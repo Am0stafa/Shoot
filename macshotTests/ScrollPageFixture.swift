@@ -30,6 +30,8 @@ struct ScrollPage {
     var banner = 0
     /// A bar that stays at the bottom and lets the page shine through.
     var glass = 0
+    /// A bar that stays at the bottom, with nothing in it.
+    var plain = 0
     /// Columns at the left and right that aren't part of the text.
     var leftSide = 0
     var rightSide = 0
@@ -155,6 +157,10 @@ struct ScrollPage {
         if glass > 0 {
             context.setFillColor(CGColor(gray: 0.95, alpha: 0.7))
             context.fill(CGRect(x: 0, y: height - glass, width: width, height: glass))
+        }
+        if plain > 0 {
+            context.setFillColor(CGColor(gray: 0.95, alpha: 1))
+            context.fill(CGRect(x: 0, y: height - plain, width: width, height: plain))
         }
         if banner > 0 {
             context.setFillColor(CGColor(srgbRed: 0.93, green: 0.94, blue: 0.97, alpha: 1))

@@ -11,6 +11,7 @@ final class ScrollUndoTests: XCTestCase {
         ("header and banner", ScrollPage(width: 240, viewport: 200, length: 1400, header: 30, banner: 36)),
         ("sides that stay", ScrollPage(width: 360, viewport: 200, length: 1400, leftSide: 80, rightSide: 50)),
         ("sides at their own rate", ScrollPage(width: 360, viewport: 200, length: 1400, leftSide: 80, sideRate: 0.4)),
+        ("glass bar", ScrollPage(width: 240, viewport: 200, length: 1400, glass: 36)),
     ]
 
     /// Adds a frame per offset, each a part of its own.

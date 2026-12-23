@@ -7,55 +7,45 @@ nonisolated struct ScrollPinnedBottom {
 
     /// Height of the window in pixels.
     let height: Int
-    /// Rows held back. A few more than needed cost nothing: they come from the last frame.
-    private(set) var rows = 0
-    /// Those that certainly aren't part of the page. They are left out when frames are compared.
-    private(set) var certainRows = 0
+    /// Rows held back, and left out when frames are compared. A few more than needed
+    /// cost nothing: they come from the last frame.
+    var rows: Int { max(stillRows, barRows) }
 
-    /// More still rows than that, seen in the last pair. A consent panel can
-    /// settle after the first frames.
-    private var pendingRows = 0
+    /// Rows that look the same in every frame.
+    private var stillRows = 0
+    /// More of them, seen in the last pair only. A consent panel can settle after
+    /// the first frames.
+    private var pendingRows: Int?
 
-    /// Rows at the bottom that change without following the page. A bar that lets
-    /// the page show through does (a glass toolbar, a blurred banner), and so does
-    /// a playing video on its way in. But the bar stays where it is, while the
-    /// video's upper edge goes up with the page.
-    private struct Veil {
-        /// Its height when it was first seen, the most since then, and where the page was at first.
-        var first: Int, rows: Int, offset: Int
-        var isBar = false
-        /// Its height is measured in blocks of rows, so two of them can differ by this much.
-        static let tolerance = 2 * ScrollFrameMatcher.blockRows
-    }
-    private var veil: Veil?
+    /// Rows of a bar that changes with the page behind it (a glass toolbar, a
+    /// blurred banner) or shows only where it covered something (a plain one).
+    private var barRows = 0
+    /// A change that may be such a bar, and where the page was when it was first seen.
+    private var sighting: (change: Change, offset: Int)?
+    /// Whether the page has moved far enough to tell a bar from a part of the page that
+    /// was at the lower edge in the first frame.
+    private(set) var isSettled = false
+    /// Stretches of the page seen where the bar should be.
+    private var stretchesSeen = 0
 
     init(height: Int) { self.height = height }
 
-    /// What the first pair that moved shows. A veil is held back before it is
-    /// known to be a bar, or it would stay in the first frame.
-    /// - Parameter offset: where the page was in the older frame of the pair.
-    mutating func decide(_ match: ScrollFrameMatcher.Match, offset: Int) {
-        certainRows = Self.heldRows(match.staticBottomRows, height: height)
-        _ = watchVeil(match, offset: offset)
-        rows = max(certainRows, heldVeil)
-    }
-
-    /// What another pair shows. More still rows count once a second pair agrees,
-    /// a veil once it is known to be a bar. Rows are only given back when a veil
-    /// turns out to move with the page: a banner that disappears just costs a
+    /// Takes in what another pair shows. More still rows count once a second pair
+    /// agrees. They are never given back: a banner that disappears just costs a
     /// little of each strip.
+    /// - Parameter offset: where the page was in the older frame of the pair.
     mutating func follow(_ match: ScrollFrameMatcher.Match, offset: Int) {
+        guard match.shift > 0 else { return }
         let still = Self.heldRows(match.staticBottomRows, height: height)
-        if still > certainRows, pendingRows > certainRows { certainRows = min(still, pendingRows) }
-        pendingRows = still > certainRows ? still : 0
-        let movesAlong = watchVeil(match, offset: offset)
-        if veil?.isBar == true { certainRows = max(certainRows, heldVeil) }
-        if movesAlong { rows = min(rows, certainRows) }
+        if let pendingRows {
+            if still > stillRows, pendingRows > stillRows { stillRows = min(still, pendingRows) }
+        } else {
+            stillRows = still
+        }
+        pendingRows = still > stillRows ? still : 0
+        watchBar(match, offset: offset)
+        isSettled = isSettled || barRows > 0 || offset > height / 6
     }
-
-    /// Rows to hold back from the next strip on, if that is more than now.
-    var growth: Int? { certainRows > rows ? certainRows : nil }
-    mutating func grow(to rows: Int) { self.rows = rows }
 
     /// Rows to hold back for a pinned bottom of `staticRows`: a little more,
     /// for the soft shadow above a floating panel. It changes with the
@@ -67,31 +57,61 @@ nonisolated struct ScrollPinnedBottom {
         return min(height * 3 / 4, staticRows + max(4, height / 60))
     }
 
-    private var heldVeil: Int { min(veil?.rows ?? 0, height / 3) }
+    /// A bar stays where it is. Where a video or a picture begins goes up with the page.
+    private mutating func watchBar(_ match: ScrollFrameMatcher.Match, offset: Int) {
+        if barRows > 0 {
+            let covered = match.stretches.suffix((barRows - 1) / ScrollFrameMatcher.blockRows)
+            stretchesSeen = covered.contains(.changed) ? 0 : stretchesSeen + covered.filter { $0 == .followed }.count
+            if stretchesSeen > 2 {
+                barRows = 0
+                stretchesSeen = 0
+            }
+        }
+        // What is held back already explains a change that begins there.
+        guard let change = Change(in: match, height: height),
+              change.least > stillRows + ScrollFrameMatcher.blockRows else { return }
+        guard let first = sighting, change.begins(0, above: first.change) else {
+            sighting = (change, offset)
+            return
+        }
+        // Until the page has moved on a little, either is possible.
+        guard !change.begins(offset - first.offset, above: first.change) else { return }
+        // With its soft edge. One taller than a third of the window would leave too
+        // little to compare.
+        let bar = max(change.least + ScrollFrameMatcher.blockRows, min(change.most, first.change.most))
+        barRows = max(barRows, min(height / 3, bar))
+    }
 
-    /// - Returns: whether the veil moved along with the page.
-    private mutating func watchVeil(_ match: ScrollFrameMatcher.Match, offset: Int) -> Bool {
-        guard match.shift > 0, !match.followingRows.isEmpty else { return false }
-        // The rows that follow end this far above the end of what both frames show.
-        let rows = height - match.shift - match.followingRows.upperBound
-        guard rows > 0 else {
-            // A bar over a blank part of the page doesn't show. Nothing is known then.
-            if veil?.isBar == false { veil = nil }
-            return false
+    /// What changed at the lower edge of the window without following the page: a bar
+    /// that lets it show through, a video on its way in, a picture that has only just loaded.
+    struct Change {
+        /// How far up from the lower edge it begins, in the older frame. Between
+        /// these: the page can be blank there.
+        let least: Int, most: Int
+
+        /// Nil when nothing changed there, or nothing above it followed the page.
+        init?(in match: ScrollFrameMatcher.Match, height: Int) {
+            var top: Int?, following = 0
+            for (index, stretch) in match.stretches.enumerated().reversed() {
+                if stretch == .changed {
+                    top = index
+                    following = 0
+                } else if stretch == .followed {
+                    following += 1
+                    // Behind glass a stretch can seem to follow.
+                    if following > 2 { break }
+                }
+            }
+            guard let top, let above = match.stretches[..<top].lastIndex(of: .followed) else { return nil }
+            least = height - match.shift - top * ScrollFrameMatcher.blockRows
+            most = height - match.shift - (above + 1) * ScrollFrameMatcher.blockRows
         }
-        guard var seen = veil else {
-            veil = Veil(first: rows, rows: rows, offset: offset)
-            return false
+
+        /// Whether it can begin `rows` further up than `other` did. Measured in blocks
+        /// of rows, its edge can be off by more than one of them.
+        func begins(_ rows: Int, above other: Change) -> Bool {
+            let tolerance = ScrollFrameMatcher.blockRows * 3 / 2
+            return least - rows < other.most + tolerance && other.least < most - rows + tolerance
         }
-        let moved = offset - seen.offset
-        if abs(rows - seen.first) < Veil.tolerance {
-            seen.rows = max(seen.rows, rows)
-            if abs(moved) >= 2 * Veil.tolerance { seen.isBar = true }
-            veil = seen
-            return false
-        }
-        guard !seen.isBar else { return false }
-        veil = Veil(first: rows, rows: rows, offset: offset)
-        return abs(rows - seen.first - moved) < Veil.tolerance
     }
 }

@@ -56,6 +56,96 @@ final class ScrollPinnedBottomTests: XCTestCase {
         }
     }
 
+    /// The first screen cuts it off, so the rest comes from later frames, and what was
+    /// there of it with them. A tall one leaves little to go by and was lost altogether.
+    func testAVideoTheFirstScreenCutsOffIsShownWhole() {
+        for (top, height, step) in [(299, 288, 25), (299, 288, 200), (400, 288, 60), (360, 400, 25)] {
+            let page = ScrollPage(width: 600, viewport: 500, length: 1500, video: CGRect(x: 96, y: top, width: 400, height: height))
+            let what = "\(height) rows at \(top), steps of \(step)"
+            guard let capture = capture(page, step: step, what) else { continue }
+            assertSamePixels(capture.image, page.whole(), rows: 0..<top, what)
+            assertSamePixels(capture.image, page.whole(), rows: (top + height)..<page.length, what)
+            let shown = capture.moments.filter { isSame(capture.image, page.whole(moment: $0), in: page.video!) }
+            XCTAssertEqual(shown.count, 1, "\(what): shown as it was at \(shown)")
+        }
+    }
+
+    /// Most pages load a picture only when it is about to be seen, and show an empty box until then.
+    func testAPictureThatLoadsLateReplacesItsEmptyBox() {
+        for step in [40, 100] {
+            let picture = CGRect(x: 40, y: 480, width: 280, height: 160)
+            let page = ScrollPage(width: 360, viewport: 300, length: 1200, video: picture)
+            let stitcher = ScrollStitcher(firstFrame: page.frame(at: 0))
+            var offset = 0, isLoaded = false
+            while offset < page.end {
+                offset = min(page.end, offset + step)
+                stitcher.add(page.frame(at: offset, moment: isLoaded ? 1 : 0))
+                isLoaded = isLoaded || offset + page.viewport > Int(picture.minY)
+            }
+            let image = stitcher.finish(), what = "steps of \(step)"
+            XCTAssertEqual(image.height, page.length, what)
+            assertSamePixels(image, page.whole(moment: 1), rows: 0..<page.length, what)
+        }
+    }
+
+    /// Nothing in it tells that it stays: it shows only where it covered something before.
+    func testAPlainBarAppearsOnceAtTheEnd() {
+        for step in [24, 40, 100] {  // less than its height, and more
+            let page = ScrollPage(width: 360, viewport: 300, length: 1200, plain: 80)
+            let what = "steps of \(step)"
+            guard let capture = capture(page, step: step, what) else { continue }
+            assertSamePixels(capture.image, page.whole(), rows: 0..<(page.length - 80), what)
+        }
+    }
+
+    /// Rows that are taken again can have the pointer over them.
+    func testThePointerIsNotLeftInRowsThatAreTakenAgain() {
+        let page = ScrollPage(width: 360, viewport: 300, length: 1200, glass: 48), pointer = CGRect(x: 150, y: 222, width: 14, height: 20)
+        func frame(_ offset: Int) -> CGImage {
+            let screen = page.frame(at: offset), size = CGRect(x: 0, y: 0, width: page.width, height: page.viewport)
+            return ScrollPage.draw(width: page.width, height: page.viewport) { context in
+                context.saveGState()
+                context.translateBy(x: 0, y: size.height)
+                context.scaleBy(x: 1, y: -1)
+                context.draw(screen, in: size)
+                context.restoreGState()
+                context.setFillColor(CGColor(gray: 0, alpha: 1))
+                context.fill(pointer)
+                context.setFillColor(CGColor(gray: 1, alpha: 1))
+                context.fill(pointer.insetBy(dx: 4, dy: 5))
+            }
+        }
+        let stitcher = ScrollStitcher(firstFrame: frame(0)), offsets = Array(stride(from: 40, through: page.end, by: 40)) + [page.end]
+        for offset in offsets { stitcher.add(frame(offset), pointer: pointer.insetBy(dx: -4, dy: -4)) }
+        let image = stitcher.finish()
+        XCTAssertEqual(image.height, page.length)
+        // No later frame shows what is under it at the end.
+        assertSamePixels(image, page.whole(), rows: 0..<(page.length - 160))
+    }
+
+    /// A strip that begins in the first frame leaves the sidebar there as it was. Under a
+    /// bar that is known only later the sidebar is as plain as it is further down.
+    func testTheFirstFrameKeepsItsSidebar() {
+        for step in [40, 90] {
+            let page = ScrollPage(width: 420, viewport: 300, length: 1200, leftSide: 90, video: CGRect(x: 230, y: 220, width: 128, height: 112))
+            let what = "steps of \(step)"
+            guard let capture = capture(page, step: step, what) else { continue }
+            assertSamePixels(capture.image, page.frame(at: 0), rows: 0..<page.viewport, columns: 0..<90, what)
+            assertSamePixels(capture.image, page.whole(), rows: 0..<220, columns: page.contentColumns, what)
+            assertSamePixels(capture.image, page.whole(), rows: 332..<page.length, columns: page.contentColumns, what)
+        }
+    }
+
+    func testTheBarIsNotLeftOnTheSidebar() {
+        for step in [40, 90] {
+            let page = ScrollPage(width: 420, viewport: 300, length: 1200, glass: 48, leftSide: 90), what = "steps of \(step)"
+            guard let capture = capture(page, step: step, what) else { continue }
+            assertSamePixels(capture.image, page.frame(at: 0), rows: 0..<230, columns: 0..<90, what)
+            assertSamePixels(capture.image, ScrollPage.draw(width: 420, height: page.length) { _ in }, rows: 252..<(page.length - 70), columns: 0..<90, what)
+            assertSamePixels(capture.image, page.whole(), rows: 0..<(page.length - 48), columns: page.contentColumns, what)
+        }
+    }
+
     /// The bar stays where it is while everything behind it moves, the video as well.
     func testAGlassBarOverAVideoIsHeldBack() {
         for step in [24, 40] {

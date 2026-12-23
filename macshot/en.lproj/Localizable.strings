@@ -1589,6 +1589,13 @@
 "Check this place" = "Check this place";
 /* One bar on the timeline for several boxes that hide something at the same time. */
 "%d covers" = "%d covers";
+/* Shown while a video is saved, copied or uploaded, and has to wait for the search. */
+"Looking for private information first..." = "Looking for private information first...";
+/* Why such a video wasn't saved. */
+"Private information was found. Choose what to hide, then export again." = "Private information was found. Choose what to hide, then export again.";
+"Some of the video couldn't be searched for private information. Look at those places in the Privacy panel, then export again." = "Some of the video couldn't be searched for private information. Look at those places in the Privacy panel, then export again.";
+"The search for private information was stopped. Export again to do without it." = "The search for private information was stopped. Export again to do without it.";
+"The recording couldn't be searched for private information. Export again to do without it." = "The recording couldn't be searched for private information. Export again to do without it.";
 /* r2-diagnostics */
 /* Name of a Settings tab, and of what it lists. */
 "Permissions" = "Permissions";

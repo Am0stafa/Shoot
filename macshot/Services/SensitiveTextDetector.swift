@@ -18,8 +18,9 @@ import Foundation
 ///     }
 ///
 /// **Recognized lines**, in any order, with their places. This also finds what
-/// no single line shows: the body of a private key, a token that wraps, a card
-/// number Vision read in pieces, a CVV beside its card:
+/// no single line shows: a password beside or below its label, the body of a
+/// private key, a token that wraps, a card number Vision read in pieces, a CVV
+/// beside its card:
 ///
 ///     let lines = observations.map { SensitiveTextDetector.Line(text: $0.text, bounds: …) }
 ///     for (index, range) in SensitiveTextDetector.covering(detector.matches(in: lines)) {
@@ -104,6 +105,12 @@ nonisolated struct SensitiveTextDetector: Sendable {
         let lineIndex: Int
         let kind: Kind
         let range: Range<String.Index>
+
+        /// The same place in the text that `latin` was made of.
+        fileprivate func placed(from latin: String, in text: String) -> Match? {
+            guard latin != text else { return self }
+            return Range(NSRange(range, in: latin), in: text).map { Match(lineIndex: lineIndex, kind: kind, range: $0) }
+        }
     }
 
     static let defaultKinds = Set(Kind.allCases.filter(\.isOnByDefault))
@@ -115,11 +122,15 @@ nonisolated struct SensitiveTextDetector: Sendable {
     }
 
     func matches(in text: String) -> [Match] {
-        matches(in: text, lineIndex: 0)
+        let latin = LookalikeLetters.latin(text)
+        return matches(in: latin, lineIndex: 0).compactMap { $0.placed(from: latin, in: text) }
     }
 
     func matches(in lines: [Line]) -> [Match] {
-        PIIRedactionPlanner.matches(in: lines, detector: self)
+        let latin = lines.map { Line(text: LookalikeLetters.latin($0.text), bounds: $0.bounds) }
+        return PIIRedactionPlanner.matches(in: latin, detector: self).compactMap {
+            $0.placed(from: latin[$0.lineIndex].text, in: lines[$0.lineIndex].text)
+        }
     }
 
     /// The ranges to cover, one per place: overlapping matches of a line are
@@ -209,7 +220,17 @@ nonisolated struct SensitiveTextDetector: Sendable {
         Rule(.expiry, #"\b(?:\d{2}[/\-]\d{2,4}|\d{4}[/\-]\d{2})\b"#),
 
         // Secrets
-        Rule(.secretAssignment, assignment, refine: assignedValue),
+        Rule(.secretAssignment, PlainSecret.assignment, refine: PlainSecret.assigned),
+        Rule(.secretAssignment, PlainSecret.statement, capture: 1, refine: PlainSecret.stated),
+        Rule(.secretAssignment, PlainSecret.follower, capture: 1, refine: PlainSecret.following),
+        Rule(.secretAssignment, PlainSecret.keyFollower, capture: 1, refine: PlainSecret.followingKey),
+        Rule(.secretAssignment, PlainSecret.directive, capture: 1, refine: PlainSecret.directed),
+        Rule(.secretAssignment, PlainSecret.option, capture: 1, refine: PlainSecret.argument),
+        Rule(.secretAssignment, PlainSecret.shortOption, capture: 1, refine: PlainSecret.argument),
+        Rule(.secretAssignment, PlainSecret.element, capture: 1, refine: PlainSecret.written),
+        Rule(.secretAssignment, PlainSecret.pair, capture: 1, refine: PlainSecret.written),
+        Rule(.secretAssignment, PlainSecret.account, capture: 1, refine: PlainSecret.accountWithPassword),
+        Rule(.secretAssignment, PlainSecret.pin, capture: 1),
         // user:password in an address, and in a curl command.
         Rule(.secretAssignment, #"(?<=://)[^\s/:@"']*:[^\s/"']+(?=@)"#),
         // Without its slashes, or with letters in their place: how Vision reads them.
@@ -225,12 +246,17 @@ nonisolated struct SensitiveTextDetector: Sendable {
         // Every JSON object starts with {" and so every such token with eyJ.
         Rule(.jwt, #"(?<![A-Za-z0-9])eyJ[A-Za-z0-9_\-]{10,}(?:\.[A-Za-z0-9_\-]+){0,4}"#, caseSensitive: true,
              refine: wholeToken),
-        Rule(.bearer, #"Bearer\s+(?!(?:tokens?|auth|authentication|authorization)\b)[A-Za-z0-9\-._~+/]+=*"#,
+        Rule(.bearer, #"(?<![a-z])Bearer\s+(?!(?:tokens?|auth|authentication|authorization)\b)[A-Za-z0-9\-._~+/]+=*"#,
              refine: wholeToken),
-        Rule(.bearer, #"\bAuthorization["']?\s*[:=]\s*["']?(?:Basic|Token|ApiKey|Negotiate|NTLM)\s+[^\s"']+"#),
+        Rule(.bearer, #"\bAuthorization["']?\s*[:=]\s*["']?(?:Basic|Token|ApiKey|Negotiate|NTLM)\s+"#
+            // The command that makes it, but not `$TOKEN`.
+            + #"(?:\$\([^()\n]+\)|(?!\$(?:\{|(?-i:[A-Z_]{3,})))[^\s"']+)"#),
         Rule(.privateKey, keyHeader + #"(?:[\s\S]*?"# + keyFooter + #"|[^\n]*(?:\n[A-Za-z0-9+/=]{16,})*)"#,
              caseSensitive: true),
-        Rule(.hexKey, #"\b[0-9a-f]{32,}\b"#),
+        // Whatever stands right in front of it: 0x, or the prefix of a service.
+        Rule(.hexKey, #"(?<![0-9a-f])[0-9a-f]{32,}"#),
+        Rule(.hexKey, #"(?<![0-9a-z])[0-9a-z|]{32,}"#, refine: misreadHex),
+        Rule(.hexKey, #"(?<![0-9a-z])[0-9a-f]{6,}(?: [0-9a-f]{6,}){1,2}(?![0-9a-z])"#, refine: brokenHex),
         // With and without the signs of Base64: a slash also joins the random part
         // of an address to its other parts. A bar in one is a misread l.
         Rule(.randomString, #"(?<![A-Za-z0-9_\-])(?:[A-Za-z0-9_\-]|(?<=[A-Za-z0-9])\|(?=[A-Za-z0-9])){8,}+"#,
@@ -256,16 +282,6 @@ nonisolated struct SensitiveTextDetector: Sendable {
         Rule(.domain, domainName, refine: domain),
     ].compactMap { $0 }
 
-    /// `name: value`, `name = value`, `"name": "value"`, `name: Type = value`.
-    /// A quoted value is covered to its closing quote, spaces included.
-    private static let assignment: String = {
-        let name = #"(?:pass(?:word|wd|phrase|code)|(?<=_)pass|pwd(?=["']?\s*[:=]\s*["']?[^/~\s])|secret|token"#
-            + #"|sess(?:ion)?[_\-]?id|(?<=["'])auth(?=["'])"#
-            + #"|(?:api|access|account|private|secret|encryption|signing|master|auth)[_\- ]?key)"#
-        let value = #"(?:"[^"\n]+"?|'[^'\n]+'?|“[^”\n]+”?|\S+)"#
-        return name + #"[\\"'”’]{0,3}\s*(?:=>|:=|={1,3}|:)\s*"# + value + #"(?:\s*=\s*"# + value + ")?"
-    }()
-
     /// What an address with a user and a password starts with.
     private static let schemes = #"(?:postgres(?:ql)?|mysqlx?|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mqtts?|nats|https?"#
         + #"|ftps?|sftp|ssh|smb|ldaps?|mssql|sqlserver|cockroachdb|clickhouse|neo4j|bolt|imaps?|smtps?|socks5h?)"#
@@ -285,6 +301,7 @@ nonisolated struct SensitiveTextDetector: Sendable {
         #"A[IlL1|]za[A-Za-z0-9_\-]{12,}"#, #"GOCSPX-[A-Za-z0-9_\-]{8,}"#, #"ya29\.[A-Za-z0-9_\-]{12,}"#, // Google
         #"npm_[A-Za-z0-9]{12,}"#, #"pyp[il1I]-Ag[A-Za-z0-9_\-]{12,}"#, #"hf_[A-Za-z0-9]{12,}"#,          // npm, PyPI, Hugging Face
         #"SG\.[A-Za-z0-9_\-]{12,}\.[A-Za-z0-9_\-]{8,}"#, #"do[opr]_v1_[a-f0-9]{12,}"#,                   // SendGrid, DigitalOcean
+        #"AGE-SECRET-KEY-[1lI|][A-Za-z0-9]{8,}"#,                                                          // age
     ]
 
     /// The BEGIN line of a private key. How many dashes Vision sees varies.
@@ -309,24 +326,25 @@ nonisolated struct SensitiveTextDetector: Sendable {
     }
 
     /// Vision sometimes sees spaces inside a long token. What follows one
-    /// belongs to the token when it looks as random.
-    private static let wholeToken: Rule.Refine = { text, range in
+    /// belongs to the token when it looks as random. In a short piece one capital says so.
+    static func wholeToken(_ text: NSString, _ range: NSRange) -> NSRange {
         guard let gap = tokenGap else { return range }
         var end = NSMaxRange(range)
         for _ in 0..<8 {
             guard let next = gap.firstMatch(in: text as String, options: [.anchored],
                                             range: NSRange(location: end, length: text.length - end)),
-                  looksRandom(text.substring(with: next.range(at: 1))) else { break }
+                  case let piece = text.substring(with: next.range(at: 1)),
+                  looksRandom(piece, capitals: piece.count < 8 ? 1 : 2) else { break }
             end = NSMaxRange(next.range)
         }
         return NSRange(location: range.location, length: end - range.location)
     }
     private static let tokenGap = try? NSRegularExpression(
-        pattern: #"[ ./&]{1,3}([A-Za-z0-9_\-+/=]{8,}+)(?=$|[\s./&"'”’`,;)\]}\\])"#)
+        pattern: #"[ ./&]{1,3}([A-Za-z0-9_\-+/=]{3,}+)(?=$|[\s./&"'”’`,;)\]}\\])"#)
 
     /// A piece of a key rather than a word: letters and digits together, or
-    /// capitals in the middle of it, more than once.
-    static func looksRandom(_ piece: some StringProtocol) -> Bool {
+    /// `capitals` in the middle of it.
+    static func looksRandom(_ piece: some StringProtocol, capitals: Int = 2) -> Bool {
         if piece.contains(where: \.isLetter), piece.contains(where: \.isNumber) { return true }
         var changes = 0
         var afterLowercase = false
@@ -334,21 +352,13 @@ nonisolated struct SensitiveTextDetector: Sendable {
             if afterLowercase, character.isUppercase { changes += 1 }
             afterLowercase = character.isLowercase
         }
-        return changes >= 2
-    }
-
-    /// The value alone decides whether more of it follows: the first word of a
-    /// password with spaces has no quotes to say so, but a key is random.
-    private static let assignedValue: Rule.Refine = { text, range in
-        let lastWord = text.substring(with: range).split { $0.isWhitespace || "=:\"'“”".contains($0) }.last ?? ""
-        guard lastWord.count >= 12, looksRandom(lastWord) else { return range }
-        return wholeToken(text, range)
+        return changes >= capitals
     }
 
     /// Not the names that share a prefix with a token: `npm_configuration`.
     private static let serviceToken: Rule.Refine = { text, range in
-        guard let whole = wholeToken(text, range),
-              let body = text.substring(with: whole).split(separator: "_", maxSplits: 1).last,
+        let whole = wholeToken(text, range)
+        guard let body = text.substring(with: whole).split(separator: "_", maxSplits: 1).last,
               looksRandom(body) else { return nil }
         return whole
     }
@@ -360,7 +370,8 @@ nonisolated struct SensitiveTextDetector: Sendable {
     }
 
     private static let generated: Rule.Refine = { text, range in
-        guard let whole = wholeToken(text, range), whole.length >= 20 else { return nil }
+        let whole = wholeToken(text, range)
+        guard whole.length >= 20 else { return nil }
         // An SSH public key is made to be shown.
         func isKey(_ range: NSRange) -> Bool {
             let run = text.substring(with: range).filter { !$0.isWhitespace }
@@ -374,7 +385,7 @@ nonisolated struct SensitiveTextDetector: Sendable {
     /// name.
     static func isGenerated(_ run: some StringProtocol) -> Bool {
         var counts = [0, 0, 0]
-        var pairs = 0, changes = 0, wordLetters = 0, smallLetters = 0
+        var pairs = 0, changes = 0, capitalPairs = 0, wordLetters = 0, smallLetters = 0
         var previous: Int?
         for character in run.unicodeScalars {
             let kind: Int?
@@ -388,14 +399,35 @@ nonisolated struct SensitiveTextDetector: Sendable {
             if let kind, let previous {
                 pairs += 1
                 if kind != previous { changes += 1 }
+                if kind == 0, previous == 0 { capitalPairs += 1 }
             }
             smallLetters = kind == 1 ? smallLetters + 1 : 0
             if smallLetters == 4 { wordLetters += 4 } else if smallLetters > 4 { wordLetters += 1 }
             previous = kind
         }
-        return counts[0] >= 2 && counts[1] >= 2 && counts[2] >= 1
-            && Double(changes) >= Double(pairs) * 0.35
-            && Double(wordLetters) <= Double(counts.reduce(0, +)) * 0.4
+        let length = counts.reduce(0, +)
+        guard counts[0] >= 2, counts[1] >= 2, pairs > 0 else { return false }
+        let turns = Double(changes) / Double(pairs), words = Double(wordLetters) / Double(length)
+        // Vision likes to read a small letter as a capital, so a long key can have fewer turns.
+        guard turns >= 0.35 && words <= 0.4 || length >= 32 && turns >= 0.25 && words <= 0.2 else { return false }
+        // One in a thousand has no digit. So has a name, but hardly two capitals in a row.
+        return counts[2] >= 1 || length >= 32 && capitalPairs >= 4
+    }
+
+    /// Vision takes a 0 for an O and a 1 for an l now and then.
+    private static let misreadHex: Rule.Refine = { text, range in
+        let run = text.substring(with: range)
+        return run.contains(where: \.isNumber) && run.filter(\.isHexDigit).count * 10 >= run.count * 9 ? range : nil
+    }
+
+    /// A key with a space in it that isn't there, but not the even columns of a
+    /// hex dump.
+    private static let brokenHex: Rule.Refine = { text, range in
+        let run = text.substring(with: range)
+        let lengths = run.split(separator: " ").map(\.count)
+        guard lengths.reduce(0, +) >= 32, Set(lengths).count > 1, run.contains(where: \.isLetter), run.contains(where: \.isNumber)
+        else { return nil }
+        return range
     }
 
     /// `sk-` starts plenty of names (sk-loading-spinner). A key has one long

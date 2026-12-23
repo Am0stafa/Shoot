@@ -6,6 +6,8 @@ import ImageIO
 nonisolated struct CombinableCapture: @unchecked Sendable {
     let part: CombinedPicture.Part
     let colorSpace: CGColorSpace
+    /// Pixelate or Blur is on it. Large letters can still be made out under them.
+    var isFaintlyCovered = false
     /// Decodes a file every time. Nil when it is damaged.
     let pixels: @Sendable () -> CGImage?
     /// At most so many pixels wide and high.

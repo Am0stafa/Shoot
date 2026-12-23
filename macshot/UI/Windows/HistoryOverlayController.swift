@@ -19,7 +19,7 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
     private var quickLookEntryID: String?
 
     /// What an open editor would copy, when it asked for captures to go beside it.
-    private var editorPicture: NSImage?
+    private var editorPicture: CombinableCapture?
 
     /// The capture the open context menu is for. A capture saved meanwhile
     /// moves every index, and Delete would take away the wrong one.
@@ -29,7 +29,7 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
     private static let animationDuration: TimeInterval = 0.12
 
     /// With `picture`, from an open editor, it is for choosing the captures that go beside it.
-    func show(combiningWith picture: NSImage? = nil) {
+    func show(combiningWith picture: CombinableCapture? = nil) {
         guard let screen = NSScreen.main else { return }
 
         // Transparent click-catching backdrop (dismisses on click)
@@ -205,6 +205,7 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
                     image: editable.rawImage,
                     annotations: editable.annotations,
                     historyEntryID: entryID,
+                    isFaintlyCovered: editable.isFaintlyCovered,
                     editState: editable.editState
                 )
             }
@@ -252,7 +253,8 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
         ImageSaveService.showSavePanel(
             for: image,
             suggestedFilename: "\(base).\(ImageEncoder.fileExtension)",
-            panelLevel: .floating
+            panelLevel: .floating,
+            faintCovers: ScreenshotHistory.shared.isFaintlyCovered(id: entry.id) ? nil : []
         )
     }
 

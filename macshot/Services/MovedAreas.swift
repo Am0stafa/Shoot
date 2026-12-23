@@ -122,7 +122,6 @@ extension Annotation {
         let place = movedPixelsRect
         if let hole, !hole.intersects(bounds.insetBy(dx: 1e-3, dy: 1e-3)) {
             moveSourceRect = nil
-            isCutFromRedaction = false
             bakedBlurNSImage = nil
             coverSurroundings = CensorFill.Surroundings()
         }

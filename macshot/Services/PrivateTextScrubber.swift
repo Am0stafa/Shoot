@@ -29,11 +29,15 @@ nonisolated struct PrivateTextScrubber: Sendable {
         "‘": ["’"], "‚": ["‘", "’"], "’": ["’"], "'": ["'"], "`": ["`"],
         "«": ["»"], "»": ["«", "»"], "‹": ["›"], "›": ["‹", "›"],
         "「": ["」"], "『": ["』"], "《": ["》"], "〈": ["〉"],
+        "\u{5F4}": ["\u{5F4}", "”"], "\u{5F3}": ["\u{5F3}"],  // the double and the single one of Hebrew
     ]
     private static let marks = Set(enders.keys).union(enders.values.flatMap { $0 })
     /// These are mostly something else, such as an apostrophe: they begin a
     /// quotation only at the start of a word, and when something ends it.
-    private static let rarelyQuotes: Set<Character> = ["'", "’", "`"]
+    private static let rarelyQuotes: Set<Character> = ["'", "’", "`", "\u{5F3}"]
+    private static let hebrewMarks: Set<Character> = ["\u{5F4}", "\u{5F3}"]
+    /// Words of one letter that are written together with the next one: in, the, and, as, to, from, that.
+    private static let hebrewPrefixes: Set<Character> = ["ב", "ה", "ו", "כ", "ל", "מ", "ש"]
 
     private enum Role { case begins, ends, stray }
 
@@ -81,6 +85,10 @@ nonisolated struct PrivateTextScrubber: Sendable {
         let after = index + 1 < text.count ? text[index + 1] : nil
         let startsWord = isEdge(before) && !isEdge(after)
         let endsWord = !isEdge(before) && isEdge(after)
+        // Before the apostrophes: behind a Hebrew letter ׳ also quotes Latin names.
+        if hebrewMarks.contains(mark), isHebrew(before), isHebrew(after) || rarelyQuotes.contains(mark) && !isEdge(after) {
+            return startsHebrewQuotation(at: index, in: text) ? .begins : nil
+        }
         // An apostrophe, as in couldn’t. Other scripts put an ending right
         // after a quotation, so only Latin letters count.
         if rarelyQuotes.contains(mark), !isEdge(before), let after, after.isLetter,
@@ -98,6 +106,24 @@ nonisolated struct PrivateTextScrubber: Sendable {
     private static func isEdge(_ character: Character?) -> Bool {
         guard let character else { return true }
         return character.isWhitespace || character.isPunctuation || character.isSymbol
+    }
+
+    /// Hebrew has these marks inside of words too: דו״ח, צ׳אט. But it also writes short words
+    /// together with a quotation: ב״…״. So a mark between two letters begins one only after such
+    /// short words, and not before a single letter, as in 15 מ״מ, unless a mark follows that one.
+    private static func startsHebrewQuotation(at index: Int, in text: [Character]) -> Bool {
+        guard let ends = enders[text[index]],
+              text[..<index].reversed().prefix(while: \.isLetter).allSatisfy(hebrewPrefixes.contains) else { return false }
+        let rest = text[(index + 1)...], isLongWord = rest.prefix(while: \.isLetter).count > 1
+        guard let end = rest.firstIndex(where: ends.contains) else {
+            return isLongWord && !rarelyQuotes.contains(text[index])
+        }
+        return isLongWord || end + 1 == text.count || isEdge(text[end + 1])
+    }
+
+    private static func isHebrew(_ character: Character?) -> Bool {
+        guard let scalar = character?.unicodeScalars.first else { return false }
+        return (0x5D0...0x5EA).contains(scalar.value)
     }
 
     // MARK: - Shapes

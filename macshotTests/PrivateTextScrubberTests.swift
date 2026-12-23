@@ -41,6 +41,29 @@ final class PrivateTextScrubberTests: XCTestCase {
         check("Impossible d'ouvrir l’image de l'écran.", "Impossible d'ouvrir l’image de l'écran.")
     }
 
+    /// As macOS writes them. Hebrew has the marks it quotes with inside of words too.
+    func testHebrewQuotationsGoAndAbbreviationsStay() {
+        check("לא ניתן לשמור את הקובץ ״הצעה לאקמה״ משום שאמצעי האחסון ״גיבוי״ מוגדר לקריאה בלבד.",
+              "לא ניתן לשמור את הקובץ ״…״ משום שאמצעי האחסון ״…״ מוגדר לקריאה בלבד.")
+        check("אין לך הרשאה לשמור את הקובץ ״דו״ח שנתי״ בתיקיה ״צ׳אט״.", "אין לך הרשאה לשמור את הקובץ ״…״ בתיקיה ״…״.")
+        check("הפרופיל ׳אנה׳ אינו מכיל צבעים.", "הפרופיל ׳…׳ אינו מכיל צבעים.")
+        check("הפרופיל ׳צ׳אט עם דנה׳ אינו מכיל צבעים.", "הפרופיל ׳…׳ אינו מכיל צבעים.")
+        check("הקובץ ״הצעה לאקמה” נעול.", "הקובץ ״…” נעול.")
+        check("לא ניתן לפתוח את ״הצעה לאקמה", "לא ניתן לפתוח את ״…")
+        let words = "שגיאת דוא״ל: דו״ח של 15 מ״מ בארה״ב, צ׳אט מס׳ 5"
+        check(words, words)
+    }
+
+    /// "In" and "and" are a letter that is written together with the quotation.
+    func testHebrewQuotationsBeginInsideOfAWord() {
+        check("לא ניתן היה לשמור ב״גיבוי של אנה״.", "לא ניתן היה לשמור ב״…״.")
+        check("אין מקום ב״א״ וב״גיבוי״", "אין מקום ב״…״ וב״…״")
+        check("לא ניתן לפתוח ב״הצעה לאקמה", "לא ניתן לפתוח ב״…")
+        check("לא ניתן לשמור ב׳גיבוי׳.", "לא ניתן לשמור ב׳…׳.")
+        // Latin names too.
+        check("לא ניתן להעביר מ״Acme״ ל׳Acme 2׳.", "לא ניתן להעביר מ״…״ ל׳…׳.")
+    }
+
     func testPathsFilesAndFoldersGo() {
         check("Not found: /Users/annas/Desktop/Offer.png", "Not found: <path>")
         check("Not found: /Users/annas/My Secret Folder/Offer for Acme.png (code 2)", "Not found: <path> (code 2)")

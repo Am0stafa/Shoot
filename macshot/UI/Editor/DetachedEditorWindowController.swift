@@ -574,6 +574,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     func closeNeedsConfirmation() -> Bool {
         guard let view = overlayView else { return false }
         view.commitTextFieldIfNeeded()
+        view.commitOptionChange()
         return isDirty()
     }
 
@@ -653,6 +654,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         // already lifted out of the annotations, written back to history
         // without it.
         overlayView?.commitTextFieldIfNeeded()
+        overlayView?.commitOptionChange()  // no step of its own yet, it would count as a later edit
         guard let view = overlayView, let composited = view.captureSelectedRegion() else { return nil }
         return HistorySave(image: applyPostProcessing(composited), annotationData: currentAnnotationData(),
             undoState: view.undoStateIdentity, editState: view.captureEditState(), revision: contentRevision)
@@ -976,7 +978,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
         let app = NSApp.delegate as? AppDelegate
         app?.addCaptureStarts()
 
-        let frozenWindows = FrozenWindow.windowsOnScreen()
+        let windowsBefore = FrozenWindow.windowsOnScreen()
         ScreenCaptureManager.captureAllScreens { [weak self] captures in
             // The overlays are up by then, and hide the pins that come back.
             defer { app?.addCaptureEnded() }
@@ -1000,6 +1002,7 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
             self.addCaptureHandler = handler
 
             NSApp.activate(ignoringOtherApps: true)
+            let frozenWindows = FrozenWindow.windowsOnScreen(since: windowsBefore)
             for capture in captures {
                 let controller = OverlayWindowController(capture: capture)
                 controller.frozenWindows = frozenWindows

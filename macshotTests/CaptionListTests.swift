@@ -231,7 +231,7 @@ final class CaptionListTests: XCTestCase {
     }
 }
 
-private extension CaptionPanelFixture {
+extension CaptionPanelFixture {
     var list: CaptionListView { panel.captionList }
     var table: NSTableView { find(NSTableView.self)! }
     var search: NSSearchField { find(NSSearchField.self)! }
@@ -242,9 +242,13 @@ private extension CaptionPanelFixture {
 
     /// Starts typing in a caption, as Return does.
     func type(in row: Int) throws -> NSTextView {
+        pressReturn(on: row)
+        return try XCTUnwrap(editor, "nothing to type in")
+    }
+
+    func pressReturn(on row: Int) {
         select(row)
         table.keyDown(with: TestKeyEvent.keyDown(characters: "\r", keyCode: TestKeyEvent.Code.returnKey))
-        return try XCTUnwrap(editor, "nothing to type in")
     }
 
     func find(_ text: String) {

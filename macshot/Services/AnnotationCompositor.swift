@@ -4,8 +4,12 @@ import Cocoa
 /// with the spotlight dim in between.
 extension Array where Element == Annotation {
     /// Translated text stands in for the image's own and moved areas are parts of the
-    /// image, so the censors go over both.
-    var underDim: [Annotation] { filter { $0.tool == .translateOverlay || $0.isMovedArea } + filter { $0.tool == .pixelate } }
+    /// image, so the censors go over both. Where one of them makes the picture see-through,
+    /// nothing is left for the others to cover.
+    var underDim: [Annotation] {
+        filter { $0.tool == .translateOverlay || $0.isMovedArea }
+            + filter { $0.tool == .pixelate && !$0.isTransparentCover } + filter(\.isTransparentCover)
+    }
     var overDim: [Annotation] {
         filter { $0.tool != .translateOverlay && $0.tool != .moveArea && $0.tool != .pixelate }.map(asDrawn)
     }
@@ -60,7 +64,7 @@ extension Array where Element == Annotation {
             lazy var picture = AnnotationCompositor.part(group.reach, of: image, in: bounds, with: areas)
             for (censor, area) in group.members where censor.isCensor {
                 var surroundings = CensorFill.Surroundings()
-                if censor.censorMode != .solid {
+                if censor.censorMode != .solid, censor.censorMode != .transparent {
                     // Pixelate and Blur show what they cover anyway, except where
                     // something else hides it completely.
                     let hidesCompletely = censor.hidesCompletely
@@ -138,7 +142,7 @@ enum AnnotationCompositor {
             guard let picture = annotations.movedAreas(on: image, in: bounds) else { return nil }
             for annotation in annotations { annotation.sealCensor(from: picture, bounds: bounds) }
         }
-        return paint(annotations, over: pixels, in: bounds)
+        return TransparentCover.clearing { paint(annotations, over: pixels, in: bounds) }
     }
 
     /// `pixels`, which fill `bounds` of the canvas, with `annotations` drawn on them.
@@ -188,7 +192,7 @@ enum AnnotationCompositor {
         copy.bakedBlurNSImage = nil
         guard let pixels = loupe.sourceImage?.backingCGImage,
               let part = AutoRedactor.Region(image: pixels, rect: loupe.sourceImageBounds).cropped(to: spot),
-              let picture = paint(covers, over: part.image, in: part.rect) else { return copy }
+              let picture = TransparentCover.clearing({ paint(covers, over: part.image, in: part.rect) }) else { return copy }
         copy.sourceImage = picture
         copy.sourceImageBounds = part.rect
         copy.bakeLoupe()

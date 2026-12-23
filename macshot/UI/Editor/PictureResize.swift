@@ -111,7 +111,17 @@ extension OverlayView {
         let x = CGFloat(size.width) / CGFloat(old.width), y = CGFloat(size.height) / CGFloat(old.height)
         let canvas = NSRect(x: 0, y: 0, width: CGFloat(size.width) * pixel.width,
                             height: CGFloat(size.height) * pixel.height)
-        let covers = annotations.filter { $0.isRedaction || $0.hole != nil }.map { cover in
+        // Mixed with nothing, the pixels beside a see-through area would become see-through too.
+        // Erase stands in for it.
+        let opaque = annotations.map { annotation in
+            guard annotation.isTransparentCover else { return annotation }
+            let cover = annotation.clone()
+            cover.censorMode = .erase
+            cover.bakedBlurNSImage = nil
+            return cover
+        }
+        opaque.sealCensors(from: original, bounds: selectionRect)
+        let covers = opaque.filter { $0.isRedaction || $0.hole != nil }.map { cover in
             let resized = cover.clone()
             resized.resize(x: x, y: y, pixel: pixel)
             return (before: cover.holeCover ?? cover, after: resized.holeCover ?? resized)

@@ -52,7 +52,7 @@ enum TakeJoiner {
     /// - Returns: The new take's folder.
     static func join(_ folders: [URL], filename: String, root: URL = RecordingSessionStore.rootURL, scratchRoot: URL? = nil,
                      cancellation: MediaExportCancellation = MediaExportCancellation(),
-                     freeBytes: @escaping @Sendable (URL) -> Int64? = { TakeJoiner.freeBytes(at: $0) },
+                     freeBytes: @escaping @Sendable (URL) -> Int64? = { FreeDiskSpace.afterClearing(at: $0) },
                      progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> URL {
         let sources = try await MediaExportIO.perform {
             try folders.map { folder -> TakeJoinSource in
@@ -150,11 +150,5 @@ enum TakeJoiner {
         let copied = movies.reduce(0, +)
         let movie = bitRate.map { min(3 * copied, Int64(Double($0 + 384_000) / 8 * max(0, duration))) } ?? copied
         return 2 * (movie + cameras.reduce(0, +)) + reserve
-    }
-
-    nonisolated static func freeBytes(at folder: URL) -> Int64? {
-        // A URL remembers what it was asked before.
-        let folder = URL(fileURLWithPath: folder.path, isDirectory: true)
-        return try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
     }
 }

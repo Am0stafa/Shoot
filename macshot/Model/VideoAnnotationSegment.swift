@@ -65,11 +65,14 @@ final class VideoAnnotationSegment: Codable {
     /// clock). When present it replaces `offset`/`scale`/`rotation` and its
     /// opacity multiplies the drawing's.
     var keyframes: [VideoKeyframe] = []
+    /// When the frame was taken that a loupe in the drawing shows a piece of. It stays
+    /// when the drawing moves on the timeline. Nil: at its start.
+    var pictureTime: Double?
 
     init(id: UUID = UUID(), startTime: Double, endTime: Double, canvasSize: CGSize,
          annotationData: Data, fadeIn: Double = defaultFade, fadeOut: Double = defaultFade,
          entrance: Animation = .fade, exit: Animation = .fade, stagger: Double = 0,
-         offset: CGPoint = .zero, scale: Double = 1, rotation: Double = 0) {
+         offset: CGPoint = .zero, scale: Double = 1, rotation: Double = 0, pictureTime: Double? = nil) {
         self.id = id
         self.startTime = startTime
         self.endTime = endTime
@@ -83,11 +86,12 @@ final class VideoAnnotationSegment: Codable {
         self.offset = offset
         self.scale = Self.clampedScale(scale)
         self.rotation = rotation
+        self.pictureTime = pictureTime
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, startTime, endTime, canvasSize, annotationData, fadeIn, fadeOut, entrance, exit, stagger
-        case offset, scale, rotation, keyframes
+        case offset, scale, rotation, keyframes, pictureTime
     }
 
     init(from decoder: Decoder) throws {
@@ -113,6 +117,7 @@ final class VideoAnnotationSegment: Codable {
         let decodedRotation = c.decode(.rotation, or: 0.0)
         rotation = decodedRotation.isFinite ? decodedRotation : 0
         keyframes = VideoKeyframes.clamped(c.decode(.keyframes, or: [VideoKeyframe]()), duration: max(0, endTime - startTime))
+        pictureTime = c.decodeOptional(.pictureTime)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -131,6 +136,7 @@ final class VideoAnnotationSegment: Codable {
         try c.encode(scale, forKey: .scale)
         try c.encode(rotation, forKey: .rotation)
         try c.encode(keyframes, forKey: .keyframes)
+        try c.encodeIfPresent(pictureTime, forKey: .pictureTime)
     }
 
     /// The static transform as a keyframe value.
@@ -141,6 +147,20 @@ final class VideoAnnotationSegment: Codable {
     /// Transform at source time `t`: keyframed when animated, else static.
     func transform(at t: Double) -> VideoTransformValue {
         VideoKeyframes.sample(keyframes, at: t - startTime) ?? staticTransform
+    }
+
+    /// The box around a part of the drawing where the stage has put it at source time
+    /// `t`. Normalized, like `pivot`, about which it is turned and enlarged.
+    func place(of part: CGRect, about pivot: CGPoint, at t: Double) -> CGRect {
+        let value = transform(at: t)
+        // Turned in points: normalized, the canvas is as high as it is wide.
+        let points = CGAffineTransform(scaleX: canvasSize.width, y: canvasSize.height)
+        let from = pivot.applying(points), to = CGPoint(x: pivot.x + value.offset.x, y: pivot.y + value.offset.y).applying(points)
+        let move = CGAffineTransform(translationX: -from.x, y: -from.y)
+            .concatenating(CGAffineTransform(rotationAngle: value.rotation))
+            .concatenating(CGAffineTransform(scaleX: value.scale, y: value.scale))
+            .concatenating(CGAffineTransform(translationX: to.x, y: to.y))
+        return part.applying(points.concatenating(move).concatenating(points.inverted()))
     }
 
     static func clampedStagger(_ s: Double) -> Double { s.isFinite ? min(maxStagger, max(0, s)) : 0 }

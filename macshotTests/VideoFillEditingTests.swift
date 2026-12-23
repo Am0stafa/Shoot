@@ -149,6 +149,58 @@ final class VideoFillEditingTests: XCTestCase {
         }
     }
 
+    /// What is small on a recording is a very small part of it in a narrow window. A limit
+    /// on how small an added picture may be made a logo larger there, and it stayed
+    /// so after going back.
+    func testSmallPicturesAndLabelsAreAsLargeAsBeforeAfterGoingBack() async throws {
+        let movie = try await ExportFixture.movie(in: directory, size: CGSize(width: 1920, height: 1080), frames: 6)
+        func open() async throws -> VideoEditorDocument {
+            let document = try await StudioAudioFixture.document(for: movie, in: directory)
+            opened.append(document)
+            return document
+        }
+        var document = try await open()
+        let logos = [(400.0, 80.0, 0.02), (200, 40, 0.4), (120, 24, 0.9)].map { width, height, x in
+            VideoOverlaySegment(kind: .image, fileName: "a.png", displayName: "a.png", startTime: 0, duration: 0.2, mediaDuration: 0,
+                                mediaSize: CGSize(width: width, height: height),
+                                rect: CGRect(x: x, y: 0.1, width: width / 1920, height: height / 1080))
+        }
+        let labels = [0.05, 0.12].map { VideoTextSegment(startTime: 0, endTime: 0.2, rect: CGRect(x: 0.6, y: 0.3, width: $0, height: 0.04), text: "OK") }
+        document.edit([.render, .segments]) { project in
+            project.look = VideoLook()
+            project.look.frame.aspect = .vertical9x16
+            project.overlays = logos
+            project.texts = labels
+        }
+        func rects() -> [CGRect] { document.project.overlays.map(\.rect) + document.project.texts.map(\.rect) }
+        func check(_ rects: [CGRect], are wanted: [CGRect], _ message: String, line: UInt = #line) {
+            XCTAssertEqual(rects.count, wanted.count, line: line)
+            for (rect, other) in zip(rects, wanted) { assertEqual(rect, other, message, line: line) }
+        }
+        let before = rects()
+
+        document.setFillsCanvas(true)
+        let filled = rects()
+        for (rect, old) in zip(filled, before) {
+            XCTAssertEqual(share(rect, in: document).width, old.width, accuracy: 0.000_01, "as much of the picture's width as of the recording's")
+        }
+        for rect in filled.prefix(3) { XCTAssertEqual(rect.width * 1920 / (rect.height * 1080), 5, accuracy: 0.000_1, "a logo keeps its shape") }
+        document.undo()
+        check(rects(), are: before, "undone")
+        document.redo()
+        check(rects(), are: filled, "done again")
+
+        // Saved like that, opened again, and back.
+        document.saveNow(synchronously: true)
+        document = try await open()
+        XCTAssertNotNil(document.fillWindow)
+        check(rects(), are: filled, "in the project's file")
+        document.setFillsCanvas(false)
+        check(rects(), are: before, "fitted again")
+        document.undo()
+        check(rects(), are: filled, "and filled again")
+    }
+
     func testANewPictureStartsInTheMiddleOfWhatShows() async throws {
         let document = try await document(aspect: .vertical9x16)
         let size = CGSize(width: 1600, height: 900)

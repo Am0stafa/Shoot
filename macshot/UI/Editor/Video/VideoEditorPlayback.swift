@@ -79,8 +79,6 @@ final class VideoEditorPlayback {
     /// A swap held back by `gestureSwapInterval`.
     private var deferredItemSwap: DispatchWorkItem?
     private var isTornDown = false
-    /// The current item's peak limiter, where players support one.
-    private var limiterTap: MTAudioProcessingTap?
     private(set) var seekTarget: CMTime?
     private(set) var pendingSeek: CMTime?
     private var requestedSourceTime: Double?
@@ -311,8 +309,10 @@ final class VideoEditorPlayback {
         let wasPlaying = isPlaying
         let item = AVPlayerItem(asset: asset)
         item.videoComposition = composition
-        limiterTap = VideoPreviewLimiter.makeTap()
-        item.audioMix = VideoPreviewLimiter.limit(audioMix, with: limiterTap)
+        // The exports' peak limiter isn't in here: with a processing tap on the
+        // mix of all sounds, the player's clock can run seconds ahead after a
+        // seek and then stand still (seen on macOS 27 with AirPods).
+        item.audioMix = audioMix
         // Sounds as it will in the file: speed changes in the quality exports
         // use, and no room added around it.
         item.audioTimePitchAlgorithm = .spectral
@@ -343,7 +343,7 @@ final class VideoEditorPlayback {
     /// New volumes for the current item. They reach the ear about 0.2 s later,
     /// without a gap.
     private func setAudioMix(_ mix: AVAudioMix?) {
-        player.currentItem?.audioMix = VideoPreviewLimiter.limit(mix, with: limiterTap)
+        player.currentItem?.audioMix = mix
     }
 
     /// AVPlayer does not re-render a paused frame when only the composition

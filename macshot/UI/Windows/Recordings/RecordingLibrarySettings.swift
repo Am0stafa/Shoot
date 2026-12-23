@@ -42,6 +42,7 @@ final class RecordingLibrarySettings: NSObject {
 
     var cleanupNote: String {
         L("macshot looks once a day. Old recordings only go to the Trash, nothing is deleted. Recordings you named, recordings that were cut off and recordings in use always stay. The days count from the last edit.")
+            + " " + L("A recording that was moved this way stays after you put it back.")
     }
 
     /// Shows what is stored, and what it would move now.

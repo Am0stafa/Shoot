@@ -151,8 +151,9 @@ final class VisionOCRTests: XCTestCase {
             levels.append(level)
             callback(level == .accurate ? firstResult : .success([self.line("Recovered")]))
             return {}
-        }, completion: { observations, error in
+        }, completion: { observations, error, isAccurate in
             XCTAssertNil(error)
+            XCTAssertFalse(isAccurate, "a caller must be able to tell a rough answer")
             XCTAssertEqual(observations.map(\.text), ["Recovered"])
             XCTAssertEqual(levels, [.accurate, .fast])
             done.fulfill()
@@ -166,7 +167,8 @@ final class VisionOCRTests: XCTestCase {
             XCTAssertEqual(level, .accurate)
             callback(.success([self.line("Recognized")]))
             return {}
-        }, completion: { lines, error in
+        }, completion: { lines, error, isAccurate in
+            XCTAssertTrue(isAccurate)
             XCTAssertNil(error)
             XCTAssertEqual(lines.map(\.text), ["Recognized"])
             done.fulfill()
@@ -191,7 +193,8 @@ final class VisionOCRTests: XCTestCase {
             callback(.success([self.line("Fast")]))
             callback(.success([self.line("Duplicate")]))
             return {}
-        }, completion: { lines, error in
+        }, completion: { lines, error, isAccurate in
+            XCTAssertFalse(isAccurate)
             XCTAssertNil(error)
             XCTAssertEqual(lines.map(\.text), ["Fast"])
             done.fulfill()
@@ -210,7 +213,8 @@ final class VisionOCRTests: XCTestCase {
         let started = Date()
         OCRRecognitionSession(timeout: 0.03, startAttempt: { _, _ in
             return { cancelled.fulfill() }
-        }, completion: { lines, error in
+        }, completion: { lines, error, isAccurate in
+            XCTAssertFalse(isAccurate)
             XCTAssertTrue(lines.isEmpty)
             XCTAssertTrue(error is OCRRecognitionSession.Failure)
             XCTAssertLessThan(Date().timeIntervalSince(started), 1)
@@ -226,7 +230,8 @@ final class VisionOCRTests: XCTestCase {
             attempts += 1
             callback(.success([]))
             return {}
-        }, completion: { lines, error in
+        }, completion: { lines, error, isAccurate in
+            XCTAssertTrue(isAccurate, "both models see nothing")
             XCTAssertEqual(attempts, 2)
             XCTAssertNil(error)
             XCTAssertTrue(lines.isEmpty)
@@ -243,7 +248,8 @@ final class VisionOCRTests: XCTestCase {
             attempts += 1
             callback(.failure(failure))
             return {}
-        }, completion: { lines, error in
+        }, completion: { lines, error, isAccurate in
+            XCTAssertFalse(isAccurate)
             XCTAssertEqual(attempts, 2)
             XCTAssertTrue(lines.isEmpty)
             XCTAssertEqual(error as NSError?, failure)

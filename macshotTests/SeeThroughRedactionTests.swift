@@ -89,6 +89,7 @@ final class SeeThroughRedactionTests: XCTestCase {
 
     // MARK: - A snapped window
 
+    /// A censor that leaves a hole is see-through on purpose (`TransparentCoverTests`).
     func testACoveredPartOfASeeThroughWindowIsOpaque() throws {
         let coverage = try PixelGrid(ImageProbe.makeImage(width: 90, height: 60) {
             $0.addPath(Self.outline)
@@ -100,7 +101,7 @@ final class SeeThroughRedactionTests: XCTestCase {
                     for (name, place) in Self.places {
                         let capture = terminal(opacity: opacity, shadow: insets, seed: 7, under: place)
                         let window = try PixelGrid(capture)
-                        for mode in CensorMode.allCases {
+                        for mode in CensorMode.allCases where mode != .transparent {
                             let view = try overlay(with: capture, shadow: insets)
                             view.annotations = [censor(mode, place)]
                             let output = try PixelGrid(try XCTUnwrap(view.captureSelectedRegion()))

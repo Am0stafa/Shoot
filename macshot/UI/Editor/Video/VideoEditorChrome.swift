@@ -32,6 +32,8 @@ final class VideoEditorTopBar: NSView {
         subtitleLabel.alignment = .center
         subtitleLabel.font = VideoEditorStyle.mono(11, .regular)
         statusLabel.alignment = .right
+        // A narrow window has no room for long sentences.
+        statusLabel.allowsExpansionToolTips = true
         let titles = NSStackView(views: [titleLabel, subtitleLabel])
         titles.orientation = .vertical
         titles.spacing = 1

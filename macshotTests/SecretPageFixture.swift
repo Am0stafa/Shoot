@@ -194,18 +194,24 @@ enum TwinFixture {
 
     /// The recording with the secret and the one without, each open in an
     /// editor of its own.
-    /// - Parameter webcam: As takes with a webcam file.
+    /// - Parameters:
+    ///   - webcam: As takes with a webcam file.
+    ///   - drawWebcam: What it shows, in 320 by 200 pixels, instead of one color.
     static func documents(in directory: URL, size: CGSize, fps: Int = 30, times: [Double]? = nil, frames: Int, webcam: Bool = false,
+                          drawWebcam: ((CGContext, Int, Bool) -> Void)? = nil,
                           draw: (CGContext, Int, Bool) -> Void) async throws -> (secret: VideoEditorDocument, clean: VideoEditorDocument) {
         var documents: [VideoEditorDocument] = []
         var camera: URL?
-        if webcam {
+        if webcam, drawWebcam == nil {
             camera = try await RecordingMediaFixture.mixedMovie(in: directory, size: CGSize(width: 192, height: 192), frameCount: frames) {
                 try RecordingMediaFixture.pixels(red: UInt8(40 + $0), green: 90, width: 192, height: 192)
             }
         }
         for showing in [true, false] {
             let recorded = try await movie(in: directory, size: size, fps: fps, times: times, frames: frames) { draw($0, $1, showing) }
+            if let drawWebcam {
+                camera = try await movie(in: directory, size: CGSize(width: 320, height: 200), fps: fps, frames: frames) { drawWebcam($0, $1, showing) }
+            }
             guard let camera else {
                 documents.append(try await ExportFixture.document(recorded, in: directory))
                 continue
@@ -331,5 +337,35 @@ enum TwinFixture {
             right = max(right, x)
         }
         return top < 0 ? nil : CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
+    }
+}
+
+extension VideoAnnotationSegment {
+    /// A drawing with something opaque over each area, in points from its canvas's
+    /// top left corner.
+    static func covering(_ areas: [(CGRect, AnnotationTool)], canvasSize: CGSize, from start: Double, to end: Double) throws -> VideoAnnotationSegment {
+        let boxes = areas.map { area, tool in
+            let box = Annotation(tool: tool, startPoint: NSPoint(x: area.minX, y: canvasSize.height - area.maxY),
+                                 endPoint: NSPoint(x: area.maxX, y: canvasSize.height - area.minY), color: .black, strokeWidth: 2)
+            box.censorMode = .solid
+            return box
+        }
+        return VideoAnnotationSegment(startTime: start, endTime: end, canvasSize: canvasSize,
+                                      annotationData: try XCTUnwrap(AnnotationSerializer.encode(boxes)), entrance: .draw, exit: .fade)
+    }
+
+    /// A drawing with a loupe over an area that small, in the same points, and in
+    /// its lens what the Annotate window puts there: the frame at `time`.
+    @MainActor
+    static func magnifying(_ area: CGRect, on document: VideoEditorDocument, at time: Double, from start: Double, to end: Double) async throws -> VideoAnnotationSegment {
+        let size = canvasSize(forContent: document.contentSize)
+        let loupe = Annotation(tool: .loupe, startPoint: NSPoint(x: 470, y: 10), endPoint: NSPoint(x: 630, y: 170), color: .black, strokeWidth: 160)
+        loupe.loupeMagnification = 2
+        loupe.loupeSourceRect = NSRect(x: area.midX - 40, y: size.height - area.midY - 40, width: 80, height: 80)
+        loupe.sourceImage = NSImage(cgImage: try await VideoEditorExporter(document: document).recordingPicture(at: time), size: size)
+        loupe.sourceImageBounds = NSRect(origin: .zero, size: size)
+        loupe.bakedBlurNSImage = try XCTUnwrap(loupe.loupePicture(pixelsPerPoint: 1))
+        return VideoAnnotationSegment(startTime: start, endTime: end, canvasSize: size, annotationData: try XCTUnwrap(data(for: [loupe])),
+                                      entrance: .pop, exit: .fade, pictureTime: time)
     }
 }

@@ -1,5 +1,6 @@
 #if VIDEO_EDITOR_PROBE
 import AppKit
+import AVFoundation
 import CoreMedia
 
 /// Commands of `scripts/probe-video-editor.sh` for quick editing.
@@ -57,6 +58,8 @@ extension VideoEditorWindowController {
                     .map(timeline.mouseMoved)
             }
             let frame = each { index in playback.onTime?(doc.duration * Double(index % 97) / 97) }
+            // Back to where it is: a picture taken next must show that.
+            playback.onTime?(playback.currentSourceTime)
             var edits = "none"
             if let selection = doc.selection {
                 doc.beginGesture()

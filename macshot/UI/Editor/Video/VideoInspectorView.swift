@@ -1176,16 +1176,16 @@ final class VideoInspectorView: NSView {
                    format: { "\(Int(($0 * 100).rounded()))%" }) { p, v in segment(p)?.opacity = v },
             slider(L("Size"), 0.05...0.95, get: { [unowned self] in
                 guard let s = segment(self.document.project) else { return 0.3 }
-                return Double(s.rect.height) * s.transform(atLocal: self.overlayLocalTime(s)).scale
+                return Double(self.document.size(ofMedia: s.rect)) * s.transform(atLocal: self.overlayLocalTime(s)).scale
             }, format: { "\(Int(($0 * 100).rounded()))%" }) { [unowned self] p, v in
                 guard let s = segment(p) else { return }
+                let size = max(0.0001, self.document.size(ofMedia: s.rect))
                 if VideoKeyframeEditing.isAnimated(s.keyframes) {
-                    let newScale = min(VideoKeyframes.maxScale, max(VideoKeyframes.minScale, v / max(0.0001, Double(s.rect.height))))
+                    let newScale = min(VideoKeyframes.maxScale, max(VideoKeyframes.minScale, v / Double(size)))
                     let t = self.overlayLocalTime(s)
                     s.keyframes = VideoKeyframeEditing.autoKeyed(s.keyframes, at: t) { $0.scale = newScale }
                 } else {
-                    let factor = CGFloat(v) / max(0.0001, s.rect.height)
-                    s.rect = VideoOverlaySegment.clampedRect(VideoOverlayEditing.scaledRect(s.rect, by: factor))
+                    s.rect = self.document.scaled(s.rect, by: CGFloat(v) / size)
                 }
             },
             slider(L("Rotation"), -180...180, get: { [unowned self] in

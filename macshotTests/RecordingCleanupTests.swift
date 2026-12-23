@@ -31,6 +31,7 @@ final class RecordingCleanupRuleTests: XCTestCase {
 
     func testWhatAlwaysStays() {
         XCTAssertFalse(moves(take(daysOld: 400) { $0.isNamed = true }))
+        XCTAssertFalse(moves(take(daysOld: 400) { $0.cleanedUpAt = $0.createdAt }), "it was moved once, and the user put it back")
         XCTAssertFalse(moves(take(daysOld: 400), inUse: true))
         for status in [RecordingSessionStore.Status.undelivered, RecordingSessionStore.Status.interrupted, RecordingSessionStore.Status.recording, nil] {
             XCTAssertFalse(moves(take(daysOld: 400) { $0.status = status }), status ?? "no manifest")
@@ -140,6 +141,68 @@ final class RecordingCleanupRunTests: XCTestCase {
         beforeTrash = { [unowned self] _ in RecordingCleanup.Settings(isOn: false).store(in: self.defaults) }
         await runner().run()
         XCTAssertEqual(trashed.count, 2, "turned off after the first one")
+    }
+
+    /// Back from the Trash, a recording is as old as before. Nobody wants to
+    /// put it back every day.
+    func testATakeTheUserPutBackStaysForGood() async throws {
+        let id = try take(daysOld: 40), settings = RecordingCleanup.Settings(isOn: true)
+        let folder = root.appendingPathComponent(id), inTrash = root.deletingLastPathComponent().appendingPathComponent("In the Trash")
+        settings.store(in: defaults)
+        let runner = RecordingCleanupRunner(root: root, defaults: defaults) { [unowned self] in
+            self.trashed.append($0.lastPathComponent)
+            try FileManager.default.moveItem(at: $0, to: inTrash)
+            return inTrash
+        }
+        await runner.run()
+        XCTAssertEqual(trashed, [id])
+        try FileManager.default.moveItem(at: inTrash, to: folder)
+        await runner.run()
+        XCTAssertEqual(trashed, [id])
+        var strictest = settings
+        (strictest.days, strictest.includesEdited) = (7, true)
+        let due = await runner.preview(strictest)
+        XCTAssertEqual(due, [])
+        let rows = RecordingLibrarySettings(runner: runner, defaults: defaults) { _, _, _ in XCTFail("nothing would be moved") }
+        await rows.apply()
+        XCTAssertEqual(rows.statusLabel.stringValue, L("No recording is old enough to be moved now."))
+        XCTAssertEqual(trashed, [id])
+
+        XCTAssertEqual(RecordingLibraryScan.take(in: folder).state, .ready)
+        try TakeRemoval.moveToTrash(folder, root: root) { try FileManager.default.moveItem(at: $0, to: inTrash); return inTrash }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path), "the user still can")
+    }
+
+    /// The note that it was moved is written first. When it wasn't moved after
+    /// all, the next run has to try again.
+    func testAFailedMoveIsTriedAgain() async throws {
+        let id = try take(daysOld: 40), folder = root.appendingPathComponent(id)
+        RecordingCleanup.Settings(isOn: true).store(in: defaults)
+        var noted: Date?
+        beforeTrash = {
+            noted = RecordingSessionStore.manifest(in: $0)?.cleanedUpAt
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        let runner = runner()
+        await runner.run()
+        XCTAssertEqual(try XCTUnwrap(noted).timeIntervalSinceNow, 0, accuracy: 60)
+        XCTAssertNil(RecordingSessionStore.manifest(in: folder)?.cleanedUpAt)
+        beforeTrash = { _ in }
+        await runner.run()
+        XCTAssertEqual(trashed, [id])
+        XCTAssertEqual(outcomes.map(\.failed), [1, 0])
+    }
+
+    /// Moved without the note, it would be moved again after the user put it
+    /// back.
+    func testATakeThatTakesNoNoteStays() async throws {
+        let id = try take(daysOld: 40), folder = root.appendingPathComponent(id)
+        RecordingCleanup.Settings(isOn: true).store(in: defaults)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+        await runner().run()
+        XCTAssertEqual(trashed, [])
+        XCTAssertEqual(outcomes.map(\.failed), [1])
     }
 
     func testATakeThatCantBeMovedIsReported() async throws {

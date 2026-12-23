@@ -258,6 +258,7 @@ class OverlayView: NSView {
             cachedEffectsScreenshot = nil
             // Update move button enabled state when annotations change
             if showToolbars { rebuildToolbarLayout() }
+            warnAboutJPEG(since: oldValue)
         }
     }
     // An undo depth is not a document identity: undo + a different edit can
@@ -407,7 +408,7 @@ class OverlayView: NSView {
 
     // Select/move mode
     /// All currently selected annotations (supports multi-select via Shift+Click).
-    private var selectedAnnotations: [Annotation] = [] {
+    private(set) var selectedAnnotations: [Annotation] = [] {
         didSet {
             dropFrames(except: selectedAnnotations)
             let oldSingle = oldValue.first
@@ -460,6 +461,10 @@ class OverlayView: NSView {
     /// move so the drag can be pushed as an undo entry (and counts as an edit).
     private var preMoveSnapshots: [(annotation: Annotation, snapshot: Annotation)] = []
     private var annotationDragStart: NSPoint = .zero
+    /// How far the drag has moved what it moves.
+    private var annotationDragOffset = NSPoint.zero
+    /// ⌥ is held: what is dragged are copies, and the annotations stay where they are.
+    private var isDraggingCopies = false
     /// Two-circle loupe: dragging the small SOURCE circle (re-roots what's
     /// magnified) independently of the lens.
     private var isDraggingLoupeSource: Bool = false
@@ -1901,6 +1906,9 @@ class OverlayView: NSView {
     /// the rest do nothing.
     func offers(_ action: ToolbarButtonAction) -> Bool { true }
 
+    /// The styles of censors it offers.
+    func offers(_ mode: CensorMode) -> Bool { true }
+
     /// In the editor Crop has a key of its own. Where there is no Crop, a key it
     /// shares belongs to the other tool, as in the capture overlay.
     var hasCrop: Bool { isEditorMode && offers(.tool(.crop)) }
@@ -2230,7 +2238,7 @@ class OverlayView: NSView {
                     // selection controls drawn later in this outer state.
                     context.saveGraphicsState()
                     clipToEditorCanvasContent()
-                    for annotation in annotations where annotation.tool == .pixelate {
+                    for annotation in annotations.underDim where annotation.tool == .pixelate {
                         annotation.draw(in: context)
                     }
                     // Skip the committed-highlight dim while a new highlight is
@@ -2356,14 +2364,14 @@ class OverlayView: NSView {
             if showBeautifyPreview {
                 context.saveGraphicsState()
                 applyCanvasTransform(to: context)
-                drawBeautifyPreview(context: context)
+                showingBeautifyBackground { drawBeautifyPreview(context: context) }
                 context.restoreGraphicsState()
 
                 // Re-draw in-progress annotation on top of beautify so it stays visible
                 if currentAnnotation != nil || autoMeasurePreview != nil {
                     context.saveGraphicsState()
                     applyCanvasTransform(to: context)
-                    currentAnnotation.map(annotations.asDrawn)?.draw(in: context)
+                    showingBeautifyBackground { currentAnnotation.map(annotations.asDrawn)?.draw(in: context) }
                     autoMeasurePreview?.draw(in: context)
                     context.restoreGraphicsState()
                 }
@@ -5918,6 +5926,11 @@ class OverlayView: NSView {
         return parent.convert(scrollView.frame, from: scrollView.superview)
     }
 
+    /// How long a toolbar strip and its options can be.
+    var toolbarRoom: CGFloat {
+        (isEditorMode ? chromeParentView ?? self : self).bounds.width - 2 * ToolbarPlacement.margin
+    }
+
     /// Reposition toolbar strips based on current selection/bounds. Cheap — safe to call from draw().
     private func repositionToolbars() {
         guard let bottomStrip = bottomStripView, let rightStrip = rightStripView else { return }
@@ -5969,8 +5982,8 @@ class OverlayView: NSView {
 
         let rightSize = rightStrip.frame.size
 
-        bottomStrip.maximumLength = (isEditorMode ? chromeParentView ?? self : self).bounds.width
-            - 2 * ToolbarPlacement.margin
+        bottomStrip.maximumLength = toolbarRoom
+        toolOptionsRowView?.fit()
         // A hidden bottom bar must not push the right bar out of its way.
         let bottomSize = bottomHasButtons ? bottomStrip.frame.size : .zero
 
@@ -5982,7 +5995,8 @@ class OverlayView: NSView {
                 x: cb.maxX - rightSize.width - 20, y: cb.maxY - rightSize.height - 36)
             rightStrip.autoresizingMask = [.minXMargin, .minYMargin]
         } else {
-            let optRowH: CGFloat = 38  // options row height + gap
+            // The options row and the gap to it.
+            let optRowH = (toolHasOptionsRow ? toolOptionsRowView?.frame.height ?? 34 : 34) + 4
 
             // ── 1. Position right bar (anchored to selection edge) ──
             let rightMargin: CGFloat = 50
@@ -7174,13 +7188,19 @@ class OverlayView: NSView {
                 cachedCompositedImage = nil
                 needsDisplay = true
             } else if isDraggingAnnotation, !selectedAnnotations.isEmpty {
+                let copies = event.modifierFlags.contains(.option)
+                // A hand is never quite still: a click must not leave a copy on top of the original.
+                if copies, !didMoveAnnotation, isWithinAClick(event, of: annotationDragStart) { return }
                 // Snapshot the pre-move state once, on the first actual move, so
                 // the drag can be recorded as an undo entry on mouseUp (which also
                 // makes "move existing shape" register as an edit).
                 if !didMoveAnnotation {
                     preMoveSnapshots = selectedAnnotations.map { ($0, $0.clone()) }
                     liftAreas(in: selectedAnnotations)
+                    annotationDragOffset = .zero
+                    isDraggingCopies = false
                 }
+                if copies != isDraggingCopies { dragCopies(copies) }
                 var step = NSPoint(x: canvasPoint.x - annotationDragStart.x, y: canvasPoint.y - annotationDragStart.y)
                 // For single selection, apply snap; for multi, just move raw
                 if selectedAnnotations.count == 1, let annotation = selectedAnnotations.first {
@@ -7192,6 +7212,8 @@ class OverlayView: NSView {
                 step = areaDragStep(step, for: selectedAnnotations)
                 annotationDragStart.x += step.x
                 annotationDragStart.y += step.y
+                annotationDragOffset.x += step.x
+                annotationDragOffset.y += step.y
                 for annotation in selectedAnnotations {
                     annotation.move(dx: step.x, dy: step.y)
                     if annotation.tool == .loupe {
@@ -7395,6 +7417,8 @@ class OverlayView: NSView {
                 // Record the move as an undo entry (and an edit) if anything
                 // actually moved. Each dragged annotation gets its own entry.
                 commitAnnotationManipulationUndo()
+                if didMoveAnnotation, isDraggingCopies { recordCopies(selectedAnnotations) }
+                isDraggingCopies = false
                 isDraggingAnnotation = false
                 didMoveAnnotation = false
                 cachedAnnotationLayerExcludingSelected = nil
@@ -9304,6 +9328,7 @@ class OverlayView: NSView {
     private func startAnnotation(at point: NSPoint, modifiers: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
         // No drawing in recording setup mode
         guard !isRecording else { return }
+        commitOptionChange()
 
         // Click-to-select: if clicking on an existing annotation, select it instead of
         // starting a new annotation. Pencil and marker use long-press instead (so taps
@@ -9948,6 +9973,9 @@ class OverlayView: NSView {
     // MARK: - Keyboard
 
     override func flagsChanged(with event: NSEvent) {
+        if isDraggingAnnotation, didMoveAnnotation, event.modifierFlags.contains(.option) != isDraggingCopies {
+            dragCopies(!isDraggingCopies)
+        }
         // Re-apply shift constraint immediately when Shift is pressed/released during annotation drag
         if currentAnnotation != nil, let lastPoint = lastDragPoint {
             let shiftHeld = event.modifierFlags.contains(.shift)
@@ -10389,6 +10417,7 @@ class OverlayView: NSView {
         for ann in pasted {
             let copy = ann.clone()
             copy.move(dx: 15, dy: -15)
+            copy.censorMode = offered(copy.censorMode)
             rebakeEffect(of: copy)
             annotations.append(copy)
             undoStack.append(.added(copy))
@@ -10413,28 +10442,68 @@ class OverlayView: NSView {
     /// Duplicate the selected annotations in place (Cmd+D) — same offset behavior
     /// as copy+paste, but the user's clipboard is left untouched.
     func duplicateSelectedAnnotations() {
-        let toDuplicate = selectedAnnotations
-        guard !toDuplicate.isEmpty else { return }
-        commitOptionChange()
-        // Fresh groupID per action: a multi-duplicate undoes as one step, and the
-        // clone doesn't inherit the source's groupID (which would batch its undo
-        // with unrelated entries, e.g. auto-redact groups).
-        let groupID = toDuplicate.count > 1 ? UUID() : nil
-        var newAnnotations: [Annotation] = []
-        for ann in toDuplicate {
-            let copy = detachedCopy(of: ann)
+        guard !selectedAnnotations.isEmpty else { return }
+        let copies = addCopies(of: selectedAnnotations, movedBy: NSPoint(x: 15, y: -15))
+        selectedAnnotations = copies
+        recordCopies(copies)
+        needsDisplay = true
+    }
+
+    /// Copies on top of everything else. They are not an undo step yet.
+    private func addCopies(of originals: [Annotation], movedBy offset: NSPoint) -> [Annotation] {
+        // Fresh groupID per action: several copies undo as one step, and a clone doesn't
+        // inherit the source's groupID (which would batch its undo with unrelated
+        // entries, e.g. auto-redact groups).
+        let groupID = originals.count > 1 ? UUID() : nil
+        let copies = originals.map(detachedCopy)
+        for copy in copies {
             copy.groupID = groupID
-            copy.move(dx: 15, dy: -15)
+            copy.move(dx: offset.x, dy: offset.y)
             rebakeEffect(of: copy)
-            annotations.append(copy)
-            undoStack.append(.added(copy))
-            newAnnotations.append(copy)
         }
+        annotations.append(contentsOf: copies)
+        return copies
+    }
+
+    private func recordCopies(_ copies: [Annotation]) {
+        undoStack.append(contentsOf: copies.map { .added($0) })
         redoStack.removeAll()
-        selectedAnnotations = newAnnotations
         selectToolForNewAnnotationsInMoveMode()
         cachedCompositedImage = nil
+    }
+
+    /// Turns the drag into one of copies, or back into one of the annotations themselves:
+    /// what counts is whether ⌥ is held, so it can change its mind on the way.
+    private func dragCopies(_ copies: Bool) {
+        isDraggingCopies = copies
+        let originals = preMoveSnapshots.map(\.annotation), offset = annotationDragOffset
+        if copies {
+            // Back where they were, with the covers they had: a redaction covers all the time.
+            for (annotation, snapshot) in preMoveSnapshots { annotation.copyProperties(from: snapshot) }
+            selectedAnnotations = addCopies(of: originals, movedBy: offset)
+        } else {
+            let dropped = selectedAnnotations
+            // The frame of an area that isn't cut yet went when it was no longer selected.
+            annotations.append(contentsOf: originals.filter { original in !annotations.contains { $0 === original } })
+            selectedAnnotations = originals
+            annotations.removeAll { annotation in dropped.contains { $0 === annotation } }
+            liftAreas(in: originals)
+            for annotation in originals {
+                annotation.move(dx: offset.x, dy: offset.y)
+                if annotation.tool == .loupe { annotation.bakeLoupe() }
+            }
+        }
+        cachedAnnotationLayerExcludingSelected = buildAnnotationLayer(excluding: Set(selectedAnnotations.map { ObjectIdentifier($0) }))
+        cachedCompositedImage = nil
         needsDisplay = true
+        (copies ? NSCursor.dragCopy : .closedHand).set()
+    }
+
+    /// Whether the pointer is still so close to where a drag began, a point on the canvas,
+    /// that it may only be a click.
+    private func isWithinAClick(_ event: NSEvent, of start: NSPoint) -> Bool {
+        let start = convert(canvasToView(start), to: nil)
+        return hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) < 3
     }
 
     /// Editor only: paste an image from the clipboard as a draggable stamp placed
@@ -10675,8 +10744,8 @@ class OverlayView: NSView {
     /// Incrementally add a newly committed annotation onto a previous cache snapshot.
     /// Avoids a full rebuild which can cause a visible lag (cursor disappears for a frame).
     func appendToAnnotationCache(_ annotation: Annotation, previousCache: NSImage) {
-        // A redaction also changes what a loupe on it shows.
-        if annotation.isRedaction, annotations.contains(where: { $0.tool == .loupe }) { return }
+        // A censor goes under everything else, and a redaction also changes what a loupe on it shows.
+        if annotation.isCensor || annotation.isRedaction && annotations.contains(where: { $0.tool == .loupe }) { return }
         guard let existingCG = previousCache.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else { return }
 
@@ -10800,7 +10869,7 @@ class OverlayView: NSView {
         return image
     }
     func captureSelectedRegion() -> NSImage? {
-        return renderSelectedRegion(includeAnnotations: true)
+        return TransparentCover.clearing { renderSelectedRegion(includeAnnotations: true) }
     }
 
     /// Capture the selected region WITHOUT annotations — just the raw screenshot.

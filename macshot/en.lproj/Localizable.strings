@@ -1741,6 +1741,8 @@
 "%d days" = "%d days";
 "Also move recordings with edits" = "Also move recordings with edits";
 "macshot looks once a day. Old recordings only go to the Trash, nothing is deleted. Recordings you named, recordings that were cut off and recordings in use always stay. The days count from the last edit." = "macshot looks once a day. Old recordings only go to the Trash, nothing is deleted. Recordings you named, recordings that were cut off and recordings in use always stay. The days count from the last edit.";
+/* Follows the sentence above, about the automatic clean-up. Put it back: from the Trash, in Finder. */
+"A recording that was moved this way stays after you put it back." = "A recording that was moved this way stays after you put it back.";
 "No recording is old enough to be moved now." = "No recording is old enough to be moved now.";
 /* Followed by "3 recordings" and their size: "1.2 GB". */
 "Old enough to be moved now: %1$@, %2$@" = "Old enough to be moved now: %1$@, %2$@";
@@ -1844,9 +1846,9 @@
 "No idle time found" = "No idle time found";
 "No typing found" = "No typing found";
 /* %@ is a length, such as 0:12 */
-"One part plays faster. The video is %@ shorter." = "One part plays faster. The video is %@ shorter.";
-/* %1$d is a number, %2$@ a length, such as 0:12 */
-"%1$d parts play faster. The video is %2$@ shorter." = "%1$d parts play faster. The video is %2$@ shorter.";
+"The video is %@ shorter. One part plays faster." = "The video is %@ shorter. One part plays faster.";
+/* %1$@ is a length, such as 0:12, %2$d a number */
+"The video is %1$@ shorter. %2$d parts play faster." = "The video is %1$@ shorter. %2$d parts play faster.";
 "Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed." = "Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed.";
 /* Show Keystrokes is a recording setting */
 "Typing is only known in recordings made with Show Keystrokes." = "Typing is only known in recordings made with Show Keystrokes.";
@@ -1921,6 +1923,15 @@
 "Replaced %d" = "Replaced %d";
 /* Tooltip of a caption whose moment is cut out of the video. */
 "This edit never shows this caption." = "This edit never shows this caption.";
+/* First choice of the captions' language; then come the languages themselves. %@ is a language: English (United States). */
+"System: %@" = "System: %@";
+/* The recognizer's model for a language, a download by macOS. %@ is a language. */
+"macOS first downloads the speech model for %@ from Apple." = "macOS first downloads the speech model for %@ from Apple.";
+"Downloading the speech model…" = "Downloading the speech model…";
+/* What went wrong follows. */
+"The speech model could not be downloaded." = "The speech model could not be downloaded.";
+/* When Remove Pauses is used for a language macOS has no model for yet. %@ is a language. */
+"Generate captions first. macOS then downloads the speech model for %@." = "Generate captions first. macOS then downloads the speech model for %@.";
 
 /* r2-editor-extras */
 /* Drawing tool: drag a frame around a part of the screenshot, then drag what is in it somewhere else. */
@@ -1940,3 +1951,16 @@
 "That is too large." = "That is too large.";
 "Enter a number." = "Enter a number.";
 "There isn't enough memory for an image of this size." = "There isn't enough memory for an image of this size.";
+/* Next to the slider that rounds the corners of a censor, and shown once when they become round. */
+"Outside the rounded corners, the original stays visible." = "Outside the rounded corners, the original stays visible.";
+
+/* r2-redaction-fixes */
+/* Over the screenshot when automatic redaction is done, but macOS could not read some of the text well: private text can be left. */
+"Some text could only be read roughly. Check the result before you share it." = "Some text could only be read roughly. Check the result before you share it.";
+/* The same, when the user had already asked to copy, save or pin the screenshot. That was not done. */
+"Some text could only be read roughly. Check the result, then repeat the last action." = "Some text could only be read roughly. Check the result, then repeat the last action.";
+/* Over the screenshot while automatic redaction takes long. After an update macOS prepares its text recognition first. */
+"Still searching. The first time this can take a minute. Press Esc to cancel." = "Still searching. The first time this can take a minute. Press Esc to cancel.";
+/* Tooltip of the censor style "Transparent". */
+"Leaves nothing: what is behind the image shows through" = "Leaves nothing: what is behind the image shows through";
+"JPEG has no transparency. Transparent areas will be white." = "JPEG has no transparency. Transparent areas will be white.";

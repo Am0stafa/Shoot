@@ -25,7 +25,7 @@ final class RecordingEngine: NSObject {
     private var captureError: Error?
     /// Keeps the Mac (and, while recording, the display) awake for the take.
     private let power = RecordingPowerActivity()
-    private var diskMonitor: DispatchSourceTimer?
+    private var diskGuard: RecordingDiskGuard?
     private var sleepObserver: NSObjectProtocol?
 
     // MARK: - SCStream
@@ -423,7 +423,12 @@ final class RecordingEngine: NSObject {
             let outURL = stored.mediaURL
             outputURL = outURL
             power.begin()
-            startDiskMonitor(directory: stored.directoryURL, sessionID: sessionID)
+            diskGuard = RecordingDiskGuard(folder: stored.directoryURL) { [weak self] in
+                DispatchQueue.main.async {
+                    guard let self = self, self.lifecycle.isCurrent(sessionID) else { return }
+                    self.stopRecording(error: CocoaError(.fileWriteOutOfSpace))
+                }
+            }
             sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification,
                 object: nil, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated {
@@ -613,21 +618,6 @@ final class RecordingEngine: NSObject {
 
     // MARK: - Helpers
 
-    private func startDiskMonitor(directory: URL, sessionID: UUID) {
-        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "macshot.recording.disk"))
-        timer.schedule(deadline: .now(), repeating: .seconds(2))
-        timer.setEventHandler { [weak self] in
-            guard let values = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityKey]),
-                  let available = values.volumeAvailableCapacity, available < 256 * 1024 * 1024 else { return }
-            DispatchQueue.main.async {
-                guard let self = self, self.lifecycle.isCurrent(sessionID) else { return }
-                self.stopRecording(error: CocoaError(.fileWriteOutOfSpace))
-            }
-        }
-        diskMonitor = timer
-        timer.resume()
-    }
-
     private func complete(sessionID: UUID, url: URL?, error: Error?) {
         guard lifecycle.finish(sessionID) else { return }
         cursorTelemetry?.stop()
@@ -640,8 +630,7 @@ final class RecordingEngine: NSObject {
             cameraRecorder = nil
             Task { await camera.finish() }
         }
-        diskMonitor?.cancel()
-        diskMonitor = nil
+        diskGuard = nil
         if let observer = sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         sleepObserver = nil
         power.end()

@@ -7,6 +7,7 @@ hard to see.
 
 - [Files](#files)
 - [What is drawn, and in which order](#what-is-drawn-and-in-which-order)
+- [Filling the canvas](#filling-the-canvas)
 - [Clocks](#clocks)
 - [Inserts: clips, pictures and title cards](#inserts-clips-pictures-and-title-cards)
 - [Overlays and drawings](#overlays-and-drawings)
@@ -32,6 +33,7 @@ hard to see.
 | `VideoAudioClip.swift`, `VideoAudioClip+Editing.swift`, `VideoSoundEffectsStyle.swift` | Added sounds, volumes (`VideoAudioSettings`), click and key sounds |
 | `VideoCameraLayoutSegment.swift` | Webcam layouts |
 | `VideoMarker.swift` | Timeline markers |
+| `VideoChapters.swift`, `VideoTimecode.swift` | Pure: markers into chapters for YouTube; a time somebody typed |
 | `VideoOutputClock.swift` (`+Import`) | Source time to finished-video time, and back for imported subtitles |
 | `VideoCaptionWord.swift`, `VideoCaptionEditing.swift`, `VideoCaptionLooks.swift` | When each word of a caption is said; correcting, splitting and joining captions without losing that; styles |
 | `VideoLookPresets.swift`, `VideoLookFile.swift` | Saved looks and the `.shootlook` format |
@@ -44,11 +46,18 @@ hard to see.
 | `VideoCompositionBuilder.swift` (`+Inserts`) | The timeline as an AVFoundation composition |
 | `VideoTimelineMapping.swift` (`+Inserts`) | Source time ↔ composition time |
 | `VideoSceneGeometry.swift`, `VideoSceneLayout+Placement.swift` | Canvas and frame layout; where something new starts |
+| `VideoFillWindow.swift`, `VideoFollowPath.swift`, `VideoTextFit.swift` | Pure: the part of a recording that fills a canvas of another shape; where it is at every moment; a title's lines and size there |
+| `DrawnTimes.swift` | Which frame of the recording is in the picture that shows |
+| `DullPartFinder.swift`, `MarkerZoomPlanner.swift` | Pure: where a recording only waits, or somebody only types; a zoom for each marker, never across a cut or a join |
 | `VideoSceneRenderer.swift` (`+Camera`), `VideoSceneBuilder.swift` | Draws a frame; builds the snapshot it is drawn from |
 | `VideoAnnotationMotion.swift`, `VideoAnnotationRasterizer.swift` | Entrances and pixels of drawings |
 | `CaptionClock.swift`, `CaptionSegmenter.swift` | Pure: when a caption shows and which word is lit; words into captions a reader can follow |
 | `CaptionArtwork.swift`, `VideoSceneRenderer+Captions.swift` | Lines, pages, fonts and pixels of captions |
 | `CaptionImport.swift`, `SubtitleFormat.swift` | SubRip and WebVTT files, in and out |
+| `Transcription/SpeechEngine.swift`, `SpeechServices.swift` | Pure: which recognizer hears which language; everything taken from macOS, behind a protocol |
+| `Transcription/AnalyzerSpeech.swift`, `SpeechHearing.swift` | `SpeechAnalyzer` of macOS 26: its models, its answers as they come; pure: phrases and guesses into words |
+| `Transcription/SpeechSound.swift`, `SpeechAligner.swift` | A track read as one gapless channel; pure: words put where the voice is |
+| `VideoCaptionTranscriber.swift` | `SFSpeechRecognizer`, for older systems and for languages the newer recognizers don't know |
 | `VideoInsertRenderer.swift`, `VideoInsertCardText.swift` | The insert that is playing; a card's text |
 | `VideoEditFade.swift` | Fade of the whole edit |
 | `CameraLayoutPath.swift`, `CameraStage.swift` | Pure: which look the webcam has at a moment, and where recording and webcam are in it |
@@ -70,19 +79,27 @@ hard to see.
 
 `macshot/UI/Editor/`: `VideoEditorWindowController` and its extensions
 (`+Export`, `+Frame`, `+Import`, `+Audio`, `+Voiceover`, `+Inserts`, `+Drops`,
-`+Drawing`, `+Captions`, `+Covers`, `+Transport`, `+Zooms`, `+DullParts`,
-`+CameraLayouts`, `+Markers`, and the probe commands `+LooksProbe`,
-`+CameraProbe`, `+InsertsProbe`, `+OverlaysProbe`, `+FillProbe`).
+`+Drawing`, `+Captions`, `+Covers`, `+Transport`, `+QuickEditing`, `+Zooms`, `+DullParts`,
+`+CameraLayouts`, `+Markers`, `+Take`, and the probe commands `+LooksProbe`,
+`+CameraProbe`, `+InsertsProbe`, `+OverlaysProbe`, `+FillProbe`, `+CaptionsProbe`,
+`+QuickEditingProbe`).
 
 `macshot/UI/Editor/Video/`
 
 | File | |
 |---|---|
 | `VideoEditorDocument.swift` (`+Looks`) | The project being edited, undo, autosave; applying looks |
-| `VideoEditorPlayback.swift`, `VideoRenderPlanner.swift` | The preview's player; every composition, for preview and exports |
+| `VideoEditorPlayback.swift` (`+Shown`), `VideoRenderPlanner.swift` | The preview's player, and which frame it shows; every composition, for preview and exports |
+| `VideoShuttle.swift` | Pure: what J, K and L do, where a run and a loop begin and end |
 | `VideoStageView.swift` (`+Drops`), `VideoStageOverlay…`, `VideoCameraBubbleView.swift`, `VideoCameraBubbleEditing.swift` | The preview and the handles on it |
-| `VideoTimelineView.swift` (`+Inserts`, `+Drops`), `VideoTimeline+Sounds.swift`, `TimelineThumbnails.swift` | The timeline |
-| `VideoInspectorView.swift`, `VideoInspector+….swift`, `VideoLookControls.swift`, `VideoGradientEditorView.swift` | The panels |
+| `VideoTimelineView.swift` (`+Items`, `+Inserts`, `+Drops`, `+QuickEditing`), `VideoTimeline+Sounds.swift`, `TimelineThumbnails.swift` | The timeline |
+| `VideoTimelineIndex.swift`, `VideoTimelineLabel.swift`, `VideoTimelineMapping+Items.swift` | Pure: which items are at an x; what fits into an item; the stretch of the edit an item fills |
+| `VideoItemPlacement.swift`, `VideoItemCopies.swift` | Where copies and nudged items may go; duplicating an item of any kind |
+| `VideoDullParts.swift` | Speed Up Idle Time and Typing: what macshot knows about activity, and what is left of it as speed segments |
+| `VideoMarkerTools.swift`, `VideoMarkerList.swift`, `VideoZoomTools.swift` | Markers of a new project, zooms and chapters at them, their list; all zooms at once |
+| `VideoFollowPaths.swift`, `VideoPicturePlaces.swift`, `VideoStageView+Fill.swift` | On a filled canvas: the cached path; texts and pictures kept at their place; the handles |
+| `VideoShortcutsView.swift` | The popover with all keys |
+| `VideoInspectorView.swift`, `VideoInspector+….swift`, `VideoLookControls.swift`, `VideoGradientEditorView.swift` | The panels, one file for each; `+Rows` has the rows they share, `+InUse` rebuilds a panel once nobody types in it |
 | `VideoInsertLibrary.swift`, `VideoSoundLibrary.swift` (`+Effects`), `VideoMicrophoneCleaner.swift` | Media of a project, cached |
 | `VideoSoundClock.swift` | Recording's clock ↔ edit's clock for added sounds |
 | `VoiceoverSession.swift`, `VoiceoverOverlayView.swift`, `VoiceoverNote.swift` | Recording a voiceover; what a crash leaves behind |
@@ -90,8 +107,11 @@ hard to see.
 | `VideoDroppedFiles.swift` | Sorts dropped files by what they can become |
 | `VideoFrameAnnotator.swift`, `VideoFrameCanvas.swift`, `VideoEditorExporter+Drawing.swift` | The window for drawing on a frame, what it offers, and the picture that is drawn on |
 | `VideoEditorPlayback+Overlays.swift` | An overlay's own time during freezes and inserts, and the way back |
+| `VideoOverlayEditing.swift` | Pure: moving, scaling and timing overlays |
 | `CaptionListView.swift` | The captions as a list to correct |
+| `CaptionTranscription.swift` | The job behind Generate Captions and Remove Pauses: language, progress, what was heard |
 | `VideoProjectFolder.swift` | Which files beside a movie are edits, and which copies none of them uses |
+| `VideoJobProgressView.swift` | What a job in the background is doing, how far it is, and Cancel |
 | `CameraLayoutArt.swift` | Background, shadow and border of pictures a layout moves |
 
 ## What is drawn, and in which order
@@ -109,7 +129,9 @@ captions → inserts → fade of the whole edit.
 - A text, overlay or drawing that *starts* while the webcam fills the picture lies
   on the webcam, and no zoom moves it (`VideoSceneSnapshot.liesOnWebcam(startingAt:)`).
   The start decides for its whole length, so nothing changes sides halfway. Anything
-  else would be hidden there without a word.
+  else would be hidden there without a word. The exception is what hides something in a
+  drawing: it always lies on the recording and moves with it, and is on the webcam's picture
+  as well while that fills the canvas (`coversOnWebcam`), since either can be meant.
 - Timed effects are half-open: the frame at an item's end belongs to what comes
   next (1 µs tolerance). Censors, and what hides something in a drawing, still cover
   that frame.
@@ -157,6 +179,63 @@ captions → inserts → fade of the whole edit.
   only tags: `EffectsVideoCompositor` asks `VideoColor.space(of:)` before it falls
   back to sRGB, or grays come out ten steps lighter.
 
+## Filling the canvas
+
+Where the canvas has another shape than the recording, the recording can fill it
+(`VideoFrameStyle.fillsCanvas`), and a window over it follows the pointer.
+
+- **A filled canvas is a camera, not another layout per frame.** `scene.layout` is constant:
+  the scene with the window in the middle of its ways (`VideoFillWindow.layout`), and
+  the recording reaches past the canvas in it (`layout.reachRect`). `CameraState.placement`
+  is one transform for where the window is and how close a zoom is. So whatever asks
+  `recordingCamera(at:of:laidOut:)`, as everything on the recording must, moves with
+  it. Never compute the window's place anywhere else.
+- `layout.fill` says that the recording fills the canvas. `layout.crop` is then the window
+  at rest; the user's crop is `layout.reach`.
+- What is on the recording (censors, drawings, pointer, clicks, zooms) uses the camera.
+  Texts, overlays, captions, keystrokes and the webcam are on the picture: they use
+  `scene.layout` with a camera that stands still (`CameraMoment.still(on:)`).
+- **What lies on a filled recording ends where its picture ends.** That is the canvas's
+  edge, except in a file of another shape (an exact export size): the picture is in the
+  middle of that one, with background beside it (`layout.hasSurround`). Everything on the
+  recording goes on a clear layer there and is cut at `layout.videoRect`; side by side
+  cuts at the recording's tile. Draw what belongs to the recording before that cut, and
+  what belongs to the canvas after it. The preview can't show a mistake here: it never has
+  another shape than the canvas.
+- The camera is applied before the recording is cut off at the canvas and before the
+  background, or the picture would have an edge. Motion blur never reaches back over a
+  cut: `state(at:of:)` takes the frame it is for.
+- The path runs on the edited clock at 60 samples a second and is read by source time. It
+  takes its time in a sped-up part and stands still in a freeze or an insert. Every part
+  that plays without a jump (`VideoFollowPaths.runs`: between cuts, each take of a joined
+  recording) starts with the window settled; after a cut it stays where it was if the
+  pointer is still near its middle.
+- The window looks 0.3 s ahead (`lead`), rests while the pointer stays within the dead zone
+  of following zooms for 1 s (`stay`), and waits while the pointer is where it can't go.
+  At rest its edges are between whole pixels: that picture is the recording's own. A
+  following zoom and the window are one movement.
+- **Texts and overlays are stored on the recording, but keep their place in the picture.**
+  `VideoEditorDocument.edit` puts them there after every edit that changes what the picture
+  shows, through `VideoPicturePlaces`, inside the same undo step. Code that changes the
+  project past `edit` must do the same.
+- **`clampedRect` only keeps damaged values out** (0.002 of the recording). What is small on
+  a recording is a very small part of it in a narrow window, and `VideoPicturePlaces` maps
+  through it: a larger limit makes things grow when the recording fills the canvas, and
+  they stay like that. How small somebody can make one by hand is measured in what the
+  picture shows (`VideoEditorDocument.scaled(_:by:)`, `VideoStageView.smallestSide`).
+- Automatic zooms are gentler, because the recording is enlarged already. `zoomLevel` keeps
+  what was planned: read a level through `shownLevel(in:)` and set it through
+  `set(level:in:)`.
+- A text's size is measured by the canvas's short side (`layout.textReference`).
+  `VideoTextFit` breaks its lines at one fixed size, so they are the same in the preview and
+  in every export, and makes it smaller until it fits.
+- While a zoom is selected the stage holds the window (`Options.heldWindow`): the zoom's
+  frame decides where the window goes, so it would run away from the mouse.
+- An inserted clip of the canvas's shape fills it, any other one is fitted on the
+  background: cutting its sides off could hide what it is about.
+- Known limits: the window for drawing on a frame shows the whole recording, as with a
+  crop, and a filled 9:16 canvas at 1080 × 1920 enlarges a 1080p recording 1.8 times.
+
 ## Clocks
 
 - **Source time** is the recording's. Timeline items are stored on it, so an
@@ -184,6 +263,14 @@ changes. Volumes, fades, colors, looks and transitions never swap it.
 
 `AVAssetImageGenerator` with a tolerance fails when no frame *starts* within it.
 With zero tolerance it returns the frame that shows at that time.
+
+**The preview can show the frame before the playhead's.** Its clock and the recording's
+frames have grids of their own: with frames 12 ms off the preview's grid, 13 of 30 pauses
+did. Whatever starts from "the frame on screen", such as a cover that follows, asks
+`playback.shownSourceTime`, which knows from the compositor (`DrawnTimes`) what it drew
+last. And round a time to the nearest tick before you seek or cut with it:
+`CMTime(seconds:preferredTimescale:)` cuts off, so 22/30 s becomes a hair before that frame
+and the one before it is read.
 
 ## Inserts: clips, pictures and title cards
 
@@ -257,6 +344,16 @@ With zero tolerance it returns the frame that shows at that time.
 - Lines are laid out once, on a canvas whose short side is 1080, never at the preview's
   size: fonts are spaced differently at other sizes, and an export would break its lines
   elsewhere.
+- **Nothing that is said leaves the Mac or reaches the log.** macOS downloads a language's
+  model from Apple (`AssetInventory`), and only after Generate Captions; Remove Pauses
+  never starts a download.
+- `SpeechSupport.engines(for:)` decides which recognizer hears a language, best first, and
+  the next one is tried when one fails. macOS's own `supportedLocale(equivalentTo:)` gives
+  another region every time.
+- The recognizers' times are up to half a second early, so every transcript goes through
+  `SpeechAligner`: 84 to 92 % of the words start within 0.1 s then, before it 38 to 47 %.
+- While captions are being made their list can't be edited, and nothing is in the project
+  until they are done: Cancel leaves everything as it was.
 
 ## Sound
 
@@ -277,8 +374,12 @@ With zero tolerance it returns the frame that shows at that time.
 - AVFoundation honors volumes above 1, but slows any change down to full scale in
   25 ms. Set ramps from the last to the first: it searches all later ones for
   each, which takes seconds in a long talk. A new `audioMix` on a playing item is
-  heard about 0.2 s later without a gap, as long as it carries the item's own
-  limiter tap; another tap interrupts the sound.
+  heard about 0.2 s later without a gap.
+- **No processing tap in the preview.** With one on the mix of all sounds the
+  player's clock ran up to seconds ahead after a seek and then stood still until
+  the sound was there (macOS 27, seen with AirPods, never with a Mac's own
+  speakers). So the peak limiter is only in exports: a mix that is too loud
+  crackles in the preview and not in the file.
 - The preview matches exports only with `audioTimePitchAlgorithm = .spectral` and
   `allowedAudioSpatializationFormats = []`.
 - Added tracks keep their file's sample rate as `naturalTimeScale` and never reach
@@ -372,8 +473,7 @@ With zero tolerance it returns the frame that shows at that time.
 
 - No Studio export uses `AVAssetExportSession`. Every movie goes `VideoTranscoder` →
   `MediaExportPump` → writer. The session hung for good twice in about 4,000 exports,
-  and its best preset halves the frame rate of 60 fps above 1080p. (Captions still use
-  one to extract sound for speech recognition.)
+  and its best preset halves the frame rate of 60 fps above 1080p.
 - `MediaExportPump` reads every track on its own queue; never read two outputs of one
   reader on one queue. 60 s without a sample (`stallLimit`) fail the export, and a
   stuck read is left behind after 5 s. So anything slow must be ready before the pump
@@ -448,6 +548,28 @@ With zero tolerance it returns the frame that shows at that time.
   insert item's `start` and `end` for its place on screen; use `itemRect`.
 - `PopoverHelper.show(appearance:)` fixes a popover's look; without it, a change of the
   toolbar's appearance repaints it.
+- The timeline finds items through `itemIndices(near:)` and `itemIndices(from:to:)`. Never
+  walk all of `items` for a mouse move or a redraw: an hour-long take has hundreds. For the
+  same reason, what a panel shows for every frame that plays goes through
+  `whenProjectChanges(_:)`, and takes the finished video's layout from
+  `playback.finishedPieces`, never from `VideoRenderPlanner.pieces`.
+- J, K, L, looping and the end of playback go through `VideoShuttle`, in composition time
+  (`editRange`), so inserts at both ends play. Fast rates are the player's alone;
+  `previewRate` stays the user's.
+- **What macshot placed is marked, and anything the user changes becomes theirs.**
+  `isAutomatic` of a zoom and `automatic` of a speed segment say who placed it. A new run
+  replaces only its own kind; dragging, duplicating or choosing a value takes the mark off.
+- **What isn't known never passes for stillness.** Speed Up ends with an error when a sound
+  track or the picture can't be read. Sound counts as heard in two ways: speech in a
+  microphone, which stands out of the noise, and anything audible in the Mac's own sound. A
+  single stereo track can be either, so both are asked.
+- What must not play faster is listed in `VideoDullParts.placed(in:for:)`. A new kind of
+  item belongs there, or in `editRanges(in:)` when pause cuts must leave it whole as well.
+  Censors are left out on purpose: they stay on what they cover at any speed.
+- A new project takes `markers.json` before its first save, so the import isn't an undo step
+  and happens once: markers deleted later stay deleted.
+- A clock problem in the preview shows only with sound: a player that is muted, or whose
+  volume is 0, keeps time by itself. Check with the volume at 1 %.
 
 ## What is stored
 
@@ -480,6 +602,8 @@ UserDefaults, all exported with the settings:
   source's), `videoExportSizeLimit` (MB, missing = none),
   `videoExportTransparentBackground`, `gifExportLoop` (forever, once, threeTimes),
   `videoExportCustomPresets` (JSON).
+- Panels: `captionLanguage` (missing = the Mac's first language), `videoSpeedUpFactor`
+  (Speed Up Idle Time and Typing, missing = 4).
 
 ## Tests and probes
 

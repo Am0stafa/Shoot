@@ -12,6 +12,7 @@ final class CaptionTranscriptionTests: XCTestCase {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         UserDefaults.standard.removeObject(forKey: CaptionTranscription.languageKey)
+        UserDefaults.standard.removeObject(forKey: CaptionTranscription.audioKey)
     }
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
 
@@ -45,9 +46,8 @@ final class CaptionTranscriptionTests: XCTestCase {
     // MARK: The recording
 
     func testCaptionsOfARecording() async throws {
-        let document = try await open(system: true)
+        let document = try await open()
         speech.say(Word.spoken("Welcome to the show. Here is what we made.", from: 1), in: recording(document))
-        speech.say(Word.spoken("Somebody else in a call.", from: 6), in: recording(document, track: 1))
         document.edit([.render, .segments]) { $0.captions = [VideoCaptionSegment(startTime: 0, endTime: 1, text: "Old")]; $0.look.captions.show = false }
 
         let count = try await document.transcription.generate()
@@ -56,7 +56,6 @@ final class CaptionTranscriptionTests: XCTestCase {
         XCTAssertEqual(document.project.captions[0].startTime, 1, accuracy: 0.001)
         for (word, time) in zip(document.project.captions[1].words, [2.6, 3, 3.4, 3.8, 4.2]) { XCTAssertEqual(word.start.source, time, accuracy: 0.001) }
         XCTAssertTrue(document.project.look.captions.show)
-        // Only the microphone was listened to, once and to the end.
         XCTAssertEqual(speech.asked, ["transcriber en_US \(recording(document))"])
         XCTAssertNil(document.transcription.progress)
 
@@ -126,6 +125,137 @@ final class CaptionTranscriptionTests: XCTestCase {
         speech.isHeld = false
         let count = try await transcription.generate()
         XCTAssertEqual(count, 1)
+    }
+
+    // MARK: A call
+
+    func testACallIsCaptionedOnBothSides() async throws {
+        let document = try await open(system: true)
+        speech.say(Word.spoken("How are you?", from: 0.5) + Word.spoken("Good, thanks.", from: 5), in: recording(document))
+        // The first answer comes while the question is still shown.
+        speech.say(Word.spoken("Fine, and you?", from: 1.8) + Word.spoken("Shall we start?", from: 8), in: recording(document, track: 1))
+        let count = try await document.transcription.generate()
+        XCTAssertEqual(count, 4)
+        XCTAssertEqual(texts(document), ["How are you?", "Fine, and you?", "Good, thanks.", "Shall we start?"])
+        let captions = document.project.captions
+        for (caption, start) in zip(captions, [0.5, 1.8, 5, 8]) { XCTAssertEqual(caption.startTime, start, accuracy: 0.001) }
+        XCTAssertEqual(captions[0].endTime, 1.8, accuracy: 0.001, "it makes room")
+        XCTAssertEqual(captions[1].endTime, 3.3, accuracy: 0.001)
+        document.undo()
+        XCTAssertEqual(document.project.captions.count, 0, "one step")
+    }
+
+    /// The microphone hears the film too, and gets a word of it wrong.
+    func testWhatALoudspeakerPlaysIsThereOnce() async throws {
+        let document = try await open(system: true)
+        let film = Word.spoken("Here comes the train.", from: 1) + Word.spoken("It is late again.", from: 4)
+        var heard = film.map { Word(text: $0.text, start: $0.start + 0.1, end: $0.end + 0.1) }
+        heard[3].text = "rain."
+        speech.say(heard + Word.spoken("As always.", from: 7), in: recording(document))
+        speech.say(film, in: recording(document, track: 1))
+        _ = try await document.transcription.generate()
+        XCTAssertEqual(texts(document), ["Here comes the train.", "It is late again.", "As always."])
+    }
+
+    func testOnlyTheMicrophoneOrOnlyTheMac() async throws {
+        let document = try await open(system: true), tracks = [recording(document), recording(document, track: 1)]
+        speech.say(Word.spoken("What a song.", from: 6), in: tracks[0])
+        speech.say(Word.spoken("Row, row, row your boat.", from: 1), in: tracks[1])
+        let choices: [(audio: CaptionTranscription.Audio, texts: [String], heard: [String])] = [
+            (.all, ["Row, row, row your boat.", "What a song."], tracks), (.microphone, ["What a song."], [tracks[0]]),
+            (.system, ["Row, row, row your boat."], [tracks[1]]),
+        ]
+        for (audio, texts, heard) in choices {
+            // One that has heard nothing yet.
+            document.transcription = CaptionTranscription(document: document, speech: speech)
+            document.transcription.audio = audio
+            let before = speech.asked.count
+            _ = try await document.transcription.generate()
+            XCTAssertEqual(self.texts(document), texts, "\(audio)")
+            XCTAssertEqual(speech.asked.dropFirst(before).map { $0.replacingOccurrences(of: "transcriber en_US ", with: "") }, heard, "\(audio)")
+            // Nobody is cut off by Remove Pauses, whoever gets captions.
+            let words = try await document.transcription.recording().words
+            XCTAssertEqual(words.count, 8, "\(audio)")
+        }
+        // A recording with a single sound has nothing to choose from.
+        let single = try await open()
+        speech.say(Word.spoken("Only me.", from: 0), in: recording(single))
+        XCTAssertEqual(single.transcription.audio, .system)
+        _ = try await single.transcription.generate()
+        XCTAssertEqual(texts(single), ["Only me."])
+    }
+
+    func testChoiceOfSoundsIsRemembered() async throws {
+        let document = try await open(), key = "captionAudio"
+        XCTAssertEqual(document.transcription.audio, .all)
+        document.transcription.audio = .system
+        XCTAssertEqual(UserDefaults.standard.string(forKey: key), "system")
+        XCTAssertEqual(CaptionTranscription(document: document, speech: speech).audio, .system)
+        XCTAssertTrue(SettingsPortability.isPortable(key))
+        for nonsense in ["speakers", 3, ["all"]] as [Any] {
+            UserDefaults.standard.set(nonsense, forKey: key)
+            XCTAssertEqual(document.transcription.audio, .all, "\(nonsense)")
+        }
+    }
+
+    /// Most of the time a Mac makes no sound of its own.
+    func testSilentSoundIsNotListenedTo() async throws {
+        let document = try await open(system: true), transcription = document.transcription
+        speech.say(Word.spoken("Nobody else is here.", from: 1), in: recording(document))
+        var shares: [Double] = []
+        transcription.onChange = { if let progress = transcription.progress { shares.append(progress.share) } }
+        _ = try await transcription.generate()
+        XCTAssertEqual(texts(document), ["Nobody else is here."])
+        XCTAssertEqual(speech.asked, ["transcriber en_US \(recording(document))"])
+        XCTAssertEqual(shares, shares.sorted())
+        XCTAssertEqual(shares.last, 1, "it isn't waited for: \(shares)")
+    }
+
+    func testSoundThatIsTurnedDownIsNotListenedTo() async throws {
+        let document = try await open(system: true), transcription = document.transcription
+        speech.say(Word.spoken("Me.", from: 1), in: recording(document))
+        speech.say(Word.spoken("Somebody else.", from: 4), in: recording(document, track: 1))
+        document.edit([.render]) { $0.audio.systemVolume = 0 }
+        _ = try await transcription.generate()
+        XCTAssertEqual(texts(document), ["Me."])
+        XCTAssertEqual(speech.asked, ["transcriber en_US \(recording(document))"])
+        document.edit([.render]) { $0.audio.systemVolume = 1; $0.audio.microphoneVolume = 0 }
+        _ = try await transcription.generate()
+        XCTAssertEqual(texts(document), ["Somebody else."])
+        // Without any sound the video still wants its captions.
+        document.edit([.render]) { $0.audio.systemVolume = 0 }
+        _ = try await transcription.generate()
+        XCTAssertEqual(texts(document), ["Me.", "Somebody else."])
+        document.edit([.render]) { $0.audio.systemVolume = 1; $0.audio.microphoneVolume = 1; $0.muted = true }
+        _ = try await transcription.generate()
+        XCTAssertEqual(texts(document), ["Me.", "Somebody else."])
+    }
+
+    func testProgressCoversBothSides() async throws {
+        let document = try await open(system: true), transcription = document.transcription
+        speech.say(Word.spoken("One two three four five six seven eight", from: 0), in: recording(document))
+        speech.say(Word.spoken("nine ten eleven twelve", from: 5), in: recording(document, track: 1))
+        var shown: [(share: Double, words: Int)] = []
+        transcription.onChange = {
+            guard let progress = transcription.progress else { return }
+            shown.append((progress.share, progress.captions.reduce(0) { $0 + $1.words.count }))
+        }
+        _ = try await transcription.generate()
+        XCTAssertEqual(shown.map(\.share), shown.map(\.share).sorted())
+        XCTAssertEqual(shown.map(\.words), shown.map(\.words).sorted(), "what was heard stays")
+        XCTAssertEqual(try XCTUnwrap(shown.first { $0.words == 8 }).share, 0.5, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(shown.first { $0.words == 9 }).share, 0.625, accuracy: 0.001, "the other half")
+        XCTAssertEqual(shown.last?.share, 1)
+        XCTAssertEqual(shown.last?.words, 12)
+    }
+
+    func testVoiceoverSpeaksOverACall() async throws {
+        let document = try await open(system: true)
+        speech.say(Word.spoken("Can you hear me?", from: 0), in: recording(document))
+        speech.say(Word.spoken("Yes, I can.", from: 2) + Word.spoken("Nobody hears this.", from: 5) + Word.spoken("Goodbye.", from: 10), in: recording(document, track: 1))
+        try addVoiceover(Word.spoken("Here they talk about the weather.", from: 0), at: 4.5, seconds: 3, to: document)
+        _ = try await document.transcription.generate()
+        XCTAssertEqual(texts(document), ["Can you hear me?", "Yes, I can.", "Here they talk about the weather.", "Goodbye."])
     }
 
     // MARK: Models

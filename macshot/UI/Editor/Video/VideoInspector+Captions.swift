@@ -59,6 +59,7 @@ extension VideoInspectorView {
         if document.audioTrackCount == 0, !hasVoiceover {
             add(note(L("This recording has no audio to transcribe.")))
         } else {
+            addSpeechAudio()
             addSpeechLanguage()
             add(actionButton(again ? L("Regenerate Captions") : L("Generate Captions"), symbol: "waveform", primary: !again) { [weak self] in
                 self?.controller?.generateCaptions()

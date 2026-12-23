@@ -70,6 +70,20 @@ final class ScrollPinnedBottomTests: XCTestCase {
         }
     }
 
+    /// A side that scrolls at a rate of its own isn't the page, and its rows are left plain. A
+    /// video that reaches the side doesn't follow the page either.
+    func testAVideoAtTheSideOfThePageIsNotASidebar() {
+        for (x, width) in [(4, 400), (180, 416)] {
+            let page = ScrollPage(width: 600, viewport: 500, length: 1700, video: CGRect(x: x, y: 640, width: width, height: 304))
+            let what = "video from \(x) to \(x + width)"
+            guard let capture = capture(page, step: 150, what) else { continue }
+            assertSamePixels(capture.image, page.whole(), rows: 0..<640, what)
+            assertSamePixels(capture.image, page.whole(), rows: 944..<page.length, what)
+            let shown = capture.moments.filter { isSame(capture.image, page.whole(moment: $0), in: page.video!) }
+            XCTAssertEqual(shown.count, 1, "\(what): shown as it was at \(shown)")
+        }
+    }
+
     /// Most pages load a picture only when it is about to be seen, and show an empty box until then.
     func testAPictureThatLoadsLateReplacesItsEmptyBox() {
         for step in [40, 100] {

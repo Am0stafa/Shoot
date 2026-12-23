@@ -273,8 +273,16 @@ nonisolated enum ScrollFrameMatcher {
             // follow this scroll (a sidebar that scrolls slower, then sticks):
             // stitching them would garble them, so they're filled like a
             // fixed sidebar instead.
-            let divergent = divergentGroups(atShift, groups: groups.count, shift: chosen.shift, height: height,
+            var divergent = divergentGroups(atShift, groups: groups.count, shift: chosen.shift, height: height,
                                             edges: edges, threshold: mismatch)
+            // A playing video that reaches the side doesn't follow the scroll either, but it is
+            // part of the page.
+            func isOnItsOwn(_ group: Int) -> Bool {
+                movesOnItsOwn(groups[group], rows: result.followingRows, prev: prev, cur: cur,
+                              shifts: range.filter { abs($0 - chosen.shift) > 2 }, level: level)
+            }
+            if divergent.left != nil, !isOnItsOwn(0) { divergent.left = nil }
+            if divergent.right != nil, !isOnItsOwn(groups.count - 1) { divergent.right = nil }
             let bandLeft = Int(Double(band.lowerBound) * sampleWidth)
             let bandRight = Int((Double(band.upperBound + 1) * sampleWidth).rounded(.up))
             // Groups are coarse: the side usually ends inside the next group
@@ -510,6 +518,33 @@ nonisolated enum ScrollFrameMatcher {
         let count = (left.map { $0 + 1 } ?? 0) + (right.map { groups - $0 } ?? 0)
         guard count * 2 < groups else { return (nil, nil) }
         return (left, right)
+    }
+
+    /// Whether what is to see in these columns is there again at another place, a good part
+    /// of it at the same one: a side that scrolls at its own rate, or comes to a stop. Of a
+    /// playing video nothing is.
+    private static func movesOnItsOwn(_ columns: Range<Int>, rows: Range<Int>, prev: Features, cur: Features,
+                                      shifts: [Int], level: Float) -> Bool {
+        let blocks = stride(from: rows.lowerBound, to: rows.upperBound - blockRows + 1, by: blockRows)
+            .compactMap { top -> (rows: Range<Int>, limit: Float)? in
+                let rows = top..<(top + blockRows), detail = blockDetail(of: cur, rows: rows, columns: columns)
+                return detail >= 0.25 * level ? (rows, 0.35 * detail * Float(rows.count * columns.count)) : nil
+            }
+        // With next to nothing in it there is nothing to lose either.
+        guard blocks.count >= 3 else { return true }
+        return !scoreShifts(shifts, workPerShift: blocks.count * blockRows * columns.count) { shift -> Float? in
+            var seen = 0, again = 0
+            for block in blocks where block.rows.lowerBound + shift >= 0 && block.rows.upperBound + shift <= prev.height {
+                var difference: Float = 0
+                for row in block.rows where difference <= block.limit {
+                    let here = row * cur.width, there = (row + shift) * cur.width
+                    for column in columns { difference += abs(cur.values[here + column] - prev.values[there + column]) }
+                }
+                seen += 1
+                if difference <= block.limit { again += 1 }
+            }
+            return seen >= 3 && again * 3 >= seen ? 0 : nil
+        }.isEmpty
     }
 
     /// Block rows at the top and bottom of the overlap that mismatch at

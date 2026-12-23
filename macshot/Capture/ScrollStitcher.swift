@@ -370,8 +370,8 @@ nonisolated final class ScrollStitcher {
 
     /// The row of the newer frame from which on the page isn't what the older one showed at
     /// its lower edge: there was a bar over it, a picture has loaded, a video has played on.
-    /// `.max` if it is, nil if every row down from `first` differs, as over a background
-    /// that stays put.
+    /// `.max` if it is, or if all of the change has reached `first`: a video that leaves that
+    /// way was whole before. Nil if every row differs, as over a background that stays put.
     private static func changedRow(from previous: ScrollFrameMatcher.Samples, to current: ScrollFrameMatcher.Samples,
                                    match: ScrollFrameMatcher.Match, below first: Int) -> Int? {
         let groups = ScrollFrameMatcher.columnGroups(width: match.band.count).map { group in
@@ -395,16 +395,19 @@ nonisolated final class ScrollStitcher {
         // A video can have parts that don't move, so go on for a little. A bar with nothing in
         // it that is taller than the step lies over itself here, and that says nothing.
         let gap = max(48, current.height / 12)
-        var start: Int?, changed: Int?, same = 0, follows = false
+        var start: Int?, changed: Int?, same = 0, follows = false, isCalm = false
         for row in (first..<max(first, current.height - match.shift)).reversed() {
             let stretch = look(at: row)
             guard stretch != .changed else { (changed, same, follows) = (row, 0, false); continue }
             same += 1
-            if same == 4, let top = changed { (start, changed) = (top, nil) }
+            if same == 4 {
+                if let top = changed { (start, changed) = (top, nil) }
+                isCalm = true
+            }
             if stretch == .followed { follows = true }
             if follows, same > gap { return start ?? .max }
         }
-        return start ?? (changed == nil ? .max : nil)
+        return start ?? (isCalm || changed == nil ? .max : nil)
     }
 
     /// The row of the newer frame where what changed at the lower edge begins: a bar over
@@ -417,7 +420,7 @@ nonisolated final class ScrollStitcher {
         let rows = ScrollFrameMatcher.blockRows, row = height - match.shift - change.most - rows
         guard row < first else { return row }
         let visible = match.stretches.indices.dropFirst((first + rows - 1) / rows)
-        guard let calm = visible.first(where: { match.stretches[$0] != .changed }) else { return first }
+        guard let calm = visible.first(where: { match.stretches[$0] == .followed }) else { return first }
         return match.stretches[calm...].contains(.changed) ? calm * rows : nil
     }
 

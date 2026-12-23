@@ -95,25 +95,29 @@ extension VideoEditorWindowController: VideoExportPanelOwner {
                        completion: @escaping @MainActor (Result<Void, Error>) -> Void) throws {
         let title = destination.lastPathComponent
         if settings.format == .gif {
-            let request = try exporter.gifRequest(settings, outputURL: destination)
-            startExport(status: L("Processing GIF…"), title: title, frames: request.checkPlan.frames, operation: { cancellation, report in
+            let gif = try exporter.gifJob(settings, outputURL: destination), rendering = L("Processing GIF…")
+            startExport(status: gif.status ?? rendering, title: title, frames: gif.ready?.checkPlan.frames, operation: { cancellation, report in
+                let request = try await gif.make { report($0) }
+                if gif.status != nil { report.restart(status: rendering, frames: request.checkPlan.frames) }
                 try await GIFExporter.export(request, cancellation: cancellation) { report($0) }
             }, completion: completion)
             return
         }
         let sourceURL = editorDocument.source.mediaURL
         let sourceLease = editorDocument.source.lease
-        let job: VideoExportJob? = exporter.needsRender(settings) ? try exporter.mp4Job(settings, outputURL: destination) : nil
-        // Music may still have to learn where someone speaks, or the microphone
-        // be cleaned up. The preview starts without, a file waits.
-        let status = job == nil ? copyStatus : job?.isWaiting == true ? L("Getting the sound ready...") : L("Exporting...")
+        let job: VideoExportJob? = exporter.copiesSource(settings) ? nil : try exporter.mp4Job(settings, outputURL: destination)
+        // A box may still be following what it hides, music may have to learn where
+        // someone speaks. The preview starts without, a file waits.
+        let status = job.map { $0.waitsFor ?? L("Exporting...") } ?? copyStatus
         startExport(status: status, title: title, frames: job?.frames, operation: { cancellation, report in
             let save = try await MediaExportIO.perform { () throws -> AtomicMediaSave in
                 try cancellation.check()
                 return try AtomicMediaSave(destinationURL: destination)
             }
             if let job {
-                try await job.export(to: save.stagingURL, progress: { report($0) }, onStart: { frames in
+                try await job.export(to: save.stagingURL, progress: { report($0) }, onWait: { status in
+                    report.restart(status: status, frames: nil)
+                }, onStart: { frames in
                     report.restart(status: L("Exporting..."), frames: frames)
                 }, onRetry: { frames in
                     report.restart(status: L("Too large, exporting again..."), frames: frames)
@@ -138,6 +142,13 @@ extension VideoEditorWindowController: VideoExportPanelOwner {
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
+    /// The file that was saved last, while it is still what an export would
+    /// write.
+    private var currentFile: URL? {
+        guard savedRevision == editorDocument.revision, !editorDocument.unfinishedCovers.areMissing(in: editorDocument.project) else { return nil }
+        return savedURL
+    }
+
     // MARK: Copy
 
     @objc func copyAction() {
@@ -145,8 +156,7 @@ extension VideoEditorWindowController: VideoExportPanelOwner {
         guard !isExporting else { return }
         let settings = exportSettings
         let reporter = VideoExportReporter(owner: self)
-        if let savedURL, savedRevision == editorDocument.revision,
-           savedURL.pathExtension.lowercased() == settings.format.fileExtension {
+        if let savedURL = currentFile, savedURL.pathExtension.lowercased() == settings.format.fileExtension {
             VideoExportClipboard.copy(savedURL, type: settings.format.contentType)
             reporter.succeeded(L("Copied to clipboard!"))
             return
@@ -218,7 +228,7 @@ extension VideoEditorWindowController: VideoExportPanelOwner {
                 GoogleDriveUploader.shared.uploadVideo(url: url, progress: progress, completion: finish)
             }
         }
-        if let savedURL, savedRevision == editorDocument.revision {
+        if let savedURL = currentFile {
             upload(savedURL, nil)
             return
         }

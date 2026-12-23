@@ -27,13 +27,55 @@ final class VideoCoverFollower {
         /// Where nobody could see whether the box is right.
         var unsure: [ClosedRange<Double>] = []
         let reach: Reach
+
+        /// How far the box follows, and where the user has to look.
+        /// - Parameters:
+        ///   - duration: Of the recording.
+        ///   - time: Gives a moment of the recording as the transport bar shows it.
+        func message(of duration: Double, isOneOfSeveralTakes: Bool, time: (Double) -> String) -> String {
+            if unsure.count > 1 { return String(format: L("The box couldn't follow in %d places. Check it there."), unsure.count) }
+            if let unsure = unsure.first {
+                guard unsure.upperBound < span.upperBound - 0.05 else {
+                    return String(format: L("The box couldn't follow from %@ on. Check it there."), time(unsure.lowerBound))
+                }
+                return String(format: L("The box couldn't follow from %1$@ to %2$@. Check it there."), time(unsure.lowerBound), time(unsure.upperBound))
+            }
+            var text = L("The box follows from %1$@ to %2$@.")
+            if reach == .whileVisible, span.lowerBound > 0.05 || span.upperBound < duration - 0.05 {
+                text = isOneOfSeveralTakes ? L("The box follows from %1$@ to %2$@. Only this take was searched.")
+                    : L("The box follows from %1$@ to %2$@. What it hides wasn't found before or after that.")
+            }
+            return String(format: text, time(span.lowerBound), time(span.upperBound))
+        }
+    }
+
+    /// The cover as it was when following started, and how far to follow.
+    /// Always compared with, and taken from, a copy of the project: saving one
+    /// rounds.
+    private struct Order {
+        let id: UUID, path: VideoCensorPath?, box: CGRect, edges: ClosedRange<Double>
+        let time: Double, span: ClosedRange<Double>, reach: Reach
+
+        /// The cover in `project`, unless it was changed or removed since.
+        func cover(in project: VideoProject) -> VideoCensorSegment? {
+            guard let cover = project.censors.first(where: { $0.id == id }), cover.path == path, cover.spot(at: cover.nearest(to: time)) == box,
+                  cover.startTime...max(cover.startTime, cover.endTime) == edges else { return nil }
+            return cover
+        }
+
+        /// Gives `cover` what was found.
+        func apply(_ found: CoverFollowing.Outcome, to cover: VideoCensorSegment) -> Followed {
+            cover.follow(found, in: span, movesEdges: reach == .whileVisible)
+            let covered = cover.startTime...max(cover.startTime, cover.endTime)
+            return Followed(span: covered, unsure: cover.path?.unsure(in: covered) ?? [], reach: reach)
+        }
     }
 
     private let document: VideoEditorDocument
     /// The cover that is being followed now.
     private(set) var coverID: UUID?
     private(set) var progress = 0.0
-    private var cancellation: MediaExportCancellation?
+    private var work: VideoUnfinishedCovers.Work?
 
     /// A run has started or ended.
     var onChange: () -> Void = {}
@@ -42,77 +84,116 @@ final class VideoCoverFollower {
 
     init(document: VideoEditorDocument) { self.document = document }
 
+    private static var changed: String { L("The box was changed meanwhile. Follow again.") }
+
     /// Follows from the frame at `time`, in which the cover is where it has to be.
     /// That can be a frame before the item's first one, or after its last: what
     /// the preview shows while the playhead is in a part that is cut out.
     func follow(_ id: UUID, from time: Double, reach: Reach) {
-        guard coverID == nil, let cover = document.project.censors.first(where: { $0.id == id }) else { return }
+        guard coverID == nil, let cover = document.project.copy()?.censors.first(where: { $0.id == id }) else { return }
         let time = time.isFinite ? min(max(0, time), document.duration) : cover.startTime
-        let start = cover.path, box = cover.spot(at: cover.nearest(to: time)), edges = cover.startTime...max(cover.startTime, cover.endTime)
+        let edges = cover.startTime...max(cover.startTime, cover.endTime)
         let whole = reach == .item ? edges : 0...max(document.duration, edges.upperBound)
         let reached = cover.reachOfFollowing(from: time, in: min(whole.lowerBound, time)...max(whole.upperBound, time))
-        let span = CoverFollowing.span(reached, around: time, cuts: document.takeStarts)
+        let order = Order(id: id, path: cover.path, box: cover.spot(at: cover.nearest(to: time)), edges: edges, time: time,
+                          span: CoverFollowing.span(reached, around: time, cuts: document.takeStarts), reach: reach)
         let cancellation = MediaExportCancellation()
-        self.cancellation = cancellation
+        // In a file that is made now the box would stand still.
+        let work = document.unfinishedCovers.begin(status: L("Following a box first..."), halt: { cancellation.cancel() }) { project in
+            guard project.censors.contains(where: { $0.id == id }) else { return false }
+            guard order.cover(in: project) != nil else { throw VideoExportFailure(Self.changed) }
+            return true
+        }
+        self.work = work
         coverID = id
         progress = 0
         onChange()
 
         let url = document.source.mediaURL, lease = document.source.lease
-        let report: @Sendable (Double) -> Void = { [weak self] value in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.show(value, of: cancellation) } }
+        let report: @Sendable (Double) -> Void = { [weak self, weak work] value in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let work else { return }
+                    work.report(value)
+                    self?.show(value, of: work)
+                }
+            }
         }
-        Task { [weak self] in
+        let change = change(for: order)
+        // Whoever needs what it finds holds the work. It goes on without the
+        // editor when a file does.
+        Task { [weak self, weak work] in
             let result: Result<CoverFollowing.Outcome, Error>
             do {
                 let frames = try await MovieFrames.open(url, lease: lease)
-                let request = CoverFollowing.Request(frames: frames, rect: box, time: time, span: span, whileVisible: reach == .whileVisible)
+                let request = CoverFollowing.Request(frames: frames, rect: order.box, time: time, span: order.span, whileVisible: reach == .whileVisible)
                 result = .success(try await Self.run(request, cancellation: cancellation, progress: report))
             } catch { result = .failure(error) }
-            guard let self, self.cancellation === cancellation else { return }
-            self.cancellation = nil
-            self.coverID = nil
-            let outcome: Outcome
-            switch result {
-            case .success(let found):
-                let now = self.document.project.censors.first { $0.id == id }
-                if let now, now.path == start, now.spot(at: now.nearest(to: time)) == box, now.startTime...max(now.startTime, now.endTime) == edges {
-                    self.document.edit([.segments, .render]) { project in
-                        project.censors.first { $0.id == id }?.follow(found, in: span, movesEdges: reach == .whileVisible)
-                    }
-                    let item = self.document.project.censors.first { $0.id == id }
-                    let covered = (item?.startTime ?? 0)...max(item?.startTime ?? 0, item?.endTime ?? 0)
-                    outcome = .followed(Followed(span: covered, unsure: item?.path?.unsure(in: covered) ?? [], reach: reach))
-                } else {
-                    outcome = .changedMeanwhile
+            guard let work else { return }
+            work.end(result.map { found in { try change($0, found) } })
+            self?.finish(order, result, of: work)
+        }
+    }
+
+    private func finish(_ order: Order, _ result: Result<CoverFollowing.Outcome, Error>, of run: VideoUnfinishedCovers.Work) {
+        guard work === run else { return }
+        work = nil
+        coverID = nil
+        let outcome: Outcome
+        switch result {
+        case .success(let found):
+            var followed: Followed?
+            if document.project.copy().flatMap(order.cover(in:)) != nil {
+                document.edit([.segments, .render]) { project in
+                    followed = project.censors.first { $0.id == order.id }.map { order.apply(found, to: $0) }
                 }
-            case .failure(let error):
-                outcome = .failed(error.localizedDescription)
             }
-            self.onChange()
-            self.onFinish(id, outcome)
+            outcome = followed.map(Outcome.followed) ?? .changedMeanwhile
+        case .failure(let error):
+            outcome = .failed(error.localizedDescription)
+        }
+        onChange()
+        onFinish(order.id, outcome)
+    }
+
+    /// Gives a file's own copy of the edit what was found.
+    private func change(for order: Order) -> @MainActor (VideoProject, CoverFollowing.Outcome) throws -> Void {
+        let duration = document.duration, takes = !document.takeStarts.isEmpty
+        return { project, found in
+            guard let cover = order.cover(in: project) else { throw VideoExportFailure(Self.changed) }
+            var followed = order.apply(found, to: cover)
+            let pieces = VideoRenderPlanner.pieces(project: project, from: project.trimStart, to: project.trimEnd)
+            followed.unsure.removeAll { range in !pieces.contains { $0.srcStart <= range.upperBound && $0.srcEnd >= range.lowerBound } }
+            // Nobody has looked yet at what the file would show there.
+            guard followed.unsure.isEmpty else {
+                throw VideoExportFailure(followed.message(of: duration, isOneOfSeveralTakes: takes) {
+                    VideoTransportBar.format(VideoOutputClock.time(forSource: $0, in: pieces))
+                })
+            }
         }
     }
 
     func cancel() {
-        guard let cancellation, let id = coverID else { return }
-        cancellation.cancel()
-        self.cancellation = nil
+        guard let work, let id = coverID else { return }
+        work.stop(because: L("Following a box was stopped. Follow it again, or export with the box as it is."))
+        self.work = nil
         coverID = nil
         onChange()
         onFinish(id, .cancelled)
     }
 
-    /// The window closes: nobody is left to tell.
+    /// The window closes: nobody is left to tell. A file that waits for the cover
+    /// still gets it.
     func tearDown() {
         onChange = {}
         onProgress = { _ in }
         onFinish = { _, _ in }
-        cancel()
+        work = nil
+        coverID = nil
     }
 
-    private func show(_ value: Double, of run: MediaExportCancellation) {
-        guard cancellation === run, value - progress > 0.004 || value < progress else { return }
+    private func show(_ value: Double, of run: VideoUnfinishedCovers.Work) {
+        guard work === run, value - progress > 0.004 || value < progress else { return }
         progress = value
         onProgress(value)
     }

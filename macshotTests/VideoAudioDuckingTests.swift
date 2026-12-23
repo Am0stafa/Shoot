@@ -138,7 +138,7 @@ final class VideoAudioDuckingTests: XCTestCase {
         let output = directory.appendingPathComponent("waited.mp4")
         let job = try VideoEditorExporter(document: document).mp4Job(settings, outputURL: output)
         document.edit(.all) { $0.trimEnd = 1; $0.audioClips = [] }
-        XCTAssertTrue(job.isWaiting)
+        XCTAssertEqual(job.waitsFor, L("Getting the sound ready..."))
         XCTAssertNil(job.frames, "nobody knows yet what it writes")
         var waited: [Double] = [], reported: [Double] = [], frames: Int?
         try await job.export(to: output, progress: { reported.append($0) }, onStart: {

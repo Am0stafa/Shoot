@@ -1545,13 +1545,13 @@ extension VideoEditorWindowController {
         let settings = exportSettings
         do {
             if settings.format == .gif {
-                let request = try exporter.gifRequest(settings, outputURL: url)
-                startExport(status: "GIF", title: url.lastPathComponent, frames: request.checkPlan.frames, operation: { c, report in
-                    try await GIFExporter.export(request, cancellation: c) { report($0) }
+                let gif = try exporter.gifJob(settings, outputURL: url)
+                startExport(status: gif.status ?? "GIF", title: url.lastPathComponent, frames: gif.ready?.checkPlan.frames, operation: { c, report in
+                    try await GIFExporter.export(try await gif.make { report($0) }, cancellation: c) { report($0) }
                 }, completion: { result in print("export-finished \(url.path) \(result)") })
             } else {
                 let job = try exporter.mp4Job(settings, outputURL: url)
-                startExport(status: settings.format.title, title: url.lastPathComponent, frames: job.frames, operation: { _, report in
+                startExport(status: job.waitsFor ?? settings.format.title, title: url.lastPathComponent, frames: job.frames, operation: { _, report in
                     try await job.export(to: url, progress: { report($0) }, onStart: { frames in
                         report.restart(status: "ready", frames: frames)
                     }, onRetry: { frames in

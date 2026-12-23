@@ -268,6 +268,12 @@ final class VideoEditorExporter {
         self.document = document
     }
 
+    /// Whether the recording's own file is what the export would write. Not
+    /// while somebody still looks for what has to be hidden in it.
+    func copiesSource(_ settings: VideoExportSettings) -> Bool {
+        !needsRender(settings) && !document.unfinishedCovers.areMissing(in: document.project)
+    }
+
     /// Whether saving must render (otherwise the source file is copied as is).
     func needsRender(_ settings: VideoExportSettings) -> Bool {
         guard CMTimeCompare(frameDuration(for: settings), document.frameDuration) == 0 else { return true }
@@ -411,7 +417,10 @@ final class VideoEditorExporter {
     ///   - range: Seconds of the recording; nil for the trimmed part.
     func prepare(_ options: VideoRenderPlanner.Options, project: VideoProject? = nil, includeAudio: Bool, frameDuration: CMTime,
                  range: ClosedRange<Double>? = nil) throws -> Prepared {
-        guard let project = project ?? document.project.copy() else { throw ExportError.invalidSetup }
+        // Whatever forgets to wait (`VideoAfterCovers`) makes nothing, rather than
+        // something that shows what a box is still being put over.
+        guard project != nil || !document.unfinishedCovers.areMissing(in: document.project),
+              let project = project ?? document.project.copy() else { throw ExportError.invalidSetup }
         // Exports render at full quality with their own caches.
         let planner = VideoRenderPlanner(document: document)
         let processed = try planner.processed(project: project, from: range?.lowerBound ?? project.trimStart,
@@ -421,21 +430,28 @@ final class VideoEditorExporter {
         return Prepared(project: project, processed: processed, composition: composition)
     }
 
-    /// The job for every format but GIF (`gifRequest`), named for the first
+    /// The job for every format but GIF (`gifJob`), named for the first
     /// of them.
     func mp4Job(_ settings: VideoExportSettings, outputURL: URL) throws -> VideoExportJob {
-        guard let project = document.project.copy() else { throw ExportError.invalidSetup }
         let limit = try sizeLimit(settings)
-        let order = Order(project: project, settings: settings, options: options(for: settings, limitedTo: limit?.plan),
-                          frameDuration: limit?.plan.frameDuration ?? frameDuration(for: settings), limit: limit)
+        let options = options(for: settings, limitedTo: limit?.plan), frameDuration = limit?.plan.frameDuration ?? frameDuration(for: settings)
+        let covers = try VideoAfterCovers(document, hasPicture: settings.format.hasPicture) { project in
+            try self.afterSounds(Order(project: project, settings: settings, options: options, frameDuration: frameDuration, limit: limit),
+                                 outputURL: outputURL)
+        }
+        guard let status = covers.status else { return try covers.now() }
+        return VideoExportJob(after: status) { try await covers.make(progress: $0) }
+    }
+
+    private func afterSounds(_ order: Order, outputURL: URL) throws -> VideoExportJob {
         let sounds = document.sounds
-        guard !sounds.isReady(for: project) else { return try job(for: order, outputURL: outputURL) }
+        guard !sounds.isReady(for: order.project) else { return try job(for: order, outputURL: outputURL) }
         // The preview starts without what is still being worked out about its
         // sounds. A file keeps what it gets, so it waits.
-        return VideoExportJob(after: { progress in
-            try await sounds.waitUntilReady(for: project, progress: progress)
+        return VideoExportJob(after: L("Getting the sound ready...")) { progress in
+            try await sounds.waitUntilReady(for: order.project, progress: progress)
             return try self.job(for: order, outputURL: outputURL)
-        })
+        }
     }
 
     /// Everything the editor says about an export, read when it is asked for:
@@ -510,15 +526,24 @@ final class VideoEditorExporter {
         return request
     }
 
+    /// The GIF, once its covers are finished.
+    func gifJob(_ settings: VideoExportSettings, outputURL: URL) throws -> VideoAfterCovers<GIFExporter.Request> {
+        let options = options(for: settings), frameDuration = frameDuration(for: settings)
+        return try VideoAfterCovers(document) { project in
+            let prepared = try self.prepare(options, project: project, includeAudio: false, frameDuration: frameDuration)
+            var request = GIFExporter.Request(asset: prepared.processed.composition, videoTrack: prepared.processed.videoTrack,
+                composition: prepared.composition,
+                timeRange: CMTimeRange(start: .zero, duration: prepared.processed.composition.duration),
+                outputURL: outputURL, sourceLease: self.document.source.lease)
+            request.additionalVideoTracks = Self.additionalVideoTracks(prepared.processed)
+            request.loop = settings.gifLoop
+            return request
+        }
+    }
+
+    /// The GIF of an edit that has nothing to wait for.
     func gifRequest(_ settings: VideoExportSettings, outputURL: URL) throws -> GIFExporter.Request {
-        let prepared = try prepare(options(for: settings), includeAudio: false, frameDuration: frameDuration(for: settings))
-        var request = GIFExporter.Request(asset: prepared.processed.composition, videoTrack: prepared.processed.videoTrack,
-            composition: prepared.composition,
-            timeRange: CMTimeRange(start: .zero, duration: prepared.processed.composition.duration),
-            outputURL: outputURL, sourceLease: document.source.lease)
-        request.additionalVideoTracks = Self.additionalVideoTracks(prepared.processed)
-        request.loop = settings.gifLoop
-        return request
+        try gifJob(settings, outputURL: outputURL).now()
     }
 
     /// Every track beyond the main video track the custom compositor may

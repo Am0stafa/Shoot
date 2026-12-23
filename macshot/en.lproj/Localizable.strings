@@ -1563,15 +1563,18 @@
 "Also sets when the box appears and disappears." = "Also sets when the box appears and disappears.";
 "Following…" = "Following…";
 "The box follows from %1$@ to %2$@." = "The box follows from %1$@ to %2$@.";
-/* "It" is what the box hides. */
-"The box follows from %1$@ to %2$@. It wasn't found before or after that." = "The box follows from %1$@ to %2$@. It wasn't found before or after that.";
+"The box follows from %1$@ to %2$@. What it hides wasn't found before or after that." = "The box follows from %1$@ to %2$@. What it hides wasn't found before or after that.";
 /* A recording can be joined from several takes. */
 "The box follows from %1$@ to %2$@. Only this take was searched." = "The box follows from %1$@ to %2$@. Only this take was searched.";
-"Couldn't follow it from %@ on. Check the box there." = "Couldn't follow it from %@ on. Check the box there.";
-"Couldn't follow it from %1$@ to %2$@. Check the box there." = "Couldn't follow it from %1$@ to %2$@. Check the box there.";
+"The box couldn't follow from %@ on. Check it there." = "The box couldn't follow from %@ on. Check it there.";
+"The box couldn't follow from %1$@ to %2$@. Check it there." = "The box couldn't follow from %1$@ to %2$@. Check it there.";
 /* %d is 2 or more: how many parts of the video there are in which the box may be wrong. */
-"Couldn't follow it in %d places. Check the box there." = "Couldn't follow it in %d places. Check the box there.";
+"The box couldn't follow in %d places. Check it there." = "The box couldn't follow in %d places. Check it there.";
 "The box was changed meanwhile. Follow again." = "The box was changed meanwhile. Follow again.";
+/* Shown while a video is saved, copied or uploaded, and has to wait: a box that hides something still finds out where that goes. */
+"Following a box first..." = "Following a box first...";
+/* Why such a video wasn't saved. */
+"Following a box was stopped. Follow it again, or export with the box as it is." = "Following a box was stopped. Follow it again, or export with the box as it is.";
 "Check the box from %1$@ to %2$@. What it hides couldn't be followed there, so the box stays where it was." = "Check the box from %1$@ to %2$@. What it hides couldn't be followed there, so the box stays where it was.";
 /* Button: go to that moment of the video. */
 "Show Me" = "Show Me";

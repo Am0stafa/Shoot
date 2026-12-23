@@ -24,7 +24,7 @@ final class VideoExportJob {
 
     private enum Work {
         case ready(VideoTranscoder.Request, Limit?)
-        case later(Preparation)
+        case later(String, Preparation)
     }
 
     private let work: Work
@@ -38,18 +38,20 @@ final class VideoExportJob {
         self.sourceLease = sourceLease
     }
 
-    /// For an edit whose sound is still being worked out: the preview starts
-    /// without it, a file waits. `preparation` must hold everything it needs,
-    /// as the editor may be closed or changed by then.
-    init(after preparation: @escaping Preparation) {
-        work = .later(preparation)
+    /// For an edit of which something is still being worked out: the preview
+    /// starts without it, a file waits. `preparation` must hold everything it
+    /// needs, as the editor may be closed or changed by then.
+    /// - Parameter status: What it waits for, in words for the user.
+    init(after status: String, _ preparation: @escaping Preparation) {
+        work = .later(status, preparation)
         sourceLease = nil
     }
 
-    /// Whether the file has to wait for something before it is written.
-    var isWaiting: Bool {
-        if case .later = work { return true }
-        return false
+    /// What the file has to wait for before it is written; nil when that is
+    /// nothing.
+    var waitsFor: String? {
+        if case .later(let status, _) = work { return status }
+        return nil
     }
 
     /// Frames the file gets; nil for a sound alone, and while the job waits.
@@ -63,11 +65,14 @@ final class VideoExportJob {
     /// - Parameters:
     ///   - progress: Reaches 1 when everything is rendered; the file is done
     ///     when this returns.
-    ///   - onStart: What the job waited for is there, and a file with this
+    ///   - onWait: The first thing it waited for is there, and it waits for this
+    ///     now. Progress starts over.
+    ///   - onStart: All that it waited for is there, and a file with this
     ///     many frames is written now. Progress starts over.
     ///   - onRetry: The file came out over its limit, and a smaller one with
     ///     this many frames is written now. Progress starts over.
     func export(to outputURL: URL, progress: @escaping @MainActor @Sendable (Double) -> Void = { _ in },
+                onWait: @MainActor (_ status: String) -> Void = { _ in },
                 onStart: @MainActor (_ frames: Int?) -> Void = { _ in },
                 onRetry: @MainActor (_ frames: Int?) -> Void = { _ in }) async throws {
         guard !started else { throw MediaExportPump.ExportError.invalidSetup }
@@ -78,13 +83,13 @@ final class VideoExportJob {
             throw CocoaError(.fileWriteFileExists)
         }
         switch work {
-        case .later(let preparation):
+        case .later(_, let preparation):
             // Only the file itself is ever done.
             let job = try await preparation { progress(min(0.99, $0)) }
             try Task.checkCancellation()
             job.write = write
-            onStart(job.frames)
-            try await job.export(to: outputURL, progress: progress, onRetry: onRetry)
+            if let next = job.waitsFor { onWait(next) } else { onStart(job.frames) }
+            try await job.export(to: outputURL, progress: progress, onWait: onWait, onStart: onStart, onRetry: onRetry)
         case .ready(let request, let limit):
             try await render(request, within: limit, to: outputURL, progress: progress, onRetry: onRetry)
         }

@@ -80,6 +80,34 @@ final class PDFImageTests: XCTestCase {
         XCTAssertEqual([grid.rgba(10, 20), grid.rgba(30, 20)], [[255, 0, 0, 255], [0, 0, 0, 0]])
     }
 
+    /// Some readers mix the colors of neighboring pixels without regard to their alpha, and black
+    /// where nothing is seen became a dark line around it.
+    func testNothingDarkIsHiddenWhereAPictureIsSeeThrough() throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 30, height: 10, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 10, height: 10))
+        context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 0.4))
+        context.fill(CGRect(x: 10, y: 0, width: 10, height: 10))
+        let page = try page(try prepared(try XCTUnwrap(context.makeImage()), points: NSSize(width: 30, height: 10)).encode())
+        let colors = try storedColors(page)
+        XCTAssertEqual([5, 15, 25].map { Array(colors[$0 * 3..<$0 * 3 + 3]) }, [[255, 0, 0], [0, 0, 255], [255, 255, 255]])
+        let grid = try painted(page, width: 30, height: 10)
+        XCTAssertEqual([5, 15, 25].map { grid.rgba($0, 5)[3] }, [255, 102, 0])
+    }
+
+    /// The colors of the picture as the file has them, without their alpha.
+    private func storedColors(_ page: PDFPage) throws -> [UInt8] {
+        var resources: CGPDFDictionaryRef?, pictures: CGPDFDictionaryRef?, stream: CGPDFStreamRef?
+        let dictionary = try XCTUnwrap(page.pageRef?.dictionary)
+        XCTAssertTrue(CGPDFDictionaryGetDictionary(dictionary, "Resources", &resources))
+        XCTAssertTrue(CGPDFDictionaryGetDictionary(try XCTUnwrap(resources), "XObject", &pictures))
+        CGPDFDictionaryApplyBlock(try XCTUnwrap(pictures), { _, object, _ in !CGPDFObjectGetValue(object, .stream, &stream) }, nil)
+        var format = CGPDFDataFormat.raw
+        return [UInt8](try XCTUnwrap(CGPDFStreamCopyData(try XCTUnwrap(stream), &format)) as Data)
+    }
+
     func testALongPictureFitsOnAPage() throws {
         let bounds = try page(PDFImage.data(Checkerboard.cgImage(width: 100, height: 28_800), dpi: 72)).bounds(for: .mediaBox)
         XCTAssertEqual(bounds.size, NSSize(width: 50, height: 14_400))

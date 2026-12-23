@@ -13,6 +13,8 @@ final class SaveOptionsView: NSView, NSTextFieldDelegate {
     let widthField = NSTextField()
     private lazy var customWidth = NSStackView(views: [NSTextField(labelWithString: L("Width")), widthField])
     let result = NSTextField(labelWithString: "")
+    /// Says what the format can not hold of this picture.
+    let notice = NSTextField(labelWithString: "")
     /// Encoding is the only way to know how large the file gets. It runs beside the panel.
     private(set) var measuring: Task<Void, Never>?
 
@@ -52,15 +54,22 @@ final class SaveOptionsView: NSView, NSTextFieldDelegate {
 
         let row = NSStackView(views: [NSTextField(labelWithString: L("Size:")), sizes, customWidth, result])
         row.spacing = 8
-        row.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(row)
+        notice.textColor = .secondaryLabelColor
+        if image.format == .jpeg, ImageEncoder.isSeeThrough(image.image.pixels) {
+            notice.stringValue = ImageEncoder.jpegTransparencyWarning
+        }
+        notice.isHidden = notice.stringValue.isEmpty
+        let content = NSStackView(views: [row, notice])
+        content.orientation = .vertical
+        content.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(content)
         NSLayoutConstraint.activate([
-            row.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
-            row.centerXAnchor.constraint(equalTo: centerXAnchor),
+            content.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+            content.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
+            content.centerXAnchor.constraint(equalTo: centerXAnchor),
         ])
         // Room for a custom width and the size of a large file, so nothing moves out of the panel.
-        frame.size = NSSize(width: 480, height: row.fittingSize.height + 24)
+        frame.size = NSSize(width: 480, height: content.fittingSize.height + 24)
     }
 
     @objc private func sizeChosen() {

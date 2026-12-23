@@ -258,6 +258,7 @@ class OverlayView: NSView {
             cachedEffectsScreenshot = nil
             // Update move button enabled state when annotations change
             if showToolbars { rebuildToolbarLayout() }
+            warnAboutJPEG(since: oldValue)
         }
     }
     // An undo depth is not a document identity: undo + a different edit can
@@ -1905,6 +1906,9 @@ class OverlayView: NSView {
     /// the rest do nothing.
     func offers(_ action: ToolbarButtonAction) -> Bool { true }
 
+    /// The styles of censors it offers.
+    func offers(_ mode: CensorMode) -> Bool { true }
+
     /// In the editor Crop has a key of its own. Where there is no Crop, a key it
     /// shares belongs to the other tool, as in the capture overlay.
     var hasCrop: Bool { isEditorMode && offers(.tool(.crop)) }
@@ -2234,7 +2238,7 @@ class OverlayView: NSView {
                     // selection controls drawn later in this outer state.
                     context.saveGraphicsState()
                     clipToEditorCanvasContent()
-                    for annotation in annotations where annotation.tool == .pixelate {
+                    for annotation in annotations.underDim where annotation.tool == .pixelate {
                         annotation.draw(in: context)
                     }
                     // Skip the committed-highlight dim while a new highlight is
@@ -2360,14 +2364,14 @@ class OverlayView: NSView {
             if showBeautifyPreview {
                 context.saveGraphicsState()
                 applyCanvasTransform(to: context)
-                drawBeautifyPreview(context: context)
+                showingBeautifyBackground { drawBeautifyPreview(context: context) }
                 context.restoreGraphicsState()
 
                 // Re-draw in-progress annotation on top of beautify so it stays visible
                 if currentAnnotation != nil || autoMeasurePreview != nil {
                     context.saveGraphicsState()
                     applyCanvasTransform(to: context)
-                    currentAnnotation.map(annotations.asDrawn)?.draw(in: context)
+                    showingBeautifyBackground { currentAnnotation.map(annotations.asDrawn)?.draw(in: context) }
                     autoMeasurePreview?.draw(in: context)
                     context.restoreGraphicsState()
                 }
@@ -10413,6 +10417,7 @@ class OverlayView: NSView {
         for ann in pasted {
             let copy = ann.clone()
             copy.move(dx: 15, dy: -15)
+            copy.censorMode = offered(copy.censorMode)
             rebakeEffect(of: copy)
             annotations.append(copy)
             undoStack.append(.added(copy))
@@ -10739,8 +10744,8 @@ class OverlayView: NSView {
     /// Incrementally add a newly committed annotation onto a previous cache snapshot.
     /// Avoids a full rebuild which can cause a visible lag (cursor disappears for a frame).
     func appendToAnnotationCache(_ annotation: Annotation, previousCache: NSImage) {
-        // A redaction also changes what a loupe on it shows.
-        if annotation.isRedaction, annotations.contains(where: { $0.tool == .loupe }) { return }
+        // A censor goes under everything else, and a redaction also changes what a loupe on it shows.
+        if annotation.isCensor || annotation.isRedaction && annotations.contains(where: { $0.tool == .loupe }) { return }
         guard let existingCG = previousCache.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else { return }
 
@@ -10864,7 +10869,7 @@ class OverlayView: NSView {
         return image
     }
     func captureSelectedRegion() -> NSImage? {
-        return renderSelectedRegion(includeAnnotations: true)
+        return TransparentCover.clearing { renderSelectedRegion(includeAnnotations: true) }
     }
 
     /// Capture the selected region WITHOUT annotations — just the raw screenshot.

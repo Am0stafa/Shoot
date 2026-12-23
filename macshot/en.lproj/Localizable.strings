@@ -1944,3 +1944,6 @@
 "There isn't enough memory for an image of this size." = "There isn't enough memory for an image of this size.";
 /* Next to the slider that rounds the corners of a censor, and shown once when they become round. */
 "Outside the rounded corners, the original stays visible." = "Outside the rounded corners, the original stays visible.";
+/* Tooltip of the censor style "Transparent". */
+"Leaves nothing: what is behind the image shows through" = "Leaves nothing: what is behind the image shows through";
+"JPEG has no transparency. Transparent areas will be white." = "JPEG has no transparency. Transparent areas will be white.";

@@ -231,6 +231,26 @@ enum ImageEncoder {
         }
     }
 
+    static var jpegTransparencyWarning: String { L("JPEG has no transparency. Transparent areas will be white.") }
+
+    /// Whether anything can be seen through `image`, even faintly.
+    nonisolated static func isSeeThrough(_ image: CGImage) -> Bool {
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return false
+        default: break
+        }
+        guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue),
+              let data = context.data else { return false }
+        context.setBlendMode(.copy)
+        context.interpolationQuality = .none
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return (0..<image.height).contains { row in
+            UnsafeRawBufferPointer(start: data + row * context.bytesPerRow, count: image.width).contains { $0 != 255 }
+        }
+    }
+
     /// Composite onto opaque white. JPEG stores no alpha, and unmatted
     /// transparent pixels can encode as black. Opaque images pass through.
     nonisolated static func compositeOverWhite(_ image: CGImage) -> CGImage {

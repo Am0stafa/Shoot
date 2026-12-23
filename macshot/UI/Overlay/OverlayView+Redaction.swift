@@ -114,7 +114,7 @@ extension OverlayView {
         guard state == .selected, let source = redactionSource else { return }
         let area = source.area
         var request = AutoRedactor.Request(subject: subject, image: source.image, imageBounds: source.imageBounds,
-                                           area: area, cover: RedactionPreferences.cover, color: currentColor)
+                                           area: area, cover: offered(RedactionPreferences.cover), color: currentColor)
         // Of a selection over several displays this one has only a part.
         if let stitched = overlayDelegate?.overlayViewStitchedSelection() {
             request.image = stitched

@@ -125,6 +125,8 @@ private nonisolated extension PrivateInfoSearch {
         /// What is being followed, and what has gone.
         private var active: [Follow] = [], done: [(follow: Follow, sighting: Sighting, take: Double)] = []
         private var unread: [ClosedRange<Double>] = []
+        /// Some of that may still be on screen.
+        private var hasIllegible = false
         /// How far things moved from the frame before to the one at a time, by `key(_:)`.
         private var moves: [Int: [ReadMap.Shift]] = [:]
         /// When a picture was moving too much to be read.
@@ -169,9 +171,10 @@ private nonisolated extension PrivateInfoSearch {
             let step = map.compare(last.plane, with: plane), reading = map.reading(until: time, before: step)
             let moved = step.shifts.filter { $0 != .zero }
             if !moved.isEmpty { moves[Self.key(time)] = moved }
-            if !reading.missed.isEmpty { unread.append(last.time...time) }
+            if !reading.missed.isEmpty { unread.append(min(last.time, map.unreadSince(in: reading.missed) ?? last.time)...time) }
             if !reading.flashed.isEmpty { flashed.append(last.time...time) }
             try read(reading.areas, until: time, isHurried: reading.isHurried)
+            noteIllegible(until: time)
 
             let before = active.map(\.forwards.cover), active = active
             DispatchQueue.concurrentPerform(iterations: active.count) { _ = try? active[$0].forwards.look(at: plane, at: time, hints: step.shifts) }
@@ -198,6 +201,7 @@ private nonisolated extension PrivateInfoSearch {
         private func endTake(at limit: Double) throws {
             guard let last, let map else { return }
             try read(map.reading(until: limit, before: nil).areas, until: limit)
+            noteIllegible(until: limit)
             for follow in active {
                 try follow.forwards.finish(at: limit)
                 end(follow)
@@ -241,11 +245,13 @@ private nonisolated extension PrivateInfoSearch {
             func start(_ texts: [FoundText]) {
                 for found in texts { if let follow = follow(found, in: last, among: fresh) { fresh.append(follow) } }
             }
-            if reader.hasGivenUp, !areas.isEmpty { unread.append(last.time...time) }
-            for area in reader.hasGivenUp ? [] : areas {
-                let (texts, isRead) = try texts(in: area, of: last)
-                map.markRead([area], on: last.plane, until: time, isHurried: isHurried)
-                if !isRead { unread.append(last.time...time) }
+            for area in areas {
+                let (texts, isRead) = reader.hasGivenUp ? ([], false) : try texts(in: area, of: last)
+                if !isRead {
+                    unread.append(min(last.time, map.unreadSince(in: [area]) ?? last.time)...time)
+                    hasIllegible = true
+                }
+                map.markRead([area], on: last.plane, until: time, isHurried: isHurried, isLegible: isRead)
                 start(texts)
             }
             // A password beside a word that was read long ago.
@@ -256,6 +262,14 @@ private nonisolated extension PrivateInfoSearch {
             active += fresh
             // Or one that was there before the word came.
             try lookBack(for: known.before)
+        }
+
+        /// What nobody could read is on screen for as long as it stays, and not only in the
+        /// frame in which that was tried.
+        private func noteIllegible(until time: Double) {
+            guard hasIllegible, let last, let map else { return }
+            hasIllegible = map.hasIllegible
+            if hasIllegible { unread.append(last.time...max(last.time, time)) }
         }
 
         /// - Returns: What is private in `area`, and whether all of it could be read.

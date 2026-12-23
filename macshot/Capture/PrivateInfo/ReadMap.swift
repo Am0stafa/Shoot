@@ -52,6 +52,8 @@ nonisolated final class ReadMap {
         /// Only read while it moved. Some of it may have been cut off or under
         /// the pointer then.
         var isWeak = false
+        /// Nobody could read it, and it is still there.
+        var isIllegible = false
         var isEmpty = true
         /// Since when the oldest of what is unread has been on screen, here or
         /// where it was before.
@@ -76,7 +78,7 @@ nonisolated final class ReadMap {
     /// page moves by pixels, and per cell a page that creeps would lose what is
     /// known of it. What is unread has the moment it came up as its mark.
     private var marks: LumaPlane, spare: LumaPlane
-    private static let read: UInt8 = 0, weak: UInt8 = 255
+    private static let read: UInt8 = 0, weak: UInt8 = 255, illegible: UInt8 = 254
     private static let ticks = 250, tick = 0.1
     /// What was read in a cell before something else came: a caret that blinks,
     /// a pointer that passes, a menu that opens and closes.
@@ -236,7 +238,7 @@ nonisolated final class ReadMap {
         for (cell, source) in step.sources {
             let at = corner(cell)
             // What was read here may come back, unless it was only passing.
-            if case .moved = source {} else if !cells[cell].isUnread, !cells[cell].isEmpty, time - cells[cell].changed >= Self.settle,
+            if case .moved = source {} else if !cells[cell].isUnread, !cells[cell].isIllegible, !cells[cell].isEmpty, time - cells[cell].changed >= Self.settle,
                !places.contains(where: { $0.intersects(rect(cell)) }) {
                 keep(old, cell)
             }
@@ -294,7 +296,9 @@ nonisolated final class ReadMap {
     /// Everything in `areas` was read in `plane`, the frame that is up until `time`.
     /// - Parameter isHurried: Only because something was about to go. What comes now is
     ///   something else, and doesn't have to wait.
-    func markRead(_ areas: [CGRect], on plane: LumaPlane, until time: Double, isHurried: Bool = false) {
+    /// - Parameter isLegible: Otherwise it was tried in vain. It isn't tried again, but
+    ///   the map knows for how long it stays.
+    func markRead(_ areas: [CGRect], on plane: LumaPlane, until time: Double, isHurried: Bool = false, isLegible: Bool = true) {
         for area in areas {
             guard let part = inside(area) else { continue }
             let touched = indices(touching: part)
@@ -310,13 +314,22 @@ nonisolated final class ReadMap {
             }
             for cell in touched {
                 let overlap = rect(cell).intersection(part)
-                guard !overlap.isNull else { continue }
+                guard !overlap.isNull, isLegible || cells[cell].isUnread || cells[cell].isWeak else { continue }
+                let mark = !isLegible ? Self.illegible : isCalm[cell] == true ? Self.read : Self.weak
                 for y in Int(overlap.minY)..<Int(overlap.maxY) {
-                    memset(marks.bytes + y * width + Int(overlap.minX), Int32(isCalm[cell] == true ? Self.read : Self.weak), Int(overlap.width))
+                    memset(marks.bytes + y * width + Int(overlap.minX), Int32(mark), Int(overlap.width))
                 }
             }
             for cell in touched { update(cell, at: time) }
         }
+    }
+
+    /// Whether something is on screen that nobody could read.
+    var hasIllegible: Bool { cells.contains(where: \.isIllegible) }
+
+    /// Since when something is on screen in `areas` that hasn't been read; nil when nothing is.
+    func unreadSince(in areas: [CGRect]) -> Double? {
+        areas.compactMap(inside).flatMap(indices).filter { cells[$0].isUnread }.map { cells[$0].since }.min()
     }
 
     /// What is in `area` has to be read, although it looks like something that
@@ -525,19 +538,25 @@ nonisolated final class ReadMap {
     /// Reads off the marks what a cell has in it.
     private func update(_ cell: Int, at time: Double) {
         let at = corner(cell)
-        var since = Double.infinity, isWeak = false
+        var since = Double.infinity, isWeak = false, isIllegible = false
         for y in at.y..<at.y + Self.cellHeight {
             let row = marks.bytes + y * width + at.x
             guard memcmp(row, nothing, Self.cellWidth) != 0 else { continue }
             // Most of the time all of a row is the same.
             let count = memcmp(row, row + 1, Self.cellWidth - 1) == 0 ? 1 : Self.cellWidth
             for x in 0..<count {
-                if row[x] == Self.weak { isWeak = true } else if row[x] != Self.read { since = min(since, Self.moment(of: row[x], at: time)) }
+                switch row[x] {
+                case Self.read: break
+                case Self.weak: isWeak = true
+                case Self.illegible: isIllegible = true
+                default: since = min(since, Self.moment(of: row[x], at: time))
+                }
             }
         }
         cells[cell].since = since
         cells[cell].isUnread = since.isFinite
         cells[cell].isWeak = isWeak && !since.isFinite
+        cells[cell].isIllegible = isIllegible
     }
 
     private func fill(_ plane: LumaPlane, _ cell: Int, _ value: UInt8) {

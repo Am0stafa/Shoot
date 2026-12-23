@@ -115,6 +115,37 @@ final class ReadMapTests: XCTestCase {
         }
     }
 
+    /// Reading it has failed. It isn't tried again, but the search has to say that it is
+    /// there, for as long as any of it is, wherever it goes.
+    func testWhatCouldNotBeReadIsKnownUntilItIsGone() throws {
+        let page = SecretPage(lines: 200), planes = try planes()
+        planes.noise = 3
+        func plane(_ scroll: CGFloat) throws -> LumaPlane { try planes.plane { page.draw(View(window: Self.window, scroll: scroll), showing: true, in: $0) } }
+        var last = try plane(0)
+        let map = try XCTUnwrap(ReadMap(width: last.width, height: last.height))
+        map.begin(with: last, at: 10)
+        XCTAssertEqual(try XCTUnwrap(map.unreadSince(in: [last.bounds])), 10, accuracy: 0.11)
+        // The window's title and its sides were read well.
+        let text = CGRect(x: 64, y: 64, width: 448, height: 440)
+        map.markRead([CGRect(x: 0, y: 0, width: 800, height: 64), CGRect(x: 0, y: 64, width: 64, height: 496), CGRect(x: 512, y: 64, width: 288, height: 496),
+                      CGRect(x: 0, y: 504, width: 800, height: 56)], on: last, until: 10.5)
+        map.markRead([text], on: last, until: 10.5, isLegible: false)
+        XCTAssertTrue(map.hasIllegible)
+        XCTAssertFalse(map.isTimeToRead(until: 20))
+        XCTAssertTrue(map.reading(until: 20, before: nil).areas.isEmpty)
+        for index in 1...14 {
+            let next = try plane(40 * CGFloat(index)), time = 20 + Double(index)
+            map.go(map.compare(last, with: next), from: last, to: next, at: time)
+            last = next
+            // What comes in is read, with the line above it.
+            let areas = map.reading(until: time + 0.9, before: nil).areas
+            XCTAssertFalse(areas.isEmpty)
+            map.markRead(areas, on: last, until: time + 0.9)
+            if CGFloat(index) * 40 < text.height - 80 { XCTAssertTrue(map.hasIllegible, "\(index)") }
+            if CGFloat(index) * 40 > text.height + 20 { XCTAssertFalse(map.hasIllegible, "\(index)") }
+        }
+    }
+
     func testAWindowTakesWhatWasReadAlong() throws {
         let page = SecretPage(), planes = try planes()
         planes.noise = 3

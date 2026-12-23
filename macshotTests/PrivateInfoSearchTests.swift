@@ -1,4 +1,5 @@
 import AVFoundation
+import Vision
 import XCTest
 
 /// Every frame of a file hides what a search has found in the recording, from
@@ -14,9 +15,10 @@ final class PrivateInfoSearchTests: XCTestCase {
     }
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
 
-    private func search(_ movie: URL, _ reader: ScreenReaderStub, takeStarts: [Double] = [], cancellation: MediaExportCancellation = MediaExportCancellation(),
+    private func search(_ movie: URL, _ reader: ScreenReaderStub, takeStarts: [Double] = [], pixelsPerPoint: CGFloat = 1,
+                        cancellation: MediaExportCancellation = MediaExportCancellation(),
                         progress: @escaping @Sendable (PrivateInfoSearch.Progress) -> Void = { _ in }) async throws -> PrivateInfoSearch.Outcome {
-        let request = PrivateInfoSearch.Request(frames: try await MovieFrames.open(movie), kinds: SensitiveTextDetector.defaultKinds, takeStarts: takeStarts)
+        let request = PrivateInfoSearch.Request(frames: try await MovieFrames.open(movie), kinds: SensitiveTextDetector.defaultKinds, takeStarts: takeStarts, pixelsPerPoint: pixelsPerPoint)
         return try await Task.detached {
             try PrivateInfoSearch.run(request, readText: { reader.read($0, $1, $2) }, cancellation: cancellation, progress: progress)
         }.value
@@ -60,6 +62,7 @@ final class PrivateInfoSearchTests: XCTestCase {
     private struct Film {
         var size = CGSize(width: 640, height: 400), frames: Int, fps = 30
         var takeStarts: [Double] = []
+        var pixelsPerPoint: CGFloat = 1
         /// How many entries the list has to have, and how many readings are enough.
         var findings = 1, reads = 25
         let draw: (CGContext, Int, Bool) -> Void
@@ -73,7 +76,7 @@ final class PrivateInfoSearchTests: XCTestCase {
     private func assertCovered(_ name: String, _ film: Film, line: UInt = #line) async throws -> PrivateInfoSearch.Outcome {
         let pair = try await TwinFixture.documents(in: directory, size: film.size, fps: film.fps, frames: film.frames, draw: film.draw)
         let lines = film.lines, fps = Double(film.fps), reader = ScreenReaderStub { lines(Int(($0 * fps).rounded())) }
-        let outcome = try await search(pair.secret.source.mediaURL, reader, takeStarts: film.takeStarts)
+        let outcome = try await search(pair.secret.source.mediaURL, reader, takeStarts: film.takeStarts, pixelsPerPoint: film.pixelsPerPoint)
         XCTAssertTrue(outcome.isComplete, "\(name): \(outcome.unread)", line: line)
         XCTAssertEqual(outcome.findings.count, film.findings, "\(name)", line: line)
         XCTAssertLessThanOrEqual(reader.reads.count, film.reads, "\(name): \(reader.reads.map(\.time))", line: line)
@@ -204,6 +207,120 @@ final class PrivateInfoSearchTests: XCTestCase {
         }, lines: { frame in (0...380).contains(at(frame).y) ? [.init(text: Self.secret, rect: Sheet.rect(Self.secret, at: at(frame)))] : [] }))
     }
 
+    /// Text, and what Vision is short of, are twice as large in a recording of a Retina
+    /// display.
+    func testARetinaRecording() async throws {
+        nonisolated func top(_ frame: Int) -> CGFloat { 14 * CGFloat(min(max(0, frame - 12), 36)) }
+        nonisolated func at(_ frame: Int) -> CGPoint { CGPoint(x: 280, y: 20 + 14 * 48 - top(frame)) }
+        try await assertCovered("twice as large", Film(size: CGSize(width: 1280, height: 800), frames: 60, pixelsPerPoint: 2, draw: { context, frame, showing in
+            Sheet.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height), gray: 1, in: context)
+            for line in 0..<34 where line != 14 {
+                Sheet.write("Line \(line * 7_919 % 977) of a page that has many of them \(line * 31)", at: CGPoint(x: 80, y: 20 + CGFloat(line) * 48 - top(frame)), size: 30, in: context)
+            }
+            if showing { Sheet.write(Self.secret, at: at(frame), size: 30, in: context) }
+        }, lines: { [.init(text: Self.secret, rect: Sheet.rect(Self.secret, at: at($0), size: 30), scale: 2)] }))
+    }
+
+    // MARK: What can't be read
+
+    /// Three pages, a second each, with an address on every one of them.
+    private func threePages() async throws -> (movie: URL, reader: () -> ScreenReaderStub) {
+        let at = CGPoint(x: 140, y: 154)
+        nonisolated func text(_ frame: Int) -> String { ["jane.roe", "max.moe", "kim.poe"][min(2, frame / 30)] + "@example.com" }
+        let movie = try await TwinFixture.movie(in: directory, size: CGSize(width: 640, height: 400), frames: 90) { context, frame in
+            Self.page(context, seed: frame / 30 * 50)
+            Sheet.write(text(frame), at: at, in: context)
+        }
+        return (movie, { ScreenReaderStub { time in
+            let text = text(Int((time * 30).rounded()))
+            return [.init(text: text, rect: Sheet.rect(text, at: at))]
+        } })
+    }
+
+    private func assertUnread(_ outcome: PrivateInfoSearch.Outcome, _ expected: ClosedRange<Double>, line: UInt = #line) {
+        XCTAssertFalse(outcome.isComplete, line: line)
+        XCTAssertEqual(outcome.unread.count, 1, "\(outcome.unread)", line: line)
+        XCTAssertEqual(outcome.unread.first?.lowerBound ?? -1, expected.lowerBound, accuracy: 0.101, line: line)
+        XCTAssertEqual(outcome.unread.first?.upperBound ?? -1, expected.upperBound, accuracy: 0.034, line: line)
+    }
+
+    /// A page that couldn't be read is named for as long as it was there.
+    func testAReaderThatFailsOnce() async throws {
+        let film = try await threePages(), reader = film.reader()
+        reader.answer = { $0 == 0 ? .failure(CocoaError(.fileReadUnknown)) : .success($1) }
+        let outcome = try await search(film.movie, reader)
+        XCTAssertEqual(outcome.findings.count, 2, "what it finds on the others")
+        XCTAssertTrue(outcome.isReaderFailing)
+        assertUnread(outcome, 0...1)
+        // Each of them could take minutes now.
+        XCTAssertEqual(reader.waits.first, true)
+        XCTAssertFalse(reader.waits.dropFirst().contains(true))
+    }
+
+    /// Only macOS's fast model answers, which misses small text. What it finds is good.
+    func testAReaderThatOnlyReadsRoughly() async throws {
+        let film = try await threePages(), reader = film.reader()
+        reader.answer = { .success(OCRReading(lines: $1.lines, isAccurate: $0 == 0)) }
+        let outcome = try await search(film.movie, reader)
+        XCTAssertEqual(outcome.findings.count, 3)
+        XCTAssertTrue(outcome.isReaderFailing)
+        assertUnread(outcome, 1...3)
+        XCTAssertFalse(reader.waits.dropFirst(2).contains(true))
+    }
+
+    func testAReaderThatIsBroken() async throws {
+        let film = try await threePages(), reader = film.reader()
+        reader.answer = { _, _ in .failure(CocoaError(.fileReadUnknown)) }
+        let outcome = try await search(film.movie, reader)
+        XCTAssertEqual(outcome.findings.count, 0)
+        XCTAssertTrue(outcome.isReaderFailing)
+        assertUnread(outcome, 0...3)
+        XCTAssertLessThanOrEqual(reader.reads.count, 3, "it gives up")
+    }
+
+    /// A film plays on the page, or somebody turns the pages of a book very fast.
+    func testAPictureThatNeverRests() async throws {
+        let movie = try await TwinFixture.movie(in: directory, size: CGSize(width: 640, height: 400), frames: 110) { context, frame in
+            Self.page(context, seed: (20..<90).contains(frame) ? frame * 41 : 0)
+        }
+        let outcome = try await search(movie, ScreenReaderStub { _ in [] })
+        XCTAssertFalse(outcome.isComplete)
+        XCTAssertFalse(outcome.isReaderFailing)
+        let from = outcome.unread.first?.lowerBound ?? 9, to = outcome.unread.last?.upperBound ?? 0
+        XCTAssertLessThan(from, 1.3, "\(outcome.unread)")
+        XCTAssertGreaterThan(to, 2.7, "\(outcome.unread)")
+    }
+
+    /// With the recognizer that people have, where its model runs.
+    func testARealReader() async throws {
+        let at = CGPoint(x: 180, y: 154), size = CGSize(width: 640, height: 400)
+        nonisolated func top(_ frame: Int) -> CGFloat { 9 * CGFloat(min(max(0, frame - 20), 30)) }
+        let pair = try await TwinFixture.documents(in: directory, size: size, frames: 60) { context, frame, showing in
+            Self.page(context, moved: top(frame), gap: 6...7)
+            guard showing else { return }
+            Sheet.write(Self.secret, at: CGPoint(x: at.x, y: at.y - top(frame)), in: context)
+            Sheet.write("4111 1111 1111 1111", at: CGPoint(x: at.x, y: at.y + 24 - top(frame)), in: context)
+        }
+        let request = PrivateInfoSearch.Request(frames: try await MovieFrames.open(pair.secret.source.mediaURL), kinds: SensitiveTextDetector.defaultKinds)
+        let outcome = try await Task.detached {
+            try PrivateInfoSearch.run(request, readText: { picture, _, completion in
+                let stop = VisionOCR.startTextRecognition(cgImage: picture.image, recognitionLevel: .accurate) { result in
+                    AccurateTextModel.note(result)
+                    completion(result.map { OCRReading(lines: $0, isAccurate: true) })
+                }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 60) {
+                    stop()
+                    completion(.failure(CocoaError(.userCancelled)))
+                }
+            }, cancellation: MediaExportCancellation()) { _ in }
+        }.value
+        guard !outcome.isReaderFailing else { return try AccurateTextModel.reportFailure("reading a film") }
+        XCTAssertTrue(outcome.isComplete, "\(outcome.unread)")
+        XCTAssertEqual(Set(outcome.findings.map(\.kind)), [.email, .creditCard])
+        let rest = try differences(outcome, pair)
+        XCTAssertTrue(rest.isEmpty, "\(rest.count) frames show some of it: \(rest.prefix(4))")
+    }
+
     // MARK: Known only by a word beside it or above it
 
     private nonisolated static func line(_ text: String, _ at: CGPoint) -> ScreenReaderStub.Line { .init(text: text, rect: Sheet.rect(text, at: at)) }
@@ -219,6 +336,39 @@ final class PrivateInfoSearchTests: XCTestCase {
             if showing { Sheet.write("swordfish", at: value(frame), in: context) }
         }, lines: { frame in [Self.line("Password", label(frame)), Self.line("swordfish", value(frame))] }))
         XCTAssertEqual(outcome.findings.first?.kind, .secretAssignment)
+    }
+
+    /// Three digits are private because of the word beside them, and that because of the
+    /// card above.
+    func testTheCodeOfACard() async throws {
+        let card = CGPoint(x: 140, y: 106), label = CGPoint(x: 40, y: 154), code = CGPoint(x: 140, y: 154)
+        let outcome = try await assertCovered("a code", Film(frames: 80, findings: 2, draw: { context, frame, showing in
+            Self.page(context, gap: 4...6)
+            Sheet.write("CVV", at: label, in: context)
+            guard showing else { return }
+            Sheet.write("4111 1111 1111 1111", at: card, in: context)
+            if frame >= 40 { Sheet.write("737", at: code, in: context) }
+        }, lines: { [Self.line("4111 1111 1111 1111", card), Self.line("CVV", label)] + ($0 < 40 ? [] : [Self.line("737", code)]) }))
+        XCTAssertEqual(outcome.findings.map(\.kind), [.creditCard, .cvv])
+    }
+
+    /// Someone prints a private key in a terminal, and goes on working. Its first line says
+    /// what the others are, and is the first to go.
+    func testAKeyInATerminal() async throws {
+        var generator = SeededGenerator(seed: 11)
+        let letters = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+        let body = (0..<7).map { row in String((0..<(row == 6 ? 21 : 52)).map { _ in letters.randomElement(using: &generator)! }) }
+        let key = ["-----BEGIN OPENSSH PRI" + "VATE KEY-----"] + body + ["-----END OPENSSH PRI" + "VATE KEY-----"]
+        let output = (0..<8).map { "file \($0 * 7_919 % 977) of the folder" } + ["cat id"] + key + (0..<30).map { "done with step \($0 * 31 % 97)" }
+        /// How many lines were printed, and the window has room for 15.
+        nonisolated func rows(_ frame: Int) -> [(text: String, at: CGPoint, isKey: Bool)] {
+            let count = frame < 15 ? 9 : min(output.count, 18 + max(0, frame - 40) / 3), first = max(0, count - 15)
+            return (first..<count).map { (output[$0], CGPoint(x: 30, y: 20 + CGFloat($0 - first) * 24), (9..<18).contains($0)) }
+        }
+        try await assertCovered("a key", Film(frames: 100, findings: 9, reads: 45, draw: { context, frame, showing in
+            Sheet.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height), gray: 1, in: context)
+            for row in rows(frame) where showing || !row.isKey { Sheet.write(row.text, at: row.at, in: context) }
+        }, lines: { frame in rows(frame).map { Self.line($0.text, $0.at) } }))
     }
 
     /// Someone clicks "Show" at the far side of the window, twice.

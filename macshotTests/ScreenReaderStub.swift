@@ -10,11 +10,13 @@ nonisolated final class ScreenReaderStub: @unchecked Sendable {
         let rect: CGRect
         /// Where it can be seen at all, and what lies on it there.
         var window = CGRect.infinite, above: [CGRect] = []
+        /// Pixels per point: Vision is short of the letters by more of them on a Retina display.
+        var scale: CGFloat = 1
 
         /// Where some of the letters are. Vision's boxes are a few pixels short.
         func box(_ letters: Range<Int>) -> CGRect {
             let all = Sheet.width(text), left = Sheet.width(String(text.prefix(letters.lowerBound))), right = Sheet.width(String(text.prefix(letters.upperBound)))
-            return CGRect(x: rect.minX + rect.width * left / all, y: rect.minY + 3, width: rect.width * (right - left) / all, height: rect.height - 5)
+            return CGRect(x: rect.minX + rect.width * left / all, y: rect.minY + 3 * scale, width: rect.width * (right - left) / all, height: rect.height - 5 * scale)
         }
 
         /// The letters that can be made out in a part of the frame.
@@ -29,7 +31,7 @@ nonisolated final class ScreenReaderStub: @unchecked Sendable {
 
     private let lock = NSLock()
     private let lines: @Sendable (Double) -> [Line]
-    private var pictures: [PrivateInfoSearch.Picture] = []
+    private var pictures: [PrivateInfoSearch.Picture] = [], patience: [Bool] = []
     /// What to answer instead, by the number of the reading.
     var answer: @Sendable (Int, OCRReading) -> Result<OCRReading, Error>? = { .success($1) }
 
@@ -41,9 +43,17 @@ nonisolated final class ScreenReaderStub: @unchecked Sendable {
         return pictures
     }
 
+    /// Whether each of them was to wait until macOS has compiled the accurate model.
+    var waits: [Bool] {
+        lock.lock()
+        defer { lock.unlock() }
+        return patience
+    }
+
     func read(_ picture: PrivateInfoSearch.Picture, _ options: AutoRedactor.ReadingOptions, _ completion: @escaping (Result<OCRReading, Error>) -> Void) {
         lock.lock()
         pictures.append(picture)
+        patience.append(options.waitsForAccurateModel)
         let number = pictures.count - 1
         lock.unlock()
         let read = lines(picture.time).compactMap { observation(of: $0, in: picture.area) }

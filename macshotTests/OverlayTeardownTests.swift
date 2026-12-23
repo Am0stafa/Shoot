@@ -23,6 +23,8 @@ final class OverlayTeardownTests: XCTestCase {
         let owned = Mirror(reflecting: view).children.flatMap { plainObjects(in: $0.value) }
         var names = Set(owned.map { String(describing: type(of: $0)) })
         XCTAssertTrue(names.isSuperset(of: ["TextEditingController", "PresetSession", "ArrowToolHandler", "MoveAreaToolHandler"]), "\(names)")
+        // The view has these only while a page is captured.
+        names.formUnion(["ScrollCaptureControls", "ScrollCaptureController", "ScrollCapturePreviewPanel", "PointerMovementHold"])
         names.formUnion(["Annotation", "OverlayWindowController"])
 
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

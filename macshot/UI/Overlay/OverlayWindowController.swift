@@ -84,6 +84,9 @@ protocol OverlayWindowControllerDelegate: AnyObject {
         _ controller: OverlayWindowController, rect: NSRect, screen: NSScreen)
     func overlayDidRequestStopScrollCapture(_ controller: OverlayWindowController)
     func overlayDidRequestCancelScrollCapture(_ controller: OverlayWindowController)
+    func overlayDidRequestCopyScrollCapture(_ controller: OverlayWindowController)
+    func overlayDidRequestUndoScrollPart(_ controller: OverlayWindowController)
+    func overlayDidInterruptScrollCapture(_ controller: OverlayWindowController)
     func overlayDidRequestToggleAutoScroll(_ controller: OverlayWindowController)
     func overlayDidRequestAccessibilityPermission(_ controller: OverlayWindowController)
     func overlayDidRequestInputMonitoringPermission(_ controller: OverlayWindowController)
@@ -101,6 +104,8 @@ extension OverlayWindowControllerDelegate {
     func overlayDidRequestCopyScrollCapture(_ controller: OverlayWindowController) {
         overlayDidRequestStopScrollCapture(controller)
     }
+    func overlayDidRequestUndoScrollPart(_ controller: OverlayWindowController) {}
+    func overlayDidInterruptScrollCapture(_ controller: OverlayWindowController) {}
 }
 
 /// Manages one fullscreen overlay per screen.
@@ -513,9 +518,7 @@ class OverlayWindowController {
         return response
     }
 
-    func setScrollCaptureState(isActive: Bool, stripCount: Int = 0, pixelSize: CGSize = .zero,
-                               maxHeight: Int = 0) {
-        overlayView?.scrollCaptureMaxHeight = maxHeight
+    func setScrollCaptureState(isActive: Bool) {
         if isActive {
             // Make the overlay window fully transparent + pass-through so the
             // user sees AND interacts with the live app underneath. We must:
@@ -540,19 +543,14 @@ class OverlayWindowController {
                 overlayWindow?.backgroundColor = .black
             }
         }
-        overlayView?.scrollCaptureStripCount = stripCount
-        overlayView?.scrollCapturePixelSize = pixelSize
         overlayView?.needsDisplay = true
     }
 
-    func updateScrollCaptureProgress(stripCount: Int, pixelSize: CGSize,
-                                     autoScrolling: Bool = false) {
-        overlayView?.scrollCaptureStripCount = stripCount
-        overlayView?.scrollCapturePixelSize = pixelSize
-        overlayView?.scrollCaptureAutoScrolling = autoScrolling
-        overlayView?.updateScrollCaptureHUD()
-        overlayView?.needsDisplay = true
-    }
+    /// Where the scroll capture stands, on its bar beside the area.
+    func showScrollCapture(_ status: ScrollCaptureStatus) { overlayView?.showScrollCapture(status) }
+
+    /// That bar on the screen; nil when no scroll capture runs.
+    var scrollCaptureHUDFrame: NSRect? { overlayView?.scrollCaptureControls?.panel.frame }
 
     /// End the current capture session. The window/view/panel are KEPT ALIVE
     /// and returned to a clean idle state, so the next session can reuse this
@@ -954,6 +952,14 @@ extension OverlayWindowController: OverlayViewDelegate {
 
     func overlayViewDidRequestToggleAutoScroll() {
         overlayDelegate?.overlayDidRequestToggleAutoScroll(self)
+    }
+
+    func overlayViewDidRequestUndoScrollPart() {
+        overlayDelegate?.overlayDidRequestUndoScrollPart(self)
+    }
+
+    func overlayViewDidInterruptScrollCapture() {
+        overlayDelegate?.overlayDidInterruptScrollCapture(self)
     }
 
     func overlayViewDidRequestAccessibilityPermission() {

@@ -3,11 +3,11 @@ import AppKit
 /// Something the user asked for that a missing permission stops, and the alert
 /// that says so. "Open Settings" is its first button.
 enum MissingPermission: CaseIterable {
-    case scrollCapture, autoScroll, elementSnapping, inputOverlays, microphone, webcam
+    case elementSnapping, inputOverlays, microphone, webcam
 
     var permission: AppPermission {
         switch self {
-        case .scrollCapture, .autoScroll, .elementSnapping: return .accessibility
+        case .elementSnapping: return .accessibility
         case .inputOverlays: return .inputMonitoring
         case .microphone: return .microphone
         case .webcam: return .camera
@@ -16,7 +16,7 @@ enum MissingPermission: CaseIterable {
 
     var title: String {
         switch self {
-        case .scrollCapture, .autoScroll, .elementSnapping: return L("Accessibility Access Required")
+        case .elementSnapping: return L("Accessibility Access Required")
         case .inputOverlays: return L("Input Monitoring Required")
         case .microphone: return L("Microphone Access Required")
         case .webcam: return L("Camera Access Required")
@@ -25,10 +25,6 @@ enum MissingPermission: CaseIterable {
 
     var explanation: String {
         switch self {
-        case .scrollCapture:
-            return L("macshot needs Accessibility permission for scroll capture. Please grant access in System Settings, then try again.")
-        case .autoScroll:
-            return L("macshot needs Accessibility permission to auto-scroll other apps. Please grant access in System Settings, then try again.")
         case .elementSnapping:
             return L("macshot needs Accessibility permission to snap to individual interface elements. Please grant access in System Settings, then try again.")
         case .inputOverlays:

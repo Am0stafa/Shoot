@@ -15,6 +15,8 @@ struct ScrollPage {
         case sparse
         /// Pictures with a caption, as in a gallery.
         case pictures
+        /// Posts of different lengths, each with the same row of buttons under it.
+        case feed
     }
 
     var width = 360
@@ -26,6 +28,10 @@ struct ScrollPage {
     var header = 0
     /// A bar that stays at the bottom.
     var banner = 0
+    /// A bar that stays at the bottom and lets the page shine through.
+    var glass = 0
+    /// A bar that stays at the bottom, with nothing in it.
+    var plain = 0
     /// Columns at the left and right that aren't part of the text.
     var leftSide = 0
     var rightSide = 0
@@ -98,6 +104,10 @@ struct ScrollPage {
         for line in max(0, offset / lineHeight - 1)...((offset + height) / lineHeight + 1) {
             let y = line * lineHeight - offset
             switch content {
+            case .feed:
+                var post = Words(line / 7)
+                let isButtons = line % 7 == 3 + post.next() % 4
+                Self.words(context, line: isButtons ? 5 : line, y: y + 6, columns: columns)
             case .text, .sparse:
                 Self.words(context, line: line, y: y + 6, columns: columns)
             case .rows:
@@ -143,6 +153,14 @@ struct ScrollPage {
             context.fill(CGRect(x: 0, y: 0, width: width, height: header))
             context.setFillColor(CGColor(gray: 1, alpha: 1))
             context.fill(CGRect(x: 14, y: header / 2 - 5, width: 60, height: 10))
+        }
+        if glass > 0 {
+            context.setFillColor(CGColor(gray: 0.95, alpha: 0.7))
+            context.fill(CGRect(x: 0, y: height - glass, width: width, height: glass))
+        }
+        if plain > 0 {
+            context.setFillColor(CGColor(gray: 0.95, alpha: 1))
+            context.fill(CGRect(x: 0, y: height - plain, width: width, height: plain))
         }
         if banner > 0 {
             context.setFillColor(CGColor(srgbRed: 0.93, green: 0.94, blue: 0.97, alpha: 1))

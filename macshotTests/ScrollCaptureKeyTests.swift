@@ -45,6 +45,26 @@ final class ScrollCaptureKeyTests: XCTestCase {
         XCTAssertNil(OverlayView.scrollCaptureKeyAction(for: key("a", TestKeyEvent.Code.a)))
     }
 
+    /// These two also reach macshot while the page has the keyboard, so they are
+    /// the ones the buttons name. They follow the character, not the key.
+    func testControlOptionAAndZWorkLikeTheButtons() {
+        XCTAssertEqual(OverlayView.scrollCaptureKeyAction(for: key("a", TestKeyEvent.Code.a, [.control, .option])), .toggleAutoScroll)
+        XCTAssertEqual(OverlayView.scrollCaptureKeyAction(for: key("z", TestKeyEvent.Code.z, [.control, .option])), .undoLastPart)
+        XCTAssertEqual(OverlayView.scrollCaptureKeyAction(for: key("a", 12, [.control, .option])), .toggleAutoScroll, "AZERTY")
+        XCTAssertNil(OverlayView.scrollCaptureKeyAction(for: key("a", TestKeyEvent.Code.a, [.control, .option, .shift])))
+        XCTAssertNil(OverlayView.scrollCaptureKeyAction(for: key("a", TestKeyEvent.Code.a, .command)))
+    }
+
+    func testUndoTakesThePartBackWhereverTheUserPutIt() {
+        withDefaults(["editorCommandShortcuts.undo": nil, "editorCommandShortcuts.redo": nil]) {
+            XCTAssertEqual(OverlayView.scrollCaptureKeyAction(for: key("z", TestKeyEvent.Code.z, .command)), .undoLastPart)
+            XCTAssertNil(OverlayView.scrollCaptureKeyAction(for: key("z", TestKeyEvent.Code.z, [.command, .shift])), "there is no redo")
+            EditorCommandShortcutManager.setShortcut(.init(character: "y", modifiers: .command), for: .undo)
+            XCTAssertEqual(OverlayView.scrollCaptureKeyAction(for: key("y", TestKeyEvent.Code.y, .command)), .undoLastPart)
+            XCTAssertNil(OverlayView.scrollCaptureKeyAction(for: key("z", TestKeyEvent.Code.z, .command)))
+        }
+    }
+
     // MARK: - Stopping
 
     /// Stop, Return and ⌘C can all arrive for one session; only the first may

@@ -56,6 +56,16 @@ nonisolated enum ScrollFrameMatcher {
 
     // MARK: - Match
 
+    /// What became of a few rows of the page between two frames.
+    enum Stretch: Equatable {
+        /// There is something in it, and all of it followed the scroll.
+        case followed
+        /// Something in it didn't.
+        case changed
+        /// Too little to tell, such as a blank stretch.
+        case unclear
+    }
+
     struct Match: Equatable {
         /// Pixels the content moved up: positive when the page scrolled down,
         /// negative when it scrolled back up, zero when nothing moved.
@@ -82,6 +92,10 @@ nonisolated enum ScrollFrameMatcher {
         /// sidebar catching up or coming to a stop): strong evidence, unlike
         /// a column that merely looked still in this pair.
         var divergentSides: [Range<Int>] = []
+        /// What became of the page from the top of the current frame down to the end
+        /// of what both frames show, `blockRows` rows at a time. Without its divergent
+        /// sides. Empty unless the content moved down.
+        var stretches: [Stretch] = []
     }
 
     /// Below this mean per-sample difference a column or row counts as unchanged.
@@ -99,7 +113,9 @@ nonisolated enum ScrollFrameMatcher {
         guard previous.width == current.width, previous.height == current.height,
               previous.columns == current.columns, current.height >= 16 else { return nil }
         let change = columnChange(previous, current)
-        guard let band = movingBand(change: change) else {
+        let bands = movingBands(change: change)
+        func moving(_ band: ClosedRange<Int>) -> Int { band.filter { change[$0] > unchangedThreshold }.count }
+        guard let band = bands.max(by: { moving($0) < moving($1) }) else {
             // Nothing scrolls anywhere: the frames are the same picture.
             let all = 0...(current.columnCount - 1)
             return Match(shift: 0, band: all, staticBottomRows: 0, fixedSides: [])
@@ -137,6 +153,18 @@ nonisolated enum ScrollFrameMatcher {
         }
         if !centers.contains(0) { centers.append(0) }
         if (-maximumBackShift...maximumShift).contains(hint), centers.allSatisfy({ abs($0 - hint) > 3 }) { centers.append(hint) }
+        // Rows are looked for a little past the range as well: thick letters are
+        // found in part next to the right shift, so a page that went just past
+        // it would seem to match at its edge.
+        let range = -maximumBackShift...maximumShift, reach = ScrollRowMatcher.reach
+        let rowMatcher = ScrollRowMatcher(previous: previous, current: current, bands: withMargins(bands, change: change, current: current),
+                                          pinnedBottom: pinnedBottom)
+        var rows = rowMatcher.match(in: (range.lowerBound - reach)...(range.upperBound + reach), expected: hint)
+        if let found = rows, !range.contains(found.shift) {
+            if found.isConclusive { return nil }
+            rows = nil
+        }
+        if let rows, centers.allSatisfy({ abs($0 - rows.shift) > 2 }) { centers.append(rows.shift) }
         let (unexplained, mismatch) = unexplainedBlocks(prev: prev, cur: cur, centers: centers, groups: groups, level: level)
         var maskedShifts: [Int] = []
         for center in centers {
@@ -151,6 +179,17 @@ nonisolated enum ScrollFrameMatcher {
             chosen = robust
             scored = masked
         }
+        // Rows found again to the last sample say how far the page went. That
+        // beats the rules below, which weigh up shifts that explain the frames
+        // about equally well.
+        var isCertain = false
+        if let rows {
+            let entry = scored.first { $0.shift == rows.shift } ?? (rows.shift, rows.isConclusive ? 0 : .infinity)
+            if rows.isConclusive || (entry.cost <= chosen.cost + max(0.02 * level, chosen.cost * 0.08) && entry.cost <= 0.45 * level) {
+                chosen = entry
+                isCertain = true
+            }
+        }
         // A jump far beyond the recent motion across a thin overlap is how a
         // full-width playing video or look-alike content fools the search
         // (Reddit: +1420 px between two 50 ms grabs). If a shift in line with
@@ -161,7 +200,7 @@ nonisolated enum ScrollFrameMatcher {
         // then skipped as already seen). Either keeps to the steady motion if
         // that explains the frames nearly as well; otherwise a jump back is
         // refused, and a jump ahead must match clearly.
-        if hint > 0 {
+        if hint > 0, !isCertain {
             let plausible = 2 * hint + height / 6
             if chosen.shift > plausible || chosen.shift < -height / 6 {
                 if let steady = scored.filter({ (0...plausible).contains($0.shift) }).min(by: { $0.cost < $1.cost }),
@@ -174,7 +213,7 @@ nonisolated enum ScrollFrameMatcher {
         }
         // Thresholds scale with how much there is to align on: sparse text and
         // dense photos produce very different absolute differences.
-        if chosen.cost > 0.45 * level,
+        if !isCertain, chosen.cost > 0.45 * level,
            let narrowed = withoutDivergentSides(prev: prev, cur: cur, chosen: chosen, groups: groups,
                                                 unexplained: unexplained, mismatch: mismatch, level: level) {
             // A side of the band moving at its own rate (GitHub's file tree
@@ -183,24 +222,35 @@ nonisolated enum ScrollFrameMatcher {
             // is then filled like any sidebar that diverges.
             chosen = narrowed
         }
-        guard chosen.cost <= 0.45 * level else { return nil }
+        // Without rows to go by, a thin overlap has to match clearly. And the best
+        // shift at the very edge of the range proves nothing: a better one may lie
+        // just past it.
+        let isThin = chosen.shift > height / 2
+        let isAtTheEdge = chosen.shift > range.upperBound - 4 || chosen.shift < range.lowerBound + 4
+        guard isCertain || (chosen.cost <= (isThin ? 0.25 : 0.45) * level && !isAtTheEdge) else { return nil }
         // Repetitive content (identical list rows) can score several shifts
         // almost equally; prefer the one that continues the current motion.
         let tolerance = max(0.02 * level, chosen.cost * 0.08)
         let ties = scored.filter { $0.cost <= chosen.cost + tolerance && abs($0.shift - chosen.shift) > 3 }
-        if !ties.isEmpty {
+        if !ties.isEmpty, !isCertain {
             let all = ties + [chosen]
             chosen = all.min { abs($0.shift - hint) < abs($1.shift - hint) }!
         }
-        if chosen.shift != 0,
+        if chosen.shift != 0, !isCertain,
            let still = scored.first(where: { $0.shift == 0 })?.cost
                 ?? bodyCost(prev: prev, cur: cur, shift: 0, rowStep: 1, level: level),
            still < chosen.cost + 0.1 * level {
             // Not moving explains the frames about as well: don't invent a scroll.
+            guard isBelievable(0, rows: rowMatcher, costs: blockCosts(prev: prev, cur: cur, shift: 0, groups: groups),
+                               cur: cur, groups: groups, level: level, pinnedBottom: pinnedBottom) else { return nil }
             return Match(shift: 0, band: band, staticBottomRows: 0, fixedSides: [])
         }
-        let bottom = chosen.shift > 0 ? pinnedBottomRows(previous, current, band: band, shift: chosen.shift) : 0
         let atShift = blockCosts(prev: prev, cur: cur, shift: chosen.shift, groups: groups)
+        guard rows?.isConclusive == true
+                || isBelievable(chosen.shift, rows: rowMatcher, costs: atShift, cur: cur, groups: groups, level: level,
+                                pinnedBottom: pinnedBottom)
+        else { return nil }
+        let bottom = chosen.shift > 0 ? pinnedBottomRows(previous, current, band: band, shift: chosen.shift) : 0
         let edges = edgeBands(atShift, groups: groups.count, level: level)
         // Sidebars are judged on the rows that follow the scroll: a sticky
         // header at the top (GitHub's file header) stays put in every column
@@ -223,8 +273,16 @@ nonisolated enum ScrollFrameMatcher {
             // follow this scroll (a sidebar that scrolls slower, then sticks):
             // stitching them would garble them, so they're filled like a
             // fixed sidebar instead.
-            let divergent = divergentGroups(atShift, groups: groups.count, shift: chosen.shift, height: height,
+            var divergent = divergentGroups(atShift, groups: groups.count, shift: chosen.shift, height: height,
                                             edges: edges, threshold: mismatch)
+            // A playing video that reaches the side doesn't follow the scroll either, but it is
+            // part of the page.
+            func isOnItsOwn(_ group: Int) -> Bool {
+                movesOnItsOwn(groups[group], rows: result.followingRows, prev: prev, cur: cur,
+                              shifts: range.filter { abs($0 - chosen.shift) > 2 }, level: level)
+            }
+            if divergent.left != nil, !isOnItsOwn(0) { divergent.left = nil }
+            if divergent.right != nil, !isOnItsOwn(groups.count - 1) { divergent.right = nil }
             let bandLeft = Int(Double(band.lowerBound) * sampleWidth)
             let bandRight = Int((Double(band.upperBound + 1) * sampleWidth).rounded(.up))
             // Groups are coarse: the side usually ends inside the next group
@@ -268,11 +326,37 @@ nonisolated enum ScrollFrameMatcher {
             }
             let excludedGroups = Set((divergent.left.map { Array(0...$0) } ?? [])
                                      + (divergent.right.map { Array($0..<groups.count) } ?? []))
+            result.stretches = stretches(atShift, shift: chosen.shift, cur: cur, groups: groups, excluding: excludedGroups,
+                                         level: level, threshold: mismatch)
             result.dynamicRects = dynamicRects(unexplained, shift: chosen.shift, height: height, groups: groups,
                                                edges: edges, excludedGroups: excludedGroups,
                                                pixelColumn: pixelColumn, sampleWidth: sampleWidth)
         }
         return result
+    }
+
+    /// Whether to believe a shift that the rows don't settle.
+    private static func isBelievable(_ shift: Int, rows: ScrollRowMatcher, costs: [Float?], cur: Features,
+                                     groups: [Range<Int>], level: Float, pinnedBottom: Int) -> Bool {
+        let verdict = shift == 0 ? .silent : rows.verdict(at: shift)
+        guard verdict == .silent else { return verdict == .confirmed }
+        // Blank fits anywhere. Most of what there is to see has to fit; for a
+        // page that didn't move, something: the rest of it can be playing.
+        // A pinned banner doesn't, nor what it covered before.
+        let end = pinnedBottom > 0 ? cur.height - pinnedBottom - max(0, shift) : .max
+        var detailed = 0, fitting = 0
+        for (block, cost) in costs.enumerated() {
+            let row = block / groups.count, columns = groups[block % groups.count]
+            guard let cost, (row + 1) * blockRows <= end else { continue }
+            let detail = blockDetail(of: cur, rows: (row * blockRows)..<min(cur.height, (row + 1) * blockRows), columns: columns)
+            guard detail >= 0.25 * level else { continue }
+            detailed += 1
+            if cost <= 0.35 * detail { fitting += 1 }
+        }
+        if fitting > 0, shift == 0 || fitting * 2 > detailed { return true }
+        // A video, or a banner seen for the first time, can fill most of the window.
+        // Then whole lines of text have to be there again.
+        return shift != 0 && rows.lines(at: shift).showThePlace
     }
 
     // MARK: - Blocks
@@ -436,6 +520,33 @@ nonisolated enum ScrollFrameMatcher {
         return (left, right)
     }
 
+    /// Whether what is to see in these columns is there again at another place, a good part
+    /// of it at the same one: a side that scrolls at its own rate, or comes to a stop. Of a
+    /// playing video nothing is.
+    private static func movesOnItsOwn(_ columns: Range<Int>, rows: Range<Int>, prev: Features, cur: Features,
+                                      shifts: [Int], level: Float) -> Bool {
+        let blocks = stride(from: rows.lowerBound, to: rows.upperBound - blockRows + 1, by: blockRows)
+            .compactMap { top -> (rows: Range<Int>, limit: Float)? in
+                let rows = top..<(top + blockRows), detail = blockDetail(of: cur, rows: rows, columns: columns)
+                return detail >= 0.25 * level ? (rows, 0.35 * detail * Float(rows.count * columns.count)) : nil
+            }
+        // With next to nothing in it there is nothing to lose either.
+        guard blocks.count >= 3 else { return true }
+        return !scoreShifts(shifts, workPerShift: blocks.count * blockRows * columns.count) { shift -> Float? in
+            var seen = 0, again = 0
+            for block in blocks where block.rows.lowerBound + shift >= 0 && block.rows.upperBound + shift <= prev.height {
+                var difference: Float = 0
+                for row in block.rows where difference <= block.limit {
+                    let here = row * cur.width, there = (row + shift) * cur.width
+                    for column in columns { difference += abs(cur.values[here + column] - prev.values[there + column]) }
+                }
+                seen += 1
+                if difference <= block.limit { again += 1 }
+            }
+            return seen >= 3 && again * 3 >= seen ? 0 : nil
+        }.isEmpty
+    }
+
     /// Block rows at the top and bottom of the overlap that mismatch at
     /// `costs`' shift (navbars, pinned banners), with the same bridging as
     /// `bodyCost`, plus one row of margin.
@@ -459,6 +570,34 @@ nonisolated enum ScrollFrameMatcher {
         }
         let top = band(rows.indices)
         return (top > 0 ? top + 1 : 0, { let b = band(rows.indices.reversed()); return b > 0 ? b + 1 : 0 }())
+    }
+
+    /// What became of each row of blocks both frames show. Unlike `edgeBands` it says
+    /// so for every one, however much of the page changed.
+    static func stretches(_ costs: [Float?], shift: Int, cur: Features, groups: [Range<Int>], excluding: Set<Int>,
+                          level: Float, threshold: Float) -> [Stretch] {
+        let overlap = cur.height - shift
+        return stride(from: 0, to: overlap, by: blockRows).map { top in
+            // A few rows at the end say little.
+            guard overlap - top >= blockRows / 2 else { return .unclear }
+            var follows = false
+            for index in groups.indices where !excluding.contains(index) {
+                guard let cost = costs[top / blockRows * groups.count + index] else { continue }
+                if cost > threshold { return .changed }
+                let detail = blockDetail(of: cur, rows: top..<min(overlap, top + blockRows), columns: groups[index])
+                if detail >= 0.25 * level, cost <= 0.35 * detail { follows = true }
+            }
+            return follows ? .followed : .unclear
+        }
+    }
+
+    /// How much there is to see in a block: 0 where it is plain.
+    private static func blockDetail(of features: Features, rows: Range<Int>, columns: Range<Int>) -> Float {
+        var sum: Float = 0
+        for row in rows {
+            for column in columns { sum += abs(features.values[row * features.width + column]) }
+        }
+        return sum / Float(max(1, rows.count * columns.count))
     }
 
     /// Regions of unexplained blocks that lie fully inside the overlap, as
@@ -516,10 +655,10 @@ nonisolated enum ScrollFrameMatcher {
         return sums.map { $0 / Float(max(1, rows)) }
     }
 
-    /// The sampled columns that scroll: the largest run of changing columns,
-    /// bridging small static gaps (whitespace inside the content) and leaving
-    /// out a thin strip at the right edge (an overlay scrollbar).
-    static func movingBand(change: [Float]) -> ClosedRange<Int>? {
+    /// The runs of sampled columns that change, bridging small static gaps (whitespace
+    /// inside the content) and leaving out a thin strip at the right edge (an overlay
+    /// scrollbar). The largest one is what scrolls.
+    static func movingBands(change: [Float]) -> [ClosedRange<Int>] {
         let count = change.count
         var runs: [ClosedRange<Int>] = []
         var start: Int?
@@ -529,7 +668,7 @@ nonisolated enum ScrollFrameMatcher {
             if !moving, let begin = start { runs.append(begin...(column - 1)); start = nil }
         }
         if let begin = start { runs.append(begin...(count - 1)) }
-        guard !runs.isEmpty else { return nil }
+        guard !runs.isEmpty else { return [] }
         let gap = max(2, count * 6 / 100)
         var merged: [ClosedRange<Int>] = []
         for run in runs {
@@ -543,8 +682,33 @@ nonisolated enum ScrollFrameMatcher {
         let candidates = merged.count > 1
             ? merged.filter { !($0.upperBound == count - 1 && $0.count <= edge) }
             : merged
-        func movingCount(_ run: ClosedRange<Int>) -> Int { run.filter { change[$0] > unchangedThreshold }.count }
-        return (candidates.isEmpty ? merged : candidates).max { movingCount($0) < movingCount($1) }
+        return candidates.isEmpty ? merged : candidates
+    }
+
+    /// The runs together with the blank columns beside them. What is left out stays put and
+    /// has something in it, such as a sidebar. Runs with a wide gap between them stay apart:
+    /// one of them can be a sidebar that scrolls at its own rate.
+    static func withMargins(_ bands: [ClosedRange<Int>], change: [Float], current: Samples) -> [ClosedRange<Int>] {
+        func isBlank(_ column: Int) -> Bool {
+            guard change[column] <= unchangedThreshold else { return false }
+            var low: Float = 255, high: Float = 0
+            // A header or a bar at the bottom is over the margins as well.
+            for row in stride(from: current.height / 4, to: current.height * 3 / 4, by: 2) {
+                low = min(low, current.value(row, column))
+                high = max(high, current.value(row, column))
+            }
+            return high - low < 8
+        }
+        var result: [ClosedRange<Int>] = []
+        for (index, band) in bands.enumerated() {
+            var low = band.lowerBound, high = band.upperBound
+            let first = result.last.map { $0.upperBound + 1 } ?? 0
+            let end = index + 1 < bands.count ? bands[index + 1].lowerBound : change.count
+            while low > first, isBlank(low - 1) { low -= 1 }
+            while high + 1 < end, isBlank(high + 1) { high += 1 }
+            result.append(low...high)
+        }
+        return result
     }
 
     /// Pixel ranges beside the scrolling band that hold content which never

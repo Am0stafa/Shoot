@@ -1228,6 +1228,25 @@
 "Puts the lines of a paragraph on one line. Lists and separate paragraphs stay as they are." = "Puts the lines of a paragraph on one line. Lists and separate paragraphs stay as they are.";
 /* Settings › Capture, below "OCR & QR Capture:". */
 "Join lines of the same paragraph" = "Join lines of the same paragraph";
+/* r2-scroll-capture */
+/* Scroll capture bar: another app's window covers the page. The capture waits until it is gone. */
+"Another window is in the way. Bring the page back to continue." = "Another window is in the way. Bring the page back to continue.";
+/* Scroll capture bar: the page was scrolled further at once than fits on the screen, so rows would be missing. */
+"The page moved too far. Scroll back to where the image ends." = "The page moved too far. Scroll back to where the image ends.";
+/* Scroll capture bar. "Done" is the button beside it. */
+"Auto Scroll can't move this page. Scroll it yourself, then press Done." = "Auto Scroll can't move this page. Scroll it yourself, then press Done.";
+/* Scroll capture bar. %@ is the name of a list in System Settings › Privacy & Security: Accessibility, or in macOS 27 “Device Control and Data Access”. */
+"Auto Scroll needs the “%@” permission in System Settings. You can scroll yourself instead." = "Auto Scroll needs the “%@” permission in System Settings. You can scroll yourself instead.";
+/* Scroll capture bar: the image is almost as long as it can get, down or sideways. */
+"Almost at the maximum length. The capture ends there and keeps everything." = "Almost at the maximum length. The capture ends there and keeps everything.";
+/* Scroll capture button: removes from the image what the last scroll added to it. */
+"Undo last part" = "Undo last part";
+"Stop Auto Scroll" = "Stop Auto Scroll";
+/* What the button "Done" of a scroll capture does. */
+"Finish and keep the image. Esc discards it." = "Finish and keep the image. Esc discards it.";
+/* Notice after a scroll capture. "Max height" is the setting in Settings › Recording. */
+"The scroll capture ended at the max height set in Settings." = "The scroll capture ended at the max height set in Settings.";
+"The scroll capture ended because the image can't get any longer." = "The scroll capture ended because the image can't get any longer.";
 /* r2-studio-looks */
 /* A saved look that was changed since it was chosen. %@ is its name. */
 "%@ (changed)" = "%@ (changed)";

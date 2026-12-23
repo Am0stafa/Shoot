@@ -270,4 +270,23 @@ final class ScrollFrameAnalyzerTests: XCTestCase {
         }
         XCTAssertEqual(ScrollFrameAnalyzer.frozenTopRows(current: after, previous: before, rightMarginPx: 0), 25)
     }
+
+    /// The page is at rest when two looks at it are the same to the last bit.
+    /// What pads the rows, here different in the two, doesn't count.
+    func testFramesAreTheSameWhateverPadsTheirRows() throws {
+        func frame(_ value: UInt8, padding: UInt8, stride: Int = 32 * 4 + 20) throws -> CGImage {
+            var bytes = [UInt8](repeating: padding, count: stride * 9)
+            for y in 0..<9 { for x in 0..<(32 * 4) { bytes[y * stride + x] = UInt8((x * 7 + y * 31) % 251) } }
+            bytes[8 * stride + 32 * 4 - 2] = value
+            return try XCTUnwrap(CGImage(
+                width: 32, height: 9, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: stride, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                provider: try XCTUnwrap(CGDataProvider(data: Data(bytes) as CFData)), decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        }
+        let image = try frame(90, padding: 1)
+        XCTAssertTrue(ScrollFrameAnalyzer.isSame(image, try frame(90, padding: 200)))
+        XCTAssertTrue(ScrollFrameAnalyzer.isSame(image, try frame(90, padding: 1, stride: 32 * 4)))
+        XCTAssertFalse(ScrollFrameAnalyzer.isSame(image, try frame(91, padding: 1)), "one value in the last pixel differs by one")
+        XCTAssertFalse(ScrollFrameAnalyzer.isSame(image, try XCTUnwrap(image.cropping(to: CGRect(x: 0, y: 0, width: 32, height: 8)))))
+    }
 }

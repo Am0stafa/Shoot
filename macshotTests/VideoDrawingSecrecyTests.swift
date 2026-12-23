@@ -54,7 +54,7 @@ final class VideoDrawingSecrecyTests: XCTestCase {
         XCTAssertGreaterThan(try differences().count, 20, "\(name): it shows without the cover", line: line)
         for document in documents { document.edit([.segments, .render]) { $0.annotations = [cover] } }
         var covered = try differences()
-        // See `FollowedCensorTests.check`.
+        // See `TwinFixture.differences`: other frames of these films do differ.
         if !covered.isEmpty, covered.allSatisfy({ $0.most <= 1 }) { covered = try differences() }
         XCTAssertTrue(covered.isEmpty, "\(name): \(covered.count) frames show some of it: \(covered.prefix(4))", line: line)
     }
@@ -232,7 +232,7 @@ final class VideoDrawingSecrecyTests: XCTestCase {
         ]
         for (name, from, edit) in cases {
             var shown = try differences(edit).filter { $0.time > from }
-            // See `FollowedCensorTests.check`.
+            // See `TwinFixture.differences`: other frames of these films do differ.
             if !shown.isEmpty, shown.allSatisfy({ $0.most <= 1 }) { shown = try differences(edit).filter { $0.time > from } }
             XCTAssertTrue(shown.isEmpty, "\(name): \(shown.count) frames show some of it: \(shown.prefix(3))")
         }

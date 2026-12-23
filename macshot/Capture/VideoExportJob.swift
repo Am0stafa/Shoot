@@ -1,4 +1,5 @@
 import AVFoundation
+import os
 
 /// A prepared, single-use export. The caller transfers ownership of its media
 /// objects here before doing asynchronous destination setup. Running it reads
@@ -31,6 +32,8 @@ final class VideoExportJob {
     private let sourceLease: TemporaryMediaLease?
     /// Tests replace it with one that spoils the file it wrote.
     var write: Writer = { try await VideoTranscoder.export($0, progress: $1) }
+    /// Longest the film may take for one frame, in each of two tries.
+    var stallLimits = MediaExportPump.stallLimits
     private var started = false
 
     init(request: VideoTranscoder.Request, limit: Limit? = nil, sourceLease: TemporaryMediaLease? = nil) {
@@ -71,10 +74,13 @@ final class VideoExportJob {
     ///     many frames is written now. Progress starts over.
     ///   - onRetry: The file came out over its limit, and a smaller one with
     ///     this many frames is written now. Progress starts over.
+    ///   - onRestart: Reading the film got stuck, and the file, with this many
+    ///     frames, is written again from the start. Progress starts over.
     func export(to outputURL: URL, progress: @escaping @MainActor @Sendable (Double) -> Void = { _ in },
                 onWait: @MainActor (_ status: String) -> Void = { _ in },
                 onStart: @MainActor (_ frames: Int?) -> Void = { _ in },
-                onRetry: @MainActor (_ frames: Int?) -> Void = { _ in }) async throws {
+                onRetry: @MainActor (_ frames: Int?) -> Void = { _ in },
+                onRestart: @MainActor (_ frames: Int?) -> Void = { _ in }) async throws {
         guard !started else { throw MediaExportPump.ExportError.invalidSetup }
         started = true
         defer { withExtendedLifetime(sourceLease) {} }
@@ -87,27 +93,28 @@ final class VideoExportJob {
             // Only the file itself is ever done.
             let job = try await preparation { progress(min(0.99, $0)) }
             try Task.checkCancellation()
-            job.write = write
+            (job.write, job.stallLimits) = (write, stallLimits)
             if let next = job.waitsFor { onWait(next) } else { onStart(job.frames) }
-            try await job.export(to: outputURL, progress: progress, onWait: onWait, onStart: onStart, onRetry: onRetry)
+            try await job.export(to: outputURL, progress: progress, onWait: onWait, onStart: onStart, onRetry: onRetry, onRestart: onRestart)
         case .ready(let request, let limit):
-            try await render(request, within: limit, to: outputURL, progress: progress, onRetry: onRetry)
+            try await render(request, within: limit, to: outputURL, progress: progress, onRetry: onRetry, onRestart: onRestart)
         }
     }
 
     private func render(_ request: VideoTranscoder.Request, within limit: Limit?, to outputURL: URL,
                         progress: @escaping @MainActor @Sendable (Double) -> Void,
-                        onRetry: @MainActor (_ frames: Int?) -> Void) async throws {
+                        onRetry: @MainActor (_ frames: Int?) -> Void,
+                        onRestart: @MainActor (_ frames: Int?) -> Void) async throws {
         // Before anything is read: a reader that waits looks stuck.
         try await CameraMatte.needed(by: request.composition)?.warmUp()
         do {
-            let first = try await run(request.writing(to: outputURL), progress: progress)
+            let first = try await run(request.writing(to: outputURL), progress: progress, onRestart: onRestart)
             guard let limit, first > limit.goal.limit else { return }
             guard let smaller = limit.plan.retry(after: first, goal: limit.goal) else { throw tooLarge(first, limit.goal.limit) }
             try FileManager.default.removeItem(at: outputURL)
             let retry = request.writing(to: outputURL).limited(to: smaller, of: limit.goal)
             onRetry(retry.checkPlan.frames)
-            let second = try await run(retry, progress: progress)
+            let second = try await run(retry, progress: progress, onRestart: onRestart)
             guard second <= limit.goal.limit else { throw tooLarge(second, limit.goal.limit) }
         } catch {
             try? FileManager.default.removeItem(at: outputURL)
@@ -116,10 +123,20 @@ final class VideoExportJob {
     }
 
     /// Returns the size of the finished file.
-    private func run(_ request: VideoTranscoder.Request,
-                     progress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> Int64 {
-        try await write(request) { fraction in
-            DispatchQueue.main.async { progress(fraction) }
+    private func run(_ request: VideoTranscoder.Request, progress: @escaping @MainActor @Sendable (Double) -> Void,
+                     onRestart: @MainActor (_ frames: Int?) -> Void) async throws -> Int64 {
+        let report: @Sendable (Double) -> Void = { fraction in DispatchQueue.main.async { progress(fraction) } }
+        var request = request
+        do {
+            request.stallLimit = stallLimits.first
+            try await write(request, report)
+        } catch MediaExportPump.ExportError.stalled {
+            try Task.checkCancellation()
+            Log.export.notice("Reading the film for a movie got stuck, starting over")
+            try? FileManager.default.removeItem(at: request.outputURL)
+            onRestart(request.checkPlan.frames)
+            request.stallLimit = stallLimits.second
+            try await write(request, report)
         }
         let plan = request.checkPlan
         let url = request.outputURL

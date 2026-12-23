@@ -51,13 +51,7 @@ final class FollowedCensorTests: XCTestCase {
         let open = try TwinFixture.differences(documents[0], documents[1], settings: settings)
         XCTAssertGreaterThan(open.all.count, 20, "\(name): the secret shows without the cover")
         for document in documents { document.edit([.segments, .render]) { $0.censors = [cover] } }
-        var covered = try TwinFixture.differences(documents[0], documents[1], settings: settings)
-        // The first time a process draws a film, two or three of its frames are
-        // one level of 255 off, compared with the very same film too, and never
-        // again. What shows through a cover shows every time.
-        if !covered.all.isEmpty, covered.all.allSatisfy({ $0.most <= 1 }) {
-            covered = try TwinFixture.differences(documents[0], documents[1], settings: settings)
-        }
+        let covered = try TwinFixture.differences(documents[0], documents[1], settings: settings)
         XCTAssertEqual(covered.frames, open.frames)
         XCTAssertTrue(covered.all.isEmpty, "\(name): \(covered.all.count) of \(covered.frames) frames show some of it: \(covered.all.prefix(4))")
     }

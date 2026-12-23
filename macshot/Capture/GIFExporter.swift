@@ -1,4 +1,5 @@
 import AVFoundation
+import os
 
 /// Exports a prepared timeline at the video composition's explicit cadence.
 /// The reader supplies real presentation times; neither nominal source FPS nor
@@ -14,6 +15,8 @@ enum GIFExporter {
         /// Extra video tracks the composition reads (a separately recorded camera).
         nonisolated(unsafe) var additionalVideoTracks: [AVAssetTrack] = []
         var loop: GIFLoop = .forever
+        /// Longest the film may take for one frame, in each of two tries.
+        var stallLimits = MediaExportPump.stallLimits
 
         nonisolated var checkPlan: VideoExportCheck.Plan {
             .init(duration: timeRange.duration.seconds,
@@ -35,9 +38,12 @@ enum GIFExporter {
         }
     }
 
+    /// - Parameter onRestart: Reading the film got stuck, and the file is
+    ///   written again from the start. Progress starts over.
     nonisolated static func export(_ request: Request,
                                   cancellation: MediaExportCancellation = MediaExportCancellation(),
-                                  progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
+                                  progress: @escaping @Sendable (Double) -> Void = { _ in },
+                                  onRestart: @escaping @Sendable () -> Void = {}) async throws {
         try Task.checkCancellation()
         // Before anything is read: a reader that waits looks stuck.
         try await CameraMatte.needed(by: request.composition)?.warmUp()
@@ -45,7 +51,15 @@ enum GIFExporter {
             try await withTaskCancellationHandler(operation: {
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                     DispatchQueue.global(qos: .userInitiated).async {
-                        continuation.resume(with: Result { try run(request, cancellation: cancellation, progress: progress) })
+                        continuation.resume(with: Result {
+                            do {
+                                try run(request, stallLimit: request.stallLimits.first, cancellation: cancellation, progress: progress)
+                            } catch MediaExportPump.ExportError.stalled {
+                                Log.export.notice("Reading the film for a GIF got stuck, starting over")
+                                onRestart()
+                                try run(request, stallLimit: request.stallLimits.second, cancellation: cancellation, progress: progress)
+                            }
+                        })
                     }
                 }
             }, onCancel: { cancellation.cancel() })
@@ -54,7 +68,7 @@ enum GIFExporter {
         }
     }
 
-    nonisolated private static func run(_ request: Request, cancellation: MediaExportCancellation,
+    nonisolated private static func run(_ request: Request, stallLimit: TimeInterval, cancellation: MediaExportCancellation,
                                         progress: @escaping @Sendable (Double) -> Void) throws {
         defer { withExtendedLifetime(request.sourceLease) {} }
         try cancellation.check()
@@ -77,12 +91,12 @@ enum GIFExporter {
         guard reader.canAdd(output) else { throw ExportError.invalidSetup }
         reader.add(output)
         guard reader.startReading() else { throw reader.error ?? ExportError.incompleteRead }
-        defer { reader.cancelReading() }
+        let samples = WatchedReads(output, of: reader, limit: stallLimit, isCancelled: { cancellation.isCancelled })
         var lastReport = -Double.infinity
         while true {
             try cancellation.check()
             let time: CMTime? = try autoreleasepool {
-                guard let sample = output.copyNextSampleBuffer() else { return nil }
+                guard let sample = try samples.next() else { return nil }
                 guard let pixels = sample.imageBuffer else { throw GIFEncoder.EncodingError.invalidFrame }
                 let relative = CMTimeSubtract(sample.presentationTimeStamp, request.timeRange.start)
                 try encoder.addFrame(pixels, at: relative)

@@ -73,6 +73,61 @@ final class VideoFrameGrabTests: XCTestCase {
         }
     }
 
+    /// Compares every frame of the edit's file with the frame saved there, and
+    /// returns the numbers in the file.
+    private func checkEveryFrame(of document: VideoEditorDocument) async throws -> [Int] {
+        let numbers = try await export(document).map(ExportedMovie.number)
+        let exporter = VideoEditorExporter(document: document)
+        let playback = VideoEditorPlayback(document: document)
+        defer { playback.tearDown() }
+        for (index, number) in numbers.enumerated() {
+            let time = Double(index) / 30
+            let request = try exporter.frameRequest(at: time, trim: playback.editRange, settings: VideoExportSettings())
+            let shown = ExportedMovie.number(of: try pixels(try await VideoFrameGrab.image(request)))
+            // Where a part plays at another speed, a frame of the recording can
+            // start at just this moment. Rounding decides which of the two shows.
+            let source = playback.sourceTime(forComposition: time)
+            let isTie = abs(source * 30 - (source * 30).rounded()) < 0.0001
+                && document.project.speeds.contains { $0.startTime < source && source < $0.endTime }
+            XCTAssertTrue(shown == number || isTie && [1, 15].contains((shown - number + 16) % 16), "frame \(index): \(shown) instead of \(number)")
+        }
+        return numbers
+    }
+
+    /// A read that starts inside a freeze or a part at another speed never got
+    /// its first frame at a third of all places in it, always the same ones.
+    func testEveryFrameOfAStretchedPartCanBeRead() async throws {
+        let document = try await ExportFixture.document(try await ExportFixture.movie(in: directory, frames: 90), in: directory)
+        document.edit([.render, .timing, .segments]) { project in
+            project.cuts = [VideoCutSegment(startTime: 0.3, endTime: 0.5)]
+            project.freezes = [VideoFreezeSegment(atTime: 0.6, holdDuration: 1.2)]
+            project.speeds = [VideoSpeedSegment(startTime: 1, endTime: 1.9, speedFactor: 1.5), VideoSpeedSegment(startTime: 2.2, endTime: 2.6, speedFactor: 0.5)]
+        }
+        _ = try await checkEveryFrame(of: document)
+    }
+
+    /// Photos and QuickTime Player trim a movie without writing its pictures
+    /// again: the file keeps some of what was cut off and says where it starts.
+    func testAMovieThatWasTrimmedBefore() async throws {
+        let whole = AVURLAsset(url: try await ExportFixture.movie(in: directory, frames: 90))
+        let trimmed = directory.appendingPathComponent("trimmed.mp4")
+        let session = try XCTUnwrap(AVAssetExportSession(asset: whole, presetName: AVAssetExportPresetPassthrough))
+        session.outputURL = trimmed
+        session.outputFileType = .mp4
+        session.timeRange = CMTimeRange(start: CMTime(value: 22, timescale: 30), end: CMTime(value: 80, timescale: 30))
+        await session.export()
+        XCTAssertEqual(session.status, .completed, "\(String(describing: session.error))")
+        let document = try await ExportFixture.document(trimmed, in: directory)
+        document.edit([.render, .timing, .segments]) { project in
+            project.freezes = [VideoFreezeSegment(atTime: 0.6, holdDuration: 0.5)]
+            project.speeds = [VideoSpeedSegment(startTime: 1, endTime: 1.6, speedFactor: 1.5)]
+        }
+        let numbers = try await checkEveryFrame(of: document)
+        XCTAssertEqual(numbers.first, 22 % 16)
+        // The freeze holds the frame the recording shows then.
+        XCTAssertEqual(Set(numbers[18..<33]), [(22 + 18) % 16])
+    }
+
     /// The playhead is a moment of the recording that the stage has sought.
     func testThePlayheadChoosesTheFrame() async throws {
         let document = try await editedDocument()

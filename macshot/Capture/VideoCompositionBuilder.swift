@@ -430,11 +430,25 @@ enum VideoCompositionBuilder {
     /// Locate the whole presentation interval of one actual frame, including
     /// VFR and non-keyframes. Stretching a guessed 1/600-second slice could
     /// straddle the next frame or fail to contain a sample at all.
-    static func frameRange(at time: CMTime, in track: AVAssetTrack,
-                                    fallbackDuration: CMTime) throws -> CMTimeRange {
+    nonisolated static func frameRange(at time: CMTime, in track: AVAssetTrack,
+                                       fallbackDuration: CMTime) throws -> CMTimeRange {
+        // A cursor counts on the clock of the file's samples. That isn't the
+        // track's when a movie was trimmed without being written again, and
+        // still holds pictures from before its start, or when its picture
+        // starts late.
+        let edits = track.segments.filter { !$0.isEmpty }.map(\.timeMapping)
+        let edit = edits.last { CMTimeCompare($0.target.start, time) <= 0 } ?? edits.first
+        func map(_ time: CMTime, from: CMTimeRange?, to: CMTimeRange?) -> CMTime {
+            guard let from, let to, from != to else { return time }
+            guard from.duration != to.duration else { return CMTimeAdd(to.start, CMTimeSubtract(time, from.start)) }
+            return CMTimeMapTimeFromRangeToRange(time, fromRange: from, toRange: to)
+        }
         // Source seconds originate in UI/model Doubles. Snap a sub-nanosecond
         // conversion error at an exact frame boundary to that frame.
-        let query = CMTimeAdd(time, CMTime(value: 1, timescale: 1_000_000_000))
+        let nanosecond = CMTime(value: 1, timescale: 1_000_000_000)
+        var query = CMTimeAdd(map(time, from: edit?.target, to: edit?.source), nanosecond)
+        // At the end the last frame is up, not one that was trimmed away.
+        if let source = edit?.source { query = CMTimeMinimum(query, CMTimeSubtract(source.end, nanosecond)) }
         guard let cursor = track.makeSampleCursor(presentationTimeStamp: query) else { throw BuildError.unsupportedFreeze }
         while CMTimeCompare(cursor.presentationTimeStamp, query) > 0 {
             guard cursor.stepInPresentationOrder(byCount: -1) != 0 else { break }
@@ -452,7 +466,8 @@ enum VideoCompositionBuilder {
             if CMTimeCompare(end, query) > 0 { break }
             guard cursor.stepInPresentationOrder(byCount: 1) != 0 else { break }
         }
-        return CMTimeRangeGetIntersection(track.timeRange,
-            otherRange: CMTimeRange(start: cursor.presentationTimeStamp, end: end))
+        let shown = CMTimeRange(start: map(cursor.presentationTimeStamp, from: edit?.source, to: edit?.target),
+                                end: map(end, from: edit?.source, to: edit?.target))
+        return CMTimeRangeGetIntersection(edit?.target ?? track.timeRange, otherRange: shown)
     }
 }

@@ -203,7 +203,9 @@ nonisolated final class ScrollStitcher {
         var from = imageEnd
         if match.shift > 0, handlesPinnedContent, !isRevisiting {
             let visible = max(frame.height / 8, match.followingRows.lowerBound)
-            let row = min(frame.height - seen.rows - match.shift, Self.changedRow(in: match, height: frame.height, from: visible) ?? .max)
+            let changed = referenceSamples.flatMap { Self.changedRow(from: $0, to: placement.samples, match: match, below: visible) }
+                ?? Self.changedRow(in: match, height: frame.height, from: visible) ?? .max
+            let row = min(frame.height - seen.rows - match.shift, changed)
             from = min(from, top + max(visible, row))
         }
         let isNew = match.shift > 0 && from < end
@@ -364,6 +366,45 @@ nonisolated final class ScrollStitcher {
         }
         if bottom.isSettled { restoreFirstFrameSidebars() }
         return .appended
+    }
+
+    /// The row of the newer frame from which on the page isn't what the older one showed at
+    /// its lower edge: there was a bar over it, a picture has loaded, a video has played on.
+    /// `.max` if it is, nil if every row down from `first` differs, as over a background
+    /// that stays put.
+    private static func changedRow(from previous: ScrollFrameMatcher.Samples, to current: ScrollFrameMatcher.Samples,
+                                   match: ScrollFrameMatcher.Match, below first: Int) -> Int? {
+        let groups = ScrollFrameMatcher.columnGroups(width: match.band.count).map { group in
+            group.map { $0 + match.band.lowerBound }.filter { column in !match.fixedSides.contains { $0.contains(current.columns[column]) } }
+        }.filter { !$0.isEmpty }
+        func look(at row: Int) -> ScrollFrameMatcher.Stretch {
+            var follows = false
+            for columns in groups {
+                var sum: Float = 0, low: Float = 255, high: Float = 0
+                for column in columns {
+                    let value = current.value(row, column)
+                    sum += abs(value - previous.value(row + match.shift, column))
+                    low = min(low, value)
+                    high = max(high, value)
+                }
+                if sum > ScrollFrameMatcher.unchangedThreshold * Float(columns.count) { return .changed }
+                if high - low >= 16 { follows = true }
+            }
+            return follows ? .followed : .unclear
+        }
+        // A video can have parts that don't move, so go on for a little. A bar with nothing in
+        // it that is taller than the step lies over itself here, and that says nothing.
+        let gap = max(48, current.height / 12)
+        var start: Int?, changed: Int?, same = 0, follows = false
+        for row in (first..<max(first, current.height - match.shift)).reversed() {
+            let stretch = look(at: row)
+            guard stretch != .changed else { (changed, same, follows) = (row, 0, false); continue }
+            same += 1
+            if same == 4, let top = changed { (start, changed) = (top, nil) }
+            if stretch == .followed { follows = true }
+            if follows, same > gap { return start ?? .max }
+        }
+        return start ?? (changed == nil ? .max : nil)
     }
 
     /// The row of the newer frame where what changed at the lower edge begins: a bar over

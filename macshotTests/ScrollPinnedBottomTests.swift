@@ -88,13 +88,16 @@ final class ScrollPinnedBottomTests: XCTestCase {
         }
     }
 
-    /// Nothing in it tells that it stays: it shows only where it covered something before.
+    /// Nothing in it tells that it stays: it shows only where it covered something before, and
+    /// over a blank part of the page hardly there.
     func testAPlainBarAppearsOnceAtTheEnd() {
-        for step in [24, 40, 100] {  // less than its height, and more
-            let page = ScrollPage(width: 360, viewport: 300, length: 1200, plain: 80)
-            let what = "steps of \(step)"
-            guard let capture = capture(page, step: step, what) else { continue }
-            assertSamePixels(capture.image, page.whole(), rows: 0..<(page.length - 80), what)
+        for content in [ScrollPage.Content.text, .sparse] {
+            for step in [24, 40, 100] {  // less than its height, and more
+                let page = ScrollPage(width: 360, viewport: 300, length: 1200, content: content, plain: 80)
+                let what = "\(content), steps of \(step)"
+                guard let capture = capture(page, step: step, what) else { continue }
+                assertSamePixels(capture.image, page.whole(), rows: 0..<(page.length - 80), what)
+            }
         }
     }
 

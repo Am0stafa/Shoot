@@ -29,12 +29,7 @@ final class VideoDrawingSecrecyTests: XCTestCase {
 
     /// A box over `place` with some room around it, as somebody would draw it.
     private func cover(_ place: CGRect, from start: Double = 0.3, to end: Double = 3, tool: AnnotationTool = .filledRectangle) throws -> VideoAnnotationSegment {
-        let area = place.insetBy(dx: -8, dy: -8)
-        let box = Annotation(tool: tool, startPoint: NSPoint(x: area.minX, y: Self.size.height - area.maxY),
-                             endPoint: NSPoint(x: area.maxX, y: Self.size.height - area.minY), color: .black, strokeWidth: 2)
-        box.censorMode = .solid
-        return VideoAnnotationSegment(startTime: start, endTime: end, canvasSize: Self.size, annotationData: try XCTUnwrap(AnnotationSerializer.encode([box])),
-                                      entrance: .draw, exit: .fade)
+        try .covering([(place.insetBy(dx: -8, dy: -8), tool)], canvasSize: Self.size, from: start, to: end)
     }
 
     private static let canvases: [(name: String, frame: (inout VideoFrameStyle) -> Void)] = [
@@ -62,6 +57,40 @@ final class VideoDrawingSecrecyTests: XCTestCase {
         // See `FollowedCensorTests.check`.
         if !covered.isEmpty, covered.allSatisfy({ $0.most <= 1 }) { covered = try differences() }
         XCTAssertTrue(covered.isEmpty, "\(name): \(covered.count) frames show some of it: \(covered.prefix(4))", line: line)
+    }
+
+    // MARK: The camera's motion blur
+
+    /// Moves as fast as Snappy ones, with all the motion blur there is.
+    private static func zooms(_ project: VideoProject) {
+        project.look.zoom.transition = .snappy
+        project.look.zoom.motionBlur = 1
+        project.zooms = [VideoZoomSegment(startTime: 0.5, endTime: 1.4, zoomLevel: 2.4, center: CGPoint(x: 0.75, y: 0.3), fadeIn: 0.3, fadeOut: 0.3),
+                         VideoZoomSegment(startTime: 1.5, endTime: 2.7, zoomLevel: 1.8, center: CGPoint(x: 0.2, y: 0.7), fadeIn: 0.3, fadeOut: 0.3)]
+    }
+
+    func testNothingSticksOutBesideACoverWhileTheCameraMoves() async throws {
+        let documents = try await documents()
+        for tool in [AnnotationTool.filledRectangle, .pixelate] {
+            for (name, frame) in Self.canvases {
+                try check("\(name), \(tool)", documents, cover(secret, tool: tool)) { project in
+                    frame(&project.look.frame)
+                    Self.zooms(project)
+                }
+            }
+        }
+    }
+
+    func testNothingSticksOutBesideACoverWhileTheRecordingMakesRoom() async throws {
+        let documents = try await documents(webcam: true)
+        for (name, frame) in Self.canvases {
+            try check(name, documents, cover(secret)) { project in
+                frame(&project.look.frame)
+                Self.zooms(project)
+                project.cameraLayouts = [VideoCameraLayoutSegment(startTime: 0.6, endTime: 1.3, layout: .sideBySide, transition: 0.3),
+                                         VideoCameraLayoutSegment(startTime: 1.8, endTime: 2.6, layout: .fullScreen, transition: 0.3)]
+            }
+        }
     }
 
     // MARK: Where the webcam fills the picture

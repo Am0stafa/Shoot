@@ -337,3 +337,18 @@ enum TwinFixture {
         return top < 0 ? nil : CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
     }
 }
+
+extension VideoAnnotationSegment {
+    /// A drawing with something opaque over each area, in points from its canvas's
+    /// top left corner.
+    static func covering(_ areas: [(CGRect, AnnotationTool)], canvasSize: CGSize, from start: Double, to end: Double) throws -> VideoAnnotationSegment {
+        let boxes = areas.map { area, tool in
+            let box = Annotation(tool: tool, startPoint: NSPoint(x: area.minX, y: canvasSize.height - area.maxY),
+                                 endPoint: NSPoint(x: area.maxX, y: canvasSize.height - area.minY), color: .black, strokeWidth: 2)
+            box.censorMode = .solid
+            return box
+        }
+        return VideoAnnotationSegment(startTime: start, endTime: end, canvasSize: canvasSize,
+                                      annotationData: try XCTUnwrap(AnnotationSerializer.encode(boxes)), entrance: .draw, exit: .fade)
+    }
+}

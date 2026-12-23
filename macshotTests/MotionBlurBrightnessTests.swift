@@ -10,12 +10,17 @@ final class MotionBlurBrightnessTests: XCTestCase {
     private var directory: URL!
     private var take: FilledTakeFixture!
     private var document: VideoEditorDocument { take.document }
+    /// A box and some pixelation: a layer of its own, and a picture of the whole frame.
+    private var drawing: VideoAnnotationSegment!
 
     override func setUp() async throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         take = try await FilledTakeFixture.make(in: directory, seconds: 4,
                                                 stops: [.init(time: 0, x: 0.2), .init(time: 2, x: 0.8, y: 0.6)], hasWebcam: true)
+        let size = FilledTakeFixture.size
+        let box = CGRect(x: size.width * 0.46, y: size.height * 0.46, width: size.width * 0.04, height: size.height * 0.08)
+        drawing = try .covering([(box, .filledRectangle), (box.offsetBy(dx: box.width, dy: 0), .pixelate)], canvasSize: size, from: 0, to: 4)
     }
 
     override func tearDown() async throws {
@@ -33,8 +38,11 @@ final class MotionBlurBrightnessTests: XCTestCase {
         ("filling a square", { $0.aspect = .square; $0.fillsCanvas = true }),
     ]
 
-    private static let covers: [(name: String, style: VideoCensorSegment.Style?)] = [
-        ("nothing covered", nil), ("a solid cover", .solid), ("pixelated", .pixelate), ("blurred", .blur),
+    private enum Cover { case nothing, censor(VideoCensorSegment.Style), drawing }
+
+    private static let covers: [(name: String, cover: Cover)] = [
+        ("nothing covered", .nothing), ("a solid cover", .censor(.solid)), ("pixelated", .censor(.pixelate)), ("blurred", .censor(.blur)),
+        ("covered in a drawing", .drawing),
     ]
 
     private func check(at time: Double, _ name: String, line: UInt = #line) async throws {
@@ -53,10 +61,14 @@ final class MotionBlurBrightnessTests: XCTestCase {
         }
     }
 
-    private func cover(_ style: VideoCensorSegment.Style?, in project: VideoProject) {
-        project.censors = style.map {
-            [VideoCensorSegment(startTime: 0, endTime: 4, rect: CGRect(x: 0.46, y: 0.46, width: 0.08, height: 0.08), style: $0, fadeIn: 0, fadeOut: 0)]
-        } ?? []
+    private func cover(_ cover: Cover, in project: VideoProject) {
+        (project.censors, project.annotations) = ([], [])
+        switch cover {
+        case .nothing: break
+        case .censor(let style):
+            project.censors = [VideoCensorSegment(startTime: 0, endTime: 4, rect: CGRect(x: 0.46, y: 0.46, width: 0.08, height: 0.08), style: style, fadeIn: 0, fadeOut: 0)]
+        case .drawing: project.annotations = [drawing]
+        }
     }
 
     func testAZoomKeepsTheBrightness() async throws {
@@ -65,7 +77,7 @@ final class MotionBlurBrightnessTests: XCTestCase {
                 document.edit([.render, .segments]) { project in
                     project.look.frame = VideoFrameStyle()
                     canvas.frame(&project.look.frame)
-                    self.cover(cover.style, in: project)
+                    self.cover(cover.cover, in: project)
                     project.zooms = [VideoZoomSegment(startTime: 0.5, endTime: 3.5, zoomLevel: 1.5, center: CGPoint(x: 0.3, y: 0.4), fadeIn: 0.4, fadeOut: 0.4)]
                 }
                 try await check(at: 0.7, "\(canvas.name), \(cover.name)")
@@ -81,7 +93,7 @@ final class MotionBlurBrightnessTests: XCTestCase {
                 project.look.cursor.appearance = .dot
                 project.color = VideoColorAdjustment(brightness: 0.05, contrast: 0.1, saturation: 0.1)
                 project.texts = [VideoTextSegment(startTime: 0, endTime: 4, rect: CGRect(x: 0.4, y: 0.46, width: 0.2, height: 0.08), text: "Title", fadeIn: 0, fadeOut: 0)]
-                self.cover(cover.style, in: project)
+                self.cover(cover.cover, in: project)
                 project.zooms = [VideoZoomSegment(startTime: 0.5, endTime: 3.5, zoomLevel: 1.5, center: CGPoint(x: 0.3, y: 0.4), fadeIn: 0.4, fadeOut: 0.4)]
             }
             try await check(at: 0.7, cover.name)
@@ -96,7 +108,7 @@ final class MotionBlurBrightnessTests: XCTestCase {
                     project.look.frame = VideoFrameStyle()
                     canvas.frame(&project.look.frame)
                     project.look.camera.show = true
-                    self.cover(cover.style, in: project)
+                    self.cover(cover.cover, in: project)
                     project.cameraLayouts = [VideoCameraLayoutSegment(startTime: 0.5, endTime: 3.5, layout: .sideBySide, transition: 0.4)]
                 }
                 document.edit([.render]) { $0.look.zoom.motionBlur = 0 }

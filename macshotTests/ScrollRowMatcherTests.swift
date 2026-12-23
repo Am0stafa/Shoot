@@ -90,6 +90,23 @@ final class ScrollRowMatcherTests: XCTestCase {
         XCTAssertGreaterThan(placed, all * 3 / 4)
     }
 
+    /// Rows are compared in groups of columns. One that reached from a sidebar into the page
+    /// never followed it as a whole, so no line was ever found whole.
+    func testAPageBetweenSidebarsIsPlaced() throws {
+        let table = ScrollPage(width: 1200, viewport: 400, length: 4000, content: .rows, leftSide: 264, rightSide: 324)
+        var video = ScrollPage(width: 1200, viewport: 400, length: 4000, content: .feed, leftSide: 264, rightSide: 324)
+        video.video = CGRect(x: 276, y: 1000, width: 544, height: 208)
+        for (name, page) in [("a table", table), ("a feed with a video", video)] {
+            for start in [650, 730, 810, 890] {
+                for step in [20, 48, 80, 120] {
+                    let before = try XCTUnwrap(ScrollFrameMatcher.samples(of: page.frame(at: start, moment: 1)))
+                    let after = try XCTUnwrap(ScrollFrameMatcher.samples(of: page.frame(at: start + step, moment: 2)))
+                    XCTAssertEqual(ScrollFrameMatcher.match(previous: before, current: after)?.shift, step, "\(name): \(step) pixels from \(start)")
+                }
+            }
+        }
+    }
+
     /// The row under the pointer is often drawn in another color, and it is
     /// another row in every frame. In a table of nearly equal rows that must not
     /// look like another part of it.

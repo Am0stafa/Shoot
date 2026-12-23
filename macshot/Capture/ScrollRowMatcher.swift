@@ -34,8 +34,17 @@ nonisolated struct ScrollRowMatcher {
     /// For every place, the one before it with the same row.
     private let earlier: [Int]
 
-    init(previous: ScrollFrameMatcher.Samples, current: ScrollFrameMatcher.Samples, pinnedBottom: Int = 0) {
-        let columns = ScrollFrameMatcher.columnGroups(width: current.columnCount), groups = columns.count
+    /// - Parameter bands: the stretches of sampled columns that belong to the page. The groups
+    ///   lie side by side in each of them: one with a part of a sidebar in it never follows it.
+    init(previous: ScrollFrameMatcher.Samples, current: ScrollFrameMatcher.Samples, bands: [ClosedRange<Int>], pinnedBottom: Int = 0) {
+        // Not narrower than over the whole frame: the number that tells the rows of a table
+        // apart has to stay in one piece.
+        let all = ScrollFrameMatcher.columnGroups(width: current.columnCount).count
+        let columns = bands.flatMap { band -> [Range<Int>] in
+            let count = max(1, (band.count * all + current.columnCount / 4) / current.columnCount)
+            return (0..<count).map { (band.lowerBound + $0 * band.count / count)..<(band.lowerBound + ($0 + 1) * band.count / count) }
+        }
+        let groups = columns.count
         height = max(0, min(previous.height, current.height) - pinnedBottom)
         self.groups = groups
         let before = Self.keys(previous, rows: height, groups: columns), now = Self.keys(current, rows: height, groups: columns)

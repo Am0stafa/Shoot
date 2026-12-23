@@ -113,7 +113,9 @@ nonisolated enum ScrollFrameMatcher {
         guard previous.width == current.width, previous.height == current.height,
               previous.columns == current.columns, current.height >= 16 else { return nil }
         let change = columnChange(previous, current)
-        guard let band = movingBand(change: change) else {
+        let bands = movingBands(change: change)
+        func moving(_ band: ClosedRange<Int>) -> Int { band.filter { change[$0] > unchangedThreshold }.count }
+        guard let band = bands.max(by: { moving($0) < moving($1) }) else {
             // Nothing scrolls anywhere: the frames are the same picture.
             let all = 0...(current.columnCount - 1)
             return Match(shift: 0, band: all, staticBottomRows: 0, fixedSides: [])
@@ -155,7 +157,8 @@ nonisolated enum ScrollFrameMatcher {
         // found in part next to the right shift, so a page that went just past
         // it would seem to match at its edge.
         let range = -maximumBackShift...maximumShift, reach = ScrollRowMatcher.reach
-        let rowMatcher = ScrollRowMatcher(previous: previous, current: current, pinnedBottom: pinnedBottom)
+        let rowMatcher = ScrollRowMatcher(previous: previous, current: current, bands: withMargins(bands, change: change, current: current),
+                                          pinnedBottom: pinnedBottom)
         var rows = rowMatcher.match(in: (range.lowerBound - reach)...(range.upperBound + reach), expected: hint)
         if let found = rows, !range.contains(found.shift) {
             if found.isConclusive { return nil }
@@ -617,10 +620,10 @@ nonisolated enum ScrollFrameMatcher {
         return sums.map { $0 / Float(max(1, rows)) }
     }
 
-    /// The sampled columns that scroll: the largest run of changing columns,
-    /// bridging small static gaps (whitespace inside the content) and leaving
-    /// out a thin strip at the right edge (an overlay scrollbar).
-    static func movingBand(change: [Float]) -> ClosedRange<Int>? {
+    /// The runs of sampled columns that change, bridging small static gaps (whitespace
+    /// inside the content) and leaving out a thin strip at the right edge (an overlay
+    /// scrollbar). The largest one is what scrolls.
+    static func movingBands(change: [Float]) -> [ClosedRange<Int>] {
         let count = change.count
         var runs: [ClosedRange<Int>] = []
         var start: Int?
@@ -630,7 +633,7 @@ nonisolated enum ScrollFrameMatcher {
             if !moving, let begin = start { runs.append(begin...(column - 1)); start = nil }
         }
         if let begin = start { runs.append(begin...(count - 1)) }
-        guard !runs.isEmpty else { return nil }
+        guard !runs.isEmpty else { return [] }
         let gap = max(2, count * 6 / 100)
         var merged: [ClosedRange<Int>] = []
         for run in runs {
@@ -644,8 +647,33 @@ nonisolated enum ScrollFrameMatcher {
         let candidates = merged.count > 1
             ? merged.filter { !($0.upperBound == count - 1 && $0.count <= edge) }
             : merged
-        func movingCount(_ run: ClosedRange<Int>) -> Int { run.filter { change[$0] > unchangedThreshold }.count }
-        return (candidates.isEmpty ? merged : candidates).max { movingCount($0) < movingCount($1) }
+        return candidates.isEmpty ? merged : candidates
+    }
+
+    /// The runs together with the blank columns beside them. What is left out stays put and
+    /// has something in it, such as a sidebar. Runs with a wide gap between them stay apart:
+    /// one of them can be a sidebar that scrolls at its own rate.
+    static func withMargins(_ bands: [ClosedRange<Int>], change: [Float], current: Samples) -> [ClosedRange<Int>] {
+        func isBlank(_ column: Int) -> Bool {
+            guard change[column] <= unchangedThreshold else { return false }
+            var low: Float = 255, high: Float = 0
+            // A header or a bar at the bottom is over the margins as well.
+            for row in stride(from: current.height / 4, to: current.height * 3 / 4, by: 2) {
+                low = min(low, current.value(row, column))
+                high = max(high, current.value(row, column))
+            }
+            return high - low < 8
+        }
+        var result: [ClosedRange<Int>] = []
+        for (index, band) in bands.enumerated() {
+            var low = band.lowerBound, high = band.upperBound
+            let first = result.last.map { $0.upperBound + 1 } ?? 0
+            let end = index + 1 < bands.count ? bands[index + 1].lowerBound : change.count
+            while low > first, isBlank(low - 1) { low -= 1 }
+            while high + 1 < end, isBlank(high + 1) { high += 1 }
+            result.append(low...high)
+        }
+        return result
     }
 
     /// Pixel ranges beside the scrolling band that hold content which never

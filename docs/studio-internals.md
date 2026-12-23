@@ -685,6 +685,9 @@ there and nowhere else.
   (`ColorPickerView.onDrag`) and typing are gestures; keys pressed in a row go through
   `document.extendRun(of:pause:)`, the only place that knows about runs. Any other edit
   ends the run. Undo keeps 200 steps.
+- What nobody is doing right now, such as a file that is there at last, a box that has been
+  followed or captions that are ready, is edited inside `document.meanwhile { … }`. It can
+  come while the user drags something, and is an undo step of its own then.
 - An insert's block has a size of its own (`VideoInsertBlocks`), so its rows depend on
   the timeline's zoom: `layoutInserts()` runs whenever the scale changes. Never use an
   insert item's `start` and `end` for its place on screen; use `itemRect`.

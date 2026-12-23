@@ -83,9 +83,18 @@ final class VideoCoverFollowerTests: XCTestCase {
         XCTAssertNil(document.project.censors[0].path)
 
         document.edit([.segments, .render]) { $0.censors[0].rect = box }
-        guard case .followed(let result) = try await follow(document, cover.id, from: 0.5, .item) else { return XCTFail("the next one works") }
+        // It comes while something else is dragged.
+        guard case .followed(let result) = try await follow(document, cover.id, from: 0.5, .item, meanwhile: { _ in
+            document.beginGesture()
+            document.edit([.render]) { $0.fadeIn = 1 }
+        }) else { return XCTFail("the next one works") }
         XCTAssertEqual(result, .init(span: 0...1, reach: .item))
         XCTAssertNotNil(document.project.censors[0].path)
+        document.edit([.render]) { $0.fadeIn = 2 }
+        document.endGesture()
+        document.undo()
+        XCTAssertEqual(document.project.fadeIn, 1)
+        XCTAssertNotNil(document.project.censors[0].path, "undoing the rest of the drag doesn't uncover anything")
     }
 
     /// Following again from a corrected place changes nothing before the last

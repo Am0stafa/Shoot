@@ -94,7 +94,7 @@ extension VideoEditorWindowController {
             }
         }
         imports.add { [weak self] in
-            finish(urls.indices.compactMap { imported[$0] })
+            self?.editorDocument.meanwhile { finish(urls.indices.compactMap { imported[$0] }) }
             let failed = urls.indices.filter { imported[$0] == nil }.map { urls[$0].lastPathComponent }
             guard urls.count > 1, !failed.isEmpty else { return }
             self?.showStatus(String(format: L("Couldn't add %@"), failed.joined(separator: ", ")), isError: true)
@@ -137,8 +137,10 @@ extension VideoEditorWindowController {
                 self.imports.isBusy = false
                 let reason = refusal(info)
                 self.showStatus(reason ?? "", isError: reason != nil)
-                if reason == nil { finish(ImportedMedia(fileName: destination.lastPathComponent, displayName: displayName, info: info)) }
-                else { try? FileManager.default.removeItem(at: destination) }
+                guard reason == nil else { try? FileManager.default.removeItem(at: destination); return }
+                self.editorDocument.meanwhile {
+                    finish(ImportedMedia(fileName: destination.lastPathComponent, displayName: displayName, info: info))
+                }
                 return
             }
             try? FileManager.default.removeItem(at: destination)

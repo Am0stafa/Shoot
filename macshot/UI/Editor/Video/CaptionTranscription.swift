@@ -122,7 +122,9 @@ final class CaptionTranscription {
         // The edit can have changed meanwhile.
         let captions = Self.captions(from: zip(sources, heard).map { ($0.clip, $1.words) }, in: document.project)
         guard !captions.isEmpty else { return 0 }
-        document.edit([.render, .segments]) { $0.captions = captions; $0.look.captions.show = true }
+        document.meanwhile {
+            document.edit([.render, .segments]) { $0.captions = captions; $0.look.captions.show = true }
+        }
         return captions.count
     }
 
@@ -166,9 +168,11 @@ final class CaptionTranscription {
         for (clip, words) in heard {
             // It can have been removed meanwhile, or moved out of the video.
             guard let clip, let current = project.audioClips.first(where: { $0.id == clip.id }), let plays = clock.plays(current) else { continue }
-            // It plays in real time, whatever happens to the recording under it.
-            let start = plays.lowerBound - clock.edit.lowerBound - current.mediaStart, end = plays.upperBound - clock.edit.lowerBound
-            let timed = words.map { Word(text: $0.text, start: $0.start + start, end: min($0.end + start, end)) }.filter { $0.start < end }
+            // It plays in real time, whatever happens to the recording under it. Its
+            // beginning or end can have been trimmed away meanwhile.
+            let begin = plays.lowerBound - clock.edit.lowerBound, end = plays.upperBound - clock.edit.lowerBound, shift = begin - current.mediaStart
+            let timed = words.filter { $0.end + shift > begin && $0.start + shift < end }
+                .map { Word(text: $0.text, start: max($0.start + shift, begin), end: min($0.end + shift, end)) }
             spokenOver += VideoOutputClock.recorded(CaptionSegmenter.captions(from: timed, end: end), in: pieces).captions
         }
         spokenOver.sort { $0.start < $1.start }

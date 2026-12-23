@@ -144,8 +144,10 @@ final class VideoCoverFollower {
         case .success(let found):
             var followed: Followed?
             if document.project.copy().flatMap(order.cover(in:)) != nil {
-                document.edit([.segments, .render]) { project in
-                    followed = project.censors.first { $0.id == order.id }.map { order.apply(found, to: $0) }
+                document.meanwhile {
+                    document.edit([.segments, .render]) { project in
+                        followed = project.censors.first { $0.id == order.id }.map { order.apply(found, to: $0) }
+                    }
                 }
             }
             outcome = followed.map(Outcome.followed) ?? .changedMeanwhile

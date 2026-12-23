@@ -74,7 +74,9 @@ extension VideoEditorWindowController {
             showStatus(L("None of these subtitles is within this video."), isError: true)
             return
         }
-        editorDocument.edit([.render, .segments]) { $0.captions = imported.captions; $0.look.captions.show = true }
+        editorDocument.meanwhile {
+            editorDocument.edit([.render, .segments]) { $0.captions = imported.captions; $0.look.captions.show = true }
+        }
         // The list of them is at the top.
         inspector.rebuildFromTop()
         var message = String(format: L("Added %d captions"), imported.captions.count)

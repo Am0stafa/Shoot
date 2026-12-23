@@ -470,6 +470,28 @@ final class CaptionTranscriptionTests: XCTestCase {
         }
     }
 
+    /// The user can trim it while it is listened to, or do something else.
+    func testAVoiceoverThatIsTrimmedMeanwhile() async throws {
+        let document = try await open()
+        speech.isHeld = true
+        try addVoiceover(Word.spoken("This goes. This stays here. This goes too.", from: 0, each: 0.5), at: 2, seconds: 4.5, to: document)
+        let captions = Task { try await document.transcription.generate() }
+        try await wait { document.transcription.progress?.stage == .listening }
+        document.beginGesture()
+        document.edit([.segments, .timing]) { ($0.audioClips[0].mediaStart, $0.audioClips[0].duration) = (0.9, 1.7) }
+        speech.isHeld = false
+        _ = try await captions.value
+        document.edit([.segments, .timing]) { ($0.audioClips[0].mediaStart, $0.audioClips[0].duration) = (1, 1.5) }
+        document.endGesture()
+        // 0.1 s of a word before and of one after it can still be heard.
+        XCTAssertEqual(texts(document).flatMap { $0.split(separator: " ") }, ["goes.", "This", "stays", "here.", "This"])
+        XCTAssertEqual(try XCTUnwrap(document.project.captions.first).startTime, 2, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(document.project.captions.last).endTime, 3.701)
+        document.undo()
+        XCTAssertEqual(document.project.audioClips[0].duration, 1.7, "what was dragged since then")
+        XCTAssertFalse(document.project.captions.isEmpty, "and not the captions that came during it")
+    }
+
     func testVoiceoverIsHiddenUnderAnInsertAndGoesOnAfterIt() async throws {
         let document = try await open()
         document.edit([.timing, .render]) { $0.inserts = [self.card(at: 4, for: 3)] }

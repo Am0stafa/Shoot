@@ -274,6 +274,19 @@ final class VideoEditorDocument {
         scheduleAutosave()
     }
 
+    /// For edits nobody is making right now: a file was imported, a box was followed.
+    /// They can come while the user drags or types something. Then they are a step of
+    /// their own in the middle of it, or undoing the drag would take them away as well.
+    func meanwhile(_ edits: () -> Void) {
+        endRun()
+        guard gestureDepth > 0 else { return edits() }
+        let before = project.encoded()
+        if let gestureBase, gestureBase != before { pushUndo(gestureBase) }
+        edits()
+        gestureBase = project.encoded()
+        if gestureBase != before { pushUndo(before) }
+    }
+
     /// Groups a continuous interaction (dragging, slider tracking) into a
     /// single undo step.
     func beginGesture() {

@@ -148,4 +148,49 @@ final class VideoEditRunTests: XCTestCase {
         document.redo()
         XCTAssertEqual(project.texts[0].startTime, steps[0], accuracy: 0.0001)
     }
+
+    /// A file is there at last, a box has been followed, captions are ready: that can come
+    /// while the user drags something. Undo goes back through it in that order.
+    func testWhatComesDuringADragIsAStepOfItsOwn() throws {
+        let start = project.texts[0].startTime, before = project.encoded()
+        func drag(to time: Double) { document.edit([.segments, .render]) { $0.texts[0].startTime = time } }
+        document.beginGesture()
+        drag(to: start + 0.1)
+        document.meanwhile {
+            document.edit([.segments, .render]) { $0.zooms = [VideoZoomSegment(startTime: 1, endTime: 2)] }
+            document.edit([.segments, .render]) { $0.zooms[0].endTime = 3 }
+        }
+        XCTAssertTrue(document.isInGesture)
+        drag(to: start + 0.2)
+        document.endGesture()
+        let all = project.encoded()
+        document.undo()
+        XCTAssertEqual(project.texts[0].startTime, start + 0.1, "where the drag was then")
+        XCTAssertEqual(project.zooms.map(\.endTime), [3])
+        document.undo()
+        XCTAssertEqual(project.texts[0].startTime, start + 0.1)
+        XCTAssertTrue(project.zooms.isEmpty)
+        document.undo()
+        XCTAssertEqual(project.encoded(), before)
+        for _ in 0..<3 { document.redo() }
+        XCTAssertEqual(project.encoded(), all)
+    }
+
+    /// A drag that hasn't changed anything, before or after it, leaves no step.
+    func testWhatComesDuringAClickIsOneStep() throws {
+        let before = project.encoded()
+        document.beginGesture()
+        document.meanwhile { document.edit([.segments, .render]) { $0.zooms = [VideoZoomSegment(startTime: 1, endTime: 2)] } }
+        document.meanwhile {}
+        document.endGesture()
+        document.undo()
+        XCTAssertEqual(project.encoded(), before)
+        document.undo()
+        XCTAssertTrue(project.texts.isEmpty, "the step before it")
+    }
+
+    /// Without a drag it is an edit like any other, and presses of an arrow key end.
+    func testWhatComesAfterPresses() throws {
+        try checkTwoSteps("the zoom") { document.meanwhile { document.edit([.segments, .render]) { $0.zooms = [VideoZoomSegment(startTime: 1, endTime: 2)] } } }
+    }
 }

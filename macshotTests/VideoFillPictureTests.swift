@@ -140,13 +140,14 @@ final class VideoFillPictureTests: XCTestCase {
         let blurred = try await take.picture(at: time), middle = take.place(in: blurred, 0.5, 0.2)
         let earlier = sharp.middle(at: time - VideoSceneRenderer.maxShutter).x, now = sharp.middle(at: time).x
         XCTAssertGreaterThan(now - earlier, 6, "it moves fast enough to tell")
-        XCTAssertEqual(middle.x, (earlier + now) / 2, accuracy: 3, "the middle of where it was while the shutter was open")
+        // A color that is off by one is three pixels of the recording.
+        XCTAssertEqual(middle.x, (earlier + now) / 2, accuracy: 4, "the middle of where it was while the shutter was open")
 
         // From the left straight to the right: what the frame after a cut shows
         // is on the right alone.
         document.edit([.render, .timing, .segments]) { $0.cuts = [VideoCutSegment(startTime: 2, endTime: 4)] }
         let after = try await take.picture(at: 2)
-        XCTAssertEqual(take.place(in: after, 0.5, 0.2).x, try path().middle(at: 4).x, accuracy: 3)
+        XCTAssertEqual(take.place(in: after, 0.5, 0.2).x, try path().middle(at: 4).x, accuracy: 4)
     }
 
     /// All pictures that a blurred frame is made of count the same. With something
@@ -357,6 +358,89 @@ final class VideoFillPictureTests: XCTestCase {
             let single = try await take.picture(at: Double(frame) / 30)
             XCTAssertGreaterThan(Self.similarity(preview, single), 45, "the preview at frame \(frame)")
             XCTAssertGreaterThan(Self.similarity(export, single), 34, "the file at frame \(frame)")
+        }
+    }
+
+    /// The frames of a movie, or of what the preview plays, 30 a second.
+    private func player(_ asset: AVAsset, _ composition: AVVideoComposition? = nil) -> (Int) throws -> CGImage {
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.videoComposition = composition
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        return { try generator.copyCGImage(at: CMTime(value: CMTimeValue($0), timescale: 30), actualTime: nil) }
+    }
+
+    /// A custom size can have another shape than the canvas. The picture is in the
+    /// middle of it then, the same as in the preview, and beside it is background.
+    /// The pointer, its clicks and drawings went on over that.
+    func testAFileOfAnotherShapeShowsThePictureAndNothingBesideIt() async throws {
+        document.edit([.render, .segments, .timing]) { project in
+            project.look.frame.background.kind = .color
+            project.look.frame.background.color = VideoRGBA(0.8, 0.8, 0.8)
+            // From before the pointer leaves the left until after the click.
+            project.trimStart = 2.4
+            project.trimEnd = 5.4
+        }
+        var settings = VideoExportSettings()
+        settings.resolution = try XCTUnwrap(.custom(640, 360))
+        // How the file is drawn, and what compression makes of that: edges get softer.
+        func export() async throws -> [(name: String, frame: (Int) throws -> CGImage, limit: Double, edge: Int)] {
+            let exporter = VideoEditorExporter(document: document), url = directory.appendingPathComponent(UUID().uuidString + ".mp4")
+            let prepared = try exporter.prepare(exporter.options(for: settings), includeAudio: false, frameDuration: document.frameDuration)
+            try await exporter.mp4Job(settings, outputURL: url).export(to: url)
+            return [("drawn", player(prepared.processed.composition, prepared.composition), 45, 0), ("saved", player(AVURLAsset(url: url)), 30, 4)]
+        }
+        func part(_ image: CGImage, _ columns: Range<Int>) throws -> RenderedFrame {
+            RenderedFrame(try XCTUnwrap(image.cropping(to: CGRect(x: columns.lowerBound, y: 0, width: columns.count, height: image.height))))
+        }
+        let bare = try await export().map { try $0.frame(0) }
+        XCTAssertEqual(bare.map(\.width) + bare.map(\.height), [640, 640, 360, 360])
+
+        func square(_ x: Double, _ y: Double) -> Annotation {
+            Annotation(tool: .filledRectangle, startPoint: NSPoint(x: x, y: y), endPoint: NSPoint(x: x + 40, y: y + 40),
+                       color: NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1), strokeWidth: 2)
+        }
+        // The window of 202 pixels rests at 219: one is on its edge, the others are beyond.
+        let drawings = AnnotationSerializer.encode([square(60, 40), square(400, 260), square(560, 40)]) ?? Data()
+        document.edit([.render, .segments]) { project in
+            project.look.cursor = VideoCursorStyle()
+            project.look.cursor.appearance = .dot
+            project.annotations = [VideoAnnotationSegment(startTime: 0, endTime: 8, canvasSize: FilledTakeFixture.size, annotationData: drawings,
+                                                          fadeIn: 0, fadeOut: 0, entrance: .none, exit: .none)]
+            project.censors = [VideoCensorSegment(startTime: 0, endTime: 8, rect: CGRect(x: 0.62, y: 0.3, width: 0.12, height: 0.2), style: .solid,
+                                                  fadeIn: 0, fadeOut: 0)]
+        }
+        let click = Int(((Self.stops[1].clickTime - 2.4) * 30).rounded())
+        for (name, change) in [
+            ("a window that stays", { $0.look.frame.followsPointer = false; $0.look.cursor.clickEffect = .ripple }),
+            // It darkens everything but the place of the click.
+            ("one that follows, with a zoom", {
+                $0.look.frame.followsPointer = true
+                $0.look.cursor.clickEffect = .spotlight
+                $0.look.zoom.motionBlur = 0.5
+                $0.zooms = [VideoZoomSegment(startTime: 3.4, endTime: 5, zoomLevel: 1.8, followsCursor: true)]
+            }),
+        ] as [(String, (VideoProject) -> Void)] {
+            document.edit([.render, .segments], change)
+            let planner = VideoRenderPlanner(document: document)
+            let timeline = try planner.processed(project: document.project, from: 0, to: document.duration, includeAudio: false, isPreview: true)
+            var options = VideoRenderPlanner.Options()
+            options.exactPointer = true
+            let preview = player(timeline.composition, try planner.videoComposition(project: document.project, processed: timeline, options: options))
+            let files = try await export()
+            for frame in [3, 14, click + 4, 45, 84] {
+                let single = try await take.picture(at: Double(frame) / 30), message = "\(name), frame \(frame)"
+                XCTAssertEqual([single.width, single.height], [202, 360], "its own pixels, whatever size the file has")
+                XCTAssertGreaterThan(Self.similarity(RenderedFrame(try preview(frame + 72)), single), 45, "\(message): the preview")
+                for (file, plain) in zip(files, bare) {
+                    let whole = try file.frame(frame)
+                    XCTAssertGreaterThan(Self.similarity(try part(whole, 219..<421), single), file.limit, "\(message): the file, \(file.name)")
+                    for columns in [0..<219 - file.edge, 421 + file.edge..<640] {
+                        let beside = FilledTakeFixture.difference(try part(whole, columns), try part(plain, columns))
+                        XCTAssertNil(beside, "\(message): beside the picture in the file, \(file.name), from \(columns.lowerBound)")
+                    }
+                }
+            }
         }
     }
 

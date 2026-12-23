@@ -61,7 +61,7 @@ final class VideoShortcutsView: NSView {
 
     init() {
         super.init(frame: .zero)
-        let columns = NSStackView(views: Self.columns.map(Self.column))
+        let columns = NSStackView(views: Self.columns.map { Self.column($0) })
         columns.orientation = .horizontal
         columns.alignment = .top
         columns.spacing = 28
@@ -113,7 +113,7 @@ final class VideoShortcutsView: NSView {
     }
 
     private static func caps(_ keys: [String]) -> NSView {
-        let caps = NSStackView(views: keys.map(cap))
+        let caps = NSStackView(views: keys.map { cap($0) })
         caps.orientation = .horizontal
         caps.alignment = .centerY
         caps.spacing = 4

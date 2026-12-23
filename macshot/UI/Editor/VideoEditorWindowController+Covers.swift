@@ -25,18 +25,16 @@ extension VideoEditorWindowController {
         guard let coverFollower, coverFollower.coverID == nil,
               let cover = editorDocument.project.censors.first(where: { $0.id == id }) else { return }
         playback.pause()
-        let time = playback.currentSourceTime
-        let isInside = playback.currentInsert == nil && time >= cover.startTime && time < cover.endTime
+        let time = playback.startOfFollowing(cover, takeStarts: editorDocument.takeStarts)
         showStatus(L("Following…"), persist: true)
-        coverFollower.follow(id, from: isInside ? time : cover.startTime, reach: reach)
+        coverFollower.follow(id, from: time, reach: reach)
     }
 
     private func showFollowed(_ outcome: VideoCoverFollower.Outcome) {
         switch outcome {
-        case .followed(_, let lostAt?):
-            showStatus(String(format: L("Couldn't follow it from %@ on. Check the box there."), coverTime(lostAt)), isError: true)
-        case .followed(let span, nil):
-            showStatus(String(format: L("The box follows from %1$@ to %2$@."), coverTime(span.lowerBound), coverTime(span.upperBound)))
+        case .followed(let found):
+            showStatus(Self.message(found, of: editorDocument.duration, isOneOfSeveralTakes: !editorDocument.takeStarts.isEmpty, time: coverTime),
+                       isError: !found.unsure.isEmpty)
         case .changedMeanwhile:
             showStatus(L("The box was changed meanwhile. Follow again."), isError: true)
         case .cancelled:
@@ -44,6 +42,23 @@ extension VideoEditorWindowController {
         case .failed(let reason):
             showStatus(reason, isError: true)
         }
+    }
+
+    /// How far a box follows, and where the user has to look.
+    /// - Parameter time: Gives a moment of the recording as the transport bar shows it.
+    static func message(_ found: VideoCoverFollower.Followed, of duration: Double, isOneOfSeveralTakes: Bool, time: (Double) -> String) -> String {
+        let (start, end) = (found.span.lowerBound, found.span.upperBound)
+        if found.unsure.count > 1 { return String(format: L("Couldn't follow it in %d places. Check the box there."), found.unsure.count) }
+        if let unsure = found.unsure.first {
+            guard unsure.upperBound < end - 0.05 else { return String(format: L("Couldn't follow it from %@ on. Check the box there."), time(unsure.lowerBound)) }
+            return String(format: L("Couldn't follow it from %1$@ to %2$@. Check the box there."), time(unsure.lowerBound), time(unsure.upperBound))
+        }
+        var text = L("The box follows from %1$@ to %2$@.")
+        if found.reach == .whileVisible, start > 0.05 || end < duration - 0.05 {
+            text = isOneOfSeveralTakes ? L("The box follows from %1$@ to %2$@. Only this take was searched.")
+                : L("The box follows from %1$@ to %2$@. It wasn't found before or after that.")
+        }
+        return String(format: text, time(start), time(end))
     }
 
     /// Goes to the next stretch of the item in which nobody knows whether the
@@ -66,7 +81,7 @@ extension VideoEditorWindowController {
 
     /// The box stays where it is in the frame that shows.
     func stopFollowing(_ id: UUID) {
-        let time = playback.currentSourceTime
+        let time = playback.shownSourceTime ?? playback.currentSourceTime
         editorDocument.edit([.segments, .render]) { project in
             guard let cover = project.censors.first(where: { $0.id == id }) else { return }
             let spot = cover.spot(at: cover.nearest(to: time))

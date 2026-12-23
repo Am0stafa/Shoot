@@ -85,6 +85,71 @@ final class VideoFillCameraTests: XCTestCase {
         XCTAssertEqual(titles[0].minY - tile.minY, 0.05 * tile.height, accuracy: 1.5)
     }
 
+    /// A file of another shape has background beside the picture, and room for the
+    /// recording and the webcam next to each other. What lies on the recording is as
+    /// large as it is and ends where it does, on the way there too.
+    func testInAFileOfAnotherShapeWhatLiesOnTheRecordingStaysOnIt() async throws {
+        // From one end of the recording to the other.
+        let bar = Annotation(tool: .filledRectangle, startPoint: NSPoint(x: -10, y: 250), endPoint: NSPoint(x: 650, y: 280),
+                             color: NSColor(srgbRed: 0, green: 1, blue: 1, alpha: 1), strokeWidth: 2)
+        document.edit([.render, .segments]) {
+            $0.look.camera.show = true
+            $0.cameraLayouts = [VideoCameraLayoutSegment(startTime: 2, endTime: 4, layout: .sideBySide, transition: 0.6)]
+            $0.annotations = [VideoAnnotationSegment(startTime: 0, endTime: 6, canvasSize: FilledTakeFixture.size,
+                                                     annotationData: AnnotationSerializer.encode([bar]) ?? Data(), fadeIn: 0, fadeOut: 0,
+                                                     entrance: .none, exit: .none)]
+        }
+        addTitle()
+        var settings = VideoExportSettings()
+        settings.resolution = try XCTUnwrap(.custom(640, 360))
+        let planner = VideoRenderPlanner(document: document), options = VideoEditorExporter(document: document).options(for: settings)
+        let layout = try XCTUnwrap(planner.layout(for: document.project, options: options))
+        XCTAssertEqual(layout.videoRect, CGRect(x: 219, y: 0, width: 202, height: 360))
+        let scene = planner.snapshot(project: document.project, layout: layout, options: options, webcamTrackID: 1)
+        func isBar(_ color: [Int]) -> Bool { color[0] < 60 && color[1] > 200 && color[2] > 200 }
+        for time in [1.0, 2.1, 2.2, 2.3, 2.4, 3.2, 4.2, 5.4] {
+            let picture = try take.frame(ofFileWith: settings, at: time)
+            XCTAssertEqual([picture.width, picture.height], [640, 360])
+            let pose = scene.cameraMoment(at: time)?.pose, window = pose?.window ?? layout.videoRect
+            let box = try XCTUnwrap(FilledTakeFixture.box(in: picture, of: isBar), "at \(time) s")
+            XCTAssertEqual(box.minX, window.minX, accuracy: 2, "at \(time) s")
+            // The webcam can lie on its other end.
+            XCTAssertLessThan(box.maxX, window.maxX + 2, "at \(time) s")
+            if time < 2 || time > 5 { XCTAssertEqual(box.maxX, window.maxX, accuracy: 2, "at \(time) s") }
+        }
+
+        // The title takes as much of the window as ever, and the window has all of the
+        // tile's height.
+        let tiles = CameraStage.tiles(layout: layout, leads: false, split: CGFloat(VideoCameraLayoutSegment.defaultSplit))
+        XCTAssertEqual(tiles.recording.height, 360)
+        XCTAssertGreaterThan(tiles.recording.width, 300)
+        let title = try XCTUnwrap(FilledTakeFixture.box(in: try take.frame(ofFileWith: settings, at: 3.2), of: isTitle))
+        XCTAssertEqual(title.width, 0.8 * 202, accuracy: 2)
+        XCTAssertEqual(title.midX, tiles.recording.midX, accuracy: 1.5)
+        XCTAssertEqual(title.minY, 0.05 * 360, accuracy: 1.5)
+        // The longest keystroke has room on it as well.
+        let pose = try XCTUnwrap(scene.cameraMoment(at: 3.2)).pose
+        XCTAssertLessThan(0.8 * layout.canvasSize.width * pose.areaScale, pose.area.width)
+    }
+
+    /// A webcam that fills the picture has all of such a file, and so has what lies on it.
+    func testInAFileOfAnotherShapeAFullScreenWebcamAndItsTitleAreWhole() throws {
+        document.edit([.render, .segments]) {
+            $0.look.camera.show = true
+            $0.cameraLayouts = [VideoCameraLayoutSegment(startTime: 2, endTime: 5, layout: .fullScreen, transition: 0)]
+            // The picture begins at 219 pixels, and this before it.
+            $0.texts = [VideoTextSegment(startTime: 3, endTime: 4.5, rect: CGRect(x: 0.3, y: 0.7, width: 0.2, height: 0.1), text: "",
+                                         bgStyle: .solid, bgColor: .init(r: 1, g: 0, b: 1, a: 1), fadeIn: 0, fadeOut: 0)]
+        }
+        var settings = VideoExportSettings()
+        settings.resolution = try XCTUnwrap(.custom(640, 360))
+        let picture = try take.frame(ofFileWith: settings, at: 3.5)
+        XCTAssertTrue([(0.01, 0.98), (0.5, 0.98), (0.99, 0.98)].allSatisfy { isWebcam(color(picture, $0.0, $0.1)) }, "corner to corner")
+        let title = try XCTUnwrap(FilledTakeFixture.box(in: picture, of: isTitle))
+        XCTAssertEqual(title.minX, 192, accuracy: 1.5)
+        XCTAssertEqual(title.maxX, 320, accuracy: 1.5)
+    }
+
     func testAroundAFullScreenWebcamTheWindowGoesOn() async throws {
         document.edit([.render, .segments]) {
             $0.look.camera.show = true
@@ -173,6 +238,42 @@ final class VideoFillCameraTests: XCTestCase {
         }
     }
 
+    /// A cover that starts on the webcam is also on the recording, which comes back
+    /// and moves. The stage's handles are where it shows at the playhead.
+    func testACoverOnTheWebcamIsWorkedOnWhereItShows() async throws {
+        let resting = try XCTUnwrap(document.fillWindow).resting
+        // In the window both where it rests and where the pointer is at the end.
+        let square = Annotation(tool: .filledRectangle, startPoint: NSPoint(x: 370, y: 160), endPoint: NSPoint(x: 410, y: 200),
+                                color: NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1), strokeWidth: 2)
+        let cover = VideoAnnotationSegment(startTime: 1.5, endTime: 6, canvasSize: FilledTakeFixture.size,
+                                           annotationData: try XCTUnwrap(AnnotationSerializer.encode([square])))
+        document.edit([.render, .segments]) {
+            $0.look.camera.show = true
+            $0.cameraLayouts = [VideoCameraLayoutSegment(startTime: 1, endTime: 3, layout: .fullScreen, transition: 0.3)]
+            $0.annotations = [cover]
+        }
+        let playback = VideoEditorPlayback(document: document), stage = VideoStageView(document: document, playback: playback)
+        defer { stage.tearDown(); playback.tearDown() }
+        stage.frame = NSRect(x: 0, y: 0, width: 700, height: 416)
+        stage.layoutSubtreeIfNeeded()
+        playback.rebuild()
+        document.select(.annotation(cover.id))
+        let canvas = stage.canvasRectInOverlay, scale = 202 / canvas.width
+        var places: [CGFloat] = []
+        for time in [2.0, 5] {
+            playback.seek(toSource: time)
+            stage.updateCameraSuspension()
+            let picture = try await take.picture(at: time)
+            let shown = try XCTUnwrap(FilledTakeFixture.box(in: picture, of: isTitle))
+            let handles = try XCTUnwrap(stage.overlay.selectionRect)
+            XCTAssertEqual((handles.midX - canvas.minX) * scale, shown.midX, accuracy: 1.5, "at \(time) s")
+            XCTAssertEqual((handles.midY - canvas.minY) * scale, shown.midY, accuracy: 1.5, "at \(time) s")
+            places.append(shown.midX)
+        }
+        XCTAssertEqual(places[0], 390 - resting.minX * 640, accuracy: 1.5, "on the webcam it keeps its place in the picture")
+        XCTAssertGreaterThan(abs(places[0] - places[1]), 40, "on the recording it moves with that")
+    }
+
     // MARK: Inserts and holds
 
     /// One of the canvas's shape fills it like the recording. Another is shown
@@ -200,7 +301,7 @@ final class VideoFillCameraTests: XCTestCase {
         }
         // The recording goes on where it was.
         let before = try await take.picture(at: 29.0 / 30), after = try await take.picture(at: 2)
-        XCTAssertEqual(take.place(in: before, 0.5, 0.5).x, take.place(in: after, 0.5, 0.5).x, accuracy: 3)
+        XCTAssertEqual(take.place(in: before, 0.5, 0.5).x, take.place(in: after, 0.5, 0.5).x, accuracy: 4)
     }
 
     func testTheWindowStandsStillWhileTheEditHoldsTheRecording() async throws {

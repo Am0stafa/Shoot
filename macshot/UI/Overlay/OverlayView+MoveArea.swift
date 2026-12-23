@@ -126,6 +126,7 @@ extension OverlayView {
     /// Takes `deleted` off the canvas. Their pixels return to where they were cut from,
     /// unless something has been hiding them: then an Erase censor stays in their place.
     func deleteAnnotations(_ deleted: [Annotation]) {
+        commitOptionChange()
         for annotation in deleted {
             guard let index = annotations.firstIndex(where: { $0 === annotation }) else { continue }
             if annotation.isUncutArea {

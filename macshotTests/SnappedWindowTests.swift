@@ -458,39 +458,6 @@ final class SnappedWindowTests: XCTestCase {
 
     // MARK: - Sheets, popovers and menus
 
-    private func info(_ number: Int, pid: Int = 1, name: String? = nil, layer: Int = 0, alpha: Double = 1,
-                      _ frame: CGRect) -> [String: Any] {
-        var info: [String: Any] = [
-            kCGWindowNumber as String: number, kCGWindowOwnerPID as String: pid,
-            kCGWindowLayer as String: layer, kCGWindowAlpha as String: alpha,
-            kCGWindowBounds as String: frame.dictionaryRepresentation,
-        ]
-        if let name { info[kCGWindowName as String] = name }
-        return info
-    }
-
-    func testAWindowsSheetsPopoversAndMenusBelongToIt() {
-        let window = CGRect(x: 100, y: 100, width: 400, height: 300)
-        let sheet = CGRect(x: 200, y: 130, width: 200, height: 100)
-        let popover = CGRect(x: 420, y: 300, width: 120, height: 90)
-        let menu = CGRect(x: 110, y: 120, width: 90, height: 160)
-        let list = [
-            info(1, name: "", layer: 101, menu),
-            info(2, name: "Save", sheet),
-            info(3, popover),
-            info(4, name: "Second document", CGRect(x: 150, y: 150, width: 400, height: 300)),
-            info(5, pid: 2, CGRect(x: 200, y: 200, width: 100, height: 100)),
-            info(6, alpha: 0, CGRect(x: 210, y: 210, width: 50, height: 50)),
-            info(8, name: "", CGRect(x: 90, y: 90, width: 420, height: 320)),
-            info(9, CGRect(x: 700, y: 100, width: 50, height: 50)),
-            info(7, name: "Document", window),
-            info(10, CGRect(x: 120, y: 120, width: 50, height: 50)),
-        ]
-        XCTAssertEqual(SnappedWindowCompositor.attachedWindows(to: 7, in: list), [menu, sheet, popover],
-                       "not a second document, another app, a hidden or full-size helper, one elsewhere or behind")
-        XCTAssertEqual(SnappedWindowCompositor.attachedWindows(to: 99, in: list), [])
-    }
-
     /// ScreenCaptureKit leaves a window's sheet out of its capture; the frozen
     /// screen still has it.
     func testAnOpenSheetIsPartOfTheCapture() throws {

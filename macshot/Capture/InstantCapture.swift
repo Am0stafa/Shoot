@@ -54,15 +54,19 @@ enum InstantCapture: Equatable {
     }
 
     private static func capture(_ target: FrontmostWindowTarget) async -> Outcome<SnappedWindowCompositor.Window> {
-        // What belongs to the window comes from the screen, and first, while
-        // it is still up.
+        // With sheets, popovers or menus on it, the window comes from the screen,
+        // like in the overlay, and first, while they are up. Without any its own
+        // capture is the whole picture: a display takes much longer to capture.
+        var frozen: FrozenWindow?
         var frozenScreen: CGImage?
-        if !target.attached.isEmpty {
+        if target.hasAttachedWindows {
+            let windows = FrozenWindow.windowsOnScreen()
             switch await capture(target.screen) {
             case .captured(let image): frozenScreen = image
             case .permissionDenied: return .permissionDenied
             case .failed: break
             }
+            frozen = FrozenWindow(target.windowID, in: FrozenWindow.windowsOnScreen(since: windows))
         }
 
         switch await ScreenCaptureManager.captureWindow(
@@ -75,9 +79,8 @@ enum InstantCapture: Equatable {
             let overlay = SnappedWindowCompositor.Overlay(
                 origin: frame.origin, primaryHeight: NSScreen.screens.first?.frame.height ?? frame.height,
                 bounds: NSRect(origin: .zero, size: frame.size), selection: .zero, frozenScreen: frozenScreen)
-            let attached = target.attached
-            return .captured(await Task.detached(priority: .userInitiated) {
-                SnappedWindowCompositor.window(from: window, attached: attached, in: overlay)
+            return .captured(await Task.detached(priority: .userInitiated) { [frozen] in
+                SnappedWindowCompositor.window(from: window, as: frozen, in: overlay)
             }.value)
         }
     }

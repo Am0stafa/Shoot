@@ -1,5 +1,6 @@
 #if VIDEO_EDITOR_PROBE
 import AppKit
+import AVFoundation
 import CoreMedia
 
 /// Commands of `scripts/probe-video-editor.sh` for quick editing.
@@ -34,8 +35,10 @@ extension VideoEditorWindowController {
             let speeds = doc.project.speeds.map { speed in
                 String(format: "%.2f-%.2f×%.4g", speed.startTime, speed.endTime, speed.speedFactor) + (speed.automatic.map { " \($0)" } ?? "")
             }
+            let waits = playback.player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                ? " waits=\(playback.player.reasonForWaitingToPlay?.rawValue ?? "unknown")" : ""
             return String(format: "at=%.3f source=%.3f rate=%.2g", playback.currentOutputTime, playback.currentSourceTime, playback.rate)
-                + " playing=\(playback.isPlaying) loops=\(playback.loops) cut=\(timeline.cutStart.map { String(format: "%.2f", $0) } ?? "none") "
+                + " playing=\(playback.isPlaying) loops=\(playback.loops)\(waits) cut=\(timeline.cutStart.map { String(format: "%.2f", $0) } ?? "none") "
                 + "undo=\(doc.canUndo) speeds=\(speeds) status=\(topBar.statusLabel.stringValue)"
         case "measure":
             // measure <count>: the average milliseconds of what happens all the time.
@@ -55,6 +58,8 @@ extension VideoEditorWindowController {
                     .map(timeline.mouseMoved)
             }
             let frame = each { index in playback.onTime?(doc.duration * Double(index % 97) / 97) }
+            // Back to where it is: a picture taken next must show that.
+            playback.onTime?(playback.currentSourceTime)
             var edits = "none"
             if let selection = doc.selection {
                 doc.beginGesture()

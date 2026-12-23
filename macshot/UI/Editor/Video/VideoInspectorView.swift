@@ -363,8 +363,9 @@ final class VideoInspectorView: NSView {
         alert.addButton(withTitle: L("Stop Animating"))
         alert.addButton(withTitle: L("Cancel"))
         alert.alertStyle = .warning
-        alert.beginSheetModal(for: window) { response in
-            guard response == .alertFirstButtonReturn else { return }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            // The switch that asked shows off, and nothing has changed.
+            guard response == .alertFirstButtonReturn else { self?.refreshLiveValues(); return }
             commit()
         }
     }
@@ -1000,8 +1001,7 @@ final class VideoInspectorView: NSView {
 
         add(InspectorSectionHeader(L("Transform")))
         let isAnimated = VideoKeyframeEditing.isAnimated(seg.keyframes)
-        add(InspectorSwitchRow(title: L("Animate"), subtitle: L("Keyframe the transform and opacity over time."),
-                               isOn: isAnimated) { [weak self] on in
+        add(animateRow(keyframes: { [unowned self] in segment(self.document.project)?.keyframes ?? [] }) { [weak self] on in
             self?.setAnnotationAnimated(id: id, on: on)
         })
         var transformRows: [NSView] = []
@@ -1176,16 +1176,16 @@ final class VideoInspectorView: NSView {
                    format: { "\(Int(($0 * 100).rounded()))%" }) { p, v in segment(p)?.opacity = v },
             slider(L("Size"), 0.05...0.95, get: { [unowned self] in
                 guard let s = segment(self.document.project) else { return 0.3 }
-                return Double(s.rect.height) * s.transform(atLocal: self.overlayLocalTime(s)).scale
+                return Double(self.document.size(ofMedia: s.rect)) * s.transform(atLocal: self.overlayLocalTime(s)).scale
             }, format: { "\(Int(($0 * 100).rounded()))%" }) { [unowned self] p, v in
                 guard let s = segment(p) else { return }
+                let size = max(0.0001, self.document.size(ofMedia: s.rect))
                 if VideoKeyframeEditing.isAnimated(s.keyframes) {
-                    let newScale = min(VideoKeyframes.maxScale, max(VideoKeyframes.minScale, v / max(0.0001, Double(s.rect.height))))
+                    let newScale = min(VideoKeyframes.maxScale, max(VideoKeyframes.minScale, v / Double(size)))
                     let t = self.overlayLocalTime(s)
                     s.keyframes = VideoKeyframeEditing.autoKeyed(s.keyframes, at: t) { $0.scale = newScale }
                 } else {
-                    let factor = CGFloat(v) / max(0.0001, s.rect.height)
-                    s.rect = VideoOverlaySegment.clampedRect(VideoOverlayEditing.scaledRect(s.rect, by: factor))
+                    s.rect = self.document.scaled(s.rect, by: CGFloat(v) / size)
                 }
             },
             slider(L("Rotation"), -180...180, get: { [unowned self] in
@@ -1206,8 +1206,7 @@ final class VideoInspectorView: NSView {
 
         add(InspectorSectionHeader(L("Transform")))
         let isAnimated = VideoKeyframeEditing.isAnimated(seg.keyframes)
-        add(InspectorSwitchRow(title: L("Animate"), subtitle: L("Keyframe the transform and opacity over time."),
-                               isOn: isAnimated) { [weak self] on in
+        add(animateRow(keyframes: { [unowned self] in segment(self.document.project)?.keyframes ?? [] }) { [weak self] on in
             self?.setOverlayAnimated(id: id, on: on)
         })
         if isAnimated {

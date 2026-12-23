@@ -37,8 +37,6 @@ enum LibraryFixture {
 
 /// What the Recordings window lists, read from the folders alone.
 final class RecordingLibraryScanTests: XCTestCase {
-    private let launch = Date(timeIntervalSince1970: 1_800_000_000)
-
     private func pointer(hidden: Bool) throws -> Data {
         try CursorTelemetry.encodeHeader(TakeFixture().header(hidden: hidden))
     }
@@ -52,7 +50,7 @@ final class RecordingLibraryScanTests: XCTestCase {
         let plain = try LibraryFixture.take(in: root, name: "Plain", createdAt: Date(timeIntervalSince1970: 1_700_000_100))
         try pointer(hidden: false).write(to: plain.appendingPathComponent("cursor.mstl"))
 
-        let takes = try RecordingLibraryScan.takes(in: root, launchedAt: launch)
+        let takes = try RecordingLibraryScan.takes(in: root)
         XCTAssertEqual(takes.map(\.id), [rich, plain, old].map(\.lastPathComponent))
         XCTAssertEqual(takes.map(\.name), ["Demo for the team", "Plain", "Old"])
         XCTAssertEqual(takes.map(\.isNamed), [true, false, false])
@@ -75,7 +73,7 @@ final class RecordingLibraryScanTests: XCTestCase {
         header.parts = [.init(start: 0, cursorHiddenInVideo: false, overlaysInTelemetry: false, pixelsPerPoint: nil),
                         .init(start: 2, cursorHiddenInVideo: true, overlaysInTelemetry: true, pixelsPerPoint: nil)]
         try CursorTelemetry.encodeHeader(header).write(to: folder.appendingPathComponent("cursor.mstl"))
-        XCTAssertEqual(RecordingLibraryScan.take(in: folder, launchedAt: launch).pointer, .editable)
+        XCTAssertEqual(RecordingLibraryScan.take(in: folder).pointer, .editable)
     }
 
     func testSizeCountsEverythingButStudiosCopyOfTheMovie() throws {
@@ -88,7 +86,7 @@ final class RecordingLibraryScanTests: XCTestCase {
             "Editor Sources/B/Take.mp4": 4000,
         ])
         let manifest = try Data(contentsOf: folder.appendingPathComponent("session.plist")).count
-        XCTAssertEqual(RecordingLibraryScan.take(in: folder, launchedAt: launch).byteCount, Int64(5000 + 700 + 60 + 4000 + manifest))
+        XCTAssertEqual(RecordingLibraryScan.take(in: folder).byteCount, Int64(5000 + 700 + 60 + 4000 + manifest))
     }
 
     /// Merging the audio of a take leaves a second movie beside the first, and
@@ -96,7 +94,7 @@ final class RecordingLibraryScanTests: XCTestCase {
     func testTheMovieThatWasEditedIsTheOneToOpen() throws {
         let root = try LibraryFixture.root(for: self)
         let folder = try LibraryFixture.take(in: root, files: ["Take.mp4": 5000, "Take (mixed).mp4": 4000, "Take (mixed).project.json": 30])
-        let take = RecordingLibraryScan.take(in: folder, launchedAt: launch)
+        let take = RecordingLibraryScan.take(in: folder)
         XCTAssertEqual(take.movie?.lastPathComponent, "Take.mp4", "what was recorded")
         XCTAssertEqual(take.movieToOpen?.lastPathComponent, "Take (mixed).mp4")
         XCTAssertTrue(take.hasEdits)
@@ -108,17 +106,13 @@ final class RecordingLibraryScanTests: XCTestCase {
     func testOnlyMoviesKnownToOpenAreReady() throws {
         let root = try LibraryFixture.root(for: self)
         typealias Status = RecordingSessionStore.Status
-        func state(_ status: String = Status.complete, createdAt: Date = Date(timeIntervalSince1970: 1_700_000_000), fields: [String: Any] = [:],
-                   manifest: Bool = true, files: [String: Int]? = nil) throws -> RecordedTake.State {
-            RecordingLibraryScan.take(in: try LibraryFixture.take(in: root, createdAt: createdAt, status: status, fields: fields, manifest: manifest, files: files),
-                                      launchedAt: launch).state
+        func state(_ status: String = Status.complete, fields: [String: Any] = [:], manifest: Bool = true, files: [String: Int]? = nil) throws -> RecordedTake.State {
+            RecordingLibraryScan.take(in: try LibraryFixture.take(in: root, status: status, fields: fields, manifest: manifest, files: files)).state
         }
         XCTAssertEqual(try state(), .ready)
         XCTAssertEqual(try state(Status.undelivered), .ready)
         XCTAssertEqual(try state(Status.interrupted, fields: ["playable": true]), .ready)
-        XCTAssertEqual(try state(Status.recording, createdAt: launch), .recording, "started in the second of the launch")
-        XCTAssertEqual(try state(Status.recording, createdAt: launch.addingTimeInterval(60)), .recording)
-        XCTAssertEqual(try state(Status.recording), .doubtful, "nothing can be recording since before the launch")
+        XCTAssertEqual(try state(Status.recording, fields: ["process": Int(getpid())]), .doubtful, "this process records nothing")
         XCTAssertEqual(try state(Status.interrupted), .doubtful, "cut off, and it hasn't opened since")
         XCTAssertEqual(try state(fields: ["playable": false]), .doubtful, "macshot went down while reading it")
         XCTAssertEqual(try state(manifest: false), .doubtful, "nothing says how it ended")
@@ -127,10 +121,29 @@ final class RecordingLibraryScanTests: XCTestCase {
         XCTAssertEqual(try state(files: ["camera.mp4": 5]), .withoutMovie, "a webcam file is not the take")
     }
 
+    /// What a manifest says can be out of date: its last change may not have
+    /// reached a full disk, or its macshot may be gone.
+    func testOnlyATakeThatIsReallyRecordedSaysSo() throws {
+        let root = try LibraryFixture.root(for: self)
+        let store = try RecordingSessionStore(filename: "Take", root: root)
+        XCTAssertEqual(RecordingLibraryScan.take(in: store.directoryURL).state, .recording)
+        try Data("movie".utf8).write(to: store.mediaURL)
+        store.close(status: RecordingSessionStore.Status.complete, error: nil)
+        XCTAssertEqual(RecordingLibraryScan.take(in: store.directoryURL).state, .ready)
+
+        // "Restart macshot": the copy that is on its way out ends its take.
+        let folder = try LibraryFixture.take(in: root, status: RecordingSessionStore.Status.recording, fields: ["process": 4711])
+        XCTAssertEqual(RecordingLibraryScan.take(in: folder, copies: RunningCopies { [4711] }).state, .recording)
+        XCTAssertEqual(RecordingLibraryScan.take(in: folder, copies: RunningCopies { [815] }).state, .doubtful)
+        XCTAssertTrue(RecordingLibraryScan.take(in: folder, copies: RunningCopies { [] }).canOpen)
+        let nothing = try LibraryFixture.take(in: root, status: RecordingSessionStore.Status.recording, fields: ["process": 4711], files: [:])
+        XCTAssertEqual(RecordingLibraryScan.take(in: nothing, copies: RunningCopies { [] }).state, .withoutMovie)
+    }
+
     func testATakeWithoutAManifestIsNamedAfterItsMovieAndDatedByItsFolder() throws {
         let root = try LibraryFixture.root(for: self)
         let folder = try LibraryFixture.take(in: root, manifest: false, files: ["Lost.mp4": 5000, "small.mp4": 10])
-        let take = RecordingLibraryScan.take(in: folder, launchedAt: launch)
+        let take = RecordingLibraryScan.take(in: folder)
         XCTAssertEqual(take.name, "Lost")
         XCTAssertEqual(try XCTUnwrap(take.createdAt).timeIntervalSinceNow, 0, accuracy: 60)
     }
@@ -142,7 +155,7 @@ final class RecordingLibraryScanTests: XCTestCase {
         try LibraryFixture.take(in: root, name: "Fine")
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
-        let takes = try RecordingLibraryScan.takes(in: root, launchedAt: launch)
+        let takes = try RecordingLibraryScan.takes(in: root)
         XCTAssertEqual(takes.count, 2)
         let take = try XCTUnwrap(takes.first { $0.id == locked.lastPathComponent })
         XCTAssertEqual(take.state, .unreadable)
@@ -156,15 +169,15 @@ final class RecordingLibraryScanTests: XCTestCase {
         try FileManager.default.createDirectory(at: root.appendingPathComponent("My folder"), withIntermediateDirectories: true)
         try Data().write(to: root.appendingPathComponent(UUID().uuidString))
         try FileManager.default.createSymbolicLink(at: root.appendingPathComponent(UUID().uuidString), withDestinationURL: elsewhere)
-        XCTAssertEqual(try RecordingLibraryScan.takes(in: root, launchedAt: launch).map(\.id), [take.lastPathComponent])
+        XCTAssertEqual(try RecordingLibraryScan.takes(in: root).map(\.id), [take.lastPathComponent])
     }
 
     func testAMissingLibraryIsEmptyAndOneThatCantBeReadIsAProblem() throws {
         let root = try LibraryFixture.root(for: self)
-        XCTAssertEqual(try RecordingLibraryScan.takes(in: root.appendingPathComponent("Never made"), launchedAt: launch), [])
+        XCTAssertEqual(try RecordingLibraryScan.takes(in: root.appendingPathComponent("Never made")), [])
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: root.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path) }
-        XCTAssertThrowsError(try RecordingLibraryScan.takes(in: root, launchedAt: launch))
+        XCTAssertThrowsError(try RecordingLibraryScan.takes(in: root))
     }
 }
 
@@ -214,7 +227,7 @@ final class RecordingLibraryTests: XCTestCase {
     func testTheListFollowsTheFolder() async throws {
         let root = try LibraryFixture.root(for: self)
         let first = try LibraryFixture.take(in: root)
-        let library = RecordingLibrary(root: root, launchedAt: Date())
+        let library = RecordingLibrary(root: root)
         XCTAssertFalse(library.isLoaded)
         var changes = 0
         library.onChange = { changes += 1 }
@@ -236,7 +249,7 @@ final class RecordingLibraryTests: XCTestCase {
     func testAFolderThatCantBeReadAnyMoreShowsWhyInsteadOfTheOldList() async throws {
         let root = try LibraryFixture.root(for: self)
         try LibraryFixture.take(in: root)
-        let library = RecordingLibrary(root: root, launchedAt: Date())
+        let library = RecordingLibrary(root: root)
         await library.refreshed()
         XCTAssertEqual(library.takes.count, 1)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: root.path)
@@ -252,7 +265,7 @@ final class RecordingLibraryTests: XCTestCase {
     /// A take that ends while the window is open, and one renamed elsewhere.
     func testChangesInTheFolderAreNoticedWhileTheWindowIsOpen() async throws {
         let root = try LibraryFixture.root(for: self)
-        let library = RecordingLibrary(root: root, launchedAt: Date())
+        let library = RecordingLibrary(root: root)
         library.start()
         defer { library.stop() }
         await library.refreshed()

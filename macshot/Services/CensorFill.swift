@@ -27,11 +27,11 @@ nonisolated enum CensorFill {
     /// Tiles of about 8 points in the colors at the censor's edges, each a bit
     /// lighter or darker. The seed alone decides their pattern: a censor looks
     /// the same in every output and when its project is opened again.
-    static func scramble(_ rect: CGRect, of image: CGImage, in bounds: CGRect, seed: UInt32,
+    static func scramble(_ rect: CGRect, of image: CGImage, in bounds: CGRect, tile: CGFloat = 8, seed: UInt32,
                          surroundings: Surroundings = Surroundings()) -> CGImage? {
         guard let border = Border(around: rect, of: image, in: bounds, surroundings) else { return nil }
-        let columns = tiles(along: rect.width, pixels: border.width)
-        let rows = tiles(along: rect.height, pixels: border.height)
+        let columns = tiles(along: rect.width, size: tile, pixels: border.width)
+        let rows = tiles(along: rect.height, size: tile, pixels: border.height)
         let colors = (0..<rows * columns).map { index -> Border.Color in
             let (row, column) = index.quotientAndRemainder(dividingBy: columns)
             let color = border.color(column: (2 * column + 1) * border.width / (2 * columns),
@@ -69,8 +69,8 @@ nonisolated enum CensorFill {
     }
 
     /// At least two where there is room, so a narrow censor doesn't look solid.
-    private static func tiles(along length: CGFloat, pixels: Int) -> Int {
-        min(pixels, max(length >= 10 ? 2 : 1, Int((length / 8).rounded())))
+    private static func tiles(along length: CGFloat, size: CGFloat, pixels: Int) -> Int {
+        min(pixels, max(length >= size * 1.25 ? 2 : 1, Int((length / size).rounded())))
     }
 
     /// How much lighter a tile is than its surroundings, or darker if those are

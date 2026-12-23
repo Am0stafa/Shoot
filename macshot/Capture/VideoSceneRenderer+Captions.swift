@@ -2,7 +2,7 @@ import CoreImage
 
 // MARK: - Captions
 
-extension VideoSceneRenderer {
+nonisolated extension VideoSceneRenderer {
     /// Draws the caption that is on screen at `time` of the video, which shows
     /// the recording at `source` then.
     /// - Parameter clock: The edit; nil when the recording plays as it is.

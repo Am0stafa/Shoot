@@ -58,10 +58,16 @@ final class VideoEditorDocument {
     /// Folder for the project file and any imported background image.
     let projectDirectory: URL?
     private let projectURL: URL?
+    /// Where an edit that couldn't be used goes before the first save replaces it.
+    private let unusedProjectURL: URL?
+    /// Whether this video had an edit that couldn't be used, so it starts anew.
+    var hasUnusedProject: Bool { unusedProjectURL != nil }
     /// The added sounds' files, and everything known about what sounds.
     private(set) lazy var sounds = VideoSoundLibrary(document: self)
     /// Where the window goes while the recording fills the canvas.
     let followPaths = VideoFollowPaths()
+    /// Turns speech into captions. Tests give it another recognizer.
+    lazy var transcription = CaptionTranscription(document: self)
 
     private(set) var project: VideoProject
     private(set) var selection: VideoSelection? {
@@ -72,7 +78,14 @@ final class VideoEditorDocument {
     private var redoStack: [Data] = []
     private var gestureBase: Data?
     private var gestureDepth = 0
-    private var savedState: Data
+    /// Small edits that are still one undo step, and what ends it (`extendRun`).
+    private var run: (item: VideoSelection, end: DispatchWorkItem)?
+    private var isExtendingRun = false
+    /// What was opened, or saved last. Nil while a save is running, and after one failed.
+    private var savedState: Data?
+    private var writes = 0
+    /// Whether an edit was saved since the video was opened.
+    private(set) var wasSaved = false
     private var autosaveWork: DispatchWorkItem?
     private var observers: [UUID: (VideoEditChange) -> Void] = [:]
     private var trackCache: (smoothing: Double, track: CursorTrack)?
@@ -118,7 +131,7 @@ final class VideoEditorDocument {
     /// A Shortcuts Only take kept typing out of its keystrokes.
     var keystrokesExcludeTyping: Bool { recording?.header.keystrokesIncludeTyping == false }
 
-    var canUndo: Bool { !undoStack.isEmpty }
+    var canUndo: Bool { !undoStack.isEmpty || run != nil }
     var canRedo: Bool { !redoStack.isEmpty }
     /// A continuous interaction (dragging, slider tracking) is in progress.
     var isInGesture: Bool { gestureDepth > 0 }
@@ -166,6 +179,7 @@ final class VideoEditorDocument {
             saved.sourceDuration = prepared.duration
             saved.sanitizeSegments()
             project = saved
+            unusedProjectURL = nil
         } else {
             let look = Self.initialLook(sessionOwned: sessionOwned,
                                         remembered: sessionOwned ? VideoLook.remembered() : nil,
@@ -177,9 +191,10 @@ final class VideoEditorDocument {
             project.lookPresetID = start.preset
             isNewProject = true
             if sessionOwned { project.markers = VideoMarker.recorded(besides: original.resolvingSymlinksInPath(), lasting: prepared.duration) }
+            unusedProjectURL = projectURL.flatMap(VideoProjectFolder.placeAside)
         }
-        savedState = project.encoded()
-        initialState = savedState
+        initialState = project.encoded()
+        savedState = initialState
         terminationObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                                      object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { _ = self?.saveNow(synchronously: true) }
@@ -242,6 +257,7 @@ final class VideoEditorDocument {
 
     /// Applies one edit. Outside a gesture it becomes its own undo step.
     func edit(_ change: VideoEditChange, _ body: (VideoProject) -> Void) {
+        endRun()
         let before = gestureDepth > 0 ? nil : project.encoded()
         let places = VideoPicturePlaces(of: project, contentSize: contentSize)
         body(project)
@@ -256,6 +272,7 @@ final class VideoEditorDocument {
     /// Groups a continuous interaction (dragging, slider tracking) into a
     /// single undo step.
     func beginGesture() {
+        endRun()
         if gestureDepth == 0 { gestureBase = project.encoded() }
         gestureDepth += 1
     }
@@ -271,6 +288,30 @@ final class VideoEditorDocument {
         notify(.history)
     }
 
+    /// A small edit that belongs with the ones just before it, such as one more
+    /// press of an arrow key. Those of one item are one undo step, which ends
+    /// after a pause or as soon as anything else is edited.
+    func extendRun(of item: VideoSelection, pause: TimeInterval = 0.5, _ edits: () -> Void) {
+        if run?.item != item { endRun() }
+        if run == nil { beginGesture() }
+        run?.end.cancel()
+        let end = DispatchWorkItem { [weak self] in self?.endRun() }
+        run = (item, end)
+        isExtendingRun = true
+        edits()
+        isExtendingRun = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + pause, execute: end)
+    }
+
+    /// Every edit and every gesture calls this first, so none of them becomes
+    /// part of a run it doesn't belong to.
+    private func endRun() {
+        guard !isExtendingRun, let run else { return }
+        run.end.cancel()
+        self.run = nil
+        endGesture()
+    }
+
     private func pushUndo(_ state: Data) {
         undoStack.append(state)
         if undoStack.count > 200 { undoStack.removeFirst(undoStack.count - 200) }
@@ -278,12 +319,14 @@ final class VideoEditorDocument {
     }
 
     func undo() {
+        endRun()
         guard gestureDepth == 0, let state = undoStack.popLast(), let restored = VideoProject.decode(state) else { return }
         redoStack.append(project.encoded())
         replaceProject(restored)
     }
 
     func redo() {
+        endRun()
         guard gestureDepth == 0, let state = redoStack.popLast(), let restored = VideoProject.decode(state) else { return }
         undoStack.append(project.encoded())
         replaceProject(restored)
@@ -460,29 +503,34 @@ final class VideoEditorDocument {
         guard let url = projectURL else { return false }
         let data = project.encoded()
         let exists = FileManager.default.fileExists(atPath: url.path)
-        guard data != savedState || (!exists && data != initialState) else { return true }
         // A project never changed from its initial state needs no file.
-        if data == initialState && !exists { return true }
+        if savedState != nil, data == (exists ? savedState : initialState) { return true }
+        let aside = unusedProjectURL
         let write = { () -> Bool in
             do {
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if let aside, !FileManager.default.fileExists(atPath: aside.path) { try? FileManager.default.moveItem(at: url, to: aside) }
                 try data.write(to: url, options: .atomic)
                 return true
             } catch {
                 return false
             }
         }
+        writes += 1
+        savedState = nil
         if synchronously {
             let isWritten = Self.saveQueue.sync(execute: write)
-            if isWritten { savedState = data }
+            if isWritten { (savedState, wasSaved) = (data, true) }
             return isWritten
         }
+        let number = writes
         Self.saveQueue.async { [weak self] in
             let ok = write()
             DispatchQueue.main.async {
                 guard ok, let self else { return }
-                // A newer edit may already be queued; only mark what was written.
-                if self.project.encoded() == data { self.savedState = data }
+                self.wasSaved = true
+                // A newer edit may already be queued.
+                if self.writes == number { self.savedState = data }
             }
         }
         return false

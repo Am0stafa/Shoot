@@ -9,7 +9,7 @@ final class RecordingsWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
 
     /// Opens the window, or brings it forward.
     static func show() {
-        let controller = current ?? RecordingsWindowController(library: RecordingLibrary(launchedAt: (NSApp.delegate as? AppDelegate)?.launchDate ?? Date()))
+        let controller = current ?? RecordingsWindowController(library: RecordingLibrary())
         current = controller
         controller.open()
     }
@@ -58,10 +58,14 @@ final class RecordingsWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
         for change in [.NSCalendarDayChanged, .toolbarColorsDidChange] as [Notification.Name] {
             NotificationCenter.default.addObserver(self, selector: #selector(redraw), name: change, object: nil)
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(recordingDidEnd), name: RecordingSessionStore.recordingDidEnd, object: nil)
     }
 
     /// A day can end on any thread.
     @objc private nonisolated func redraw() { DispatchQueue.main.async { [weak self] in self?.view.redraw() } }
+
+    /// The folder alone may not tell: a full disk takes no more changes.
+    @objc private nonisolated func recordingDidEnd() { DispatchQueue.main.async { [weak self] in self?.library.refresh() } }
 
     private func connect() {
         view.onSelect = { [weak self] in self?.updateActions() }
@@ -94,7 +98,11 @@ final class RecordingsWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
         update()
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { library.refresh() }
+    func windowDidBecomeKey(_ notification: Notification) {
+        library.refresh()
+        // Asks again for pictures that could not be made, such as on a full disk.
+        view.redraw()
+    }
 
     func windowWillClose(_ notification: Notification) {
         library.stop()

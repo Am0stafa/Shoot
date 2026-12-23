@@ -125,7 +125,7 @@ final class VideoStageView: NSView {
         default: spatial = false
         }
         let suspend = (spatial && !isPlaying) || isCropping
-        let keepsLayouts = suspend && playback.planner.selectionLiesOnWebcam
+        let keepsLayouts = suspend && playback.planner.selectionLiesOnWebcam(at: playback.currentSourceTime)
         let held = suspend ? heldWindow : nil
         if playback.options.suspendCamera != suspend || playback.options.keepsCameraLayouts != keepsLayouts
             || playback.options.heldWindow != held {
@@ -644,7 +644,7 @@ final class VideoStageOverlay: NSView {
                     let t = overlayLocalTime(seg)
                     seg.keyframes = VideoKeyframeEditing.autoKeyed(seg.keyframes, at: t) { $0.scale = newScale }
                 } else {
-                    seg.rect = VideoOverlaySegment.clampedRect(VideoOverlayEditing.scaledRect(rd.overlayStartRect, by: CGFloat(factor)))
+                    seg.rect = document.scaled(rd.overlayStartRect, by: CGFloat(factor))
                 }
             }
         case .annotation(let id)?:
@@ -709,34 +709,34 @@ final class VideoStageOverlay: NSView {
                                    y: sourceDelta.y / max(layout.contentSize.height, 1))
         switch selection {
         case .annotation(let id):
-            document.beginGesture()
-            document.edit([.render]) { project in
-                guard let seg = project.annotations.first(where: { $0.id == id }) else { return }
-                if VideoKeyframeEditing.isAnimated(seg.keyframes) {
-                    let t = self.annotationLocalTime(seg)
-                    seg.keyframes = VideoKeyframeEditing.autoKeyed(seg.keyframes, at: t) {
-                        $0.offset = CGPoint(x: $0.offset.x + deltaContent.x, y: $0.offset.y + deltaContent.y)
+            document.extendRun(of: selection, pause: 1.5) {
+                document.edit([.render]) { project in
+                    guard let seg = project.annotations.first(where: { $0.id == id }) else { return }
+                    if VideoKeyframeEditing.isAnimated(seg.keyframes) {
+                        let t = self.annotationLocalTime(seg)
+                        seg.keyframes = VideoKeyframeEditing.autoKeyed(seg.keyframes, at: t) {
+                            $0.offset = CGPoint(x: $0.offset.x + deltaContent.x, y: $0.offset.y + deltaContent.y)
+                        }
+                    } else {
+                        seg.offset = CGPoint(x: seg.offset.x + deltaContent.x, y: seg.offset.y + deltaContent.y)
                     }
-                } else {
-                    seg.offset = CGPoint(x: seg.offset.x + deltaContent.x, y: seg.offset.y + deltaContent.y)
                 }
             }
-            document.endGesture()
             return true
         case .overlay(let id):
-            document.beginGesture()
-            document.edit([.render]) { project in
-                guard let o = project.overlays.first(where: { $0.id == id }) else { return }
-                if VideoKeyframeEditing.isAnimated(o.keyframes) {
-                    let t = self.overlayLocalTime(o)
-                    o.keyframes = VideoKeyframeEditing.autoKeyed(o.keyframes, at: t) {
-                        $0.offset = CGPoint(x: $0.offset.x + deltaContent.x, y: $0.offset.y + deltaContent.y)
+            document.extendRun(of: selection, pause: 1.5) {
+                document.edit([.render]) { project in
+                    guard let o = project.overlays.first(where: { $0.id == id }) else { return }
+                    if VideoKeyframeEditing.isAnimated(o.keyframes) {
+                        let t = self.overlayLocalTime(o)
+                        o.keyframes = VideoKeyframeEditing.autoKeyed(o.keyframes, at: t) {
+                            $0.offset = CGPoint(x: $0.offset.x + deltaContent.x, y: $0.offset.y + deltaContent.y)
+                        }
+                    } else {
+                        o.rect = VideoOverlaySegment.clampedRect(o.rect.offsetBy(dx: deltaContent.x, dy: deltaContent.y))
                     }
-                } else {
-                    o.rect = VideoOverlaySegment.clampedRect(o.rect.offsetBy(dx: deltaContent.x, dy: deltaContent.y))
                 }
             }
-            document.endGesture()
             return true
         default:
             return false

@@ -223,7 +223,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// keeps Macs awake indefinitely.
     private var appNapAssertion: NSObjectProtocol?
     /// Takes started before this are left by an earlier run of the app.
-    let launchDate = Date()
+    private let launchDate = Date()
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         // Prevent multiple instances — if already running, activate the existing one and quit
@@ -373,7 +373,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         Task { [pinBoard] in
             // An outgoing instance still writes where its pins are.
-            if await RecoveredRecordingsNotice.waitForExit(of: otherPIDs) { await pinBoard.restorePins() }
+            await RunningCopies.system.waitForExit(of: otherPIDs)
+            await pinBoard.restorePins()
         }
 
         // The movie the last run was reading when it went down, if it did, isn't
@@ -384,7 +385,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         RecordingCleanupRunner.shared.report = { [weak self] outcome in
             self?.showNoticeToast { RecordingTexts.cleanup(outcome) }
         }
-        RecordingCleanupRunner.shared.start(launchedAt: launchDate)
+        RecordingCleanupRunner.shared.start()
 
         // Replay requests on the next run-loop turn so AppKit has completely
         // finished its launch lifecycle before an action presents UI or starts
@@ -1869,6 +1870,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         let captureContext = measureCaptureTiming("makeImmediateCaptureContext") {
             ScreenCaptureManager.makeImmediateCaptureContext()
         }
+        // What lies where, before popovers and menus close: an overlay takes the
+        // keyboard as soon as it shows.
+        let frozenWindows = measureCaptureTiming("window list") {
+            FrozenWindow.windowsOnScreen()
+        }
         let trace = captureTimingTrace
         let sessionID = captureSessionID
 
@@ -1897,6 +1903,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 pooledController(for: screen)
             }
             controller.beginSession(presets: presetSession)
+            controller.frozenWindows = frozenWindows
             controller.overlayDelegate = self
             if let trace = captureTimingTrace {
                 controller.timingMark = { label in trace.mark(label) }
@@ -2052,7 +2059,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 return
             }
             // Sheets and popovers are cut out of the screen.
-            if !target.attached.isEmpty { hideOwnWindowsForCapture() }
+            if target.hasAttachedWindows { hideOwnWindowsForCapture() }
             Task { [weak self] in
                 let outcome = await InstantCapture.picture(of: target)
                 self?.finishInstantCapture(
@@ -2159,6 +2166,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 measureCaptureTiming("set screenshot") {
                     controller.setScreenshot(image)
                 }
+                // What came up while the display was captured, such as a notification, is on it.
+                controller.frozenWindows = FrozenWindow.windowsOnScreen(since: controller.frozenWindows)
             }
             measureCaptureTiming("show overlay") {
                 controller.showOverlay()

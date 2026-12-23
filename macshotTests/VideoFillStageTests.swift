@@ -186,6 +186,60 @@ final class VideoFillStageTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(onCanvas(overlay.selectionRect)).midX, 60, accuracy: 0.6)
     }
 
+    /// By hand it gets as small as can still be taken hold of in the picture, which is a lot
+    /// less than on the whole recording. The panel says how much of the picture it takes.
+    func testAPictureIsScaledByWhatItTakesOfThePicture() throws {
+        let media = VideoOverlaySegment(kind: .image, fileName: "none.png", displayName: "none.png", startTime: 0, duration: 8,
+                                        mediaDuration: 0, mediaSize: CGSize(width: 16, height: 9), rect: CGRect(x: 0.45, y: 0.2, width: 0.1, height: 0.1))
+        document.edit([.render, .segments]) { $0.overlays = [media] }
+        document.select(.overlay(media.id))
+        let panel = VideoInspectorView(document: document)
+        defer { panel.tearDown() }
+        panel.frame = NSRect(x: 0, y: 0, width: 360, height: 900)
+        func size() throws -> TrackingSlider {
+            panel.rebuild()
+            var open: [NSView] = [panel], found: TrackingSlider?
+            while let view = open.popLast() {
+                if let slider = view as? TrackingSlider, slider.accessibilityLabel() == L("Size") { found = slider }
+                open += view.subviews
+            }
+            return try XCTUnwrap(found)
+        }
+        func width() throws -> CGFloat { try XCTUnwrap(overlay.selectionRect).width }
+        XCTAssertEqual(try width(), 64, accuracy: 0.6)
+        XCTAssertEqual(try size().doubleValue, 64.0 / 202, accuracy: 0.003)
+
+        // By a corner, to almost nothing.
+        let box = try XCTUnwrap(overlay.selectionRect)
+        try drag(overlay, from: NSPoint(x: box.maxX, y: box.maxY), by: CGSize(width: 1 - box.width / 2, height: 1 - box.height / 2))
+        XCTAssertEqual(try width(), 0.05 * 202, accuracy: 0.1)
+        XCTAssertEqual(try size().doubleValue, 0.05, accuracy: 0.001)
+        // Moved, it stays that small.
+        let small = document.project.overlays[0].rect
+        for key in [123, 126] as [UInt16] { XCTAssertTrue(overlay.nudgeSelection(keyCode: key, shift: true)) }
+        XCTAssertEqual(document.project.overlays[0].rect.width, small.width, accuracy: 0.000_001)
+        XCTAssertEqual(document.project.overlays[0].rect.minX * 640, small.minX * 640 - 10, accuracy: 0.01)
+
+        let slider = try size()
+        slider.doubleValue = 0.5
+        slider.sendAction(slider.action, to: slider.target)
+        XCTAssertEqual(try width(), 101, accuracy: 0.6, "half of the picture's width")
+        XCTAssertEqual(try XCTUnwrap(overlay.selectionRect).height, 101 * 9 / 16, accuracy: 0.6)
+        slider.doubleValue = slider.minValue
+        slider.sendAction(slider.action, to: slider.target)
+        XCTAssertEqual(try width(), 0.05 * 202, accuracy: 0.1)
+    }
+
+    /// The same for a text's box.
+    func testATextsBoxGetsAsNarrowInThePictureAsOnARecording() throws {
+        let text = VideoTextSegment(startTime: 0, endTime: 8, rect: CGRect(x: 0.42, y: 0.7, width: 0.15, height: 0.1), text: "Title")
+        document.edit([.render, .segments]) { $0.texts = [text] }
+        document.select(.text(text.id))
+        let box = try XCTUnwrap(overlay.selectionRect)
+        try drag(overlay, from: NSPoint(x: box.maxX, y: box.maxY), by: CGSize(width: -box.width, height: 0))
+        XCTAssertEqual(try XCTUnwrap(overlay.selectionRect).width, 0.03 * 202, accuracy: 0.1)
+    }
+
     // MARK: Zooms
 
     func testAZoomsFrameIsWhereItLooksAndPinsWhenItIsDragged() throws {

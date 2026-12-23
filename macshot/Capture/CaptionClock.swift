@@ -119,7 +119,7 @@ nonisolated struct CaptionClock: Sendable {
 
 // MARK: - The caption on screen
 
-extension CaptionClock {
+nonisolated extension CaptionClock {
     /// Seconds a caption takes to appear and to go.
     private static let fade = 0.12
 

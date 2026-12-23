@@ -7,9 +7,9 @@ struct FrontmostWindowTarget {
     let title: String?
     /// The display that shows most of it.
     let screen: NSScreen
-    /// Frames (CG global) of its sheets, popovers and menus. They are windows
-    /// of their own, which a capture of this one leaves out.
-    let attached: [CGRect]
+    /// Sheets, popovers or menus of it are open. They are windows of their own,
+    /// which a capture of this one leaves out.
+    let hasAttachedWindows: Bool
 }
 
 enum FrontmostWindowResolver {
@@ -21,6 +21,7 @@ enum FrontmostWindowResolver {
             kCGNullWindowID
         ) as? [[String: Any]] else { return nil }
 
+        let windows = windowInfo.compactMap(WindowSelectionCandidate.init(windowInfo:))
         let displays: [(screen: NSScreen, bounds: CGRect)] = NSScreen.screens.compactMap { screen in
             guard let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
                     as? CGDirectDisplayID else { return nil }
@@ -28,7 +29,7 @@ enum FrontmostWindowResolver {
         }
         let frontmost = NSWorkspace.shared.frontmostApplication
         guard let window = FrontmostWindowSelection.select(
-            from: windowInfo.compactMap(WindowSelectionCandidate.init(windowInfo:)),
+            from: windows,
             displays: displays.map(\.bounds),
             frontmostPID: frontmost?.processIdentifier,
             ownPID: getpid(),
@@ -44,7 +45,7 @@ enum FrontmostWindowResolver {
             ownerPID: window.ownerPID,
             title: window.title,
             screen: displays[display].screen,
-            attached: SnappedWindowCompositor.attachedWindows(to: window.id, in: windowInfo)
+            hasAttachedWindows: FrozenWindow(window.id, in: windows)?.attached.isEmpty == false
         )
     }
 }

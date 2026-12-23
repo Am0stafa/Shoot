@@ -1,4 +1,5 @@
 import AppKit
+import CoreMedia
 
 /// The cut that waits for its other end: X was pressed once, and what a second
 /// press would remove is drawn from there to the playhead.
@@ -45,6 +46,12 @@ extension VideoTimelineView {
         CATransaction.commit()
     }
 
+    /// Moves the selected item by frames. Presses in a row are one undo step.
+    func nudgeSelection(frames: Int) {
+        guard let selection = document.selection else { return }
+        document.extendRun(of: selection) { nudge(selection, by: Double(frames) * document.frameDuration.seconds) }
+    }
+
     /// Moves an item in time without changing its length, as far as its
     /// neighbours and the ends of the recording let it.
     func nudge(_ selection: VideoSelection, by seconds: Double) {
@@ -61,9 +68,9 @@ extension VideoTimelineView {
         case .zoom(let id): others = project.zooms.filter { $0.id != id }.map { ($0.startTime, $0.endTime) }
         case .speed(let id): others = project.speeds.filter { $0.id != id }.map { ($0.startTime, $0.endTime) }
         case .cameraLayout(let id): others = project.cameraLayouts.filter { $0.id != id }.map { ($0.startTime, $0.endTime) }
+        case .caption(let id): others = project.captions.filter { $0.id != id }.map { ($0.startTime, $0.endTime) }
         // Their ends aren't on the recording's clock.
         case .freeze, .marker, .overlay, .audio: end = item.start
-        case .caption(let id): others = project.captions.filter { $0.id != id }.map { ($0.startTime, $0.endTime) }
         case .cut, .text, .censor, .annotation, .insert: break
         }
         let delta = VideoItemPlacement.room(for: seconds, from: (item.start, end), others: others, in: 0...document.duration)

@@ -6,9 +6,9 @@ import Foundation
 /// of having their tops cut off. Everything else comes out exactly as it went
 /// in, `latency` frames later.
 ///
-/// Exports run it over their mix (`AudioMixdown`) and the preview over what
-/// it plays (`VideoPreviewLimiter`), there on the real-time audio thread: it
-/// allocates only in `init` and never locks.
+/// Exports run it over their mix (`AudioMixdown`), the clean-up over a voice it
+/// has made louder (`MicrophoneCleanup`). The preview plays without it (see
+/// `VideoEditorPlayback.replaceItem`): a mix that is too loud crackles there.
 nonisolated final class PeakLimiter: @unchecked Sendable {
     /// Loudest sample that comes out, 0.3 dB below full scale.
     static let ceiling: Float = 0.966

@@ -7,14 +7,20 @@ import XCTest
 final class VideoPanelEditingTests: XCTestCase {
     private var directory: URL!
     private var document: VideoEditorDocument!
-    private var window: NSWindow!
+    private var window: Window!
     private var panel: VideoInspectorView!
+
+    /// Never on the screen: a question is answered without being shown.
+    private final class Window: NSWindow {
+        var question: ((NSApplication.ModalResponse) -> Void)?
+        override func beginSheet(_ sheet: NSWindow, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) { question = completionHandler }
+    }
 
     override func setUp() async throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         document = try await InsertFixture.document(in: directory, frames: 30)
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 700), styleMask: .titled, backing: .buffered, defer: true)
+        window = Window(contentRect: NSRect(x: 0, y: 0, width: 360, height: 700), styleMask: .titled, backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         panel = VideoInspectorView(document: document)
         panel.frame = window.contentLayoutRect
@@ -169,5 +175,79 @@ final class VideoPanelEditingTests: XCTestCase {
         let shown = all(NSTextField.self).first { $0.isEditable }
         panel.rebuildWhenFree()
         XCTAssertNil(shown?.window, "at once when nobody types")
+    }
+
+    /// A marker's name got into the project only when its field was left. Closed
+    /// or quit before that, it was lost.
+    func testAMarkersNameIsSavedWhileItIsTyped() throws {
+        let marker = VideoMarker(time: 0.5)
+        document.edit([.segments]) { $0.markers = [marker] }
+        document.select(.marker(marker.id))
+        window.makeFirstResponder(try XCTUnwrap(all(NSTextField.self).first { $0.isEditable }))
+        try type("Intro ")
+        XCTAssertEqual(document.project.markers.map(\.title), ["Intro"])
+        XCTAssertEqual(editor?.string, "Intro ", "what is typed stays as it is")
+        try type("two")
+        panel.endTyping()
+        XCTAssertEqual(document.project.markers.map(\.title), ["Intro two"])
+        document.undo()
+        XCTAssertEqual(document.project.markers.map(\.title), [""], "typed in one go, undone in one")
+    }
+
+    // MARK: Switches
+
+    private func animateSwitch() throws -> NSSwitch {
+        try XCTUnwrap(all(NSSwitch.self).first { $0.accessibilityLabel() == L("Animate") })
+    }
+
+    private var navigatorIsShown: Bool { all(VideoIconButton.self).contains { $0.toolTip == L("Next Keyframe") } }
+
+    private func answer(_ response: NSApplication.ModalResponse) async throws {
+        try XCTUnwrap(window.question)(response)
+        window.question = nil
+        try await settle()
+    }
+
+    /// After Cancel the switch showed off. Switched on again, it wrote the place
+    /// the item has without its keyframes at the playhead: the item jumped.
+    func testTheAnimateSwitchShowsWhatIsTrue() async throws {
+        let frames = [(0.0, 0.1), (0.4, 0.3)].map { VideoKeyframe(time: $0.0, value: VideoTransformValue(offset: CGPoint(x: $0.1, y: 0))) }
+        let drawing = VideoAnnotationSegment(startTime: 0.1, endTime: 0.9, canvasSize: CGSize(width: 320, height: 180),
+            annotationData: try XCTUnwrap(AnnotationSerializer.encode([Annotation(tool: .line, startPoint: .zero, endPoint: NSPoint(x: 90, y: 60), color: .red, strokeWidth: 4)])))
+        let overlay = VideoOverlaySegment(kind: .image, fileName: "a.png", displayName: "a.png", startTime: 0.1, duration: 0.8, mediaDuration: 0,
+                                          mediaSize: CGSize(width: 200, height: 100), rect: CGRect(x: 0.3, y: 0.3, width: 0.2, height: 0.2))
+        for selection in [VideoSelection.annotation(drawing.id), .overlay(overlay.id)] {
+            func keyframes() -> [VideoKeyframe] {
+                if case .overlay = selection { return document.project.overlays[0].keyframes }
+                return document.project.annotations[0].keyframes
+            }
+            document.edit([.segments, .render]) { project in
+                (drawing.keyframes, overlay.keyframes) = (frames, frames)
+                (project.annotations, project.overlays) = ([drawing], [overlay])
+            }
+            document.select(selection)
+            try await settle()
+            XCTAssertEqual(try animateSwitch().state, .on)
+
+            try animateSwitch().performClick(nil)
+            try await answer(.alertSecondButtonReturn)
+            XCTAssertEqual(try animateSwitch().state, .on, "\(selection): cancelled")
+            XCTAssertEqual(keyframes(), frames)
+
+            // The last keyframe deleted on the timeline, and back.
+            document.edit([.render]) { $0.annotations[0].keyframes = []; $0.overlays[0].keyframes = [] }
+            try await settle()
+            XCTAssertEqual(try animateSwitch().state, .off, "\(selection): no keyframes left")
+            XCTAssertFalse(navigatorIsShown)
+            document.undo()
+            try await settle()
+            XCTAssertEqual(try animateSwitch().state, .on)
+            XCTAssertTrue(navigatorIsShown)
+
+            try animateSwitch().performClick(nil)
+            try await answer(.alertFirstButtonReturn)
+            XCTAssertEqual(try animateSwitch().state, .off)
+            XCTAssertTrue(keyframes().isEmpty)
+        }
     }
 }

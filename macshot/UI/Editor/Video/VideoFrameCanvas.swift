@@ -33,6 +33,9 @@ final class VideoFrameCanvas: EditorView {
         }
     }
 
+    /// There is nothing behind the video that could show through.
+    override func offers(_ mode: CensorMode) -> Bool { mode != .transparent }
+
     override var canvasGrows: Bool { false }
 
     /// In the middle of the frame, no larger than it.

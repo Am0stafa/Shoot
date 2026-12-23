@@ -194,7 +194,9 @@ final class VideoTextSegment: Codable {
     /// degenerate sizes that would crash the rasterizer with a zero-pixel
     /// canvas.
     static func clampedRect(_ r: CGRect) -> CGRect {
-        let minSize: CGFloat = 0.04
+        // In a window on the recording a small label is a very small part of the
+        // recording. How small one gets by hand is up to the stage.
+        let minSize: CGFloat = 0.002
         var x = max(0, min(1 - minSize, r.origin.x))
         var y = max(0, min(1 - minSize, r.origin.y))
         let w = max(minSize, min(1 - x, r.size.width))

@@ -38,16 +38,17 @@ final class VideoCoverFollowerTests: XCTestCase {
         let cover = VideoCensorSegment(startTime: 1.2, endTime: 1.5, rect: page.journeyPlace(40), style: .solid)
         document.edit([.segments, .render]) { $0.censors = [cover] }
         let before = document.project.encoded()
-        guard case .followed(let span, nil) = try await follow(document, cover.id, from: 40.0 / 30 + 0.01, .whileVisible) else { return XCTFail("followed") }
+        guard case .followed(let result) = try await follow(document, cover.id, from: 40.0 / 30 + 0.01, .whileVisible) else { return XCTFail("followed") }
+        XCTAssertEqual(result.unsure, [])
         let followed = try XCTUnwrap(document.project.censors.first)
-        XCTAssertEqual(span, followed.startTime...followed.endTime)
+        XCTAssertEqual(result.span, followed.startTime...followed.endTime)
         XCTAssertLessThan(followed.startTime, Double(page.journeyInSight[0]) / 30, "the item starts before it comes into sight")
         XCTAssertGreaterThan(followed.endTime, Double(page.journeyInSight.last! + 1) / 30)
         XCTAssertGreaterThan(followed.path?.keys.count ?? 0, 20)
         // The same cover on the recording without the secret makes the same video.
         pair.clean.edit([.segments, .render]) { $0.censors = VideoProject.decode(document.project.encoded())?.censors ?? [] }
-        let result = try TwinFixture.differences(document, pair.clean)
-        XCTAssertTrue(result.all.isEmpty, "\(result.all.count) frames show some of it: \(result.all.prefix(4))")
+        let left = try TwinFixture.differences(document, pair.clean)
+        XCTAssertTrue(left.all.isEmpty, "\(left.all.count) frames show some of it: \(left.all.prefix(4))")
 
         let after = document.project.encoded()
         document.undo()
@@ -82,8 +83,8 @@ final class VideoCoverFollowerTests: XCTestCase {
         XCTAssertNil(document.project.censors[0].path)
 
         document.edit([.segments, .render]) { $0.censors[0].rect = box }
-        guard case .followed(let span, nil) = try await follow(document, cover.id, from: 0.5, .item) else { return XCTFail("the next one works") }
-        XCTAssertEqual(span, 0...1)
+        guard case .followed(let result) = try await follow(document, cover.id, from: 0.5, .item) else { return XCTFail("the next one works") }
+        XCTAssertEqual(result, .init(span: 0...1, reach: .item))
         XCTAssertNotNil(document.project.censors[0].path)
     }
 
@@ -121,6 +122,21 @@ final class VideoCoverFollowerTests: XCTestCase {
         XCTAssertEqual(VideoCensorSegment.subtracting([2...3, 2.5...4, 9...12], from: 1...10), [1...2, 4...9])
         XCTAssertEqual(VideoCensorSegment.subtracting([], from: 1...2), [1...2])
         XCTAssertEqual(VideoCensorSegment.subtracting([0...5], from: 1...2), [])
+    }
+
+    /// What the user reads after following: how far the box goes, and where to
+    /// look.
+    func testTheStatusSaysWhereToLook() {
+        func text(_ span: ClosedRange<Double>, unsure: [ClosedRange<Double>] = [], _ reach: VideoCoverFollower.Reach = .whileVisible, takes: Bool = false) -> String {
+            VideoEditorWindowController.message(.init(span: span, unsure: unsure, reach: reach), of: 10, isOneOfSeveralTakes: takes) { String(Int($0)) }
+        }
+        XCTAssertEqual(text(2...8, unsure: [], .item), "The box follows from 2 to 8.")
+        XCTAssertEqual(text(2...8), "The box follows from 2 to 8. It wasn't found before or after that.")
+        XCTAssertEqual(text(0...10), "The box follows from 0 to 10.")
+        XCTAssertEqual(text(2...8, takes: true), "The box follows from 2 to 8. Only this take was searched.")
+        XCTAssertEqual(text(2...8, unsure: [4...6]), "Couldn't follow it from 4 to 6. Check the box there.")
+        XCTAssertEqual(text(2...8, unsure: [4...8], .item), "Couldn't follow it from 4 on. Check the box there.")
+        XCTAssertEqual(text(2...8, unsure: [3...4, 5...6]), "Couldn't follow it in 2 places. Check the box there.")
     }
 
     // MARK: Copies, nudges and edges

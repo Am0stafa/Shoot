@@ -9,9 +9,9 @@ struct VideoDullParts {
     typealias Span = DullPartFinder.Span
     typealias Kind = VideoSpeedSegment.Automatic
 
-    enum Failure: LocalizedError {
-        case unreadableSound
-        var errorDescription: String? { L("The recording's audio could not be read.") }
+    /// Worded where it is thrown: errors are read outside the main actor as well.
+    struct UnreadableSound: LocalizedError {
+        let errorDescription: String?
     }
 
     let document: VideoEditorDocument
@@ -51,7 +51,9 @@ struct VideoDullParts {
     /// - Parameter progress: How much of the picture was looked at, 0 to 1.
     ///   An hour of it takes minutes.
     func find(_ kind: Kind, progress: @escaping @MainActor (Double) -> Void = { _ in }) async throws -> [Span] {
-        guard let heard = try await document.sounds.heardInRecording() else { throw Failure.unreadableSound }
+        guard let heard = try await document.sounds.heardInRecording() else {
+            throw UnreadableSound(errorDescription: L("The recording's audio could not be read."))
+        }
         let sounds = DullPartFinder.ranges(aroundSpeech: heard)
         let recording = document.recording
         let trim = document.project.trimStart...max(document.project.trimStart, document.project.trimEnd)

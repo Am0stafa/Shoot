@@ -234,20 +234,23 @@ final class VideoTimelineView: NSView {
     func rebuildItems() {
         let p = document.project
         var result: [Item] = []
+        // Looked up once: a long recording has hundreds of zooms and cuts, and this
+        // runs for every step of a drag.
+        let auto = L("Auto"), follow = L("Follow"), fixed = L("Fixed"), cut = L("Cut")
         for z in p.zooms {
-            let mode = z.followsCursor ? L("Follow") : L("Fixed")
+            let mode = z.followsCursor ? follow : fixed
             result.append(Item(selection: .zoom(z.id), lane: .zoom, row: 0, start: z.startTime, end: z.endTime,
-                               title: String(format: "%.1f×", z.shownLevel(in: document.fillWindow)), subtitle: z.isAutomatic ? L("Auto") : mode,
+                               title: String(format: "%.1f×", z.shownLevel(in: document.fillWindow)), subtitle: z.isAutomatic ? auto : mode,
                                color: VideoEditorStyle.zoom, symbol: "plus.magnifyingglass"))
         }
         for c in p.cuts {
             result.append(Item(selection: .cut(c.id), lane: .edits, row: 0, start: c.startTime, end: c.endTime,
-                               title: L("Cut"), subtitle: c.isAutomatic ? L("Auto") : nil, color: VideoEditorStyle.cut,
+                               title: cut, subtitle: c.isAutomatic ? auto : nil, color: VideoEditorStyle.cut,
                                symbol: "scissors"))
         }
         for s in p.speeds {
             result.append(Item(selection: .speed(s.id), lane: .edits, row: 0, start: s.startTime, end: s.endTime,
-                               title: Self.speedLabel(s.speedFactor), subtitle: s.automatic != nil ? L("Auto") : nil,
+                               title: Self.speedLabel(s.speedFactor), subtitle: s.automatic != nil ? auto : nil,
                                color: VideoEditorStyle.speed, symbol: "gauge.with.dots.needle.67percent"))
         }
         for f in p.freezes {
@@ -387,7 +390,7 @@ final class VideoTimelineView: NSView {
         return title
     }
 
-    static func speedLabel(_ factor: Double) -> String {
+    nonisolated static func speedLabel(_ factor: Double) -> String {
         factor >= 1 ? String(format: factor.rounded() == factor ? "%.0f×" : "%.1f×", factor)
             : String(format: "%.2g×", factor)
     }

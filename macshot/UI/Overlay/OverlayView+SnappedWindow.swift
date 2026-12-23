@@ -1,8 +1,9 @@
 import Cocoa
 
-/// A window snap is captured on its own: transparent outside the window's
-/// rounded corners, with its system shadow when Settings includes it. Every
-/// output of the snap is rendered from that capture, not from the frozen screen.
+/// A window snap has a picture of its own: what the frozen screen showed of the
+/// window, transparent outside its rounded corners, with its system shadow when
+/// Settings includes it (`SnappedWindowCompositor`). Every output of the snap is
+/// rendered from that picture, not from the frozen screen.
 extension OverlayView {
 
     // MARK: - Geometry
@@ -12,7 +13,7 @@ extension OverlayView {
         snappedWindowShadowInsets.outset(snappedWindowFrame ?? selectionRect)
     }
 
-    /// Overlay outputs come from the snapped window's own capture.
+    /// Overlay outputs come from the snapped window's own picture.
     var exportsSnappedWindow: Bool {
         !isEditorMode && selectionIsWindowSnap && snappedWindowImage != nil
     }
@@ -141,6 +142,7 @@ extension OverlayView {
         }
         let scale = screen.backingScaleFactor
         let includeShadow = ScreenCaptureManager.windowCaptureIncludesShadow
+        let frozen = FrozenWindow(windowID, in: frozenWindows)
         let overlay = SnappedWindowCompositor.Overlay(
             origin: overlayWindow.frame.origin,
             primaryHeight: NSScreen.screens.first?.frame.height ?? screen.frame.height,
@@ -151,9 +153,7 @@ extension OverlayView {
                 windowID: windowID, scale: scale, includeShadow: includeShadow)
             else { return nil }
             return await Task.detached(priority: .userInitiated) {
-                SnappedWindowCompositor.window(
-                    from: capture, attached: SnappedWindowCompositor.attachedWindowsOnScreen(to: windowID),
-                    in: overlay)
+                SnappedWindowCompositor.window(from: capture, as: frozen, in: overlay)
             }.value
         }, then: finish)
     }
@@ -182,8 +182,8 @@ extension OverlayView {
         }
     }
 
-    /// Takes the snapped window's own capture for every output, and shows it
-    /// in the selection.
+    /// Takes the snapped window's own picture for every output, and shows it in the
+    /// selection.
     func adoptSnappedWindow(_ captured: SnappedWindowCompositor.Window) {
         snappedWindowFrame = captured.frame
         snappedWindowShadowInsets = captured.shadowInsets

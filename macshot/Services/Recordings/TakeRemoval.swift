@@ -19,9 +19,9 @@ enum TakeRemoval {
     typealias Trash = (URL) throws -> URL?
 
     /// Why the take in `folder` can't go to the Trash now, nil when it can.
-    static func use(of folder: URL) -> TakeUse? {
-        // Asked of the disk, not of a list that may be a moment old.
-        if RecordingSessionStore.manifest(in: folder)?.status == RecordingSessionStore.Status.recording { return .recording }
+    static func use(of folder: URL, copies: RunningCopies = .system) -> TakeUse? {
+        // Asked now, not of a list that may be a moment old.
+        if RecordingSessionStore.isBeingRecorded(folder, copies: copies) { return .recording }
         if !VideoEditorWindowController.editors(ofTakeIn: folder).isEmpty { return .openInStudio }
         if isBeingRead(folder) { return .exporting }
         return ScratchHold.count(of: folder.lastPathComponent) > (ClipboardFile.isIn(folder) ? 1 : 0) ? .copying : nil

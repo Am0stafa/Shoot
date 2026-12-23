@@ -237,4 +237,61 @@ final class VideoOverlayStageTests: XCTestCase {
         }
         XCTAssertEqual(overlay.keyframes.map(\.time), [0.5, 1.4], "nothing left past its end")
     }
+
+    // MARK: The arrow keys
+
+    /// Each repeat of an arrow key held down was a step to undo, and only 200 are
+    /// kept: moving one picture a little pushed out everything done before.
+    func testAnArrowKeyHeldDownIsOneStep() async throws {
+        let picture = overlay(), line = Annotation(tool: .line, startPoint: .zero, endPoint: NSPoint(x: 90, y: 60), color: .red, strokeWidth: 4)
+        let drawing = VideoAnnotationSegment(startTime: 0.5, endTime: 3, canvasSize: CGSize(width: 320, height: 180),
+                                             annotationData: try XCTUnwrap(AnnotationSerializer.encode([line])))
+        document.edit([.segments, .render]) { ($0.overlays, $0.annotations) = ([picture], [drawing]) }
+        func nudge(_ key: UInt16 = 124) { XCTAssertTrue(stage.overlay.nudgeSelection(keyCode: key, shift: false)) }
+        for selection in [VideoSelection.overlay(picture.id), .annotation(drawing.id)] {
+            let first = document.project.encoded()
+            document.edit([.render]) { $0.fadeIn += 0.1 }
+            let before = document.project.encoded()
+            document.select(selection)
+            stage.layoutSubtreeIfNeeded()
+            for repeated in 0..<250 { nudge(repeated % 50 < 30 ? 124 : 123) }
+            let after = document.project.encoded()
+            XCTAssertNotEqual(after, before)
+            document.undo()
+            XCTAssertEqual(document.project.encoded(), before, "\(selection)")
+            document.redo()
+            XCTAssertEqual(document.project.encoded(), after)
+
+            // Whatever happens in between ends it, and so does a while without a key.
+            nudge()
+            document.undo()
+            XCTAssertEqual(document.project.encoded(), after)
+            nudge()
+            document.edit([.render]) { $0.fadeOut += 0.1 }
+            let changed = document.project.encoded()
+            nudge()
+            let nudged = document.project.encoded()
+            try await Task.sleep(nanoseconds: 1_600_000_000)
+            nudge()
+            for state in [nudged, changed] {
+                document.undo()
+                XCTAssertEqual(document.project.encoded(), state, "\(selection)")
+            }
+            for _ in 0..<3 { document.undo() }
+            XCTAssertEqual(document.project.encoded(), before, "\(selection)")
+            document.undo()
+            XCTAssertEqual(document.project.encoded(), first, "\(selection): what was done before is still there")
+        }
+
+        // At the edge a press moves nothing. The next one, away from it, is a step.
+        let atEdge = overlay(CGRect(x: 0.775, y: 0.3, width: 0.225, height: 0.2))
+        select(atEdge)
+        let before = document.project.encoded()
+        nudge()
+        XCTAssertEqual(document.project.encoded(), before)
+        nudge(123)
+        XCTAssertLessThan(try XCTUnwrap(document.project.overlays.first).rect.minX, 0.775)
+        document.undo()
+        XCTAssertEqual(document.project.encoded(), before)
+    }
 }

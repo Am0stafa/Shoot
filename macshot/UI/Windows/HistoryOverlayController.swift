@@ -18,6 +18,9 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
     // Quick Look state
     private var quickLookEntryID: String?
 
+    /// What an open editor would copy, when it asked for captures to go beside it.
+    private var editorPicture: NSImage?
+
     /// The capture the open context menu is for. A capture saved meanwhile
     /// moves every index, and Delete would take away the wrong one.
     private var contextEntryID: String?
@@ -25,7 +28,8 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
     private static let panelHeight: CGFloat = 240
     private static let animationDuration: TimeInterval = 0.12
 
-    func show() {
+    /// With `picture`, from an open editor, it is for choosing the captures that go beside it.
+    func show(combiningWith picture: NSImage? = nil) {
         guard let screen = NSScreen.main else { return }
 
         // Transparent click-catching backdrop (dismisses on click)
@@ -73,6 +77,8 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
         let view = HistoryPanelView(
             frame: NSRect(origin: .zero, size: startFrame.size))
         view.controller = self
+        view.marks.isForEditor = picture != nil
+        editorPicture = picture
         win.contentView = view
         win.orderFront(nil)
 
@@ -298,6 +304,15 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
         service.perform(withItems: [fileURL])
     }
 
+    /// Opens the window that arranges these captures in one picture.
+    func combine(ids: [String]) {
+        let entries = ScreenshotHistory.shared.entries
+        let chosen = ids.compactMap { id in entries.first { $0.id == id } }
+        let picture = editorPicture
+        dismiss()
+        DispatchQueue.main.async { CombineWindowController.show(chosen, after: picture) }
+    }
+
     // MARK: - Context Menu
 
     func showContextMenu(for globalIndex: Int, at point: NSPoint, in view: NSView) {
@@ -338,6 +353,10 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
         let ocrItem = ImageContextMenu.item(title: L("Run OCR & QR"), symbolName: "text.viewfinder", action: #selector(contextOCR(_:)), target: self)
         menu.addItem(ocrItem)
 
+        if HistoryMarks.canMark(entry) {
+            menu.addItem(ImageContextMenu.item(title: L("Combine..."), symbolName: "rectangle.on.rectangle", action: #selector(contextCombine(_:)), target: self))
+        }
+
         menu.addItem(NSMenuItem.separator())
         ImageContextMenu.addTransformItems(to: menu, target: self, action: #selector(contextTransform(_:)))
 
@@ -375,6 +394,7 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
     #endif
     @objc private func contextQuickLook(_ sender: NSMenuItem) { onContextEntry { quickLook(index: $0) } }
     @objc private func contextOCR(_ sender: NSMenuItem) { onContextEntry { runOCR(index: $0) } }
+    @objc private func contextCombine(_ sender: NSMenuItem) { contextEntryID.map { contentView?.beginMarking(with: $0) } }
     @objc private func contextDelete(_ sender: NSMenuItem) { onContextEntry { deleteEntry(index: $0) } }
     @objc private func contextTransform(_ sender: NSMenuItem) {
         guard let transform = ImageContextTransform(rawValue: sender.tag) else { return }
@@ -473,6 +493,9 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
     /// from whatever the mouse is pointing at. Hint overlay is keyed off
     /// `hoveredIndex` separately. -1 until loadEntries lands a default.
     private var selectedIndex: Int = -1
+    /// Captures marked to be combined.
+    var marks = HistoryMarks() { didSet { if marks != oldValue { marksChanged() } } }
+    private lazy var combineButton = HistoryMarks.button(target: self, action: #selector(combineMarked))
     private var activeFilter: HistoryFilter = .all
     private var filterTabRects: [NSRect] = []
 
@@ -529,6 +552,7 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
         }
         previewLRU.removeAll { changedIDs.contains($0) }
         entries = updated
+        marks.keep(Set(updated.map(\.id)))
         applyFilter()
         // Previews are loaded lazily as cards become visible — see
         // requestPreviewIfNeeded(for:) and prefetchPreviewsAroundVisible().
@@ -713,7 +737,8 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
             // when the mouse moves over a different card than the arrow-key
             // selection.
             let isSelected = (fi == selectedIndex)
-            drawCard(entry: entry, rect: rect, isHovered: isHovered, isSelected: isSelected)
+            drawCard(entry: entry, rect: rect, isHovered: isHovered && !marks.isActive, isSelected: isSelected)
+            if marks.isActive { marks.drawMark(of: entry, in: rect) }
         }
 
         drawScrollFades(in: cardClip)
@@ -1056,8 +1081,8 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
             return rect.contains(point)
         }) ?? -1
 
-        // If clicked outside any card, dismiss immediately
-        if mouseDownCardIndex < 0 {
+        // If clicked outside any card, dismiss immediately, but not when that would lose marks
+        if mouseDownCardIndex < 0, marks.ids.isEmpty {
             controller?.dismiss()
         }
     }
@@ -1078,8 +1103,12 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
         guard !isDragging, mouseDownCardIndex >= 0,
               mouseDownCardIndex < filteredIndices.count else { return }
 
-        // Click — copy to clipboard
         let globalIndex = filteredIndices[mouseDownCardIndex]
+        if marks.isActive || !event.modifierFlags.isDisjoint(with: [.command, .shift]) {
+            return mark(entries[globalIndex], andBetween: event.modifierFlags.contains(.shift))
+        }
+
+        // Click — copy to clipboard
         controller?.copyAndDismiss(index: globalIndex)
     }
 
@@ -1095,6 +1124,38 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
         guard clickedCard >= 0, clickedCard < filteredIndices.count else { return }
         let globalIndex = filteredIndices[clickedCard]
         controller?.showContextMenu(for: globalIndex, at: point, in: self)
+    }
+
+    // MARK: - Marking
+
+    /// Marks or unmarks a capture, or marks all between it and the last marked one.
+    private func mark(_ entry: HistoryEntry, andBetween: Bool = false) {
+        guard HistoryMarks.canMark(entry) else { return NSSound.beep() }
+        if andBetween {
+            marks.extend(to: entry.id, in: filteredIndices.map { entries[$0] }.filter(HistoryMarks.canMark).map(\.id))
+        } else {
+            marks.toggle(entry.id)
+        }
+    }
+
+    func beginMarking(with id: String) {
+        if marks.number(of: id) == nil { marks.toggle(id) }
+    }
+
+    private func marksChanged() {
+        if combineButton.superview == nil { addSubview(combineButton) }
+        marks.show(on: combineButton)
+        // Left of the filters, which are in the middle.
+        let end = filterTabRects.first?.minX ?? bounds.midX - 160
+        combineButton.frame = NSRect(x: Self.sidePadding, y: 13 + (26 - combineButton.frame.height) / 2,
+                                     width: min(combineButton.frame.width, end - Self.sidePadding - 12),
+                                     height: combineButton.frame.height)
+        needsDisplay = true
+    }
+
+    @objc private func combineMarked() {
+        guard marks.isEnough else { return NSSound.beep() }
+        controller?.combine(ids: marks.ids)
     }
 
     // MARK: - Keyboard
@@ -1117,15 +1178,15 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
 
         switch event.keyCode {
         case 53: // ESC
-            controller?.dismiss()
+            if marks.ids.isEmpty { controller?.dismiss() } else { marks.clear() }
         case 123: // Left arrow
             moveSelection(by: -1)
         case 124: // Right arrow
             moveSelection(by: +1)
         case 36, 76: // Return / Enter
-            activateSelectedForCopy()
+            if marks.isActive { combineMarked() } else { activateSelectedForCopy() }
         case 49 where !cmd: // Space
-            activateSelectedForQuickLook()
+            if marks.isActive { markSelected() } else { activateSelectedForQuickLook() }
         case 51, 117: // Delete / Forward-Delete
             activateSelectedForDelete()
         default:
@@ -1170,6 +1231,10 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
     private func globalIndexForSelected() -> Int? {
         guard selectedIndex >= 0, selectedIndex < filteredIndices.count else { return nil }
         return filteredIndices[selectedIndex]
+    }
+
+    private func markSelected() {
+        globalIndexForSelected().map { mark(entries[$0]) }
     }
 
     private func activateSelectedForCopy() {

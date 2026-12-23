@@ -36,7 +36,14 @@ class EditorTopBarView: NSView {
         let rotateRightBtn = makeButton("rotate.right", tooltip: L("Rotate Right"), action: #selector(rotateRightClicked))
         let flipHBtn = makeButton("arrow.left.and.right.righttriangle.left.righttriangle.right", tooltip: L("Flip Horizontal"), action: #selector(flipHClicked))
         let flipVBtn = makeButton("arrow.up.and.down.righttriangle.up.righttriangle.down", tooltip: L("Flip Vertical"), action: #selector(flipVClicked))
-        let addCaptureBtn = makeButton("rectangle.badge.plus", tooltip: L("Add Capture"), action: #selector(addCaptureClicked))
+        let addCaptureBtn = makeButton("rectangle.badge.plus",
+            tooltip: L("Add Capture. Right-click to combine with recent captures."), action: #selector(addCaptureClicked))
+        let captureMenu = NSMenu()
+        captureMenu.addItem(withTitle: L("Add Capture"), action: #selector(addCaptureClicked), keyEquivalent: "").target = self
+        // Answered by the window's controller, as in the File menu.
+        captureMenu.addItem(withTitle: L("Combine with Recent Captures..."),
+            action: #selector(DetachedEditorWindowController.combineWithRecentCaptures(_:)), keyEquivalent: "")
+        addCaptureBtn.menu = captureMenu
         let saveProjectBtn = makeButton("square.and.arrow.down.on.square",
             tooltip: L("Save as Editable Project (⇧⌘S)"), action: #selector(saveProjectClicked))
         toolButtons = [cropBtn, rotateLeftBtn, rotateRightBtn, flipHBtn, flipVBtn, addCaptureBtn, saveProjectBtn]

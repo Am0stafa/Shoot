@@ -64,8 +64,9 @@ enum TransparentCover {
         }
     }
 
-    /// Opaque in every pixel of `area`. The squares stay where they are when it moves.
-    private static func drawSquares(in area: CGRect, of context: CGContext) {
+    /// Gray and white, as they stand for "nothing" in other apps too. Opaque in every pixel of
+    /// `area`. They stay where they are when it moves.
+    static func drawSquares(in area: CGRect, of context: CGContext) {
         context.saveGState()
         defer { context.restoreGState() }
         context.setBlendMode(.copy)

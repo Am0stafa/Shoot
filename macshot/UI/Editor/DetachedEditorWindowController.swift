@@ -1035,6 +1035,14 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
         window?.makeFirstResponder(view)
     }
 
+    /// What Copy gives, and captures chosen from the history, become one new picture. This editor
+    /// stays as it is.
+    @objc func combineWithRecentCaptures(_ sender: Any?) {
+        if waitsForRedactions({ $0.combineWithRecentCaptures(nil) }) { return }
+        guard let save = captureHistorySave() else { return }
+        (NSApp.delegate as? AppDelegate)?.showHistoryPanel(combiningWith: save.image)
+    }
+
     private func playCopySound() {
         let enabled = UserDefaults.standard.object(forKey: "playCopySound") as? Bool ?? true
         guard enabled else { return }

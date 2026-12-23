@@ -67,6 +67,27 @@ extension OverlayView {
     }
 }
 
+extension BeautifyConfig {
+    /// What `OverlayView.beautifyConfig` would be for the next capture, without one.
+    static var saved: BeautifyConfig {
+        let defaults = UserDefaults.standard
+        var config = BeautifyConfig(
+            mode: defaults.style("beautifyMode") ?? .window,
+            styleIndex: defaults.integer(forKey: "beautifyStyleIndex"),
+            padding: defaults.number("beautifyPadding", or: 48).rounded(),
+            cornerRadius: defaults.number("beautifyCornerRadius", or: 10),
+            shadowRadius: defaults.number("beautifyShadowRadius", or: 20),
+            bgRadius: 0,
+            backgroundBlur: defaults.number("beautifyBgBlur", or: 0),
+            backgroundEnabled: defaults.flag("beautifyBackgroundEnabled", or: true))
+        if config.styleIndex == -1 {
+            config.customBackgroundImage = defaults.data(forKey: "beautifyCustomBgImageData").flatMap(NSImage.init(data:))
+            config.prepareBackgroundCache()
+        }
+        return config
+    }
+}
+
 private extension TextEditingController {
     func reloadSavedStyle() {
         let defaults = UserDefaults.standard

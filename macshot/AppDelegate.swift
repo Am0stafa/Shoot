@@ -810,6 +810,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             action: #selector(DetachedEditorWindowController.saveMacshotProjectAs(_:)), keyEquivalent: "s")
         saveProjectAsItem.keyEquivalentModifierMask = [.command, .shift, .option]
         fileMenu.addItem(saveProjectAsItem)
+        fileMenu.addItem(NSMenuItem.separator())
+        fileMenu.addItem(withTitle: L("Combine with Recent Captures..."),
+            action: #selector(DetachedEditorWindowController.combineWithRecentCaptures(_:)), keyEquivalent: "")
         fileMenuItem.submenu = fileMenu
 
         let editMenuItem = NSMenuItem()
@@ -1485,11 +1488,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             historyOverlayController = nil
             return
         }
+        showHistoryPanel()
+    }
+
+    /// With `picture`, which an editor shows, to choose the captures that go beside it.
+    func showHistoryPanel(combiningWith picture: NSImage? = nil) {
         let controller = HistoryOverlayController()
-        controller.onDismiss = { [weak self] in
-            self?.historyOverlayController = nil
+        controller.onDismiss = { [weak self, weak controller] in
+            // It slides away for a moment, and another one can be open by then.
+            if self?.historyOverlayController === controller { self?.historyOverlayController = nil }
         }
-        controller.show()
+        controller.show(combiningWith: picture)
         historyOverlayController = controller
     }
 

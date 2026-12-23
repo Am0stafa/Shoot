@@ -155,8 +155,12 @@ Overlays are made once per display and reused (`OverlayPool`).
   (`RedactedCapturePolicy`), a project asks (`ProjectRedactions`).
 - **Outputs wait for redactions.** Everything that lets the image leave the overlay or the editor
   starts with `waitsForRedactions`. A held output runs only if every search has covered
-  something. Nothing found, a failed search or a changed selection drops it with a notice, because
-  the user expected a redacted image. Failed is never treated as clean.
+  something. Nothing found, a search that failed or could read a part only roughly, or a changed
+  selection drops it with a notice, because the user expected a redacted image. Failed is never treated
+  as clean.
+- **Round corners cover every pixel their shape touches.** `CGContext.clip(to:roundingCornersOf:by:)`
+  puts the smooth edge past those pixels: one covered in part keeps part of the original. Draw every
+  cover through `Annotation.drawCover`. Text that macshot finds itself always gets square corners.
 - Text that is covered is never sent to the translation service.
 
 ## Automatic redaction
@@ -171,6 +175,9 @@ Overlays are made once per display and reused (`OverlayPool`).
   or push protection blocks the push.
 - Read large captures in pieces. Vision shrinks an image before it reads it: 11-point text is lost
   in a 3456-pixel-wide capture. `AutoRedactor.Region.pieces` cuts the original pixels.
+- Only the accurate text model counts. The fast one misses small text and garbles tokens, so with one
+  piece read by it the search is `incomplete`: the covers stay, and the user is asked to check. Every
+  piece without text gets a second opinion, because that is also what a broken service answers.
 
 ## Moved areas
 

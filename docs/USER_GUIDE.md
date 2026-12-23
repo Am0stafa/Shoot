@@ -226,7 +226,9 @@ row; point at one to read what it leaves of the original:
 - **Pixelate** and **Blur** look softer, but text under them can sometimes be
   read back.
 
-An opaque filled rectangle or ellipse counts as a redaction too.
+An opaque filled rectangle or ellipse counts as a redaction too. **Radius** rounds
+the corners of a censor; outside the curve the original stays visible, so leave it
+at 0 where the text reaches into the corners.
 
 macshot can find things by itself. In the Censor tool's options, next to
 **Auto**, **PII** covers sensitive text (addresses, card and phone numbers,
@@ -239,6 +241,10 @@ host names and domains are at its end, and off until you check them.
 - You can press ⌘C or Save at once: macshot waits until the search is done.
   **Esc** cancels the search. If it finds nothing you are told, and the capture
   isn't copied; repeat the action to use it as it is.
+- The first search after installing macshot or updating macOS can take a minute,
+  because macOS prepares its text recognition first. If macshot could read some
+  of the text only roughly, it keeps what it covered and asks you to check the
+  result; nothing is copied or saved by itself.
 - Always look at the result. It depends on what macOS can read, and it doesn't
   read pictures you added to a capture. Where nothing may slip through, use All
   Text or draw the censor yourself.
@@ -465,7 +471,8 @@ made with macshot shows it.
   stored with the take, and a press on the recording's own controls is no click.
 - Every take is kept in its own folder (menu bar › **Show Recordings in
   Finder**). A take that ends with a problem but still plays is kept and
-  opened as usual. If macshot or the Mac crashes during a take, the next launch
+  opened as usual. When only 256 MB are left on the disk, a take ends by itself
+  and is kept. If macshot or the Mac crashes during a take, the next launch
   offers to open what was recorded. Nothing is deleted automatically, unless
   you turn on the clean-up described below.
 
@@ -494,8 +501,8 @@ not carried over, so join first, then edit. The recordings it is made from stay.
 once a day for recordings older than you choose (30 days at first). It is off
 until you turn it on. What you named, didn't finish or have open always stays, and
 what you edited stays unless you tick **Also move recordings with edits**.
-macshot asks first when recordings would go at once, and says what it moved. You
-can put them back from the Trash.
+macshot asks first when recordings would go at once, and says what it moved. You can
+put a recording back from the Trash, and then it stays.
 
 ## Editing a recording in Studio
 

@@ -106,7 +106,7 @@ nonisolated enum SpeechAligner {
 
     /// How much there is to say, in Latin letters. A digit is a word of its own,
     /// and a character that stands for a syllable takes longer than a letter.
-    private static func letters(in text: String) -> Double {
+    static func letters(in text: String) -> Double {
         text.unicodeScalars.reduce(0.15) { sum, scalar in
             switch scalar.value {
             case 0x30...0x39: return sum + 4

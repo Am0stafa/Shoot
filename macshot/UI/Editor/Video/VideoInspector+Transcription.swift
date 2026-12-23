@@ -10,6 +10,7 @@ extension VideoInspectorView {
         var isRunning: Bool
         /// The list is there: for the captions, or for what was heard so far.
         var hasList: Bool
+        var audio: CaptionTranscription.Audio
         var language: Locale?
         var engine: SpeechEngine?
         var languages: Int
@@ -18,8 +19,8 @@ extension VideoInspectorView {
     var captionRows: CaptionRows {
         let transcription = document.transcription, hasCaptions = !document.project.captions.isEmpty
         return CaptionRows(hasCaptions: hasCaptions, isRunning: transcription.progress != nil,
-                           hasList: hasCaptions || heardSoFar?.isEmpty == false, language: transcription.language, engine: transcription.engine,
-                           languages: transcription.support?.all.count ?? 0)
+                           hasList: hasCaptions || heardSoFar?.isEmpty == false, audio: transcription.audio, language: transcription.language,
+                           engine: transcription.engine, languages: transcription.support?.all.count ?? 0)
     }
 
     /// What was heard so far, or until then the captions it is going to replace;
@@ -47,6 +48,20 @@ extension VideoInspectorView {
         }
         show()
         refreshers.append(show)
+        add(row)
+    }
+
+    /// Whose words get captions, in a recording that keeps what was spoken and what
+    /// the Mac played apart.
+    func addSpeechAudio() {
+        guard document.audioTrackCount > 1 else { return }
+        let transcription = document.transcription
+        let choices: [(audio: CaptionTranscription.Audio, name: String)] = [(.all, L("All")), (.microphone, L("Microphone")), (.system, L("System audio"))]
+        let row = InspectorPopupRow(title: L("Audio"), options: choices.map(\.name),
+                                    selected: choices.firstIndex { $0.audio == transcription.audio } ?? 0) { [weak self] index in
+            self?.document.transcription.audio = choices[index].audio
+        }
+        row.popupButton.setAccessibilityLabel(L("Audio"))
         add(row)
     }
 

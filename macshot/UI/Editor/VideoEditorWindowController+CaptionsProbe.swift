@@ -11,6 +11,10 @@ extension VideoEditorWindowController {
         case "generate": generateCaptions()
         case "cancel": cancelCaptions()
         case "language": doc.transcription.language = rest.isEmpty ? nil : Locale(identifier: rest)
+        case "audio":
+            // captions audio all|microphone|system
+            guard let audio = CaptionTranscription.Audio(rawValue: rest) else { return "unknown" }
+            doc.transcription.audio = audio
         case "add":
             // captions add <start> <end> <text…>: its words share the time evenly.
             let text = args.dropFirst(3).joined(separator: " "), start = CaptionMoment(source: number(1)), end = CaptionMoment(source: number(2))

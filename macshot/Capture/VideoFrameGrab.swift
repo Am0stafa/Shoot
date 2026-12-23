@@ -6,6 +6,7 @@ import AVFoundation
 nonisolated enum VideoFrameGrab {
     /// Like a movie's request, it owns its media objects.
     struct Request: @unchecked Sendable {
+        /// The edit, a composition, like `videoTracks`.
         nonisolated(unsafe) let asset: AVAsset
         nonisolated(unsafe) let videoTracks: [AVAssetTrack]
         let composition: AVVideoComposition
@@ -29,31 +30,94 @@ nonisolated enum VideoFrameGrab {
     }
 
     /// Reads one frame, off the main actor.
-    static func image(_ request: Request) async throws -> CGImage {
+    static func image(_ request: Request, stallLimits: MediaExportPump.StallLimits = (first: 10, second: MediaExportPump.stallLimit)) async throws -> CGImage {
         // Before anything is read: a reader that waits looks stuck.
         try await CameraMatte.needed(by: request.composition)?.warmUp()
-        return try await MediaExportIO.perform { try read(request) }
+        return try await MediaExportIO.perform {
+            defer { withExtendedLifetime(request.sourceLease) {} }
+            do {
+                return try read(request, stallLimit: stallLimits.first)
+            } catch MediaExportPump.ExportError.stalled {
+                return try read(request, stallLimit: stallLimits.second)
+            }
+        }
     }
 
-    private static func read(_ request: Request) throws -> CGImage {
-        defer { withExtendedLifetime(request.sourceLease) {} }
-        let reader = try AVAssetReader(asset: request.asset)
-        // Rounding can end a timeline a hair before its last frame does, and
-        // the reader refuses a range the composition says nothing about.
-        reader.timeRange = CMTimeRange(start: request.time,
-                                       end: CMTimeMinimum(CMTimeAdd(request.time, request.composition.frameDuration), request.asset.duration))
-        let output = AVAssetReaderVideoCompositionOutput(videoTracks: request.videoTracks, videoSettings: [
+    private static func read(_ request: Request, stallLimit: TimeInterval) throws -> CGImage {
+        let moment = try moment(of: request)
+        let reader = try AVAssetReader(asset: moment.film)
+        reader.timeRange = moment.range
+        let output = AVAssetReaderVideoCompositionOutput(videoTracks: moment.film.tracks(withMediaType: .video), videoSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
         ])
         output.videoComposition = request.composition
         guard reader.canAdd(output) else { throw MediaExportPump.ExportError.invalidSetup }
         reader.add(output)
         guard reader.startReading() else { throw reader.error ?? MediaExportPump.ExportError.readerFailed }
-        defer { reader.cancelReading() }
-        while let sample = output.copyNextSampleBuffer() {
+        let samples = WatchedReads(output, of: reader, limit: stallLimit)
+        while let sample = try samples.next() {
             if let pixels = sample.imageBuffer { return try image(of: pixels, isTransparent: request.isTransparent) }
         }
         throw reader.error ?? MediaExportPump.ExportError.readerFailed
+    }
+
+    /// The film for as long as the wanted frame shows, and nothing else of it:
+    /// on each track the one frame of a file that plays then.
+    ///
+    /// AVFoundation never delivers the first frame of a read that starts at
+    /// certain places inside a stretched piece (macOS 27.2). In a freeze, a
+    /// still picture or a part at 1.5× those are up to half of all frames,
+    /// always the same ones. At the start of a piece there is no such place.
+    private static func moment(of request: Request) throws -> (film: AVComposition, range: CMTimeRange) {
+        let film = AVMutableComposition()
+        // The clock of the edit, which its pieces and frames lie on. A frame
+        // that doesn't quite may start a tick early.
+        let clock = request.videoTracks.first.map(\.naturalTimeScale) ?? 0
+        let start = clock > 0 ? CMTimeConvertScale(request.time, timescale: clock, method: .roundTowardNegativeInfinity) : request.time
+        // Rounding can end a timeline a hair before its last frame does, and
+        // the reader refuses a range the composition says nothing about.
+        let end = CMTimeMinimum(CMTimeAdd(request.time, request.composition.frameDuration), request.asset.duration)
+        let range = CMTimeRange(start: start, end: end)
+        guard range.isValid, range.duration.isNumeric, range.duration.value > 0 else { throw MediaExportPump.ExportError.invalidSetup }
+        for track in request.videoTracks {
+            // The composition knows a track by its number.
+            guard let copy = film.addMutableTrack(withMediaType: .video, preferredTrackID: track.trackID), copy.trackID == track.trackID else {
+                throw MediaExportPump.ExportError.invalidSetup
+            }
+            guard let edited = track as? AVCompositionTrack else { throw MediaExportPump.ExportError.invalidSetup }
+            copy.naturalTimeScale = clock > 0 ? clock : track.naturalTimeScale
+            copy.preferredTransform = track.preferredTransform
+            // Nothing plays there on some tracks: a webcam that starts later,
+            // a clip that is over.
+            guard let piece = edited.segments.first(where: { !$0.isEmpty && $0.timeMapping.target.containsTime(start) }) else { continue }
+            if start > .zero { copy.insertEmptyTimeRange(CMTimeRange(start: .zero, end: start)) }
+            if piece.timeMapping.source.duration == piece.timeMapping.target.duration {
+                try copy.insertTimeRange(range, of: track, at: start)
+            } else {
+                try insertFrame(of: piece, at: request.time, into: copy, over: range, frameDuration: request.composition.frameDuration)
+            }
+        }
+        return (film, range)
+    }
+
+    /// Puts the whole frame that `piece` shows at `time` on `track`, for as
+    /// long as `range`.
+    private static func insertFrame(of piece: AVCompositionTrackSegment, at time: CMTime, into track: AVMutableCompositionTrack,
+                                    over range: CMTimeRange, frameDuration: CMTime) throws {
+        guard let url = piece.sourceURL else { throw MediaExportPump.ExportError.invalidSetup }
+        let file = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        // A track doesn't keep its file open by itself.
+        defer { withExtendedLifetime(file) {} }
+        guard let source = file.track(withTrackID: piece.sourceTrackID) else { throw MediaExportPump.ExportError.readerFailed }
+        // When a frame starts at just this moment, rounding decides whether the
+        // film has it already, here as in AVFoundation. It must not lead past
+        // the piece, though: what comes next in the file may be cut out.
+        let played = piece.timeMapping
+        let last = CMTimeSubtract(played.source.end, CMTime(value: 1, timescale: 100_000))
+        let moment = CMTimeMinimum(CMTimeMapTimeFromRangeToRange(time, fromRange: played.target, toRange: played.source), last)
+        let shown = try VideoCompositionBuilder.frameRange(at: CMTimeMaximum(moment, played.source.start), in: source, fallbackDuration: frameDuration)
+        try track.insertTimeRange(shown, of: source, at: range.start)
+        track.scaleTimeRange(CMTimeRange(start: range.start, end: track.timeRange.end), toDuration: range.duration)
     }
 
     /// The pixels as a player shows them, in sRGB: a chat app or web site

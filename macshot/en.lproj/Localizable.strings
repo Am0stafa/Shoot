@@ -1432,6 +1432,8 @@
 "The sound of the finished file is missing or wrong." = "The sound of the finished file is missing or wrong.";
 /* An export waits for a sound that is still being prepared: noise is removed, or speech is looked for */
 "Getting the sound ready..." = "Getting the sound ready...";
+/* macOS stopped delivering the pictures partway, so the export starts over from the beginning */
+"Got stuck, exporting again..." = "Got stuck, exporting again...";
 /* A size limit was exceeded, so the video is exported once more, smaller */
 "Too large, exporting again..." = "Too large, exporting again...";
 /* Last step of an export, after everything is rendered */

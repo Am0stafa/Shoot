@@ -94,10 +94,13 @@ extension VideoEditorWindowController: VideoExportPanelOwner {
     private func write(_ settings: VideoExportSettings, to destination: URL, copyStatus: String,
                        completion: @escaping @MainActor (Result<Void, Error>) -> Void) throws {
         let title = destination.lastPathComponent
+        let stuck = L("Got stuck, exporting again...")
         if settings.format == .gif {
             let request = try exporter.gifRequest(settings, outputURL: destination)
             startExport(status: L("Processing GIF…"), title: title, frames: request.checkPlan.frames, operation: { cancellation, report in
-                try await GIFExporter.export(request, cancellation: cancellation) { report($0) }
+                try await GIFExporter.export(request, cancellation: cancellation, progress: { report($0) }, onRestart: {
+                    report.restart(status: stuck, frames: request.checkPlan.frames)
+                })
             }, completion: completion)
             return
         }
@@ -117,6 +120,8 @@ extension VideoEditorWindowController: VideoExportPanelOwner {
                     report.restart(status: L("Exporting..."), frames: frames)
                 }, onRetry: { frames in
                     report.restart(status: L("Too large, exporting again..."), frames: frames)
+                }, onRestart: { frames in
+                    report.restart(status: stuck, frames: frames)
                 })
             } else {
                 try await MediaExportIO.perform {

@@ -171,7 +171,7 @@ private nonisolated extension PrivateInfoSearch {
             let step = map.compare(last.plane, with: plane), reading = map.reading(until: time, before: step)
             if !reading.missed.isEmpty { unread.append(last.time...time) }
             if !reading.flashed.isEmpty { flashed.append(last.time...time) }
-            try read(reading.areas, until: time)
+            try read(reading.areas, until: time, isHurried: reading.isHurried)
 
             let before = active.map(\.forwards.cover), active = active
             DispatchQueue.concurrentPerform(iterations: active.count) { _ = try? active[$0].forwards.look(at: plane, at: time) }
@@ -232,13 +232,13 @@ private nonisolated extension PrivateInfoSearch {
 
         /// Reads parts of the last frame, which was up until `time`, and starts to
         /// follow what is found there.
-        private func read(_ areas: [CGRect], until time: Double) throws {
+        private func read(_ areas: [CGRect], until time: Double, isHurried: Bool = false) throws {
             guard let last, let map, !areas.isEmpty else { return }
             guard !reader.hasGivenUp else { return unread.append(last.time...time) }
             var fresh: [Follow] = []
             for area in areas {
                 let (texts, isRead) = try texts(in: area, of: last)
-                map.markRead([area], on: last.plane, until: time)
+                map.markRead([area], on: last.plane, until: time, isHurried: isHurried)
                 if !isRead { unread.append(last.time...time) }
                 for found in texts { if let follow = follow(found, in: last, among: fresh) { fresh.append(follow) } }
             }

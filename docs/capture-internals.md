@@ -128,6 +128,10 @@ Overlays are made once per display and reused (`OverlayPool`).
 - **Nothing read from one image reaches the next.** A new `screenshotImage` calls
   `forgetPreviousImage()`: running searches, translations and the marker's text end there. Any
   new async work on the capture belongs there too.
+- **Every plain class that goes with an overlay has a `deinit {}`.** The project makes classes
+  main-actor-isolated, and the deinitializer the compiler then writes asks the Swift runtime for the main
+  actor, which can crash on macOS 15 when a capture ends (swiftlang/swift#88036). An empty one of our own
+  doesn't ask. `OverlayTeardownTests` finds classes without it.
 
 ## Redaction
 
@@ -169,6 +173,12 @@ Overlays are made once per display and reused (`OverlayPool`).
   puts the smooth edge past those pixels: one covered in part keeps part of the original. Draw every
   cover through `Annotation.drawCover`. Text that macshot finds itself always gets square corners.
 - Text that is covered is never sent to the translation service.
+- **Nothing hidden comes out as text.** A PDF holds what macOS can read in the finished picture, and
+  that is a lot under Pixelate, Blur or a fill that is a little see-through. `Annotation.faintCover` says
+  where, and words there are left out (`PDFImage.words(of:outside:)`). A cover that is part of a picture
+  already goes along as a note: with a history entry, a project, a combined picture
+  (`isFaintlyCovered`). Without the note (a pin, an old file) a PDF is only the picture. Whatever
+  passes on a finished picture passes on the note.
 
 ## Automatic redaction
 
@@ -291,6 +301,14 @@ redactions are this fork's.
 - **One fit.** ⌘1, the zoom menu, opening, turning and cropping a picture, and undoing those all go
   through `fitEditorCanvasToWindow` (`EditorFit.swift`). The scroll view's insets (what the toolbars
   cover) are screen points, the clip view's bounds count the document's: divide by the magnification.
+- **A label's style is remembered as a whole, and only when somebody picks one**
+  (`TextEditingController.rememberStyle()`). Selecting or opening an older label shows its style in the
+  options row but doesn't pass it on, and neither does formatting a few of its words.
+- **Combined captures are finished pictures.** `CombinableCapture` reads the history's file or what an
+  open editor would copy, never what is under it, and the editor waits for its redactions first.
+  `CombinedPicture` is pure and works in points: a Retina capture and one from another display are as
+  large beside each other as they were on the screen, and the sharpest one decides how many pixels the
+  picture has. One capture is decoded at a time.
 - The double-click action runs only through `performDoubleClickAction()`, in the overlay and while
   `isDoubleClickToCopyEnabled`.
 - The screenshot mark (`ScreenCaptureMetadata`) goes only on images the user saves or drags out, on

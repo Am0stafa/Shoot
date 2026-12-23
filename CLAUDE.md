@@ -108,16 +108,20 @@ macshot/
 │   ├── BeautifyRenderer.swift          # Gradient frame / background beautification (linear + mesh gradients)
 │   ├── AutoRedactor.swift              # Finds text, sensitive text, faces or people in a capture (large ones in pieces) and makes the censors
 │   ├── SensitiveTextDetector.swift     # Pure: every rule for sensitive text, for one string or for recognized lines
+│   ├── PlainSecret.swift / SecretLabels.swift / LookalikeLetters.swift  # Pure: passwords known only by the name before them in a line / beside or above them / Cyrillic and Greek letters read as the Latin ones meant
 │   ├── PIIRedactionPlanner.swift / SecretContinuation.swift  # Pure: what only several lines show (cards in pieces, wrapped tokens, private keys)
 │   ├── RedactionPreferences.swift      # What automatic redaction looks for and how it covers it
 │   ├── CensorFill.swift                # Covers of Erase and Scramble, made only from uncovered pixels around a censor
 │   ├── TransparentCover.swift          # The censor that leaves a hole: squares on a canvas, nothing in an output (`clearing`)
+│   ├── FaintCovers.swift               # Where a cover still lets something be made out: no text from there in a PDF
 │   ├── AnnotationCompositor.swift      # Drawing order of annotations, the final covers (sealCensors), loupes over redactions
 │   ├── RedactedCapturePolicy.swift / ProjectRedactions.swift  # What history and projects may keep of a redacted capture
 │   ├── RoundedCover.swift              # Censors and spotlights with round corners: every pixel the shape touches is covered
 │   ├── ScreenCaptureMetadata.swift     # The extended attribute that marks saved images as screenshots
 │   ├── MovedAreas.swift                # Move Area: pixels cut out of the picture, the hole they leave, and what stays hidden in both
 │   ├── PictureResampler.swift          # Gives a picture another number of pixels without a dark or clear line along its edges
+│   ├── CombinedPicture.swift / CombinableCapture.swift  # Several captures in one picture: pure layout and pixels / one finished capture for it
+│   ├── PDFImage.swift                  # A capture as a PDF page, with its recognized text invisible over it
 │   ├── PinStore.swift                  # Pins on disk for the next launch: one PNG and one lenient PinRecord each
 │   ├── ClipboardMoment.swift           # Whether the clipboard is still what it was when something slow was asked for
 │   ├── TranslationOverlay.swift        # OCR → translate → overlay annotations
@@ -254,13 +258,14 @@ macshot/
 │       ├── SettingsWindowController.swift     # Settings: General, Capture, Shortcuts, Tools, Recording, Uploads, Permissions, About
 │       ├── PermissionSettingsView.swift / MissingPermission.swift  # Settings › Permissions: only reads, again while it is on screen / the one alert for something a missing permission stops
 │       ├── CopyDiagnosticsView.swift          # The button in Settings › About
-│       ├── SaveOptionsView.swift              # A size for this one file, in every save panel for a picture
+│       ├── SaveOptionsView.swift              # Format (PDF only here) and size for this one file, in every save panel for a picture
 │       ├── OCRResultController.swift          # Text recognition results window with translation
 │       ├── RedactionSettings.swift            # The redaction rows of Settings
 │       ├── CleanRecordingSettingsView.swift / NeverRecordedAppsView.swift / RecordingFormatSettings.swift  # Rows of Settings › Recording: what recordings leave out, the app list, codec and size
 │       ├── FloatingHintPanel.swift            # Tooltips of previews and pins, as child windows, so no capture can have one
 │       ├── ColorCopyToastController.swift     # "Copied #…" next to the pointer
 │       ├── HistoryOverlayController.swift     # Recent captures visual overlay panel
+│       ├── HistoryMarks.swift / Combine/      # Captures marked there to be combined / the Combine Captures window
 │       ├── UploadToastController.swift        # Upload progress/success toast; failure toasts; button notices
 │       ├── FailureToastQueue.swift            # Failure toast turns: failures at once, notices never cover them
 │       ├── RecoveredRecordingsNotice.swift    # Launch notice for recovered takes: Open / Show in Finder
@@ -416,6 +421,8 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 
 ### Persistence (UserDefaults)
 - Drawing: `currentStrokeWidth`, `numberStrokeWidth`, `markerStrokeWidth`
+- Text labels, the whole style picked last: `textFontSize`, `textFontFamily`, `textBold`, `textItalic`, `textUnderline`, `textStrikethrough`, `textAlignment` (left/center/right), `textBgEnabled` + `textBgColor`, `textOutlineEnabled` + `textOutlineColor`, `textGlyphStrokeEnabled` + `textGlyphStrokeColor`
+- Combine Captures: `combineArrangement`, `combineSpacing`, `combineMatchesSizes`, `combineBackground` (0 none, 1 color, 2 Beautify; missing = color), `combineColor`
 - Hotkey: `hotkeyKeyCode`, `hotkeyModifiers` (per slot: `HotkeySlot.keyCodeKey`/`modifiersKey`/`disabledKey`; nothing stored means the slot's default)
 - URL scheme: `urlSchemeEnabled` (missing = off; read through `URLSchemeAccess.isEnabled`)
 - Login: `launchAtLogin` is what the user wants, and the Settings checkbox shows it, so a click always turns it on or off; a note with "Open Login Items" says when `SMAppService.mainApp.status` disagrees (waiting for approval, or not in Login Items). `launchAtLoginRegisteredCopy` (machine-specific, never exported) records the copy last seen registered: bundle path plus team ID for Developer ID builds, else the code hash. At launch an installed copy (in an Applications folder) re-registers itself only when wanted, unregistered and not that copy, i.e. after a reinstall or a differently signed rebuild. The recorded copy found unregistered means the user removed it in System Settings: the preference turns off and nothing re-adds it; an item that opens at login turns it on. That reconciliation also runs when macshot quits (`reconcileBeforeQuit`, skipped within 10 s of the user's own click), so a removal made while a build from source ran is recorded before the next build, signed differently, looks like a reinstall. A DerivedData or worktree build never registers at launch or records itself. Only turning the setting off (checkbox or import) unregisters, and register/unregister errors go to `showFailureToast` (`LoginItemPolicy`).
@@ -438,7 +445,7 @@ The video editor is built around `VideoEditorDocument` (one `VideoProject`: time
 - Measure: `measureInPoints`, `measureClampToSelection`, `measureScaleUnit` (last unit used in the scale popover)
 - Studio: the look used last (`videoEditorLook`), saved looks and the export settings; the keys are in docs/studio-internals.md (What is stored)
 - Picker: `presetColors` (hex list for the editable default swatches; unset means the shipped 12; capped at `PresetColorPalette.maxCount` (24) on save and load so the picker popover fits small displays)
-- Upload: `uploadProvider` (imgbb/gdrive), `googleDriveRefreshToken`, `gdriveFolderName` (Drive destination folder, defaults to "macshot"), `uploadConfirmEnabled`
+- Upload: `uploadProvider` (imgbb/gdrive), `googleDriveRefreshToken`, `gdriveFolderName` (Drive destination folder, defaults to "macshot"), `uploadConfirmEnabled`, `s3VirtualHostAddressing` (missing = off: the bucket is in the path)
 
 ### Threading Model
 - **Capture:** Displays are captured one at a time, the one under the pointer first (on macOS 26 `replayd` serializes concurrent screenshot requests and charges far more per queued request), on both ScreenCaptureKit paths (`ScreenCaptureManager.captureOrder`): when the rect path gives up part way, the content-filter path captures only the displays not yet handed to `onCapture`. Before macOS 26, where the content-filter path is the only one, it still captures every display at once and installs them as one batch. Each display's overlay is shown as soon as its capture lands; keyboard focus stays on the display with a selection, else the one under the pointer, and a partial failure falls back only for the displays not yet shown. Nothing may bring an overlay up on a display before its capture lands (overlay windows are in captures): Capture Last Area's selection waits for its display (`LastSelectionRestore`, checked after every install, bound to its capture session by `restoreLastAreaSession`). With "Show capture overlay only on the display under the pointer" (`OverlayDisplayScope`), every display is still captured but only one gets an overlay: the pointer's, or for Capture Last Area the display its area is on, which is then captured first. `performCapture` reads that request from `restoreLastAreaSession`: `startCapture` has already cleared `pendingRestoreLastArea`. One display or one window alone is captured with `only:` / `captureWindow(...)`, always with a deadline.

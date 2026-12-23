@@ -580,8 +580,12 @@ nonisolated final class ScreenFollower {
             if best.came[index], !stayed[index] { onlyCame += 1 }
             if !best.came[index], !stayed[index] { isNew += 1 }
         }
-        if !isHidden, own >= 4 { return ownCame * 2 >= own && ownCame > ownStayed ? .page(best.shift) : .unclear }
-        // Its place is empty now, or was under something: what is around it
+        if !isHidden, own >= 4 {
+            if ownCame * 2 < own || ownCame < ownStayed { return .unclear }
+            if ownCame > ownStayed { return .page(best.shift) }
+        }
+        // Its place is empty now, or was under something, or the same text is there
+        // again: what is around it
         // tells, but for what stands still there, like a title bar. In a list most
         // of the letters are the same as before, and only a few give it away.
         let changed = changedLines(now, best.came).all

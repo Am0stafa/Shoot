@@ -101,7 +101,7 @@ extension VideoCompositionBuilder {
                                      in range: CMTimeRange, playing length: CMTime, frameDuration: CMTime) -> Bool {
         // The file's own clock: a trim that lies on a frame stays on it.
         let clock = source.naturalTimeScale > 0 ? source.naturalTimeScale : range.start.timescale
-        let start = CMTime(seconds: head, preferredTimescale: clock)
+        let start = CMTime.nearest(head, timescale: clock)
         let footage = CMTimeRangeGetIntersection(CMTimeRange(start: start, duration: length), otherRange: source.timeRange)
         let hasFootage = footage.isValid && footage.duration.isNumeric && footage.duration.value > 0
         func hold(_ time: CMTime, at cursor: CMTime, for duration: CMTime) {
@@ -144,7 +144,7 @@ extension VideoCompositionBuilder {
                                    of composition: AVMutableComposition) -> AVMutableCompositionTrack? {
         // Its own sample clock, like the recording's audio (see `build`).
         let clock = source.naturalTimeScale > 0 ? source.naturalTimeScale : 48_000
-        let start = CMTime(seconds: head, preferredTimescale: clock)
+        let start = CMTime.nearest(head, timescale: clock)
         let length = CMTimeConvertScale(range.duration, timescale: clock, method: .roundTowardZero)
         let sounds = PreparedVideoSource.soundStretches(source.segments, of: source.timeRange)
             .map { CMTimeRangeGetIntersection(CMTimeRange(start: start, duration: length), otherRange: $0) }

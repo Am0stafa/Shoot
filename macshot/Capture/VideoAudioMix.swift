@@ -77,7 +77,7 @@ enum VideoAudioMix {
     private static func parameters(for track: AVAssetTrack, ramps: [VolumeCurve.Ramp]) -> AVMutableAudioMixInputParameters {
         let parameters = AVMutableAudioMixInputParameters(track: track)
         func time(_ seconds: Double) -> CMTime {
-            CMTime(value: CMTimeValue((seconds * Double(AudioMixdown.sampleRate)).rounded()), timescale: CMTimeScale(AudioMixdown.sampleRate))
+            .nearest(seconds, timescale: CMTimeScale(AudioMixdown.sampleRate))
         }
         // Collected first and set from the last to the first: AVFoundation looks
         // through all later ones for each, which in a talk with music under it

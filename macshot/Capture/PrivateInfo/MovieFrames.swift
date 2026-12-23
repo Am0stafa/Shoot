@@ -42,12 +42,6 @@ nonisolated struct MovieFrames: @unchecked Sendable {
         self.lease = lease
     }
 
-    /// To the nearest tick. `CMTime(seconds:)` cuts off, and a hair before a
-    /// frame starts, the one before it is up.
-    private static func moment(_ seconds: Double) -> CMTime {
-        CMTime(value: CMTimeValue((seconds * 600_000).rounded()), timescale: 600_000)
-    }
-
     /// Reads what is on screen from `start` until `end`, beginning with the
     /// frame that is up at `start`, however long before it came.
     /// - Parameter body: Gets a frame and the moment it comes up, in seconds of
@@ -64,7 +58,7 @@ nonisolated struct MovieFrames: @unchecked Sendable {
         // A composition can't be read past its end, and at the very end the last
         // frame is up.
         let from = max(0, min(start, duration - 0.002)), to = min(max(end, from + 0.001), duration)
-        reader.timeRange = CMTimeRange(start: Self.moment(from), end: Self.moment(to))
+        reader.timeRange = CMTimeRange(start: .nearest(from, timescale: 600_000), end: .nearest(to, timescale: 600_000))
         let settings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
         let output: AVAssetReaderOutput
         if let turn {

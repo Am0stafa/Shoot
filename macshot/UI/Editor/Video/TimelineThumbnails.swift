@@ -145,7 +145,7 @@ nonisolated enum TimelineThumbnailPlan {
     }
 
     static func time(of moment: Double) -> CMTime {
-        CMTime(value: CMTimeValue((moment * Double(timescale)).rounded()), timescale: timescale)
+        .nearest(moment, timescale: timescale)
     }
 
     /// The moment whose picture stands for `time`: the middle of its step.

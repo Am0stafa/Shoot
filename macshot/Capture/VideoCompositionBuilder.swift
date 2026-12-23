@@ -146,19 +146,19 @@ enum VideoCompositionBuilder {
             }
             var duration = CMTime(seconds: piece.compositionDuration, preferredTimescale: timeScale)
             guard duration.isNumeric, duration.value > 0 else { throw BuildError.invalidTimeline }
-            let start = CMTime(seconds: piece.heldTime ?? piece.srcStart, preferredTimescale: timeScale)
+            let start = CMTime.nearest(piece.heldTime ?? piece.srcStart, timescale: timeScale)
             let sourceRange: CMTimeRange
             if piece.holdsSource {
                 guard piece.srcStart == piece.srcEnd else { throw BuildError.invalidTimeline }
                 sourceRange = try frameRange(at: start, in: sourceVideo, fallbackDuration: frameDuration)
             } else {
-                let end = CMTime(seconds: piece.srcEnd, preferredTimescale: timeScale)
+                let end = CMTime.nearest(piece.srcEnd, timescale: timeScale)
                 // A seconds-to-ticks conversion may round a rational endpoint
-                // outward by a fraction of a nanosecond. Preserve exact track
+                // outward by a tick, about a nanosecond. Preserve exact track
                 // boundaries rather than rejecting a valid full-length trim.
-                let exactStart = abs(start.seconds - sourceVideo.timeRange.start.seconds) <= 0.000000001
+                let exactStart = abs(start.seconds - sourceVideo.timeRange.start.seconds) <= 0.0000000025
                     ? sourceStart : start
-                let exactEnd = abs(end.seconds - sourceVideo.timeRange.end.seconds) <= 0.000000001
+                let exactEnd = abs(end.seconds - sourceVideo.timeRange.end.seconds) <= 0.0000000025
                     ? sourceEnd : end
                 sourceRange = CMTimeRange(start: exactStart, end: exactEnd)
                 if piece.kind == .normal {
@@ -229,8 +229,8 @@ enum VideoCompositionBuilder {
                   let compStart = overlay.earlierStart ?? compositionTime(forSource: overlay.startTime, timeMap: map, afterInserts: true),
                   let overlaySource = overlay.asset.tracks(withMediaType: .video).first else { continue }
             let head = max(0, overlay.mediaStart)
-            let requested = CMTimeRange(start: CMTime(seconds: head, preferredTimescale: overlaySource.naturalTimeScale),
-                                        end: CMTime(seconds: head + overlay.duration, preferredTimescale: overlaySource.naturalTimeScale))
+            let requested = CMTimeRange(start: .nearest(head, timescale: overlaySource.naturalTimeScale),
+                                        end: .nearest(head + overlay.duration, timescale: overlaySource.naturalTimeScale))
             let footage = CMTimeRangeGetIntersection(requested, otherRange: overlaySource.timeRange)
             // Never past the recording's last picture: a composition is as long
             // as its longest track, and exports write all of it. Files went on

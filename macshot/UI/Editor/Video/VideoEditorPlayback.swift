@@ -496,7 +496,7 @@ final class VideoEditorPlayback {
         showsRecording = exactly
         // To the nearest tick. Cut off, a playhead on a frame would be a hair
         // before it and show the one before.
-        let wanted = CMTime(value: CMTimeValue((composition * 600_000).rounded()), timescale: 600_000)
+        let wanted = CMTime.nearest(composition, timescale: 600_000)
         let target = exactly ? wanted : shown(wanted)
         restsOnOutro = target != wanted
         onTime?(source)

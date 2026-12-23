@@ -79,6 +79,7 @@ hard to see.
 | `VideoExportJob.swift`, `VideoExportCheck.swift` | One export: write, check, try once more when over a size limit |
 | `VideoExportFormat.swift`, `VideoExportFrameRate.swift`, `VideoExportSizePlan.swift` | Formats, rates, and what fits under a number of bytes |
 | `VideoFrameGrab.swift` | One frame of the edited video as a picture |
+| `CMTime+Nearest.swift` | A moment on a frame as the tick it lies on, not the one before |
 | `VideoColor.swift` | What a frame's color values mean, from its tags: for the compositor, GIFs and pictures of a frame |
 | `VideoCensorPictures.swift` | Covers for the pictures along the timeline |
 | `PrivateInfo/CoverFollowing.swift`, `ScreenFollower.swift` | A cover through the recording, both ways; a piece of the screen found again in the next frame |
@@ -358,9 +359,10 @@ With zero tolerance it returns the frame that shows at that time.
 frames have grids of their own: with frames 12 ms off the preview's grid, 13 of 30 pauses
 did. Whatever starts from "the frame on screen", such as a cover that follows, asks
 `playback.shownSourceTime`, which knows from the compositor (`DrawnTimes`) what it drew
-last. And round a time to the nearest tick before you seek or cut with it:
-`CMTime(seconds:preferredTimescale:)` cuts off, so 22/30 s becomes a hair before that frame
-and the one before it is read.
+last. And a moment that may lie on a frame becomes a `CMTime` through
+`CMTime.nearest(_:timescale:)`: `CMTime(seconds:preferredTimescale:)` cuts off, so 22/30 s
+becomes a hair before that frame and the one before it is read. Presses of an arrow key
+add up to such times.
 
 ## Inserts: clips, pictures and title cards
 

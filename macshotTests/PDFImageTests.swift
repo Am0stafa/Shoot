@@ -219,6 +219,33 @@ final class PDFImageTests: XCTestCase {
         XCTAssertTrue(opaque.notice.isHidden)
     }
 
+    /// How large the file gets is known a moment later, and JPEG says something below.
+    func testNothingMovesInThePanel() async throws {
+        let view = SaveOptionsView(try ImageEncoder.PreparedImage(ImageProbe.makeImage(width: 1800, height: 1120) { _ in }))
+        func places() -> [NSRect] {
+            view.layoutSubtreeIfNeeded()
+            return [view.formats, view.sizes].map { $0.convert($0.bounds, to: view) }
+        }
+        let before = places()
+        XCTAssertEqual(before[0].minX, before[1].minX)
+        XCTAssertEqual(before[0].width, view.formats.fittingSize.width, accuracy: 1)
+        await view.measuring?.value
+        XCTAssertEqual(places(), before)
+        for format in [ImageEncoder.Format.jpeg, .pdf, .png] {
+            choose(format, in: view)
+            XCTAssertEqual(places(), before, format.displayName)
+            await view.measuring?.value
+            XCTAssertEqual(places(), before, format.displayName)
+            if format == .jpeg { XCTAssertTrue(view.bounds.contains(view.notice.frame), "\(view.notice.frame) in \(view.bounds)") }
+        }
+        view.sizes.selectItem(at: view.sizes.numberOfItems - 1)
+        _ = view.sizes.sendAction(view.sizes.action, to: view.sizes.target)
+        view.layoutSubtreeIfNeeded()
+        let line = view.result.convert(view.result.bounds, to: view)
+        XCTAssertTrue(view.bounds.contains(line), "\(line) in \(view.bounds)")
+        XCTAssertGreaterThanOrEqual(line.width, view.result.fittingSize.width)
+    }
+
     func testTheTextGoesIntoTheFile() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("macshot-pdf-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -79,7 +79,6 @@ final class SaveOptionsView: NSView, NSTextFieldDelegate {
         widthField.delegate = self
         widthField.translatesAutoresizingMaskIntoConstraints = false
         widthField.widthAnchor.constraint(equalToConstant: 64).isActive = true
-        customWidth.isHidden = true
         result.textColor = .secondaryLabelColor
         result.font = UIFonts.monospacedDigit(ofSize: NSFont.systemFontSize)
 
@@ -91,21 +90,27 @@ final class SaveOptionsView: NSView, NSTextFieldDelegate {
         grid.rowAlignment = .firstBaseline
         grid.columnSpacing = 8
         grid.rowSpacing = 8
+        // Room for the size of any file: nothing moves when it comes.
+        let longest = NSTextField(labelWithString: "\(fullSize.width) × \(fullSize.height) px · 999.9 MB")
+        longest.font = result.font
+        result.widthAnchor.constraint(greaterThanOrEqualToConstant: longest.fittingSize.width).isActive = true
         notice.textColor = .secondaryLabelColor
+        notice.stringValue = ImageEncoder.jpegTransparencyWarning
         // Its line is there for every format, as the panel doesn't grow for it.
         notice.isHidden = !isSeeThrough
+        let lines = isSeeThrough ? [grid, notice] : [grid]
+        var height: CGFloat = 12
+        for line in lines {
+            line.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(line)
+            NSLayoutConstraint.activate([line.centerXAnchor.constraint(equalTo: centerXAnchor),
+                                         line.topAnchor.constraint(equalTo: topAnchor, constant: height)])
+            height += line.fittingSize.height + 8
+        }
+        // As wide as the longest line, or it would reach out of the panel.
+        frame.size = NSSize(width: 24 + (lines.map(\.fittingSize.width).max() ?? 0), height: height + 4)
+        customWidth.isHidden = true
         updateNotice()
-        let content = NSStackView(views: [grid, notice])
-        content.orientation = .vertical
-        content.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(content)
-        NSLayoutConstraint.activate([
-            content.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            content.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
-            content.centerXAnchor.constraint(equalTo: centerXAnchor),
-        ])
-        // Room for a custom width and the size of a large file, so nothing moves out of the panel.
-        frame.size = NSSize(width: 480, height: content.fittingSize.height + 24)
     }
 
     private func updateNotice() {

@@ -203,6 +203,8 @@ nonisolated enum CoverFollowing {
         /// Out of sight, but its page is there and says where it is.
         var isBehind: Bool { missing != nil && lostSince == nil && !follower.isVague }
         var isAsItWas: Bool { follower.isAsItWas(in: plane) }
+        /// It wasn't fading when it was last in sight.
+        var wasStrong: Bool { follower.wasStrong }
         /// Since when what is followed may be something else.
         private(set) var doubtSince: Double?
         /// Since when nobody knows whether the cover is where it has to be.

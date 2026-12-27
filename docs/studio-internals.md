@@ -299,6 +299,11 @@ hide too little.
   recording and back to where it came into sight (`TextTrail`). It is covered while any strip
   of it looks out, and while it is typed or deleted letter by letter. A text that comes and
   goes gets one cover for each time.
+- A window that fades in is often read before it is all there, with the page under it shining
+  through. Going back from that frame, the text gets weaker and the page stronger. So
+  `ScreenFollower` knows how strong everything was at first: what is much stronger by now isn't
+  the text, and what was fading when it went doesn't leave a rest to follow (`wasStrong`).
+  Otherwise the cover would stay on the page for as long as that is there.
 - **What couldn't be read is part of the result** (`Outcome.unread`, `isReaderFailing`). "No
   private information was found" is said only when `isComplete`. The fast text model doesn't
   count as reading. An animation of less than a second is worth a warning only when something
@@ -323,6 +328,9 @@ hide too little.
   (`PrivateFinding.limited`). With fewer of them each is larger, never smaller.
 - The last frames are kept to look back in them, up to 200 MB (`PlaneHistory`). A text that has
   gone keeps none of the frames it was followed through (`Past`): one of a 5K display is 15 MB.
+- The text model comes in parts, and macOS prepares each of them when a picture first needs it:
+  half a minute more, long after the first answer. A search waits for that
+  (`OCRServiceClient.Timing.hardDeadline`). A new service would have to start over.
 - In a real recording no two frames are quite the same, because it is compressed. The test films
   aren't, so equal frames are skipped there. What is to be done once must not wait for two
   equal frames: a text behind a window was looked for again in every frame that way, and a

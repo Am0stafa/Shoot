@@ -345,6 +345,48 @@ final class PrivateInfoSearchTests: XCTestCase {
         XCTAssertLessThan(asked.max() ?? 0, zoom + 6, "a page that rests is covered: \(asked)")
     }
 
+    /// A window with the address opens over a list, as macOS does it: it fades in and grows. The address
+    /// is read while the list still shows through. No cover may be on the list before the window comes.
+    func testWhatIsUnderAWindowThatFadesInIsLeftAlone() async throws {
+        let opens = 60, takes = 9, text = "jane.roe@example.com"
+        nonisolated func open(_ frame: Int) -> CGFloat {
+            let part = min(1, max(0, CGFloat(frame - opens) / CGFloat(takes)))
+            return part * part * (3 - 2 * part)
+        }
+        nonisolated func place(_ frame: Int) -> CGRect {
+            let size = 0.7 + 0.3 * open(frame), rect = Sheet.rect(text, at: CGPoint(x: 190, y: 214), size: 18)
+            return CGRect(x: 320 + (rect.minX - 320) * size, y: 200 + (rect.minY - 200) * size, width: rect.width * size, height: rect.height * size)
+        }
+        let movie = try await TwinFixture.movie(in: directory, size: CGSize(width: 640, height: 400), frames: 130) { context, frame in
+            Self.page(context, gap: 100...100)
+            guard open(frame) > 0 else { return }
+            let size = 0.7 + 0.3 * open(frame)
+            context.saveGState()
+            context.translateBy(x: 320, y: 200)
+            context.scaleBy(x: size, y: size)
+            context.translateBy(x: -320, y: -200)
+            context.setAlpha(open(frame))
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+            Sheet.fill(CGRect(x: 110, y: 80, width: 420, height: 250), gray: 1, in: context)
+            Sheet.write("A new message", at: CGPoint(x: 190, y: 130), size: 18, in: context)
+            Sheet.write(text, at: CGPoint(x: 190, y: 214), size: 18, in: context)
+            context.endTransparencyLayer()
+            context.restoreGState()
+        }
+        let reader = ScreenReaderStub { time in
+            let frame = Int((time * 30).rounded())
+            return open(frame) > 0.5 ? [.init(text: text, rect: place(frame))] : []
+        }
+        let outcome = try await search(movie, reader)
+        XCTAssertTrue(reader.reads.contains { (62..<69).contains(Int(($0.time * 30).rounded())) }, "it has to be read before the window is there: \(reader.reads.map(\.time))")
+        let covers = outcome.findings.flatMap(\.covers)
+        XCTAssertGreaterThan(covers.map(\.span.lowerBound).min() ?? 0, Double(opens) / 30 - CoverFollowing.holdWhenGone - 0.05, "\(covers.map(\.span))")
+        for frame in opens + takes..<130 {
+            let time = (Double(frame) + 0.5) / 30
+            XCTAssertTrue(covers.contains { $0.span.contains(time) && $0.path.spot(at: time).applying(CGAffineTransform(scaleX: 640, y: 400)).contains(place(frame).insetBy(dx: 2, dy: 3)) }, "frame \(frame)")
+        }
+    }
+
     /// A window lies on the address for as long as the film goes on. Its page is still there around it,
     /// and in a real recording no frame is quite like the one before.
     func testWhatIsBehindAWindowIsNotReadInEveryFrame() async throws {

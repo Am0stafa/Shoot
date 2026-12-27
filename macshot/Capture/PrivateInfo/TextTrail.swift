@@ -47,10 +47,11 @@ nonisolated final class TextTrail {
     /// - Returns: false once there is nothing left to follow.
     func look(at next: LumaPlane, at time: Double, hints: [ScreenFollower.Shift] = []) throws -> Bool {
         guard !isOver else { return false }
-        let before = trail.cover, wasInSight = trail.isInSight
+        // What fades goes as a whole. The last frame shows more of the page under it by then.
+        let before = trail.cover, wasInSight = trail.isInSight, canLeaveARest = trail.wasStrong
         let goesOn = try trail.look(at: next, at: time, hints: hints)
         if !wasInSight, trail.isInSight { hasBeenAway = true }
-        if wasInSight, !trail.isInSight, let rest = try rest(of: before, in: next, at: time) {
+        if wasInSight, canLeaveARest, !trail.isInSight, let rest = try rest(of: before, in: next, at: time) {
             // Going back, the last frame was up until the one after it came.
             let edge = isBackwards ? self.time : time
             keep(until: edge)

@@ -271,6 +271,71 @@ final class ScreenFollowerTests: XCTestCase {
         }
     }
 
+    /// A window fades in over a list and grows a little, and its text is read before all of
+    /// that is done. Going back it goes, and what shone through it stays: that is the list.
+    func testWhatShowsThroughAWindowThatFadesInIsNotIt() throws {
+        let list = SecretPage(width: 1200, lines: 40, secretLine: 39, similar: true), view = View(window: CGRect(x: 40, y: 20, width: 1200, height: 760))
+        for (name, dark) in [("black", 0.0), ("gray", 0.45)] {
+            for noise in [0, 2] {
+                for first in [0.55, 0.7, 0.85, 0.95] {
+                    let planes = try PlaneFixture(Self.size)
+                    planes.noise = noise
+                    let center = CGPoint(x: 600, y: 380), text = "4111 1111 1111 1111", place = CGRect(x: 130, y: 322, width: Sheet.width(text, size: 21), height: 27)
+                    func size(_ open: Double) -> CGFloat { 0.8 + 0.2 * open }
+                    func plane(_ open: Double) throws -> LumaPlane {
+                        try planes.plane { context in
+                            list.draw(view, showing: true, in: context)
+                            // The list's own ink, black or a lighter gray.
+                            Sheet.fill(CGRect(origin: .zero, size: Self.size), gray: 1, alpha: dark, in: context)
+                            guard open > 0 else { return }
+                            context.translateBy(x: center.x, y: Self.size.height - center.y)
+                            context.scaleBy(x: size(open), y: size(open))
+                            context.translateBy(x: -center.x, y: center.y - Self.size.height)
+                            context.setAlpha(open)
+                            context.beginTransparencyLayer(auxiliaryInfo: nil)
+                            Sheet.fill(CGRect(x: 60, y: 180, width: 700, height: 400), gray: 1, in: context)
+                            for (index, line) in ["Payment", "Card number", text, "Name", "Ada Miller"].enumerated() {
+                                Sheet.write(line, at: CGPoint(x: 130, y: 200 + CGFloat(index) * 61), size: 21, in: context)
+                            }
+                            context.endTransparencyLayer()
+                        }
+                    }
+                    let start = CGRect(x: center.x + (place.minX - center.x) * size(first), y: center.y + (place.minY - center.y) * size(first),
+                                       width: place.width * size(first), height: place.height * size(first)).insetBy(dx: -14, dy: -7)
+                    let follower = try XCTUnwrap(ScreenFollower(start, in: plane(first))), what = "over \(name) text, noise \(noise), read at \(first)"
+                    for open in stride(from: first - 0.13, to: 0, by: -0.13) { _ = follower.step(in: try plane(open)) }
+                    for frame in 0..<8 {
+                        // One or two frames more are nothing: a cover is held for longer than that.
+                        if case .here(let rect) = follower.step(in: try plane(0)), frame > 1 { XCTFail("\(what): still at \(rect), \(frame + 1) frames after it came") }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A text is read while it fades in, and is there in full with the next frame. Then something
+    /// lies on most of it. What still looks out is twice as strong as it was at first, and it is the text.
+    func testATextThatWasReadWhileItFadedInIsKnownInFull() throws {
+        let text = "4111 1111 1111 1111", place = Sheet.rect(text, at: CGPoint(x: 300, y: 300), size: 21)
+        for (name, over) in [("its end", CGRect(x: 350, y: 250, width: 500, height: 200)), ("its lower half", CGRect(x: 200, y: 316, width: 600, height: 200))] {
+            let planes = try PlaneFixture(Self.size)
+            func plane(_ alpha: Double, isHidden: Bool = false) throws -> LumaPlane {
+                try planes.plane { context in
+                    Sheet.fill(CGRect(origin: .zero, size: Self.size), gray: 1, in: context)
+                    context.setAlpha(alpha)
+                    Sheet.write(text, at: CGPoint(x: 300, y: 300), size: 21, in: context)
+                    context.setAlpha(1)
+                    if isHidden { Sheet.fill(over, gray: 0.8, in: context) }
+                }
+            }
+            let follower = try XCTUnwrap(ScreenFollower(place.insetBy(dx: -14, dy: -7), in: plane(0.5)))
+            for frame in [try plane(1), try plane(1), try plane(1, isHidden: true), try plane(1, isHidden: true)] {
+                guard case .here(let rect) = follower.step(in: frame) else { XCTFail("lost under something that lies on \(name)"); break }
+                XCTAssertTrue(rect.contains(place), "\(name): \(rect)")
+            }
+        }
+    }
+
     /// Another window is dragged over it and on. It stayed where it was.
     func testAnotherWindowIsDraggedOverIt() throws {
         let page = SecretPage(width: 900, secretLine: 30), view = View(window: Self.window, scroll: page.secret.minY - 300)

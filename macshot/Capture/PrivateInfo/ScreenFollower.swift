@@ -19,6 +19,10 @@ import Foundation
 /// the middle of a line that is otherwise the same speaks against a place. And
 /// what is at the piece's place now is looked up in the frame before: a page
 /// that moved explains every letter of it.
+///
+/// The first frame may show two things at once: a window fades in, and the page
+/// under it shines through. Whatever gets much stronger while the rest of the
+/// piece goes was never a part of it.
 nonisolated final class ScreenFollower {
 
     struct Shift: Hashable, Sendable {
@@ -49,6 +53,8 @@ nonisolated final class ScreenFollower {
         let values: Int, strength: Float
         /// 0 for the piece itself, 1 to 4 for what is above, below, left and right.
         let part: Int
+        /// How strong whatever was there was in the first frame.
+        var atFirst: Float
         /// It has moved along with the piece.
         var isPage = false
     }
@@ -66,10 +72,15 @@ nonisolated final class ScreenFollower {
         /// Blocks that are there, and those that could be: they are inside the
         /// frame. The piece itself first, then its four sides.
         var there = SIMD8<Int32>(), possible = SIMD8<Int32>()
-        /// Blocks of the piece that leave no doubt, and of everything.
-        var clear = 0, exact = 0
+        /// Blocks of the piece that are there and haven't shone through it at first,
+        /// those of them that leave no doubt, and those as strong as ever.
+        var seen = 0, clear = 0, strongAsEver = 0
+        /// Blocks of everything that leave no doubt.
+        var exact = 0
         var weight: Float = 0, all: Float = 0
         var ownTotal = 0
+        /// How strong everything in the piece's place is, and how strong it was at first.
+        var ownNow: Float = 0, ownAtFirst: Float = 0
         /// Lines of text that are there exactly.
         var lines = 0
         /// Those of them with something else in their middle.
@@ -154,7 +165,7 @@ nonisolated final class ScreenFollower {
         /// Something of the piece is in sight. By chance, one block in fifty of
         /// any text looks like one of the piece.
         var showsPiece: Bool {
-            ownTotal < 3 || clear >= 2 && clear * 25 >= Int(possible[0]) || there[0] > 0 && there[0] * 10 >= possible[0] * 3
+            ownTotal < 3 || clear >= 2 && clear * 25 >= Int(possible[0]) || seen > 0 && seen * 10 >= Int(possible[0]) * 3
         }
     }
 
@@ -182,6 +193,16 @@ nonisolated final class ScreenFollower {
     }
     /// For what is left of it when something lies on it.
     private lazy var strips = StripComparison(start.rect, in: start.plane)
+    /// How strong it has been with all of it in sight, compared with the first frame. More
+    /// than 1 when it was still fading in then.
+    private var level: Float = 1
+    /// What is this much stronger than that was only shining through at first. A line that
+    /// is no longer selected, or no longer in the shade, stays below.
+    private static let rise: Float = 1.8
+    /// Whether what was in sight of it last was no weaker than it should be. If not it was
+    /// fading, and what is in its place next is something else.
+    private(set) var wasStrong = true
+    private static let asEver: ClosedRange<Float> = 0.55...1.35
     /// Short pieces of its own rows, for looking through whole frames.
     private let seek: Look
     /// The last frame in which its page was there without a doubt, and where it
@@ -241,7 +262,7 @@ nonisolated final class ScreenFollower {
         case .here, .found: return step
         case .hidden, .gone:
             // A strip of it is too little to be found. But it goes along with its page.
-            for hint in hints where hint != .zero && strips.isAnyThere(at: from.x + hint.x, from.y + hint.y, in: plane) {
+            for hint in hints where hint != .zero && strips.isAnyThere(at: from.x + hint.x, from.y + hint.y, in: plane, level: level) {
                 return finish((from.x + hint.x, from.y + hint.y, votes(from.x + hint.x, from.y + hint.y, in: plane)), in: plane)
             }
             return step
@@ -333,14 +354,14 @@ nonisolated final class ScreenFollower {
     /// Nobody knows where its page is. But it hasn't gone for as long as any of it is
     /// where it was.
     private func gone(in plane: LumaPlane) -> Step {
-        guard strips.isAnyThere(at: originX, originY, in: plane) else { return .gone }
+        guard strips.isAnyThere(at: originX, originY, in: plane, level: level) else { return .gone }
         (isHidden, isVague) = (false, false)
         return .here(rect)
     }
 
     /// Whether anything of the piece is in sight there.
     private func shows(_ place: Place, in plane: LumaPlane) -> Bool {
-        place.votes.showsPiece || strips.isAnyThere(at: place.x, place.y, in: plane)
+        place.votes.showsPiece || strips.isAnyThere(at: place.x, place.y, in: plane, level: level)
     }
 
     /// The same place, or the one next to it: a page can creep on by less than
@@ -358,7 +379,7 @@ nonisolated final class ScreenFollower {
     /// Nothing says that its page has moved. What is still there may only be the
     /// desktop, or another page around the same place.
     private func stay(_ place: Place, orAt second: Place? = nil, in plane: LumaPlane) -> Step {
-        let isInSight = shows(place, in: plane)
+        let place = risen(place, in: plane), isInSight = shows(place, in: plane)
         guard isInSight || place.votes.showsPage else { return .gone }
         if !isInSight, !isVague {
             let before = Self.look(at: clear.rect, margin: margin, in: clear.plane, buffer: buffer, aroundLimit: 60)
@@ -524,7 +545,7 @@ nonisolated final class ScreenFollower {
     }
 
     private func accept(_ place: Place, in plane: LumaPlane) {
-        let shift = Shift(x: place.x - originX, y: place.y - originY)
+        let place = risen(place, in: plane), shift = Shift(x: place.x - originX, y: place.y - originY)
         if shift != .zero {
             motion = shift
             forgetWhatStays(from: originX, originY, to: place.x, place.y, in: plane)
@@ -533,7 +554,10 @@ nonisolated final class ScreenFollower {
         originY = place.y
         rect = CGRect(x: CGFloat(place.x), y: CGFloat(place.y), width: rect.width, height: rect.height)
         isHidden = !shows(place, in: plane)
-        if !isHidden { isVague = false }
+        if !isHidden {
+            isVague = false
+            wasStrong = place.votes.strongAsEver * 4 >= Int(place.votes.there[0])
+        }
         // The next frame may look like this one and no longer like the first.
         // Only the piece itself: what is around it now may be a window that has
         // been moved next to it and goes on. As long as it does look like the
@@ -541,8 +565,27 @@ nonisolated final class ScreenFollower {
         if place.votes.there[0] * 10 >= place.votes.possible[0] * 9 {
             latest = nil
         } else if place.votes.there[0] * 10 >= place.votes.possible[0] * 6, place.votes.possible[0] > 3, place.votes.ownChangedLines == 0 {
-            latest = Self.look(at: rect, margin: nil, in: plane, buffer: buffer)
+            var look = Self.look(at: rect, margin: nil, in: plane, buffer: buffer)
+            for (index, block) in look.blocks.enumerated() {
+                look.blocks[index].atFirst = Self.strength(start.plane, Int(start.rect.minX) + block.x, Int(start.rect.minY) + block.y, block.width, block.height, buffer)
+            }
+            latest = look
         }
+    }
+
+    /// The same place once more when all of the piece is there and stronger than ever: it was
+    /// still fading in. All of its letters are stronger then. What shone through it only gets
+    /// stronger while they get weaker.
+    private func risen(_ place: Place, in plane: LumaPlane) -> Place {
+        guard place.votes.showsAll, place.votes.ownNow > place.votes.ownAtFirst * level else { return place }
+        let rises = first.blocks.filter { $0.part == 0 }.map { block -> Float in
+            let left = place.x + block.x, top = place.y + block.y
+            guard left >= 0, top >= 0, left + block.width <= plane.width, top + block.height <= plane.height else { return 0 }
+            return Self.strength(plane, left, top, block.width, block.height, buffer) / max(1, block.atFirst)
+        }.sorted()
+        guard let rise = rises.dropFirst(rises.count / 3).first, rise > level else { return place }
+        level = rise
+        return (place.x, place.y, votes(place.x, place.y, in: plane))
     }
 
     /// What stands still while the page moves isn't part of it: a title bar, a
@@ -660,7 +703,11 @@ nonisolated final class ScreenFollower {
                 }
                 votes.all += worth
                 votes.possible[block.part] += 1
-                let (match, strength) = Self.compare(values.baseAddress! + block.values, plane, left, top, block.width, block.height, buffer)
+                let (match, strength, now) = Self.compare(values.baseAddress! + block.values, plane, left, top, block.width, block.height, buffer)
+                if block.part == 0 {
+                    votes.ownNow += now
+                    votes.ownAtFirst += block.atFirst
+                }
                 if match > Self.exactMatch {
                     votes.exact += 1
                     same[index] = true
@@ -673,7 +720,10 @@ nonisolated final class ScreenFollower {
                 votes.weight += worth * min(1, (match - 0.5) * 2.2)
                 votes.strong += strength
                 votes.full += block.strength
-                if block.part == 0, match > 0.9 { votes.clear += 1 }
+                guard block.part == 0, now <= block.atFirst * Self.rise * level else { continue }
+                votes.seen += 1
+                if match > 0.9 { votes.clear += 1 }
+                if match > Self.exactMatch, Self.asEver.contains(now / max(0.001, block.atFirst * level)) { votes.strongAsEver += 1 }
             }
         }
         let lines = changedLines(look, same, others)
@@ -710,10 +760,10 @@ nonisolated final class ScreenFollower {
     }
 
     /// How much alike two blocks are in shape, whatever their brightness and
-    /// contrast, and how strong that shape is; dark on light counts like light on
-    /// dark.
+    /// contrast, how strong that shape is, and how strong everything there is; dark on
+    /// light counts like light on dark.
     private static func compare(_ values: UnsafePointer<Float>, _ plane: LumaPlane, _ x: Int, _ y: Int, _ width: Int, _ height: Int,
-                                _ buffer: UnsafeMutablePointer<Float>) -> (match: Float, strength: Float) {
+                                _ buffer: UnsafeMutablePointer<Float>) -> (match: Float, strength: Float, all: Float) {
         for row in 0..<height { vDSP_vfltu8(plane.bytes + (y + row) * plane.width + x, 1, buffer + row * width, 1, vDSP_Length(width)) }
         let count = vDSP_Length(width * height)
         var sum: Float = 0, squares: Float = 0, dot: Float = 0
@@ -722,8 +772,9 @@ nonisolated final class ScreenFollower {
         vDSP_dotpr(buffer, 1, values, 1, &dot, count)
         let spread = squares - sum * sum / Float(count)
         // Flat but for noise: whatever was in the block isn't here.
-        guard spread > Float(count) * minimumSpread else { return (0, 0) }
-        return (abs(dot) / spread.squareRoot(), abs(dot))
+        guard spread > Float(count) * minimumSpread else { return (0, 0, 0) }
+        let all = spread.squareRoot()
+        return (abs(dot) / all, abs(dot), all)
     }
 
     /// Variance below which a block is empty. The noise of a compressed movie
@@ -840,7 +891,7 @@ nonisolated final class ScreenFollower {
             let at = candidates[min(candidates.count - 1, Int(Double(index) * step))]
             let start = look.values.count
             let strength = append(plane, x + at.x, y + at.y, size.0, size.1, to: &look.values, buffer: buffer)
-            look.blocks.append(Block(x: at.x, y: at.y, width: size.0, height: size.1, values: start, strength: strength, part: part))
+            look.blocks.append(Block(x: at.x, y: at.y, width: size.0, height: size.1, values: start, strength: strength, part: part, atFirst: strength))
         }
     }
 
@@ -901,6 +952,11 @@ nonisolated final class ScreenFollower {
         vDSP_sve(buffer, 1, &sum, count)
         vDSP_svesq(buffer, 1, &squares, count)
         return (squares - sum * sum / Float(count)) / Float(count)
+    }
+
+    /// The same as a length, like `Block.strength`.
+    private static func strength(_ plane: LumaPlane, _ x: Int, _ y: Int, _ width: Int, _ height: Int, _ buffer: UnsafeMutablePointer<Float>) -> Float {
+        (max(0, spread(plane, x, y, width, height, buffer)) * Float(width * height)).squareRoot()
     }
 
     /// - Returns: How long the values were.

@@ -18,7 +18,7 @@ nonisolated final class StripComparison {
     private static let alike: Float = 0.94
     /// How strong it is, compared with what it was. What fades in over it takes a
     /// while to hide it.
-    private static let strengths: ClosedRange<Float> = 0.12...1.2
+    private static let least: Float = 0.12, most: Float = 1.2
 
     /// Any of these is enough, but all of its strips have to be there.
     private var groups: [[Strip]] = []
@@ -54,13 +54,15 @@ nonisolated final class StripComparison {
 
     /// - Parameters:
     ///   - x: Where the piece's top-left corner would be now.
-    func isAnyThere(at x: Int, _ y: Int, in plane: LumaPlane) -> Bool {
+    ///   - level: How strong it has been since, compared with the frame it was taken from.
+    func isAnyThere(at x: Int, _ y: Int, in plane: LumaPlane, level: Float = 1) -> Bool {
         values.withUnsafeBufferPointer { values in
             groups.contains { group in
                 group.allSatisfy { strip in
                     let left = x + strip.x, top = y + strip.y
                     guard left >= 0, top >= 0, left + strip.width <= plane.width, top + strip.height <= plane.height,
-                          let strength = load(plane, left, top, strip.width, strip.height), Self.strengths.contains(strength / strip.strength) else { return false }
+                          let strength = load(plane, left, top, strip.width, strip.height),
+                          strength >= Self.least * strip.strength, strength <= Self.most * level * strip.strength else { return false }
                     var dot: Float = 0
                     vDSP_dotpr(buffer, 1, values.baseAddress! + strip.values, 1, &dot, vDSP_Length(strip.width * strip.height))
                     return dot > Self.alike

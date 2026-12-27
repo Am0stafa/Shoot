@@ -134,4 +134,32 @@ final class ScrollStitchEndTests: XCTestCase {
         XCTAssertEqual(image.height, page.length)
         assertSamePixels(image, page.whole(), rows: 0..<min(image.height, page.length))
     }
+
+    /// Sidebars that stop while the page goes on, as on documentation pages, don't hold it back.
+    func testAPageBetweenSidebarsThatStopIsCapturedWhole() {
+        let page = ScrollPage(width: 700, viewport: 500, length: 1500, leftSide: 154, rightSide: 189, sideRate: 1, sideEnd: 225)
+        let image = stitcher(page, Array(stride(from: 0, through: page.end, by: 200))).finish()
+        XCTAssertEqual(image.height, page.length)
+        assertSamePixels(image, page.whole(), rows: 0..<min(image.height, page.length), columns: page.contentColumns)
+    }
+
+    /// Neither do sidebars that follow the page more slowly all the way.
+    func testAPageBetweenSlowSidebarsIsCapturedWhole() {
+        for (name, content, step) in [("posts", ScrollPage.Content.feed, 150), ("a table", .rows, 100)] {
+            let page = ScrollPage(width: 700, viewport: 500, length: 1100, content: content, leftSide: 154, rightSide: 189, sideRate: 0.4)
+            let image = stitcher(page, Array(stride(from: 0, through: page.end, by: step))).finish()
+            XCTAssertEqual(image.height, page.length, name)
+            assertSamePixels(image, page.whole(), rows: 0..<min(image.height, page.length), columns: page.contentColumns, name)
+        }
+    }
+
+    /// Most of a narrow list fits where its sidebar went as well as where the page went. A
+    /// frame of it can be refused, but it isn't joined where the sidebar went: rows would be
+    /// missing without a word.
+    func testAListIsNotJoinedWhereItsSidebarWent() {
+        let page = ScrollPage(width: 360, viewport: 300, length: 1200, content: .rows, leftSide: 79, sideRate: 0.4)
+        let image = stitcher(page, Array(stride(from: 0, through: page.end, by: 36))).finish()
+        XCTAssertLessThanOrEqual(image.height, page.length)
+        assertSamePixels(image, page.whole(), rows: 0..<min(image.height, page.length), columns: page.contentColumns)
+    }
 }

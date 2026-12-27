@@ -20,6 +20,8 @@ nonisolated struct ScrollRowMatcher {
     /// Rows of a frame above what is known to be pinned at its bottom.
     private let height: Int
     private let groups: Int
+    /// The sampled columns of each group.
+    private let columns: [Range<Int>]
     /// A number per row and column group, the same for the same samples; 0 for a plain one.
     private let before: [UInt64]
     private let now: [UInt64]
@@ -47,6 +49,7 @@ nonisolated struct ScrollRowMatcher {
         let groups = columns.count
         height = max(0, min(previous.height, current.height) - pinnedBottom)
         self.groups = groups
+        self.columns = columns
         let before = Self.keys(previous, rows: height, groups: columns), now = Self.keys(current, rows: height, groups: columns)
         var changed = [Int](repeating: 0, count: groups)
         for index in now.indices where before[index] != now[index] { changed[index % groups] += 1 }
@@ -86,6 +89,101 @@ nonisolated struct ScrollRowMatcher {
             }
         }
         return keys
+    }
+
+    // MARK: - Sides
+
+    /// Sides that went a way of their own beside the page: the last column of one at the left, the
+    /// first of one at the right.
+    struct Sides {
+        var left: Int?, right: Int?
+
+        /// The columns between them, if there are any sides.
+        func page(of columnCount: Int) -> ClosedRange<Int>? {
+            left == nil && right == nil ? nil : ((left ?? -1) + 1)...((right ?? columnCount) - 1)
+        }
+    }
+
+    /// Sidebars that scroll at another rate, or along with the page until they stop. They are
+    /// found again as completely as the page, and with more in them than in a page of a few
+    /// lines they would be taken for it. The page is the widest piece that went one way.
+    /// Where no piece stands out nothing is taken for a side.
+    func sides(previous: ScrollFrameMatcher.Samples, current: ScrollFrameMatcher.Samples) -> Sides {
+        let ways = ways()
+        guard let least = ways.min(), let most = ways.max(), least < most,
+              let first = moving.first, let last = moving.last else { return Sides() }
+        let rows = max(0, -least)..<max(0, -least, min(height, height - most))
+        guard rows.count >= 16 else { return Sides() }
+        let count = current.columnCount, columns = self.columns[first].lowerBound..<self.columns[last].upperBound
+        // Of each column, the rows that aren't there again, and whether there is anything in it.
+        var missing = [Int](repeating: 0, count: ways.count * count)
+        var low = [Float](repeating: 255, count: count), high = [Float](repeating: 0, count: count)
+        previous.values.withUnsafeBufferPointer { before in
+            current.values.withUnsafeBufferPointer { now in
+                for row in rows {
+                    for column in columns {
+                        let value = now[row * count + column]
+                        low[column] = min(low[column], value)
+                        high[column] = max(high[column], value)
+                        for (index, way) in ways.enumerated() where value != before[(row + way) * count + column] {
+                            missing[index * count + column] += 1
+                        }
+                    }
+                }
+            }
+        }
+        // A video went no way, and the rows of a list can fit where the sidebar went as well.
+        // Such columns could be part of either.
+        var undecided = 0
+        let went = columns.map { column -> Int? in
+            let order = ways.indices.sorted { missing[$0 * count + column] < missing[$1 * count + column] }
+            let fewest = missing[order[0] * count + column], next = missing[order[1] * count + column]
+            if next - fewest >= max(8, fewest / 4) { return order[0] }
+            if high[column] - low[column] >= 16 { undecided += 1 }
+            return nil
+        }
+        func piece(_ way: Int) -> (range: Range<Int>, width: Int) {
+            var best = (range: 0..<0, width: 0), start = 0, width = 0
+            for index in 0...went.count {
+                if index < went.count, went[index] == nil || went[index] == way {
+                    if went[index] == way { width += 1 }
+                    continue
+                }
+                if width > best.width { best = (start..<index, width) }
+                (start, width) = (index + 1, 0)
+            }
+            return best
+        }
+        let pieces = ways.indices.map(piece)
+        guard let page = pieces.indices.max(by: { pieces[$0].width < pieces[$1].width }), pieces[page].width >= 2 * undecided,
+              pieces.indices.allSatisfy({ $0 == page || pieces[$0].width * 5 <= pieces[page].width * 4 }) else { return Sides() }
+        let range = pieces[page].range
+        func isSide(_ other: ArraySlice<Int?>) -> Bool {
+            !other.contains(page) && other.count * 16 >= went.count
+        }
+        return Sides(left: isSide(went[..<range.lowerBound]) ? columns.lowerBound + range.lowerBound - 1 : nil,
+                     right: isSide(went[range.upperBound...]) ? columns.lowerBound + range.upperBound : nil)
+    }
+
+    /// How far rows went that were nowhere else before: the page and what is beside it. At most three ways.
+    private func ways() -> [Int] {
+        let common = max(16, height / 8)
+        var ways: [Int: Int] = [:]
+        for group in moving {
+            var found = [Int](repeating: 0, count: 2 * height + 1)
+            for row in 0..<height {
+                let key = now[row * groups + group]
+                guard key != 0, key != before[row * groups + group], let entry = places[key],
+                      entry.stretches == 1, entry.count <= common else { continue }
+                var place = entry.last
+                while place >= 0 {
+                    found[place / groups - row + height] += 1
+                    place = earlier[place]
+                }
+            }
+            if let best = found.indices.max(by: { found[$0] < found[$1] }), found[best] >= 8 { ways[best - height, default: 0] += found[best] }
+        }
+        return ways.filter { $0.value >= 16 }.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(3).map(\.key)
     }
 
     // MARK: - One shift

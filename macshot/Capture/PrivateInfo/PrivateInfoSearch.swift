@@ -194,10 +194,12 @@ private nonisolated extension PrivateInfoSearch {
             try read(reading.areas, until: time, isHurried: reading.isHurried)
             noteIllegible(until: time)
 
-            let before = active.map(\.forwards.cover), active = active
+            let before = active.map(\.forwards.cover), wereInSight = active.map(\.forwards.isInSight), active = active
             DispatchQueue.concurrentPerform(iterations: active.count) { _ = try? active[$0].forwards.look(at: plane, at: time, hints: step.shifts) }
             map.go(step, from: last.plane, to: plane, at: time, notKnowing: before)
-            for (follow, place) in zip(active, before) { checkWhereItWent(follow, from: place, in: last.plane, to: plane, shifts: step.shifts, at: time) }
+            for (index, follow) in active.enumerated() {
+                checkWhereItWent(follow, from: before[index], wasInSight: wereInSight[index], in: last.plane, to: plane, shifts: step.shifts, at: time)
+            }
             for place in text.go(from: last.plane, at: last.time, to: plane, shifts: step.shifts) { map.forget(place) }
             for follow in active where follow.forwards.isOver { end(follow) }
             self.active.removeAll { $0.forwards.isOver }
@@ -257,10 +259,12 @@ private nonisolated extension PrivateInfoSearch {
 
         /// Something private has to be somewhere where a cover is, or be read again.
         /// The map takes it for read wherever it goes: it can't know that it was
-        /// lost on the way, or that there are two of it now.
-        private func checkWhereItWent(_ follow: Follow, from place: CGRect, in old: LumaPlane, to new: LumaPlane, shifts: [ReadMap.Shift], at time: Double) {
+        /// lost on the way, or that there are two of it now. Where nothing has moved since
+        /// it went out of sight, that was done then: in every frame it would take hours.
+        private func checkWhereItWent(_ follow: Follow, from place: CGRect, wasInSight: Bool, in old: LumaPlane, to new: LumaPlane,
+                                      shifts: [ReadMap.Shift], at time: Double) {
             let isLost = follow.forwards.isOver
-            for shift in [.zero] + shifts {
+            for shift in [.zero] + shifts.filter({ $0 != .zero }) where shift != .zero || isLost || wasInSight {
                 let there = place.offsetBy(dx: CGFloat(shift.x), dy: CGFloat(shift.y))
                 if !isLost {
                     if active.contains(where: { $0.forwards.isInSight && $0.forwards.cover.insetBy(dx: -2, dy: -2).contains(there) }) { continue }

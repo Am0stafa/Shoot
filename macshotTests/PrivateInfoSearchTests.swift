@@ -345,6 +345,25 @@ final class PrivateInfoSearchTests: XCTestCase {
         XCTAssertLessThan(asked.max() ?? 0, zoom + 6, "a page that rests is covered: \(asked)")
     }
 
+    /// A window lies on the address for as long as the film goes on. Its page is still there around it,
+    /// and in a real recording no frame is quite like the one before.
+    func testWhatIsBehindAWindowIsNotReadInEveryFrame() async throws {
+        let window = CGRect(x: 90, y: 120, width: 420, height: 160), at = CGPoint(x: 140, y: 178), text = "jane.roe@example.com"
+        let movie = try await TwinFixture.movie(in: directory, size: CGSize(width: 640, height: 400), frames: 150) { context, frame in
+            Self.page(context, gap: 7...7)
+            Sheet.write(text, at: at, in: context)
+            if frame >= 30 {
+                Sheet.fill(window, gray: 0.85, in: context)
+                Sheet.write("Nothing private in this window", at: CGPoint(x: 120, y: 190), in: context)
+            }
+            Sheet.fill(CGRect(x: 620, y: 380, width: 6, height: 6), gray: frame % 2 == 0 ? 0.2 : 0.8, in: context)
+        }
+        let reader = ScreenReaderStub { $0 < 0.99 ? [.init(text: text, rect: Sheet.rect(text, at: at))] : [] }
+        let outcome = try await search(movie, reader)
+        XCTAssertEqual(outcome.findings.count, 1)
+        XCTAssertLessThan(Set(reader.reads.map(\.time)).count, 8, "\(reader.reads.map(\.time))")
+    }
+
     /// The same without anything private is no reason to look: windows open all the time.
     func testAnAnimationWithNothingPrivateIsNotWorthAWarning() async throws {
         let movie = try await TwinFixture.movie(in: directory, size: CGSize(width: 640, height: 400), fps: 60, frames: 150) { context, frame in

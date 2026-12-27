@@ -323,6 +323,10 @@ hide too little.
   (`PrivateFinding.limited`). With fewer of them each is larger, never smaller.
 - The last frames are kept to look back in them, up to 200 MB (`PlaneHistory`). A text that has
   gone keeps none of the frames it was followed through (`Past`): one of a 5K display is 15 MB.
+- In a real recording no two frames are quite the same, because it is compressed. The test films
+  aren't, so equal frames are skipped there. What is to be done once must not wait for two
+  equal frames: a text behind a window was looked for again in every frame that way, and a
+  recording of 14 seconds took four minutes. Try changes on a compressed recording too.
 - Captions, keystrokes, the webcam and added clips aren't searched, and the panel says so.
 
 ## Filling the canvas

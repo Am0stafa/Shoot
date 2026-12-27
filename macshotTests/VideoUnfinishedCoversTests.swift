@@ -215,7 +215,7 @@ final class VideoUnfinishedCoversTests: XCTestCase {
             while (reported.last ?? 0) < share { try await Task.sleep(nanoseconds: 5_000_000) }
         }
         XCTAssertEqual(started, 0)
-        work?.end(.success { $0.censors = [VideoCensorSegment(startTime: 0, endTime: 1, rect: CGRect(x: 0, y: 0, width: 1, height: 1), style: .solid)] })
+        work?.end(.success { project, _ in project.censors = [VideoCensorSegment(startTime: 0, endTime: 1, rect: CGRect(x: 0, y: 0, width: 1, height: 1), style: .solid)] })
         try await made
         XCTAssertEqual(started, 1)
         let frames = try ExportedMovie.read(url).frames()

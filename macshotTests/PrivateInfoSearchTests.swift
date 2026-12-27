@@ -15,6 +15,14 @@ final class PrivateInfoSearchTests: XCTestCase {
     }
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
 
+    private nonisolated final class Shared<Value>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: Value
+        init(_ value: Value) { stored = value }
+        var value: Value { lock.withLock { stored } }
+        func withLock(_ change: (inout Value) -> Void) { lock.withLock { change(&stored) } }
+    }
+
     private func search(_ movie: URL, _ reader: ScreenReaderStub, takeStarts: [Double] = [], pixelsPerPoint: CGFloat = 1,
                         cancellation: MediaExportCancellation = MediaExportCancellation(),
                         progress: @escaping @Sendable (PrivateInfoSearch.Progress) -> Void = { _ in }) async throws -> PrivateInfoSearch.Outcome {
@@ -289,6 +297,180 @@ final class PrivateInfoSearchTests: XCTestCase {
         let from = outcome.unread.first?.lowerBound ?? 9, to = outcome.unread.last?.upperBound ?? 0
         XCTAssertLessThan(from, 1.3, "\(outcome.unread)")
         XCTAssertGreaterThan(to, 2.7, "\(outcome.unread)")
+    }
+
+    /// Pages that zoom in one after the other, as in a slide show or a web app. Each of them is
+    /// another picture in every frame at first, and gone before anybody would look there for a film.
+    func testPagesThatComeWithAnAnimation() async throws {
+        let each = 72, zoom = 18, pages = 4
+        nonisolated func scale(_ frame: Int) -> CGFloat { 0.6 + 0.4 * CGFloat(min(zoom, frame % each)) / CGFloat(zoom) }
+        nonisolated func words(_ frame: Int) -> (text: String, at: CGPoint) {
+            ("jane\(frame / each).roe@example.com", CGPoint(x: 140, y: 58 + 48 * CGFloat(frame / each)))
+        }
+        let movie = try await TwinFixture.movie(in: directory, size: CGSize(width: 640, height: 400), fps: 60, frames: each * pages) { context, frame in
+            Sheet.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height), gray: 1, in: context)
+            let scale = scale(frame), page = frame / each, (text, at) = words(frame)
+            for line in 0..<15 where line != 2 + 2 * page {
+                Sheet.write("Line \((line + 40 * page) * 7_919 % 977) of page \(page), and more of it", at: CGPoint(x: 40 * scale, y: (10 + CGFloat(line) * 24) * scale), size: 15 * scale, in: context)
+            }
+            Sheet.write(text, at: CGPoint(x: at.x * scale, y: at.y * scale), size: 15 * scale, in: context)
+            // A caret blinks in between.
+            if frame % each > zoom, frame / 15 % 2 == 0 { Sheet.fill(CGRect(x: 600, y: 380, width: 2, height: 14), gray: 0, in: context) }
+        }
+        nonisolated func place(_ frame: Int) -> CGRect {
+            let scale = scale(frame), at = words(frame).at
+            return Sheet.rect(words(frame).text, at: CGPoint(x: at.x * scale, y: at.y * scale), size: 15 * scale)
+        }
+        let reader = ScreenReaderStub { time in
+            let frame = Int((time * 60).rounded())
+            return [.init(text: words(frame).text, rect: place(frame))]
+        }
+        let outcome = try await search(movie, reader)
+        for page in 0..<pages {
+            let rests = Double(page * each + zoom + 20) / 60, count = outcome.findings.filter { $0.covers.contains { $0.span.contains(rests) } }.count
+            XCTAssertEqual(count, 1, "page \(page): one entry of the list for what is one text; \(outcome.findings.map { $0.covers.map(\.span) })")
+        }
+        XCTAssertLessThan(Set(reader.reads.map(\.time)).count, 40, "of \(each * pages) frames")
+        // While it zooms, the address is there as well, smaller and elsewhere. It is under its cover
+        // then, or somebody is asked to look at it.
+        var asked: [Int] = []
+        for frame in 0..<each * pages {
+            let time = (Double(frame) + 0.5) / 60, there = place(frame).insetBy(dx: 2, dy: 3)
+            if outcome.findings.flatMap(\.covers).contains(where: { cover in
+                cover.span.contains(time) && cover.path.spot(at: time).applying(CGAffineTransform(scaleX: 640, y: 400)).contains(there)
+            }) { continue }
+            XCTAssertTrue(outcome.unread.contains { $0.contains(time) }, "frame \(frame), \(there): \(outcome.unread)")
+            asked.append(frame % each)
+        }
+        XCTAssertLessThan(asked.max() ?? 0, zoom + 6, "a page that rests is covered: \(asked)")
+    }
+
+    /// The same without anything private is no reason to look: windows open all the time.
+    func testAnAnimationWithNothingPrivateIsNotWorthAWarning() async throws {
+        let movie = try await TwinFixture.movie(in: directory, size: CGSize(width: 640, height: 400), fps: 60, frames: 150) { context, frame in
+            Self.page(context, gap: 100...100)
+            Sheet.write("jane.roe@example.com", at: CGPoint(x: 140, y: 34), in: context)
+            let scale = 0.6 + 0.4 * CGFloat(min(18, max(0, frame - 60))) / 18
+            guard frame >= 60 else { return }
+            Sheet.fill(CGRect(x: 60 * scale, y: 90, width: 520 * scale, height: 300 * scale), gray: 0.97, in: context)
+            for line in 0..<10 { Sheet.write("Setting \(line * 7_919 % 977) of the window", at: CGPoint(x: 80 * scale, y: 90 + (12 + CGFloat(line) * 28) * scale), size: 15 * scale, in: context) }
+        }
+        let reader = ScreenReaderStub { _ in [.init(text: "jane.roe@example.com", rect: Sheet.rect("jane.roe@example.com", at: CGPoint(x: 140, y: 34)))] }
+        let outcome = try await search(movie, reader)
+        XCTAssertEqual(outcome.findings.count, 1)
+        XCTAssertFalse(outcome.unread.contains { $0.overlaps(1.35...2.5) }, "\(outcome.unread)")
+        XCTAssertLessThan(outcome.unread.reduce(0) { $0 + $1.upperBound - $1.lowerBound }, 0.25, "\(outcome.unread)")
+    }
+
+    /// Every text that had gone kept the frames it was followed through: gigabytes of a 5K display.
+    func testTheSearchForgetsWhatItHasFollowed() async throws {
+        let page = 6, pages = 30, size = CGSize(width: 640, height: 400)
+        nonisolated func words(_ frame: Int) -> (text: String, at: CGPoint) { ("jane\(frame / page).roe@example.com", CGPoint(x: 140, y: 34 + CGFloat(frame / page % 7) * 48)) }
+        let movie = try await TwinFixture.movie(in: directory, size: size, frames: page * pages) { context, frame in
+            Self.page(context, seed: frame / page * 50, moved: CGFloat(frame % page), gap: 100...100)
+            let (text, at) = words(frame)
+            Sheet.fill(CGRect(x: 130, y: at.y - 3, width: 260, height: 26), gray: 1, in: context)
+            Sheet.write(text, at: at, in: context)
+        }
+        let reader = ScreenReaderStub { time in
+            let (text, at) = words(Int((time * 30).rounded()))
+            return [.init(text: text, rect: Sheet.rect(text, at: at))]
+        }
+        let before = LumaPlane.count, most = Shared(0)
+        let request = PrivateInfoSearch.Request(frames: try await MovieFrames.open(movie), kinds: SensitiveTextDetector.defaultKinds, memory: 8 * 640 * 400)
+        let outcome = try await Task.detached {
+            try PrivateInfoSearch.run(request, readText: { reader.read($0, $1, $2) }, cancellation: MediaExportCancellation()) { _ in
+                let count = LumaPlane.count
+                most.withLock { $0 = max($0, count) }
+            }
+        }.value
+        XCTAssertGreaterThan(outcome.findings.count, pages / 2)
+        for index in 0..<pages {
+            let middle = (Double(index * page) + Double(page) / 2) / 30
+            XCTAssertTrue(outcome.findings.contains { $0.covers.contains { $0.span.contains(middle) } } || outcome.unread.contains { $0.contains(middle) },
+                          "page \(index) was neither read nor missed: \(outcome.unread)")
+        }
+        XCTAssertLessThan(most.value - before, 60, "of \(page * pages) frames")
+        XCTAssertLessThanOrEqual(LumaPlane.count, before + 2)
+    }
+
+    /// Two videos of different sizes in one file, without being encoded again. Reading the second one
+    /// went past the end of its frames, or never looked at the part that the first one didn't have.
+    func testAPictureThatChangesItsSize() async throws {
+        let sizes = [CGSize(width: 640, height: 400), CGSize(width: 480, height: 320), CGSize(width: 800, height: 560)]
+        nonisolated func words(_ part: Int) -> (text: String, at: CGPoint) { ("jane\(part).roe@example.com", CGPoint(x: 100 + 140 * CGFloat(part), y: [340, 260, 500][part])) }
+        let whole = AVMutableComposition(), track = try XCTUnwrap(whole.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+        var parts: [AVURLAsset] = []
+        for (part, size) in sizes.enumerated() {
+            let asset = AVURLAsset(url: try await TwinFixture.movie(in: directory, size: size, frames: 30) { context, _ in
+                Self.page(context, seed: part * 50, gap: 100...100)
+                let (text, at) = words(part)
+                Sheet.fill(CGRect(x: at.x - 6, y: at.y - 3, width: 260, height: 26), gray: 1, in: context)
+                Sheet.write(text, at: at, in: context)
+            })
+            parts.append(asset)
+            let source = try await asset.loadTracks(withMediaType: .video)
+            try track.insertTimeRange(try await source[0].load(.timeRange), of: source[0], at: whole.duration)
+        }
+        let movie = directory.appendingPathComponent("joined.mov")
+        let export = try XCTUnwrap(AVAssetExportSession(asset: whole, presetName: AVAssetExportPresetPassthrough))
+        (export.outputURL, export.outputFileType) = (movie, .mov)
+        await export.export()
+        XCTAssertEqual(export.status, .completed, String(describing: export.error))
+        withExtendedLifetime(parts) {}
+
+        let frames = try await MovieFrames.open(movie), seen = Shared(Set<Int>())
+        try await Task.detached {
+            try frames.read(from: 0, to: frames.duration, cancellation: MediaExportCancellation()) { pixels, _ in
+                let width = CVPixelBufferGetWidth(pixels)
+                seen.withLock { _ = $0.insert(width) }
+                return true
+            }
+        }.value
+        XCTAssertEqual(seen.value, [640, 480, 800], "the decoder gives each in its own size")
+        let outcome = try await search(movie, ScreenReaderStub { time in
+            let (text, at) = words(min(2, Int(time + 0.001)))
+            return [.init(text: text, rect: Sheet.rect(text, at: at))]
+        })
+        XCTAssertTrue(outcome.isComplete, "\(outcome.unread)")
+        XCTAssertEqual(outcome.findings.count, 3)
+        for (part, finding) in outcome.findings.enumerated() {
+            XCTAssertEqual(finding.covers.count, 1)
+            let cover = try XCTUnwrap(finding.covers.first), size = sizes[part], rect = Sheet.rect(words(part).text, at: words(part).at)
+            XCTAssertEqual(cover.span.lowerBound, Double(part), accuracy: 0.01)
+            XCTAssertEqual(cover.span.upperBound, Double(part + 1), accuracy: 0.01)
+            let place = cover.path.spot(at: Double(part) + 0.5)
+            XCTAssertTrue(place.applying(CGAffineTransform(scaleX: size.width, y: size.height)).insetBy(dx: -1, dy: -1).contains(rect), "\(place)")
+        }
+    }
+
+    /// A cover that lasts as long as the sound was cut off at the end of the picture when the project
+    /// was opened again, and seemed to hide only a part of what it was there for.
+    func testAMovieEndsWithItsPicture() async throws {
+        let picture = try await TwinFixture.movie(in: directory, size: CGSize(width: 320, height: 200), frames: 60) { context, _ in Self.page(context) }
+        let sound = directory.appendingPathComponent("sound.wav")
+        // The file is finished when nothing holds it any more.
+        try autoreleasepool {
+            let file = try AVAudioFile(forWriting: sound, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 1])
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 48_000 * 3))
+            buffer.frameLength = buffer.frameCapacity
+            try file.write(from: buffer)
+        }
+        let whole = AVMutableComposition(), movie = directory.appendingPathComponent("longer.mov"), parts = [AVURLAsset(url: picture), AVURLAsset(url: sound)]
+        for (asset, type) in zip(parts, [AVMediaType.video, .audio]) {
+            let source = try await asset.loadTracks(withMediaType: type)[0]
+            try whole.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)?.insertTimeRange(try await source.load(.timeRange), of: source, at: .zero)
+        }
+        let export = try XCTUnwrap(AVAssetExportSession(asset: whole, presetName: AVAssetExportPresetPassthrough))
+        (export.outputURL, export.outputFileType) = (movie, .mov)
+        await export.export()
+        XCTAssertEqual(export.status, .completed, String(describing: export.error))
+        withExtendedLifetime(parts) {}
+        let length = try await AVURLAsset(url: movie).load(.duration).seconds
+        XCTAssertEqual(length, 3, accuracy: 0.05)
+        let frames = try await MovieFrames.open(movie), document = try await ExportFixture.document(movie, in: directory)
+        XCTAssertEqual(frames.duration, 2, accuracy: 0.001)
+        XCTAssertEqual(frames.duration, document.duration, accuracy: 0.000_1)
     }
 
     /// With the recognizer that people have, where its model runs.

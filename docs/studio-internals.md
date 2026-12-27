@@ -8,6 +8,7 @@ hard to see.
 - [Files](#files)
 - [What is drawn, and in which order](#what-is-drawn-and-in-which-order)
 - [Covers that follow](#covers-that-follow)
+- [Finding private text](#finding-private-text)
 - [Filling the canvas](#filling-the-canvas)
 - [Clocks](#clocks)
 - [Inserts: clips, pictures and title cards](#inserts-clips-pictures-and-title-cards)
@@ -84,15 +85,18 @@ hard to see.
 | `VideoCensorPictures.swift` | Covers for the pictures along the timeline |
 | `PrivateInfo/CoverFollowing.swift`, `ScreenFollower.swift` | A cover through the recording, both ways; a piece of the screen found again in the next frame |
 | `PrivateInfo/MovieFrames.swift`, `LumaPlane.swift`, `PlaneHistory.swift` | A recording's frames one after the other, forwards or backwards, in a fixed amount of memory |
+| `PrivateInfo/PrivateInfoSearch.swift`, `PrivateInfoFindings.swift` | The search for private text through a whole recording; when and where each text was in sight |
+| `PrivateInfo/ReadMap.swift`, `ScreenText.swift`, `LookComparison.swift` | What of the screen has been read, while it moves; the text read so far, along with its page; whether two places look the same |
+| `PrivateInfo/TextTrail.swift`, `StripComparison.swift` | A text followed while it is typed, deleted or cut off; thin strips of it |
 | `GIFExporter.swift`, `GIFEncoder.swift`, `GIFFile.swift` | GIFs, and reading a finished one |
 | `VideoMediaInfo.swift` | What an imported file is |
 
 `macshot/UI/Editor/`: `VideoEditorWindowController` and its extensions
 (`+Export`, `+Frame`, `+Import`, `+Audio`, `+Voiceover`, `+Inserts`, `+Drops`,
-`+Drawing`, `+Captions`, `+Covers`, `+Transport`, `+QuickEditing`, `+Zooms`, `+DullParts`,
-`+CameraLayouts`, `+Markers`, `+Take`, and the probe commands `+LooksProbe`,
+`+Drawing`, `+Captions`, `+Covers`, `+Privacy`, `+Transport`, `+QuickEditing`, `+Zooms`,
+`+DullParts`, `+CameraLayouts`, `+Markers`, `+Take`, and the probe commands `+LooksProbe`,
 `+CameraProbe`, `+InsertsProbe`, `+OverlaysProbe`, `+FillProbe`, `+CaptionsProbe`,
-`+QuickEditingProbe`).
+`+QuickEditingProbe`, `+PrivacyProbe`).
 
 `macshot/UI/Editor/Video/`
 
@@ -122,6 +126,7 @@ hard to see.
 | `CaptionTranscription.swift` | The job behind Generate Captions and Remove Pauses: language, progress, what was heard |
 | `VideoCoverFrames.swift` | Which frames of the recording a cover hides, and the covers for pictures of it |
 | `VideoCoverFollower.swift`, `VideoUnfinishedCovers.swift` | The job behind Follow; what files wait for |
+| `VideoPrivacySearch.swift`, `VideoInspector+Privacy.swift` | The job behind Find Private Information, and what of its list is to be hidden; the panel |
 | `VideoInspector+Covers.swift`, `VideoStageView+Covers.swift`, `VideoTimelineView+Covers.swift` | A cover's panel, its box on the stage, its bars on the timeline |
 | `VideoProjectFolder.swift` | Which files beside a movie are edits, and which copies none of them uses |
 | `VideoJobProgressView.swift` | What a job in the background is doing, how far it is, and Cancel |
@@ -271,6 +276,52 @@ The pictures along the timeline come straight from the recording and never see t
 compositor. `PictureCover.paint` blackens what is covered in them, by a drawing too
 (`document.pictureCovers()`) and whatever the style: a blur of a picture that small would
 hide too little.
+
+## Finding private text
+
+**Find Private Information…** reads the text of a whole recording and lists what
+`SensitiveTextDetector` takes for private. It covers nothing before somebody has chosen it.
+
+- Reading a picture takes the better part of a second, and a recording has thousands of
+  frames. `ReadMap` knows what of the screen has been read. It goes along with the picture:
+  what was read counts as read for as long as it stays, wherever it moves, and when it comes
+  back from under a pointer. What is new is read once it rests, and what begins to go is read
+  before it is gone. Where something else comes in every frame, a film or a page that zooms
+  in, it is read now and then, and always when it goes after it had rested.
+- A text that dissolves into another one looks the same from one frame to the next. So each
+  place is compared with what it showed when it last counted as new, too.
+- A password is known by the word beside it or above it, and the two are rarely read
+  together. `ScreenText` keeps what was read along with its page: above and below what can be
+  seen of it, and in its place while another page is there. The detector sees all of it.
+- What was found is followed from the frame it was read in, forwards with the rest of the
+  recording and back to where it came into sight (`TextTrail`). It is covered while any strip
+  of it looks out, and while it is typed or deleted letter by letter. A text that comes and
+  goes gets one cover for each time.
+- **What couldn't be read is part of the result** (`Outcome.unread`, `isReaderFailing`). "No
+  private information was found" is said only when `isComplete`. The fast text model doesn't
+  count as reading. An animation of less than a second is worth a warning only when something
+  private came or went with it (`isGlimpse`): it is on screen then, in other sizes and places.
+- The picture can change its size in a movie that was joined from others. Nothing is in its
+  place then, so another take begins.
+- **What was read never leaves the memory.** The list and its small pictures go with the
+  window. The project gets rectangles, times and the kind of text (`VideoCensorSegment.finding`,
+  and `group` for the covers of one search). A log line, a label for VoiceOver or a probe's
+  answer names the kind, never the text.
+- Whether something is hidden is read off the covers in the project
+  (`VideoPrivacySearch.hidden`) and never remembered, so Undo, a deleted cover and a second
+  search agree with the list, and nothing is covered twice.
+- A file that is saved while the search runs waits for it like for a box that is being
+  followed. It isn't made when it would show something that was found, or a part that couldn't
+  be read: somebody has to look at that first. A search that ends while a save panel is open
+  is asked as well (`VideoUnfinishedCovers.questions`), or its answer would come behind the
+  panel and nobody would see it. What counts is the part of the recording the file shows: a
+  saved frame can be one that the trim leaves out.
+- Every step of Undo holds the whole project. A page full of addresses that scrolls gives
+  hundreds of thousands of places, so those of one search are limited together
+  (`PrivateFinding.limited`). With fewer of them each is larger, never smaller.
+- The last frames are kept to look back in them, up to 200 MB (`PlaneHistory`). A text that has
+  gone keeps none of the frames it was followed through (`Past`): one of a 5K display is 15 MB.
+- Captions, keystrokes, the webcam and added clips aren't searched, and the panel says so.
 
 ## Filling the canvas
 

@@ -64,9 +64,23 @@ extension VideoEditorWindowController: VideoExportPanelOwner {
         panel.nameFieldStringValue = suggestedName + "." + format.fileExtension
         panel.directoryURL = SaveDirectoryAccess.recordingDirectoryHint()
         panel.canCreateDirectories = true
+        let questions = format.hasPicture ? editorDocument.unfinishedCovers.questions : []
         panel.beginSheetModal(for: window) { [weak self] response in
-            guard let self, !self.isExporting, response == .OK, let url = panel.url else { return }
+            guard let self, !self.isExporting, response == .OK, let url = panel.url,
+                  self.hasNothingToLookAt(questions, in: self.editorDocument.project.kept, failure: L("Export failed")) else { return }
             self.export(to: url, directory: nil)
+        }
+    }
+
+    /// A search for private text can end while a panel is open. Then nobody has seen what it found,
+    /// and the message about it would only give way to the one about the export.
+    func hasNothingToLookAt(_ questions: [VideoUnfinishedCovers.Work], in shown: ClosedRange<Double>, failure: String) -> Bool {
+        do {
+            try VideoUnfinishedCovers.check(questions, for: editorDocument.project, showing: shown)
+            return true
+        } catch {
+            showStatus(failure + ": " + error.localizedDescription, isError: true)
+            return false
         }
     }
 

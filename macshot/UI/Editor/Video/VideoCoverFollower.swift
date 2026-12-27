@@ -130,7 +130,7 @@ final class VideoCoverFollower {
                 result = .success(try await Self.run(request, cancellation: cancellation, progress: report))
             } catch { result = .failure(error) }
             guard let work else { return }
-            work.end(result.map { found in { try change($0, found) } })
+            work.end(result.map { found in { try change($0, $1, found) } })
             self?.finish(order, result, of: work)
         }
     }
@@ -159,12 +159,12 @@ final class VideoCoverFollower {
     }
 
     /// Gives a file's own copy of the edit what was found.
-    private func change(for order: Order) -> @MainActor (VideoProject, CoverFollowing.Outcome) throws -> Void {
+    private func change(for order: Order) -> @MainActor (VideoProject, ClosedRange<Double>, CoverFollowing.Outcome) throws -> Void {
         let duration = document.duration, takes = !document.takeStarts.isEmpty
-        return { project, found in
+        return { project, shown, found in
             guard let cover = order.cover(in: project) else { throw VideoExportFailure(Self.changed) }
             var followed = order.apply(found, to: cover)
-            let pieces = VideoRenderPlanner.pieces(project: project, from: project.trimStart, to: project.trimEnd)
+            let pieces = VideoRenderPlanner.pieces(project: project, from: shown.lowerBound, to: shown.upperBound)
             followed.unsure.removeAll { range in !pieces.contains { $0.srcStart <= range.upperBound && $0.srcEnd >= range.lowerBound } }
             // Nobody has looked yet at what the file would show there.
             guard followed.unsure.isEmpty else {

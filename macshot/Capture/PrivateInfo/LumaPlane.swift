@@ -13,9 +13,24 @@ nonisolated final class LumaPlane: @unchecked Sendable {
         self.height = max(1, height)
         bytes = .allocate(capacity: self.width * self.height)
         bytes.initialize(repeating: 0, count: self.width * self.height)
+        #if DEBUG
+        Self.lock.withLock { Self.living += 1 }
+        #endif
     }
 
-    deinit { bytes.deallocate() }
+    deinit {
+        bytes.deallocate()
+        #if DEBUG
+        Self.lock.withLock { Self.living -= 1 }
+        #endif
+    }
+
+    #if DEBUG
+    /// For tests: how many are in memory. One of a 5K display takes 15 MB.
+    static var count: Int { lock.withLock { living } }
+    nonisolated(unsafe) private static var living = 0
+    private static let lock = NSLock()
+    #endif
 
     /// Copies the first plane of a decoded frame.
     convenience init?(_ pixels: CVPixelBuffer) {

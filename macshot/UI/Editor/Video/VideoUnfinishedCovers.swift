@@ -6,9 +6,9 @@ import Foundation
 @MainActor
 final class VideoUnfinishedCovers {
 
-    /// Puts what was found into an edit. Throws when the user has to look at
-    /// it before anything goes out.
-    typealias Change = @MainActor (VideoProject) throws -> Void
+    /// Puts what was found into an edit, of which a file shows this part of the
+    /// recording. Throws when the user has to look at it before anything goes out.
+    typealias Change = @MainActor (_ project: VideoProject, _ shown: ClosedRange<Double>) throws -> Void
 
     /// Something that is worked out in the background, until somebody says how
     /// it ended. The editor keeps it, and so does every file that waits for it.
@@ -17,13 +17,16 @@ final class VideoUnfinishedCovers {
     final class Work {
         /// What a file says while it waits for this.
         let status: String
+        /// It changes nothing, and only says whether somebody has to look first.
+        fileprivate let isQuestion: Bool
         fileprivate let concerns: @MainActor (VideoProject) throws -> Bool
         fileprivate private(set) var progress = 0.0
         fileprivate private(set) var result: Result<Change, Error>?
         private nonisolated let halt: @Sendable () -> Void
 
-        fileprivate init(status: String, halt: @escaping @Sendable () -> Void, concerns: @escaping @MainActor (VideoProject) throws -> Bool) {
+        fileprivate init(status: String, isQuestion: Bool, halt: @escaping @Sendable () -> Void, concerns: @escaping @MainActor (VideoProject) throws -> Bool) {
             self.status = status
+            self.isQuestion = isQuestion
             self.halt = halt
             self.concerns = concerns
         }
@@ -50,11 +53,13 @@ final class VideoUnfinishedCovers {
     private var entries: [Entry] = []
 
     /// - Parameters:
+    ///   - isQuestion: What is found changes no edit, and only says whether somebody has to look first.
     ///   - halt: Stops the work, on any thread.
     ///   - concerns: Whether a file made from an edit would miss something.
     ///     Throws when it is clear by now that the work will be of no use for it.
-    func begin(status: String, halt: @escaping @Sendable () -> Void, concerns: @escaping @MainActor (VideoProject) throws -> Bool) -> Work {
-        let work = Work(status: status, halt: halt, concerns: concerns)
+    func begin(status: String, isQuestion: Bool = false, halt: @escaping @Sendable () -> Void,
+               concerns: @escaping @MainActor (VideoProject) throws -> Bool) -> Work {
+        let work = Work(status: status, isQuestion: isQuestion, halt: halt, concerns: concerns)
         entries = entries.filter { $0.work.map { $0.result == nil } == true } + [Entry(work: work)]
         return work
     }
@@ -65,6 +70,21 @@ final class VideoUnfinishedCovers {
 
     /// Whether a file made from `project` now would show what is to be hidden.
     func areMissing(in project: VideoProject) -> Bool { (try? missing(in: project).isEmpty) != true }
+
+    /// The questions nobody can answer yet. A command that opens a panel takes them along: they may be
+    /// answered behind it, where nobody sees that, and the file would go out as if all was well.
+    var questions: [Work] { entries.compactMap(\.work).filter { $0.isQuestion && $0.result == nil } }
+
+    /// Throws when one of `questions` has been answered since with something the user has to look at
+    /// first. For the others the file itself waits.
+    static func check(_ questions: [Work], for project: VideoProject, showing shown: ClosedRange<Double>) throws {
+        for question in questions { try question.result?.get()(project, shown) }
+    }
+}
+
+extension VideoProject {
+    /// The part of the recording between the trimmed ends.
+    var kept: ClosedRange<Double> { trimStart...max(trimStart, trimEnd) }
 }
 
 /// Something to be made from the edit as it is when it is asked for, as soon
@@ -72,6 +92,7 @@ final class VideoUnfinishedCovers {
 @MainActor
 struct VideoAfterCovers<Product> {
     private let project: VideoProject
+    private let shown: ClosedRange<Double>
     private let works: [VideoUnfinishedCovers.Work]
     private let build: @MainActor (VideoProject) throws -> Product
     /// There from the start when nothing has to be waited for.
@@ -79,11 +100,14 @@ struct VideoAfterCovers<Product> {
 
     /// - Parameters:
     ///   - hasPicture: Covers hide nothing that can only be heard.
+    ///   - shown: The part of the recording it is made from; nil for what the edit keeps.
     ///   - build: Can be called long after this. Whatever else it takes from the
     ///     editor must have been read before.
-    init(_ document: VideoEditorDocument, hasPicture: Bool = true, build: @escaping @MainActor (VideoProject) throws -> Product) throws {
+    init(_ document: VideoEditorDocument, hasPicture: Bool = true, showing shown: ClosedRange<Double>? = nil,
+         build: @escaping @MainActor (VideoProject) throws -> Product) throws {
         guard let project = document.project.copy() else { throw VideoEditorExporter.ExportError.invalidSetup }
         self.project = project
+        self.shown = shown ?? project.kept
         self.build = build
         works = hasPicture ? try document.unfinishedCovers.missing(in: project) : []
         ready = works.isEmpty ? try build(project) : nil
@@ -106,7 +130,7 @@ struct VideoAfterCovers<Product> {
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
             try Task.checkCancellation()
-            try work.result?.get()(project)
+            try work.result?.get()(project, shown)
         }
         return try build(project)
     }

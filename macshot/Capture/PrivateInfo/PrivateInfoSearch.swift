@@ -22,6 +22,8 @@ nonisolated enum PrivateInfoSearch {
         var takeStarts: [Double] = []
         /// How large text is: pixels of the video per point of the screen.
         var pixelsPerPoint: CGFloat = 1
+        /// Bytes for the last frames, which are looked at again when something was found.
+        var memory = 200 << 20
     }
 
     /// A part of a frame that has to be read.
@@ -107,6 +109,13 @@ private nonisolated extension PrivateInfoSearch {
         }
     }
 
+    /// A text that has gone, without the frames it was followed through. A list that scrolls
+    /// leaves hundreds of them.
+    struct Past {
+        let texts: Set<String>, kind: Kind, picture: CGImage?, readAt: Double
+        let sighting: Sighting, take: Double
+    }
+
     final class Run {
         private let request: Request, cancellation: MediaExportCancellation
         private let detector: SensitiveTextDetector
@@ -119,22 +128,23 @@ private nonisolated extension PrivateInfoSearch {
         private var map: ReadMap?
         /// What was read, and is still there.
         private let text = ScreenText()
-        private var history = PlaneHistory()
+        private var history: PlaneHistory
         private var last: Frame?
         private var takeStart = 0.0, takeStarts: ArraySlice<Double>
         /// What is being followed, and what has gone.
-        private var active: [Follow] = [], done: [(follow: Follow, sighting: Sighting, take: Double)] = []
+        private var active: [Follow] = [], done: [Past] = []
         private var unread: [ClosedRange<Double>] = []
         /// Some of that may still be on screen.
         private var hasIllegible = false
         /// How far things moved from the frame before to the one at a time, by `key(_:)`.
         private var moves: [Int: [ReadMap.Shift]] = [:]
-        /// When a picture was moving too much to be read.
-        private var flashed: [ClosedRange<Double>] = []
+        /// When and where a picture was moving too much to be read, as a part of the frame.
+        private var flashed: [(time: ClosedRange<Double>, area: CGRect)] = []
 
         init(_ request: Request, readText: @escaping Reader, cancellation: MediaExportCancellation, progress: @escaping (Progress) -> Void) {
             self.request = request
             self.cancellation = cancellation
+            history = PlaneHistory(limit: request.memory)
             report = progress
             detector = SensitiveTextDetector(kinds: request.kinds)
             reader = PatientReader(readText, cancellation: cancellation)
@@ -152,6 +162,10 @@ private nonisolated extension PrivateInfoSearch {
                 // What comes now has nothing to do with what was.
                 try endTake(at: start - 0.002)
                 takeStarts = takeStarts.drop { $0 < time + 0.001 }
+                takeStart = time
+            } else if let last, last.plane.width != CVPixelBufferGetWidth(pixels) || last.plane.height != CVPixelBufferGetHeight(pixels) {
+                // Somebody has joined two videos. Nothing is in its place in a picture of another size.
+                try endTake(at: max(last.time, time - 0.002))
                 takeStart = time
             }
             guard let (plane, isSame) = history.append(pixels, at: time) else { throw MovieFrames.ReadError.unreadable }
@@ -172,7 +186,10 @@ private nonisolated extension PrivateInfoSearch {
             let moved = step.shifts.filter { $0 != .zero }
             if !moved.isEmpty { moves[Self.key(time)] = moved }
             if !reading.missed.isEmpty { unread.append(min(last.time, map.unreadSince(in: reading.missed) ?? last.time)...time) }
-            if !reading.flashed.isEmpty { flashed.append(last.time...time) }
+            if !reading.flashed.isEmpty {
+                let area = reading.flashed.reduce(CGRect.null) { $0.union($1) }, part = CGAffineTransform(scaleX: 1 / CGFloat(plane.width), y: 1 / CGFloat(plane.height))
+                flashed.append((min(last.time, map.unreadSince(in: reading.flashed) ?? last.time)...time, area.applying(part)))
+            }
             try read(reading.areas, until: time, isHurried: reading.isHurried)
             noteIllegible(until: time)
 
@@ -192,9 +209,23 @@ private nonisolated extension PrivateInfoSearch {
             outcome.isReaderFailing = reader.isFailing
             // A window that opens or a page that is zoomed shows what is there before or
             // after. What goes on for longer is a film.
-            outcome.unread = Self.merged(unread + Self.merged(flashed).filter { $0.upperBound - $0.lowerBound >= 1 })
+            let glimpses = flashed.filter { isGlimpse($0.time, $0.area) }.map(\.time.lowerBound)
+            outcome.unread = Self.merged(unread + Self.merged(flashed.map(\.time)).filter { flash in
+                flash.upperBound - flash.lowerBound >= 1 || glimpses.contains(where: flash.contains)
+            })
             outcome.findings = PrivateFinding.limited(Self.findings(done))
             return outcome
+        }
+
+        /// Something private that came with an animation, or went with one, is in it too, in
+        /// other sizes and other places. Its cover knows nothing of them.
+        private func isGlimpse(_ time: ClosedRange<Double>, _ area: CGRect) -> Bool {
+            done.contains { past in
+                let seen = past.sighting.seen, places = past.sighting.places
+                return [(seen.lowerBound, places[0].rect), (seen.upperBound, places[places.count - 1].rect)].contains { edge, place in
+                    time.lowerBound - 0.1 <= edge && edge <= time.upperBound + 0.1 && area.intersects(place)
+                }
+            }
         }
 
         /// The last frame is up until `limit`, and nothing comes after it.
@@ -217,7 +248,9 @@ private nonisolated extension PrivateInfoSearch {
             let limits = takeStart...max(takeStart, takeStarts.first.map { $0 - 0.002 } ?? request.frames.duration)
             guard let sighting = Sighting(follow.backwards, follow.forwards, in: limits),
                   let whole = Sighting.joined([sighting] + follow.earlier) else { return }
-            done += whole.split(after: TextTrail.patience).map { (follow, $0, takeStart) }
+            done += whole.split(after: TextTrail.patience).map {
+                Past(texts: follow.texts, kind: follow.kind, picture: follow.picture, readAt: follow.readAt, sighting: $0, take: takeStart)
+            }
         }
 
         /// Something private has to be somewhere where a cover is, or be read again.
@@ -422,7 +455,7 @@ private nonisolated extension PrivateInfoSearch {
                 }
             }
             return active.contains { $0.texts.contains(found.text) && (holds($0.backwards.sight.places) || holds($0.forwards.sight.places)) }
-                || done.contains { $0.follow.texts.contains(found.text) && holds($0.sighting.places) }
+                || done.contains { $0.texts.contains(found.text) && holds($0.sighting.places) }
         }
 
         /// Whether another one is at the same text.
@@ -495,10 +528,10 @@ private nonisolated extension PrivateInfoSearch {
         }
 
         /// One entry for every text, wherever and however often it was in sight.
-        private static func findings(_ done: [(follow: Follow, sighting: Sighting, take: Double)]) -> [PrivateFinding] {
+        private static func findings(_ done: [Past]) -> [PrivateFinding] {
             var groups: [(texts: Set<String>, kind: Kind, picture: CGImage?, readAt: Set<Double>, sightings: [Double: [Sighting]])] = []
-            for (follow, sighting, take) in done.sorted(by: { $0.sighting.span.lowerBound < $1.sighting.span.lowerBound }) {
-                var group = (texts: follow.texts, kind: follow.kind, picture: follow.picture, readAt: Set([follow.readAt]), sightings: [take: [sighting]])
+            for past in done.sorted(by: { $0.sighting.span.lowerBound < $1.sighting.span.lowerBound }) {
+                var group = (texts: past.texts, kind: past.kind, picture: past.picture, readAt: Set([past.readAt]), sightings: [past.take: [past.sighting]])
                 while let index = groups.firstIndex(where: { !$0.texts.isDisjoint(with: group.texts) }) {
                     let other = groups.remove(at: index)
                     group = (group.texts.union(other.texts), other.kind.severity >= group.kind.severity ? other.kind : group.kind,

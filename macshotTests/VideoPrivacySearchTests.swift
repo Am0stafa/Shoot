@@ -299,6 +299,28 @@ final class VideoPrivacySearchTests: XCTestCase {
         try await self.search(document, meanwhile: ask)
         try await assertFails(waiting, "Some of the video couldn't be searched for private information. Look at those places in the Privacy panel, then export again.")
 
+        // A frame of a part that the trim leaves out shows it all the same.
+        search.readText = { [reader = Self.reader([Self.card])] in reader.read($0, $1, $2) }
+        document.edit(.all) { $0.trimEnd = 0.4 }
+        var frames: [VideoAfterCovers<VideoFrameGrab.Request>] = [], questions: [VideoUnfinishedCovers.Work] = []
+        try await self.search(document) {
+            for time in [0.2, 1.5] { frames.append(try exporter.frameJob(at: time, trim: 0...0.4, settings: settings)) }
+            questions = document.unfinishedCovers.questions
+        }
+        _ = try await frames[0].make { _ in }
+        do {
+            _ = try await frames[1].make { _ in }
+            XCTFail("the card number is in it")
+        } catch { XCTAssertEqual(error.localizedDescription, "Private information was found. Choose what to hide, then export again.") }
+        // Its answer came while a save panel was open. The file isn't made then either.
+        XCTAssertEqual(questions.count, 1)
+        XCTAssertNoThrow(try VideoUnfinishedCovers.check(questions, for: document.project, showing: document.project.kept))
+        XCTAssertThrowsError(try VideoUnfinishedCovers.check(questions, for: document.project, showing: 0...3))
+        search.hide()
+        XCTAssertNoThrow(try VideoUnfinishedCovers.check(questions, for: document.project, showing: 0...3))
+        XCTAssertTrue(document.unfinishedCovers.questions.isEmpty, "a panel that is opened now has nothing to ask")
+        document.edit(.all) { $0.censors = []; $0.trimEnd = 3 }
+
         // The window closes meanwhile. The file still learns what there is.
         search.readText = { [reader = Self.reader([Self.card])] in reader.read($0, $1, $2) }
         search.start(kinds: SensitiveTextDetector.defaultKinds)

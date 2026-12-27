@@ -20,8 +20,10 @@ nonisolated struct MovieFrames: @unchecked Sendable {
     static func open(_ url: URL, lease: TemporaryMediaLease? = nil) async throws -> MovieFrames {
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw ReadError.unreadable }
-        let (transform, size) = try await track.load(.preferredTransform, .naturalSize)
-        let duration = try await asset.load(.duration)
+        let (transform, size, range) = try await track.load(.preferredTransform, .naturalSize, .timeRange)
+        // The sound can be longer. The editor's video ends with its picture as well
+        // (`PreparedVideoSource`), and covers that go on after that would be cut off there.
+        let duration = CMTimeMinimum(try await asset.load(.duration), range.end)
         guard duration.isNumeric, duration.seconds > 0 else { throw ReadError.unreadable }
         var turn: AVVideoComposition?
         if !transform.isIdentity {

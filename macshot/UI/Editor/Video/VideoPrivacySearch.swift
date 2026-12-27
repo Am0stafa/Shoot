@@ -83,7 +83,7 @@ final class VideoPrivacySearch {
         guard work == nil else { return }
         let cancellation = MediaExportCancellation()
         // Whoever has asked for this doesn't want a file that shows what it would find.
-        let work = document.unfinishedCovers.begin(status: L("Looking for private information first..."), halt: { cancellation.cancel() }) { _ in true }
+        let work = document.unfinishedCovers.begin(status: L("Looking for private information first..."), isQuestion: true, halt: { cancellation.cancel() }) { _ in true }
         self.work = work
         progress = .init()
         (resultsBefore, results) = (results, nil)
@@ -108,7 +108,7 @@ final class VideoPrivacySearch {
             } catch { result = .failure(error) }
             guard let work else { return }
             switch result {
-            case .success(let found): work.end(.success { try Self.check($0, for: found) })
+            case .success(let found): work.end(.success { try Self.check($0, showing: $1, for: found) })
             case .failure: work.end(.failure(VideoExportFailure(L("The recording couldn't be searched for private information. Export again to do without it."))))
             }
             self?.finish(result, of: work)
@@ -134,8 +134,8 @@ final class VideoPrivacySearch {
     }
 
     /// Nothing goes out as if all was well while somebody still has to choose.
-    private static func check(_ project: VideoProject, for found: PrivateInfoSearch.Outcome) throws {
-        let pieces = VideoRenderPlanner.pieces(project: project, from: project.trimStart, to: project.trimEnd)
+    private static func check(_ project: VideoProject, showing shown: ClosedRange<Double>, for found: PrivateInfoSearch.Outcome) throws {
+        let pieces = VideoRenderPlanner.pieces(project: project, from: shown.lowerBound, to: shown.upperBound)
         func isShown(_ span: ClosedRange<Double>) -> Bool { pieces.contains { $0.shows(span) } }
         if found.findings.lazy.flatMap(\.covers).contains(where: { isShown($0.span) && !isHidden($0, by: project.censors) }) {
             throw VideoExportFailure(L("Private information was found. Choose what to hide, then export again."))

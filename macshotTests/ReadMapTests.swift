@@ -432,6 +432,81 @@ final class ReadMapTests: XCTestCase {
         XCTAssertEqual(run.reads.count, reads + 1)
     }
 
+    /// A page that zooms in is another picture in every frame, like a film. The one it ends with
+    /// is a page like any other: it was read seconds later, or never when it had gone by then.
+    func testAPageThatCameWithAnAnimationIsReadBeforeItGoes() throws {
+        // The title bar is the same on every page, and is read with the first one.
+        let planes = try planes(), whole = CGRect(x: 60, y: 30, width: 480, height: 190), pages = 3
+        let text = whole.divided(atDistance: SecretPage.titleBar, from: .minYEdge).remainder
+        func zooming(_ index: Int) throws -> LumaPlane {
+            try planes.plane { context in
+                sheet(context)
+                // Every place that the page needs shows something else in every frame.
+                for row in 0..<11 {
+                    let words = (0..<5).map { String(UInt64(index * 131 + row * 7 + $0 + 1) &* 0x9E37_79B9_7F4A_7C15, radix: 36) }
+                    Sheet.write(words.joined(separator: " "), at: CGPoint(x: 58, y: 40 + CGFloat(row) * 17 + CGFloat(index * 5 % 9)), in: context)
+                }
+            }
+        }
+        func page(_ index: Int) throws -> LumaPlane {
+            let page = SecretPage(lineHeight: 24 + CGFloat(index), fontSize: 14 + CGFloat(index % 3), secretLine: 3, secret: "page \(index)")
+            return try planes.plane { page.draw(View(window: whole), showing: true, in: $0) }
+        }
+        let run = try Run(try page(0))
+        var now = 10.0
+        for index in 1...pages {
+            for step in 1...15 { now += 1 / 60.0; run.go(to: try zooming(index * 100 + step), at: now) }
+            now += 1 / 60.0
+            let page = try page(index), since = now
+            run.go(to: page, at: since)
+            // A caret blinks, so there are other frames as well.
+            for blink in 1...3 {
+                now = since + Double(blink) * 0.25
+                run.go(to: try planes.plane { context in
+                    SecretPage(lineHeight: 24 + CGFloat(index), fontSize: 14 + CGFloat(index % 3), secretLine: 3, secret: "page \(index)").draw(View(window: whole), showing: true, in: context)
+                    if blink % 2 == 1 { Sheet.fill(CGRect(x: 700, y: 300, width: 2, height: 18), gray: 0, in: context) }
+                }, at: now)
+            }
+            if index == pages {
+                XCTAssertEqual(uncovered(text, by: run.reads.filter { $0.time > since }.flatMap(\.areas) + run.map.reading(until: now + 0.05, before: nil).areas, on: page), 0, "the last one")
+                continue
+            }
+            now += 0.1
+            run.go(to: try zooming(index * 100 + 99), at: now)
+            XCTAssertEqual(uncovered(text, by: run.reads.filter { $0.time > since }.flatMap(\.areas), on: page), 0, "page \(index)")
+        }
+        XCTAssertLessThan(run.reads.count, 30, "of \(pages * 19) frames")
+    }
+
+    /// One number dissolves into another one, digit over digit, a little more in every frame.
+    func testATextThatDissolvesIntoAnotherOneIsNew() throws {
+        let planes = try planes(), at = CGPoint(x: 220, y: 200)
+        func number(_ digits: String, in context: CGContext) {
+            Sheet.write("Your code:", at: CGPoint(x: 100, y: 200), in: context)
+            for (index, digit) in digits.enumerated() { Sheet.write(String(digit), at: CGPoint(x: at.x + CGFloat(index) * 10, y: at.y), in: context) }
+        }
+        for steps in [14, 40, 90] {
+            func plane(_ step: Int) throws -> LumaPlane {
+                try planes.plane { context in
+                    sheet(context)
+                    number("86398530296", in: context)
+                    Sheet.fill(CGRect(x: 0, y: 0, width: Self.size.width, height: Self.size.height), gray: 1, alpha: CGFloat(step) / CGFloat(steps), in: context)
+                    context.saveGState()
+                    context.setAlpha(CGFloat(step) / CGFloat(steps))
+                    context.beginTransparencyLayer(auxiliaryInfo: nil)
+                    number("98630683859", in: context)
+                    context.endTransparencyLayer()
+                    context.restoreGState()
+                }
+            }
+            let run = try Run(try plane(0))
+            for step in 1...steps { run.go(to: try plane(step), at: 10 + Double(step) / 60) }
+            for tenth in 1...20 { run.rest(until: 10 + Double(steps) / 60 + Double(tenth) / 10) }
+            XCTAssertTrue(run.reads.contains { read in read.time > 10 + Double(steps) / 80 && read.areas.contains { $0.contains(CGRect(x: at.x, y: at.y + 3, width: 110, height: 12)) } },
+                          "\(steps) steps: \(run.reads)")
+        }
+    }
+
     func testRowsAreFoundAgainHoweverFarTheyMoved() throws {
         for similar in [false, true] {
             let page = SecretPage(lines: 200, similar: similar), planes = try planes()

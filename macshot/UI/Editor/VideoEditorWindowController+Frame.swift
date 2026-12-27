@@ -3,6 +3,18 @@ import AVFoundation
 import UniformTypeIdentifiers
 
 extension VideoEditorExporter {
+    /// The playhead can stand in a part the trim leaves out. The export has no
+    /// such moment, so that is a frame of the whole take.
+    private func isKept(_ time: Double, in trim: ClosedRange<Double>) -> Bool {
+        let slack = document.frameDuration.seconds / 2
+        return time > trim.lowerBound - slack && time < trim.upperBound + slack
+    }
+
+    /// The part of the recording that the frame where `playback` stands is taken from.
+    func shown(under playback: VideoEditorPlayback) -> ClosedRange<Double> {
+        isKept(playback.currentCompositionTime, in: playback.editRange) ? document.project.kept : 0...document.duration
+    }
+
     /// The frame an export shows where `playback` stands, full size, once its
     /// covers are finished.
     func frameJob(under playback: VideoEditorPlayback, settings: VideoExportSettings) throws -> VideoAfterCovers<VideoFrameGrab.Request> {
@@ -30,12 +42,8 @@ extension VideoEditorExporter {
         options.exactPointer = true
         options.transparentBackground = settings.format.keepsTransparency && settings.transparentBackground
         let frameDuration = document.frameDuration
-        // The playhead can stand in a part the trim leaves out. The export
-        // has no such moment, so that is a frame of the whole take.
-        let slack = frameDuration.seconds / 2
-        let isKept = time > trim.lowerBound - slack && time < trim.upperBound + slack
-        let density = max(1, document.pixelsPerPoint), duration = document.duration
-        return try VideoAfterCovers(document) { project in
+        let isKept = self.isKept(time, in: trim), density = max(1, document.pixelsPerPoint), duration = document.duration
+        return try VideoAfterCovers(document, showing: isKept ? nil : 0...duration) { project in
             let range = isKept ? project.trimStart...project.trimEnd : 0...duration
             let prepared = try self.prepare(options, project: project, includeAudio: false, frameDuration: frameDuration, range: range)
             let canvas = prepared.composition.renderSize
@@ -123,8 +131,10 @@ extension VideoEditorWindowController {
         panel.nameFieldStringValue = FilenameSanitizer.sanitize(name + " " + time) + ".png"
         panel.directoryURL = SaveDirectoryAccess.directoryHint()
         panel.canCreateDirectories = true
+        let questions = editorDocument.unfinishedCovers.questions
         panel.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .OK, let url = panel.url else { return }
+            guard self.hasNothingToLookAt(questions, in: self.exporter.shown(under: self.playback), failure: L("Save failed")) else { return }
             self.grabFrame(url.lastPathComponent, failure: L("Save failed")) { image, pointSize, reporter in
                 try await MediaExportIO.perform {
                     guard let data = VideoFrameGrab.png(image, pointSize: pointSize) else { throw CocoaError(.fileWriteUnknown) }

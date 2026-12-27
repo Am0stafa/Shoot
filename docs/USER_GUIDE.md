@@ -706,6 +706,39 @@ move the playhead, and change position, size, rotation or opacity there.
   projects magnifiers are empty until you choose **Edit Drawing…** and **Done** once.
 - Made shorter, an animated item keeps moving as before up to its new end.
 
+### Hiding something in a video
+
+**Add › Blur** puts a box over a part of the recording, for as long as its block on the
+timeline. Text under a blur or pixels can sometimes be guessed back, so choose **Solid** in
+its panel for real secrets.
+
+What you hide often moves: a page scrolls, somebody drags the window. Put the box over it at a
+moment when all of it can be seen, and choose
+
+- **Follow**: the box goes along for as long as its block lasts;
+- **Follow While Visible**: macshot also finds out when it appears and disappears, and
+  sets the ends of the block.
+
+Where it couldn't be followed, the panel says from when to when. **Show Me** goes there: drag
+the box to the right place, or choose **The Box Is Right**.
+
+**Add › Find Private Information…** reads the text of the whole recording and lists the e-mail
+addresses, card and phone numbers, passwords, keys and other private text in it, each with
+a small picture. A click on one goes to its moment. Nothing is hidden before you
+say so: check what you want to hide, pick a style and choose **Hide Selected**. Every text
+gets boxes that go along with it, also while it is typed. They are blocks on the timeline
+like any other.
+
+- All of it happens on your Mac. What was read is neither saved nor logged.
+- When some text couldn't be read, the panel says where, and **Show Me** goes there. Look at
+  that yourself. Often it is the moment in which a window with something private opens: it
+  is on the screen already while the window grows.
+- Small, blurred or cut-off text can be missed, and captions, keystrokes, the webcam and
+  added clips aren't searched. Watch the video once before you share it.
+- You can go on editing meanwhile. A video or a frame that you save, copy or upload waits for
+  the box and for the search. When the search finds something that isn't hidden yet, that file
+  isn't made, and macshot tells you why: choose what to hide, then export again.
+
 ### Clips, pictures and title cards in between
 
 Put the playhead where it should play and choose **Add › Clip or Picture…** or
@@ -924,6 +957,8 @@ feature being shown.
 
 - Keep Show Keystrokes on **Shortcuts Only** for anything involving logins.
 - Censor secrets in screenshots before sharing, with Solid, Erase or Scramble.
+- In videos, let Studio look for them (**Add › Find Private Information…**) and hide them
+  with Solid.
   Automatic redaction finds a lot, but check the result.
 - `macshot://` links (for Raycast, Alfred or Shortcuts) are off by default,
   because any app or a web page you allow could trigger a capture. Turn them on

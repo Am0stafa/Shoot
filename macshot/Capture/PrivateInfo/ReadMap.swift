@@ -84,6 +84,9 @@ nonisolated final class ReadMap {
     /// a pointer that passes, a menu that opens and closes.
     private struct Look { let bytes: [UInt8], strength: Float }
     private var known: [Int: [Look]] = [:]
+    /// What each cell showed when something else in it was last noticed. A page that dissolves into
+    /// another one looks the same in every single step.
+    private let noticed: LumaPlane
     /// How strong what is in a cell was when it was read. Text can't be read well
     /// while it fades in, and it is the same text all the time.
     private var strengths: [Float]
@@ -94,6 +97,8 @@ nonisolated final class ReadMap {
     private var searchesInVain = 0
     /// How many more times something can be read only because it is about to go.
     private var hurries = ReadMap.mostHurries, hurriedAt = 0.0
+    /// The same for what came with an animation, or stood still for a moment in a film.
+    private var stills = ReadMap.mostStills
     private let looks = LookComparison()
     private let nothing = [UInt8](repeating: 0, count: ReadMap.cellWidth)
 
@@ -119,6 +124,8 @@ nonisolated final class ReadMap {
     /// is on its way, or a letter is typed.
     private static let few = 24
     private static let mostHurries = 12.0, hurriesPerSecond = 6.0
+    /// As often as somebody can look at one page after the other. A film has stills all the time.
+    private static let mostStills = 4.0, stillsPerSecond = 1.0
     /// What has less of its strength left is about to go, as a variance.
     private static let fading: Float = 0.7
     /// Who deletes a letter has looked at it for longer than this, and a pointer on its
@@ -137,6 +144,7 @@ nonisolated final class ReadMap {
         peaks = Array(repeating: 0, count: columns * rows)
         marks = LumaPlane(width: width, height: height)
         spare = LumaPlane(width: width, height: height)
+        noticed = LumaPlane(width: width, height: height)
         knownLooks = width * height > 9_000_000 ? 2 : 3
     }
 
@@ -148,6 +156,7 @@ nonisolated final class ReadMap {
         recent = []
         searchesInVain = 0
         hurriedAt = time
+        memcpy(noticed.bytes, plane.bytes, width * height)
         for cell in cells.indices {
             let at = corner(cell), isEmpty = looks.isEmpty(plane, at.x, at.y)
             cells[cell] = Cell(isUnread: !isEmpty, isEmpty: isEmpty, since: isEmpty ? .infinity : time, changed: time)
@@ -167,7 +176,7 @@ nonisolated final class ReadMap {
                 let x = min(column * Self.cellWidth, width - Self.cellWidth)
                 let cell = row * columns + column
                 guard !isIdentical(old, next, x, y) else { continue }
-                guard !isSame(old, x, y, next, x, y) else {
+                guard !isSame(old, x, y, next, x, y) || !isSame(noticed, x, y, next, x, y) else {
                     let strength = looks.strength(next, x, y)
                     if cells[cell].isUnread {
                         step.strengths.append((cell, strength))
@@ -289,7 +298,11 @@ nonisolated final class ReadMap {
             cells[cell].changed = time
         }
         swap(&marks, &spare)
-        for cell in step.sources.map(\.cell) + step.lighter { update(cell, at: time) }
+        for cell in step.sources.map(\.cell) + step.lighter {
+            update(cell, at: time)
+            let at = corner(cell)
+            for row in at.y..<at.y + Self.cellHeight { memcpy(noticed.bytes + row * width + at.x, next.bytes + row * width + at.x, Self.cellWidth) }
+        }
         recent = Array((step.shifts + recent.filter { !step.shifts.contains($0) }).prefix(3))
     }
 
@@ -369,16 +382,21 @@ nonisolated final class ReadMap {
     ///   after which nothing is left to be read.
     func reading(until time: Double, before step: Step?) -> Reading {
         hurries = min(Self.mostHurries, hurries + max(0, time - hurriedAt) * Self.hurriesPerSecond)
+        stills = min(Self.mostStills, stills + max(0, time - hurriedAt) * Self.stillsPerSecond)
         hurriedAt = time
         guard let step else { return Reading(areas: areas(until: time, isLast: true)) }
         if isTimeToRead(until: time) { return Reading(areas: areas(until: time)) }
-        let lost = step.lost.filter { !step.restless.contains($0) }, going = step.going.filter { !step.restless.contains($0) && isWorthAHurry($0, until: time) }
+        // What has rested is no film: a page that has zoomed in, and goes again before anybody
+        // would look there for a film.
+        let restless = step.restless.filter { !hasRested(cells[$0], until: time) }
+        let lost = step.lost.filter { !restless.contains($0) }, going = step.going.filter { !restless.contains($0) && isWorthAHurry($0, until: time) }
         // Nobody can read every frame of a film.
-        var reading = Reading(flashed: boxes(around: step.lost.filter(step.restless.contains)).filter(canHoldText))
+        var reading = Reading(flashed: boxes(around: step.lost.filter(restless.contains)).filter(canHoldText))
         guard !lost.isEmpty || !going.isEmpty else { return reading }
+        let isStill = (lost + going).allSatisfy { cells[$0].unrest >= Self.restless }
         // Some are kept for what goes all at once.
-        if hurries >= (lost.isEmpty ? 4 : 1) {
-            hurries -= 1
+        if isStill ? stills >= 1 : hurries >= (lost.isEmpty ? 4 : 1) {
+            if isStill { stills -= 1 } else { hurries -= 1 }
             reading.areas = areas(until: time, isLast: true)
             reading.isHurried = true
         } else {
@@ -391,7 +409,7 @@ nonisolated final class ReadMap {
     /// and leaves nothing behind that anybody would have to read.
     private func isWorthAHurry(_ index: Int, until time: Double) -> Bool {
         let cell = cells[index], first = index / columns * columns
-        guard cell.unrest < Self.restless else { return false }
+        guard cell.unrest < Self.restless || hasRested(cell, until: time) else { return false }
         let line = (first..<first + columns).filter { cells[$0].isUnread }
         if runs(of: line, gap: 1).contains(where: { $0.contains(index) && isWide($0) }) { return true }
         return time >= cell.calm && time - cell.changed >= Self.glance
@@ -411,6 +429,8 @@ nonisolated final class ReadMap {
         return waiting >= Self.few || isWide(resting)
     }
 
+    private func hasRested(_ cell: Cell, until time: Double) -> Bool { time - cell.changed >= Self.rest }
+
     private func isAtRest(_ cell: Cell, until time: Double) -> Bool {
         let rested = time - cell.changed
         guard rested >= (cell.isUnread && cell.unrest < Self.restless ? Self.settle : Self.rest) else { return false }
@@ -424,7 +444,7 @@ nonisolated final class ReadMap {
         let wanted = cells.indices.filter { index in
             let cell = cells[index]
             guard cell.isUnread || cell.isWeak else { return false }
-            if isLast { return cell.isUnread && cell.unrest < Self.restless }
+            if isLast { return cell.isUnread && (cell.unrest < Self.restless || hasRested(cell, until: time)) }
             // What has only just come goes along with the rest, and so does what
             // would be read again in a moment.
             return cell.isUnread && (cell.unrest < Self.restless || time >= cell.quiet)

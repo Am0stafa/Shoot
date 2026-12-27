@@ -215,8 +215,8 @@ final class LocalizationTests: XCTestCase {
     /// ban. A locale that climbs above its budget has almost certainly been
     /// re-damaged; the fix is to repair the strings, not to raise the number.
     private static let diacriticSuspectBudget: [String: Int] = [
-        "ca": 2, "cs": 17, "es": 0, "fr": 6, "hr": 1, "pl": 0,
-        "pt": 1, "pt-BR": 1, "ro": 45, "sk": 3, "sv": 1, "tr": 6, "vi": 33,
+        "ca": 2, "cs": 0, "es": 0, "fr": 1, "hr": 1, "pl": 0,
+        "pt": 1, "pt-BR": 1, "ro": 0, "sk": 3, "sv": 1, "tr": 5, "vi": 0,
     ]
 
     private static func deaccented(_ word: String) -> String {
@@ -248,30 +248,59 @@ final class LocalizationTests: XCTestCase {
         // https://www.fundeu.es/recomendacion/video-video/).
         let validPlainWords: Set<String>
         switch locale {
-        // "thay" (change, as in "thay đổi") vs "thầy" (teacher).
-        case "vi": validPlainWords = ["trong", "thay"]
+        // "thay" (change, as in "thay đổi") vs "thầy" (teacher). Most syllables are words
+        // without a tone mark too: "thanh" (bar)/"thành" (into), "trang" (page)/"trạng"
+        // (state), "dung" (in "nội dung", content)/"dùng" (use), "gian" (in "thời gian",
+        // time)/"giãn" (stretch), "danh" (in "danh sách", list)/"dành" (for).
+        case "vi": validPlainWords = ["trong", "thay", "thanh", "trang", "dung", "gian", "danh", "ngay", "sang", "chung",
+                                      "phim", "cung", "quan", "ranh", "tinh"]
         // Nominative plural vs accusative singular: "linie"/"linię" (lines/line),
-        // "edycje"/"edycję", "aplikacje"/"aplikację".
-        case "pl": validPlainWords = ["linie", "edycje", "aplikacje"]
-        // "esta" (this) and "está" (is) are different words.
-        case "es": validPlainWords = ["video", "esta"]
-        case "pt": validPlainWords = ["esta"]
-        // "adiciona" (adds) vs "adicioná-lo" (to add it).
-        case "pt-BR": validPlainWords = ["esta", "adiciona"]
+        // "edycje"/"edycję", "aplikacje"/"aplikację". And nominative vs the other cases of
+        // the singular: "ramka"/"ramką" (the box, with the box).
+        case "pl": validPlainWords = ["linie", "edycje", "aplikacje", "akcje", "ramka", "cenzura", "nazwa", "data", "opcja"]
+        // Cases of one word: "souboru" (of the file)/"souborů" (of the files), "aplikaci"/
+        // "aplikací"; "kliknete" (you click)/"klikněte" (click!); "rychle" (fast, adverb)/
+        // "rychlé" (adjective).
+        case "cs": validPlainWords = ["souboru", "aplikaci", "akci", "kliknete", "rychle"]
+        // "esta" (this) and "está" (is) are different words. So are "este" (this) and "esté"
+        // (be), "como"/"cómo", "cuando"/"cuándo", "donde"/"dónde" with and without a
+        // question, "limpio" (clean) and "limpió" (cleaned).
+        case "es": validPlainWords = ["video", "esta", "este", "como", "cuando", "donde", "limpio", "grabara"]
+        // "pode" (can) vs "pôde" (could); "move" (moves) vs "movê-lo" (to move it).
+        case "pt": validPlainWords = ["esta", "pode", "move"]
+        // "adiciona" (adds) vs "adicioná-lo" (to add it), and so on; "copia" (copies) vs
+        // "cópia" (a copy).
+        case "pt-BR": validPlainWords = ["esta", "adiciona", "pode", "move", "oculta", "mostra", "coloca", "copia"]
         // "copia" (copy, verb) vs "còpia" (a copy).
         case "ca": validPlainWords = ["copia"]
         // "enregistre" (records) vs "enregistré" (recorded); "change"
-        // (changes) vs "changé" (changed).
-        case "fr": validPlainWords = ["enregistre", "change"]
-        // "andra" (other) vs "ändra" (change); "fast" (fixed) vs "fäst" (attach).
-        case "sv": validPlainWords = ["andra", "fast"]
+        // (changes) vs "changé" (changed). The same for every other verb of this kind.
+        case "fr": validPlainWords = ["enregistre", "change", "place", "coupe", "masque", "garde", "ajoute", "conserve", "copie",
+                                      "demande", "trouve", "active", "affiche", "quitte", "importe", "partage", "sauvegarde",
+                                      "supprime", "utilise"]
+        // "andra" (other) vs "ändra" (change); "fast" (fixed) vs "fäst" (attach); "inga"
+        // (no, none) vs "ingå" (be part of).
+        case "sv": validPlainWords = ["andra", "fast", "inga"]
         // "imleci" (the pointer, accusative) vs "imleç" (pointer).
         case "tr": validPlainWords = ["imleci"]
-        // "comanda" (the command) vs "comandă" (a command).
-        // "comanda" (the command) vs "comandă" (a command); "scara" (the
-        // scale) vs "scară" (a scale); "a continua" (to continue) vs
-        // "continuă" (continues).
-        case "ro": validPlainWords = ["comanda", "scara", "continua"]
+        // "ista" (the same) vs "išta" (anything).
+        case "hr": validPlainWords = ["ista"]
+        // "konnte" (could) vs "könnte" (might); "Kasten" (box) vs "Kästen" (boxes); "lange"
+        // (long) vs "Länge" (length).
+        case "de": validPlainWords = ["konnte", "kasten", "lange"]
+        // "kontroller" (controls) vs "kontrollér" (check!).
+        case "da": validPlainWords = ["kontroller"]
+        // "helyen" (in a place) vs "helyén" (in its place).
+        case "hu": validPlainWords = ["helyen"]
+        // "unita" (joined) vs "unità" (unit).
+        case "it": validPlainWords = ["unita"]
+        // "comanda" (the command) vs "comandă" (a command): a noun with its article ends in
+        // "a", without it in "ă". So do an infinitive ("a continua", to continue) and the
+        // present ("continuă", continues). "tine" (you) vs "ține" (keeps).
+        case "ro": validPlainWords = ["comanda", "scara", "continua", "caseta", "camera", "captura", "muta", "fereastra", "bara",
+                                      "pictograma", "alta", "cenzura", "viteza", "zona", "limba", "aceasta", "acorda", "aplica",
+                                      "lista", "rata", "schimba", "combina", "durata", "exporta", "forma", "gazda", "latura",
+                                      "miniatura", "modifica", "muzica", "noua", "pauza", "pista", "reda", "schema", "tine", "umbra"]
         default: validPlainWords = []
         }
         return plain.filter { accented.contains($0.key) && !validPlainWords.contains($0.key) }

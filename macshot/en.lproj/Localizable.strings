@@ -88,7 +88,6 @@
 "Color" = "Color";
 
 /* Toolbar - Actions */
-"Copy to Clipboard" = "Copy to Clipboard";
 "Save to File" = "Save to File";
 "Save to" = "Save to";
 "Open in Editor Window" = "Open in Editor Window";
@@ -396,8 +395,6 @@
 "Copy an image or text to the clipboard first, then try again." = "Copy an image or text to the clipboard first, then try again.";
 "OK" = "OK";
 "Accessibility Access Required" = "Accessibility Access Required";
-"macshot needs Accessibility permission to auto-scroll other apps. Please grant access in System Settings, then try again." = "macshot needs Accessibility permission to auto-scroll other apps. Please grant access in System Settings, then try again.";
-"macshot needs Accessibility permission for scroll capture. Please grant access in System Settings, then try again." = "macshot needs Accessibility permission for scroll capture. Please grant access in System Settings, then try again.";
 "Open Settings" = "Open Settings";
 "Cancel" = "Cancel";
 "Microphone Access Required" = "Microphone Access Required";
@@ -724,8 +721,6 @@
 
 // Video editor accessibility
 "Play" = "Play";
-"Mute" = "Mute";
-"Unmute" = "Unmute";
 
 /* Video editor (Studio) */
 "%.1f× · follows pointer" = "%.1f× · follows pointer";
@@ -769,7 +764,6 @@
 "Edit Text" = "Edit Text";
 "Editable pointer, clicks and keystrokes" = "Editable pointer, clicks and keystrokes";
 "Export" = "Export";
-"Export Subtitles (.srt)…" = "Export Subtitles (.srt)…";
 "Fade in" = "Fade in";
 "Fade out" = "Fade out";
 "Fit" = "Fit";
@@ -1054,7 +1048,6 @@
 "Voiceover…" = "Voiceover…";
 "Volume" = "Volume";
 
-/* r2-recording-controls */
 /* Stands in for the elapsed time in the recording bar until the first frame is recorded. Keep it short. */
 "Starting…" = "Starting…";
 /* Stands in for the elapsed time in the recording bar while the trash button waits for its second click. Keep it short. */
@@ -1120,7 +1113,6 @@
 /* Next to the recording bar for a second, after Mark Moment. */
 "Moment marked" = "Moment marked";
 
-/* r2-window-capture */
 /* Settings › Capture: a clicked window is saved with the shadow macOS draws around it */
 "Include shadow in window captures" = "Include shadow in window captures";
 /* Menu item, shortcut name: takes the window in front at once, on its own, without a selection */
@@ -1143,7 +1135,6 @@
 "  ·  ⌥ color picker" = "  ·  ⌥ color picker";
 "⌥ close" = "⌥ close";
 
-/* r2-redaction */
 "Keep redacted captures editable in history" = "Keep redacted captures editable in history";
 "When off, history keeps only the finished image of a redacted capture, without the original underneath. Captures already in history stay as they are." = "When off, history keeps only the finished image of a redacted capture, without the original underneath. Captures already in history stay as they are.";
 /* The menu of what automatic redaction looks for in a screenshot */
@@ -1216,7 +1207,6 @@
 /* Setting: saved image files get the mark that macOS puts on its own screenshots */
 "Mark saved images as screenshots" = "Mark saved images as screenshots";
 "Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files." = "Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files.";
-/* r2-editor-history */
 "Edit Last Capture" = "Edit Last Capture";
 "Double-click selection to finish capture" = "Double-click selection to finish capture";
 /* Settings › Capture: what double-clicking the selection does. The two leading spaces indent the row under its checkbox. */
@@ -1228,7 +1218,6 @@
 "Puts the lines of a paragraph on one line. Lists and separate paragraphs stay as they are." = "Puts the lines of a paragraph on one line. Lists and separate paragraphs stay as they are.";
 /* Settings › Capture, below "OCR & QR Capture:". */
 "Join lines of the same paragraph" = "Join lines of the same paragraph";
-/* r2-scroll-capture */
 /* Scroll capture bar: another app's window covers the page. The capture waits until it is gone. */
 "Another window is in the way. Bring the page back to continue." = "Another window is in the way. Bring the page back to continue.";
 /* Scroll capture bar: the page was scrolled further at once than fits on the screen, so rows would be missing. */
@@ -1247,7 +1236,6 @@
 /* Notice after a scroll capture. "Max height" is the setting in Settings › Recording. */
 "The scroll capture ended at the max height set in Settings." = "The scroll capture ended at the max height set in Settings.";
 "The scroll capture ended because the image can't get any longer." = "The scroll capture ended because the image can't get any longer.";
-/* r2-studio-looks */
 /* A saved look that was changed since it was chosen. %@ is its name. */
 "%@ (changed)" = "%@ (changed)";
 "Add a color" = "Add a color";
@@ -1302,7 +1290,6 @@
 /* Saves the settings of the open video as the look named %@. */
 "Update “%@”" = "Update “%@”";
 "Videos that use this look keep it." = "Videos that use this look keep it.";
-/* r2-studio-inserts */
 /* A video clip shown between two moments of a recording */
 "Clip" = "Clip";
 /* A still picture shown between two moments of a recording */
@@ -1334,7 +1321,6 @@
 "Importing %d of %d..." = "Importing %d of %d...";
 /* %@: one or more file names */
 "Couldn't add %@" = "Couldn't add %@";
-/* r2-studio-camera */
 "Border" = "Border";
 "Border color" = "Border color";
 /* Where the camera sits when it and the recording share a tall frame: below the recording. */
@@ -1365,7 +1351,6 @@
 /* "Original" is the switch above it. */
 "Your placement replaces the moves made while recording. Turn on Original to replay them." = "Your placement replaces the moves made while recording. Turn on Original to replay them.";
 "Zooms pause while the camera fills the frame. Texts, overlays and drawings that start in this stretch lie on the camera." = "Zooms pause while the camera fills the frame. Texts, overlays and drawings that start in this stretch lie on the camera.";
-/* r2-studio-audio */
 /* Volume slider of the sound recorded with the microphone */
 "Microphone" = "Microphone";
 /* Volume slider of the sound the Mac played while recording */
@@ -1424,7 +1409,6 @@
 "Not recorded. Turn on Show Keystrokes before you record." = "Not recorded. Turn on Show Keystrokes before you record.";
 /* Tooltip of the loudspeaker button, which silences the recording but not added music */
 "Unmute the recording" = "Unmute the recording";
-/* r2-studio-export */
 /* Export format: a file with the sound of the video and no picture */
 "Audio only" = "Audio only";
 "This video has no sound to export." = "This video has no sound to export.";
@@ -1506,7 +1490,6 @@
 "Save Frame…" = "Save Frame…";
 "Copy Frame" = "Copy Frame";
 "Open Frame in Image Editor" = "Open Frame in Image Editor";
-/* r2-clean-recordings */
 /* The next three are next to the recording bar while recording. %@ is the names of apps the user never records. */
 "Paused: %@ can't be left out of the recording. Hide it, then resume." = "Paused: %@ can't be left out of the recording. Hide it, then resume.";
 "The sound of %@ can be in this recording." = "The sound of %@ can be in this recording.";
@@ -1565,16 +1548,13 @@
 "Larger text" = "Larger text";
 "Press Esc when done." = "Press Esc when done.";
 "The notes can't get any longer." = "The notes can't get any longer.";
-/* r2-previews-pins */
 /* Tooltip of the dots at the end of a toolbar */
 "Drag to move · Double-click to reset" = "Drag to move · Double-click to reset";
-/* r2-recordings-library */
 /* Studio, Pointer settings of a recording that was joined from several. "Their picture" is the video itself, which can't be changed. */
 "Some of the joined recordings already show the pointer in their picture. These settings change the others." = "Some of the joined recordings already show the pointer in their picture. These settings change the others.";
 /* Studio, Keystrokes settings of a recording that was joined from several. */
 "Some of the joined recordings already show keystrokes in their picture. These settings change the others." = "Some of the joined recordings already show keystrokes in their picture. These settings change the others.";
 
-/* r2-studio-redaction */
 /* A box drawn in Studio to hide something should follow what is under it. */
 "There is nothing in this box to follow. Make it a little larger." = "There is nothing in this box to follow. Make it a little larger.";
 /* The next lines are about a blurred, pixelated or solid box in Studio that can follow what is under it. %@ is a time in the video, like 0:12.40. */
@@ -1653,7 +1633,6 @@
 "Some of the video couldn't be searched for private information. Look at those places in the Privacy panel, then export again." = "Some of the video couldn't be searched for private information. Look at those places in the Privacy panel, then export again.";
 "The search for private information was stopped. Export again to do without it." = "The search for private information was stopped. Export again to do without it.";
 "The recording couldn't be searched for private information. Export again to do without it." = "The recording couldn't be searched for private information. Export again to do without it.";
-/* r2-diagnostics */
 /* Name of a Settings tab, and of what it lists. */
 "Permissions" = "Permissions";
 "macshot only needs Screen Recording. macOS asks for the others when you first use something that needs them." = "macshot only needs Screen Recording. macOS asks for the others when you first use something that needs them.";
@@ -1823,7 +1802,6 @@
 "Old recordings moved to the Trash: %1$d (%2$@)" = "Old recordings moved to the Trash: %1$d (%2$@)";
 /* %2$@ is the reason macOS gives. */
 "Old recordings that could not be moved to the Trash: %1$d. %2$@" = "Old recordings that could not be moved to the Trash: %1$d. %2$@";
-/* r2-studio-timeline */
 /* Tooltip of a switch beside the video editor's play button, also a row in its list of shortcuts. Loop: play over and over. */
 "Loop the video or the selected item" = "Loop the video or the selected item";
 /* The next three are the headings in the video editor's list of keyboard shortcuts. */
@@ -1921,7 +1899,6 @@
 "Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed." = "Plays parts faster where nothing moves and nothing is heard for %d seconds or more. Everything you placed keeps its own speed.";
 /* Show Keystrokes is a recording setting */
 "Typing is only known in recordings made with Show Keystrokes." = "Typing is only known in recordings made with Show Keystrokes.";
-/* r2-studio-reframe */
 /* Studio. Two ways to show a recording on a canvas of another shape, such as a wide recording in a vertical video. This one: small, with a background around it. */
 "Fit on background" = "Fit on background";
 /* The other way: the recording covers the whole canvas, and the part that shows moves with the mouse pointer. */
@@ -1936,7 +1913,6 @@
 "Drag the picture on the preview to move it." = "Drag the picture on the preview to move it.";
 /* About the background while the recording covers the canvas. */
 "Shows beside the camera and behind clips of another shape." = "Shows beside the camera and behind clips of another shape.";
-/* r2-studio-captions */
 "Import Subtitles…" = "Import Subtitles…";
 /* A button with a menu of file formats, the next three. */
 "Export Subtitles" = "Export Subtitles";
@@ -2002,10 +1978,8 @@
 /* When Remove Pauses is used for a language macOS has no model for yet. %@ is a language. */
 "Generate captions first. macOS then downloads the speech model for %@." = "Generate captions first. macOS then downloads the speech model for %@.";
 
-/* r2-editor-extras */
 /* Drawing tool: drag a frame around a part of the screenshot, then drag what is in it somewhere else. */
 "Move Area" = "Move Area";
-/* r2-studio-fixes */
 /* Beside the entrance and exit of a drawing in the video editor. Censors are its blurs and pixelated areas. */
 "Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit." = "Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit.";
 /* A video opens in the video editor without the edits it had: their file is damaged, or the video has another length now. */
@@ -2023,7 +1997,6 @@
 /* Next to the slider that rounds the corners of a censor, and shown once when they become round. */
 "Outside the rounded corners, the original stays visible." = "Outside the rounded corners, the original stays visible.";
 
-/* r2-redaction-fixes */
 /* Over the screenshot when automatic redaction is done, but macOS could not read some of the text well: private text can be left. */
 "Some text could only be read roughly. Check the result before you share it." = "Some text could only be read roughly. Check the result before you share it.";
 /* The same, when the user had already asked to copy, save or pin the screenshot. That was not done. */

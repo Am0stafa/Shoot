@@ -117,6 +117,19 @@ final class CoverFollowingTests: XCTestCase {
         XCTAssertTrue(result.all.isEmpty, "\(name): \(result.all.count) of \(result.frames) frames show some of it: \(result.all.prefix(4))", line: line)
     }
 
+    /// The line is cut off by the edge of the frame in which somebody puts a box on it.
+    /// Nobody can see there how far it goes on.
+    func testALineThatTheEdgeOfTheFrameCutsOff() async throws {
+        let page = SecretPage(secretLine: 20), size = SecretPage.journeySize
+        func view(_ frame: Int) -> SecretPage.View { .init(window: CGRect(x: 60, y: 50, width: 480, height: 420), scroll: 5 * CGFloat(max(0, frame - 10)) + start) }
+        // Nine rows of it are in sight at first.
+        let start = page.secret.minY + SecretPage.titleBar + 50 - size.height + 9
+        let pair = try await pair(page, frames: 50) { view($0) }, visible = try XCTUnwrap(page.visible(view(0), in: size))
+        XCTAssertEqual(visible.height, 9)
+        let drawn = CGRect(x: (visible.minX - 4) / size.width, y: (visible.minY - 4) / size.height, width: (visible.width + 8) / size.width, height: 1 - (visible.minY - 4) / size.height)
+        try assertHidden(by: try await follow(pair.secret.source.mediaURL, drawn, at: 0.1, in: 0...1.7), pair, "from the bottom")
+    }
+
     /// Someone looks something up on another page, for as long as it takes. The
     /// page comes back with only a few rows of the secret in sight, and scrolls
     /// on after a moment. "While visible" must not end before that.

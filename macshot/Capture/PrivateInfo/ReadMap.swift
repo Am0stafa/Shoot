@@ -29,6 +29,9 @@ nonisolated final class ReadMap {
         fileprivate var sources: [(cell: Int, source: Source)] = []
         /// Places of the last frame that nobody has read and that are gone now.
         fileprivate var lost: [Int] = []
+        /// Places nobody has read where something begins to go: the end of a line that is
+        /// deleted, or that a window slides over, or a page that fades.
+        fileprivate var going: [Int] = []
         /// Those of them that are part of a picture that moves all the time.
         fileprivate var restless: Set<Int> = []
         /// How far things moved, what moved most of them first.
@@ -37,6 +40,8 @@ nonisolated final class ReadMap {
         fileprivate var isMove = false
         /// What was read while it was dark, and is lighter now.
         fileprivate var lighter: [Int] = []
+        /// How strong what is still unread is now.
+        fileprivate var strengths: [(cell: Int, strength: Float)] = []
 
         /// Something other than noise is different.
         var isChange: Bool { !sources.isEmpty || !lighter.isEmpty }
@@ -47,6 +52,8 @@ nonisolated final class ReadMap {
         /// Only read while it moved. Some of it may have been cut off or under
         /// the pointer then.
         var isWeak = false
+        /// Nobody could read it, and it is still there.
+        var isIllegible = false
         var isEmpty = true
         /// Since when the oldest of what is unread has been on screen, here or
         /// where it was before.
@@ -56,6 +63,8 @@ nonisolated final class ReadMap {
         /// Read a moment ago: not again before this.
         var quiet = -Double.infinity
         var pause = ReadMap.pause
+        /// The end of a line was read here because it began to go. Not again before this.
+        var calm = -Double.infinity
         /// How often in a row something else came before it had rested.
         var unrest = 0
     }
@@ -69,7 +78,7 @@ nonisolated final class ReadMap {
     /// page moves by pixels, and per cell a page that creeps would lose what is
     /// known of it. What is unread has the moment it came up as its mark.
     private var marks: LumaPlane, spare: LumaPlane
-    private static let read: UInt8 = 0, weak: UInt8 = 255
+    private static let read: UInt8 = 0, weak: UInt8 = 255, illegible: UInt8 = 254
     private static let ticks = 250, tick = 0.1
     /// What was read in a cell before something else came: a caret that blinks,
     /// a pointer that passes, a menu that opens and closes.
@@ -78,6 +87,8 @@ nonisolated final class ReadMap {
     /// How strong what is in a cell was when it was read. Text can't be read well
     /// while it fades in, and it is the same text all the time.
     private var strengths: [Float]
+    /// How strong what is in a cell has been since it came. What gets weaker goes.
+    private var peaks: [Float]
     private let knownLooks: Int
     private var recent: [Shift] = []
     private var searchesInVain = 0
@@ -101,12 +112,18 @@ nonisolated final class ReadMap {
     static let pause = 1.0
     /// From this often on, a place counts as one where a picture moves. It is
     /// looked at now and then, unless it comes to rest.
-    private static let restless = 6
+    /// More than the letters that can be typed into a cell one by one.
+    private static let restless = 11
     private static let longestPause = 4.0
     /// Fewer unread cells than this are waited for until they rest: a pointer
     /// is on its way, or a letter is typed.
     private static let few = 24
     private static let mostHurries = 12.0, hurriesPerSecond = 6.0
+    /// What has less of its strength left is about to go, as a variance.
+    private static let fading: Float = 0.7
+    /// Who deletes a letter has looked at it for longer than this, and a pointer on its
+    /// way never stays that long.
+    private static let glance = 0.11
 
     init?(width: Int, height: Int, scale: CGFloat = 1) {
         guard width >= Self.cellWidth, height >= Self.cellHeight else { return nil }
@@ -117,6 +134,7 @@ nonisolated final class ReadMap {
         rows = (height + Self.cellHeight - 1) / Self.cellHeight
         cells = Array(repeating: Cell(), count: columns * rows)
         strengths = Array(repeating: .infinity, count: columns * rows)
+        peaks = Array(repeating: 0, count: columns * rows)
         marks = LumaPlane(width: width, height: height)
         spare = LumaPlane(width: width, height: height)
         knownLooks = width * height > 9_000_000 ? 2 : 3
@@ -135,6 +153,7 @@ nonisolated final class ReadMap {
             cells[cell] = Cell(isUnread: !isEmpty, isEmpty: isEmpty, since: isEmpty ? .infinity : time, changed: time)
             fill(marks, cell, isEmpty ? Self.read : Self.mark(at: time))
             strengths[cell] = isEmpty ? LookComparison.noise : .infinity
+            peaks[cell] = isEmpty ? 0 : looks.strength(plane, at.x, at.y)
         }
     }
 
@@ -149,7 +168,13 @@ nonisolated final class ReadMap {
                 let cell = row * columns + column
                 guard !isIdentical(old, next, x, y) else { continue }
                 guard !isSame(old, x, y, next, x, y) else {
-                    if !cells[cell].isUnread, looks.strength(next, x, y) > 3 * strengths[cell] { step.lighter.append(cell) }
+                    let strength = looks.strength(next, x, y)
+                    if cells[cell].isUnread {
+                        step.strengths.append((cell, strength))
+                        if strength < Self.fading * peaks[cell] { step.going.append(cell) }
+                    } else if strength > 3 * strengths[cell] {
+                        step.lighter.append(cell)
+                    }
                     continue
                 }
                 changed.append(cell)
@@ -192,7 +217,10 @@ nonisolated final class ReadMap {
         // A pointer that goes on takes nothing along but itself. Text goes as a line,
         // also when only its last letters haven't been read.
         let lines = runs(of: changed, gap: 1).filter(isWide)
-        step.lost = lost(among: lines.flatMap { $0 }, from: old, to: next, shifts: step.shifts)
+        let losses = changed.filter { cells[$0].isUnread && !cells[$0].isEmpty }.map { (cell: $0, loss: loss(of: $0, from: old, to: next, shifts: step.shifts)) }
+        step.lost = lost(losses.filter { $0.loss == .all }.map(\.cell), in: Set(lines.flatMap { $0 }))
+        // What was here before is here again: a pointer has gone on.
+        step.going += losses.filter { $0.loss != .none && isKnown($0.cell, next) == nil }.map(\.cell)
         for line in lines where line.lazy.filter({ self.cells[$0].unrest >= Self.restless }).count * 2 > line.count {
             step.restless.formUnion(line)
         }
@@ -203,13 +231,14 @@ nonisolated final class ReadMap {
     /// - Parameter places: Where something private is. What comes back there has
     ///   to be read again: nobody knows whether it is still covered.
     func go(_ step: Step, from old: LumaPlane, to next: LumaPlane, at time: Double, notKnowing places: [CGRect] = []) {
+        for (cell, strength) in step.strengths { peaks[cell] = max(peaks[cell], strength) }
         guard step.isChange else { return }
         memcpy(spare.bytes, marks.bytes, width * height)
         let mark = Self.mark(at: time)
         for (cell, source) in step.sources {
             let at = corner(cell)
             // What was read here may come back, unless it was only passing.
-            if case .moved = source {} else if !cells[cell].isUnread, !cells[cell].isEmpty, time - cells[cell].changed >= Self.settle,
+            if case .moved = source {} else if !cells[cell].isUnread, !cells[cell].isIllegible, !cells[cell].isEmpty, time - cells[cell].changed >= Self.settle,
                !places.contains(where: { $0.intersects(rect(cell)) }) {
                 keep(old, cell)
             }
@@ -247,6 +276,12 @@ nonisolated final class ReadMap {
             default: strengths[cell] = .infinity
             }
         }
+        // Who types doesn't write that much at once.
+        if !step.isMove {
+            let new = step.sources.compactMap { entry -> Int? in if case .new = entry.source { return entry.cell } else { return nil } }.sorted()
+            for cell in runs(of: new, gap: 1).filter(isWide).joined() where cells[cell].unrest < Self.restless { (cells[cell].quiet, cells[cell].calm) = (-.infinity, -.infinity) }
+        }
+        for (cell, _) in step.sources { peaks[cell] = strength(next, cell) }
         for cell in step.lighter {
             fill(spare, cell, mark)
             strengths[cell] = .infinity
@@ -259,7 +294,11 @@ nonisolated final class ReadMap {
     }
 
     /// Everything in `areas` was read in `plane`, the frame that is up until `time`.
-    func markRead(_ areas: [CGRect], on plane: LumaPlane, until time: Double) {
+    /// - Parameter isHurried: Only because something was about to go. What comes now is
+    ///   something else, and doesn't have to wait.
+    /// - Parameter isLegible: Otherwise it was tried in vain. It isn't tried again, but
+    ///   the map knows for how long it stays.
+    func markRead(_ areas: [CGRect], on plane: LumaPlane, until time: Double, isHurried: Bool = false, isLegible: Bool = true) {
         for area in areas {
             guard let part = inside(area) else { continue }
             let touched = indices(touching: part)
@@ -270,17 +309,27 @@ nonisolated final class ReadMap {
                 let at = corner(cell)
                 strengths[cell] = max(LookComparison.noise, looks.strength(plane, at.x, at.y))
                 if cells[cell].unrest >= Self.restless { cells[cell].pause = min(Self.longestPause, cells[cell].pause * 2) }
-                cells[cell].quiet = time + cells[cell].pause
+                if !isHurried || cells[cell].unrest >= Self.restless { cells[cell].quiet = time + cells[cell].pause }
+                if isHurried { cells[cell].calm = time + Self.pause }
             }
             for cell in touched {
                 let overlap = rect(cell).intersection(part)
-                guard !overlap.isNull else { continue }
+                guard !overlap.isNull, isLegible || cells[cell].isUnread || cells[cell].isWeak else { continue }
+                let mark = !isLegible ? Self.illegible : isCalm[cell] == true ? Self.read : Self.weak
                 for y in Int(overlap.minY)..<Int(overlap.maxY) {
-                    memset(marks.bytes + y * width + Int(overlap.minX), Int32(isCalm[cell] == true ? Self.read : Self.weak), Int(overlap.width))
+                    memset(marks.bytes + y * width + Int(overlap.minX), Int32(mark), Int(overlap.width))
                 }
             }
             for cell in touched { update(cell, at: time) }
         }
+    }
+
+    /// Whether something is on screen that nobody could read.
+    var hasIllegible: Bool { cells.contains(where: \.isIllegible) }
+
+    /// Since when something is on screen in `areas` that hasn't been read; nil when nothing is.
+    func unreadSince(in areas: [CGRect]) -> Double? {
+        areas.compactMap(inside).flatMap(indices).filter { cells[$0].isUnread }.map { cells[$0].since }.min()
     }
 
     /// What is in `area` has to be read, although it looks like something that
@@ -306,6 +355,8 @@ nonisolated final class ReadMap {
     struct Reading {
         /// Where to read now.
         var areas: [CGRect] = []
+        /// Not because it rests, but because it goes.
+        var isHurried = false
         /// What goes without anybody having read it.
         var missed: [CGRect] = []
         /// The same in a picture that moves all the time: a film, or for a
@@ -321,17 +372,29 @@ nonisolated final class ReadMap {
         hurriedAt = time
         guard let step else { return Reading(areas: areas(until: time, isLast: true)) }
         if isTimeToRead(until: time) { return Reading(areas: areas(until: time)) }
+        let lost = step.lost.filter { !step.restless.contains($0) }, going = step.going.filter { !step.restless.contains($0) && isWorthAHurry($0, until: time) }
         // Nobody can read every frame of a film.
         var reading = Reading(flashed: boxes(around: step.lost.filter(step.restless.contains)).filter(canHoldText))
-        let lost = step.lost.filter { !step.restless.contains($0) }
-        guard !lost.isEmpty else { return reading }
-        if hurries >= 1 {
+        guard !lost.isEmpty || !going.isEmpty else { return reading }
+        // Some are kept for what goes all at once.
+        if hurries >= (lost.isEmpty ? 4 : 1) {
             hurries -= 1
             reading.areas = areas(until: time, isLast: true)
+            reading.isHurried = true
         } else {
             reading.missed = boxes(around: lost).filter(canHoldText)
         }
         return reading
+    }
+
+    /// Something begins to go in a cell. A pointer or a caret does that all the time,
+    /// and leaves nothing behind that anybody would have to read.
+    private func isWorthAHurry(_ index: Int, until time: Double) -> Bool {
+        let cell = cells[index], first = index / columns * columns
+        guard cell.unrest < Self.restless else { return false }
+        let line = (first..<first + columns).filter { cells[$0].isUnread }
+        if runs(of: line, gap: 1).contains(where: { $0.contains(index) && isWide($0) }) { return true }
+        return time >= cell.calm && time - cell.changed >= Self.glance
     }
 
     /// Whether the frame that is up until `time` should be read.
@@ -439,6 +502,11 @@ nonisolated final class ReadMap {
         (min(cell % columns * Self.cellWidth, width - Self.cellWidth), min(cell / columns * Self.cellHeight, height - Self.cellHeight))
     }
 
+    private func strength(_ plane: LumaPlane, _ cell: Int) -> Float {
+        let at = corner(cell)
+        return looks.strength(plane, at.x, at.y)
+    }
+
     private func rect(_ cell: Int) -> CGRect {
         let at = corner(cell)
         return CGRect(x: at.x, y: at.y, width: Self.cellWidth, height: Self.cellHeight)
@@ -470,19 +538,25 @@ nonisolated final class ReadMap {
     /// Reads off the marks what a cell has in it.
     private func update(_ cell: Int, at time: Double) {
         let at = corner(cell)
-        var since = Double.infinity, isWeak = false
+        var since = Double.infinity, isWeak = false, isIllegible = false
         for y in at.y..<at.y + Self.cellHeight {
             let row = marks.bytes + y * width + at.x
             guard memcmp(row, nothing, Self.cellWidth) != 0 else { continue }
             // Most of the time all of a row is the same.
             let count = memcmp(row, row + 1, Self.cellWidth - 1) == 0 ? 1 : Self.cellWidth
             for x in 0..<count {
-                if row[x] == Self.weak { isWeak = true } else if row[x] != Self.read { since = min(since, Self.moment(of: row[x], at: time)) }
+                switch row[x] {
+                case Self.read: break
+                case Self.weak: isWeak = true
+                case Self.illegible: isIllegible = true
+                default: since = min(since, Self.moment(of: row[x], at: time))
+                }
             }
         }
         cells[cell].since = since
         cells[cell].isUnread = since.isFinite
         cells[cell].isWeak = isWeak && !since.isFinite
+        cells[cell].isIllegible = isIllegible
     }
 
     private func fill(_ plane: LumaPlane, _ cell: Int, _ value: UInt8) {
@@ -540,9 +614,10 @@ nonisolated final class ReadMap {
 
     // MARK: What is gone
 
-    /// Cells whose unread contents can be seen nowhere any more.
-    private func lost(among changed: [Int], from old: LumaPlane, to next: LumaPlane, shifts: [Shift]) -> [Int] {
-        let gone = Set(changed.filter { cells[$0].isUnread && !cells[$0].isEmpty && isGone($0, from: old, to: next, shifts: shifts) })
+    /// Those of `gone` that are not at the side of something that only moves.
+    /// - Parameter lines: A pointer that goes on isn't in them.
+    private func lost(_ gone: [Int], in lines: Set<Int>) -> [Int] {
+        let gone = Set(gone).intersection(lines)
         guard !gone.isEmpty else { return [] }
         // The side of a window that moves cuts through its cells: one part goes
         // along, the other doesn't. What lies next to them is still there.
@@ -558,10 +633,13 @@ nonisolated final class ReadMap {
         }.sorted()
     }
 
-    private func isGone(_ cell: Int, from old: LumaPlane, to next: LumaPlane, shifts: [Shift]) -> Bool {
+    private enum Loss { case none, letter, all }
+
+    /// What of a cell can be seen nowhere any more.
+    private func loss(of cell: Int, from old: LumaPlane, to next: LumaPlane, shifts: [Shift]) -> Loss {
         let at = corner(cell), here = old.bytes + at.y * width + at.x
-        // It only fades.
-        if looks.likeness(here, width, next.bytes + at.y * width + at.x, width, width: Self.cellWidth, height: Self.cellHeight) ?? 1 > 0.8 { return false }
+        // Or it only fades.
+        let isAlike = looks.likeness(here, width, next.bytes + at.y * width + at.x, width, width: Self.cellWidth, height: Self.cellHeight) ?? 1 > 0.8
         // Something may have come next to it. So look at its strokes, and not at
         // what is between them.
         var counts = [Int](repeating: 0, count: 32), least = 255, most = 0
@@ -574,10 +652,11 @@ nonisolated final class ReadMap {
             }
         }
         let paper = (counts.indices.max { counts[$0] < counts[$1] } ?? 0) * 8 + 4, contrast = max(most - paper, paper - least)
-        guard contrast > 12 else { return false }
+        guard contrast > 12 else { return .none }
         // It is still here, or was read here before. Or it has moved.
         let kept = known[cell] ?? []
         var written = 0, gone = 0, stayed = [Row](repeating: Row(), count: 1 + kept.count), moved = [Row](repeating: Row(), count: shifts.count)
+        var all = 0, still = 0, missing = 0, columns: UInt32 = 0
         for row in 0..<Self.cellHeight {
             var strokes: UInt32 = 0
             for index in stayed.indices { stayed[index] = Row() }
@@ -594,11 +673,18 @@ nonisolated final class ReadMap {
                     if x >= 0, x < width, y >= 0, y < height, isLike(next.bytes[y * width + x]) { moved[index].bits |= bit }
                 }
             }
+            let known = (stayed + moved).reduce(UInt32(0)) { $0 | $1.bits } & strokes
+            all += strokes.nonzeroBitCount
+            still += known.nonzeroBitCount
+            missing += (strokes & ~known).nonzeroBitCount
+            columns |= strokes & ~known
             guard strokes.nonzeroBitCount >= 2 else { continue }
             written += 1
             if Row.most(stayed, moved) * 10 < strokes.nonzeroBitCount * 7 { gone += 1 }
         }
-        return written > 0 && gone * 2 >= written
+        if !isAlike, written > 0, gone * 2 >= written { return .all }
+        // The others are there as they were.
+        return still * 5 >= all * 2 && columns.nonzeroBitCount >= 2 && missing >= Int(6 * scale) ? .letter : .none
     }
 
     /// The strokes in one row of a cell that can still be accounted for.

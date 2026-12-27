@@ -73,6 +73,8 @@ final class VideoEditorDocument {
     let unfinishedCovers = VideoUnfinishedCovers()
     /// Turns speech into captions. Tests give it another recognizer.
     lazy var transcription = CaptionTranscription(document: self)
+    /// Looks for private text and keeps what it found until the user has chosen.
+    lazy var privacySearch = VideoPrivacySearch(document: self)
 
     private(set) var project: VideoProject
     private(set) var selection: VideoSelection? {

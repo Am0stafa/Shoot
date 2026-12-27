@@ -137,6 +137,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         playback = VideoEditorPlayback(document: editorDocument)
         exporter = VideoEditorExporter(document: editorDocument)
         coverFollower = makeCoverFollower()
+        connectPrivacySearch()
 
         let visible = screen.visibleFrame
         let width = min(visible.width * 0.9, max(1100, visible.width * 0.84))
@@ -371,6 +372,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         dullParts.cancel()
         cancelPauseRun()
         coverFollower?.tearDown()
+        editorDocument?.privacySearch.tearDown()
         // Commit what is still being typed before the final save.
         stage?.tearDown()
         inspector?.endTyping()
@@ -506,6 +508,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         let overlayItem = item(L("Overlay…"), "square.stack.3d.up", nil, #selector(addOverlayAction))
         menu.addItem(overlayItem)
         menu.addItem(item(L("Blur"), "eye.slash", nil, #selector(addBlurAction)))
+        menu.addItem(item(L("Find Private Information…"), "hand.raised", nil, #selector(findPrivateInformationAction)))
         menu.addItem(.separator())
         let clipItem = item(L("Clip or Picture…"), "film.stack", nil, #selector(addInsertMediaAction))
         menu.addItem(clipItem)
@@ -1243,7 +1246,7 @@ extension VideoEditorWindowController {
         let args = Array(parts.dropFirst())
         let doc = editorDocument!
         func number(_ i: Int) -> Double { i < args.count ? Double(args[i]) ?? 0 : 0 }
-        if let answer = probeCamera(command, args) ?? probeQuickEditing(command, args) ?? probeOverlays(command, args) { return answer }
+        if let answer = probeCamera(command, args) ?? probeQuickEditing(command, args) ?? probeOverlays(command, args) ?? probePrivacy(command, args) { return answer }
         switch command {
         case "snapshot":
             let name = args.first ?? "snapshot"
@@ -1256,7 +1259,7 @@ extension VideoEditorWindowController {
         case "section":
             let map: [String: VideoInspectorView.Section] = ["background": .background, "cursor": .cursor, "zoom": .zoom,
                                                               "keystrokes": .keystrokes, "camera": .camera, "audio": .audio,
-                                                              "captions": .captions, "timeline": .timeline]
+                                                              "captions": .captions, "privacy": .privacy, "timeline": .timeline]
             if let s = map[args.first ?? ""] { inspector.show(section: s) }
         case "audio": return probeAudio(args)
         case "voiceover": return probeVoiceover(args)

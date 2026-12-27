@@ -11,8 +11,11 @@ import Foundation
 nonisolated final class TextTrail {
     typealias Place = CoverFollowing.Place
 
-    /// What comes back later than this is read again, as something new.
+    /// What was away for longer than this is in sight another time.
     static let patience = 1.0
+    /// How long it is waited for while its page is there without it: some of it may
+    /// come out from under what lies on it, and never enough to be read.
+    private static let longestPatience = 20.0
 
     private var trail: CoverFollowing.Trail
     /// How much wider the text is than what is followed of it.
@@ -24,6 +27,9 @@ nonisolated final class TextTrail {
     private var plane: LumaPlane, time: Double
     private let isBackwards: Bool
     private(set) var isOver = false
+    /// It has come into sight again since. The first frames of that may have been too little
+    /// to know it by.
+    private(set) var hasBeenAway = false
 
     /// - Parameter box: In pixels of the frame.
     init?(_ box: CGRect, in plane: LumaPlane, at time: Double, isBackwards: Bool) {
@@ -39,10 +45,11 @@ nonisolated final class TextTrail {
     var cover: CGRect { wide(trail.cover, by: more) }
 
     /// - Returns: false once there is nothing left to follow.
-    func look(at next: LumaPlane, at time: Double) throws -> Bool {
+    func look(at next: LumaPlane, at time: Double, hints: [ScreenFollower.Shift] = []) throws -> Bool {
         guard !isOver else { return false }
         let before = trail.cover, wasInSight = trail.isInSight
-        let goesOn = try trail.look(at: next, at: time)
+        let goesOn = try trail.look(at: next, at: time, hints: hints)
+        if !wasInSight, trail.isInSight { hasBeenAway = true }
         if wasInSight, !trail.isInSight, let rest = try rest(of: before, in: next, at: time) {
             // Going back, the last frame was up until the one after it came.
             let edge = isBackwards ? self.time : time
@@ -51,7 +58,7 @@ nonisolated final class TextTrail {
             trail = rest
             since = edge
         } else {
-            isOver = !goesOn || !trail.isInSight && abs(time - trail.inSight) >= Self.patience
+            isOver = !goesOn || !trail.isInSight && abs(time - trail.inSight) >= (trail.isBehind ? Self.longestPatience : Self.patience)
         }
         plane = next
         self.time = time
@@ -69,6 +76,8 @@ nonisolated final class TextTrail {
     /// How far it was in sight, see `CoverFollowing.Trail`.
     var inSight: Double { trail.inSight }
     var isInSight: Bool { !isOver && trail.isInSight }
+    /// What is there now looks just as it did when it was read.
+    var isAsItWas: Bool { isInSight && trail.isAsItWas }
 
     /// Where the text was, in the order of time, and from when or until when it
     /// has to be covered.

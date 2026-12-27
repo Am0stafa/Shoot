@@ -92,6 +92,31 @@ extension VideoStageOverlay {
         }
     }
 
+    /// Outlines around private text that a search has found and nothing hides yet, where
+    /// it is in the frame that shows. They belong to the list in the Privacy panel.
+    func drawFoundPlaces() {
+        guard mode == .selection, let stage, !stage.isPlaying, let playback = stagePlayback, playback.currentInsert == nil, let scene = playback.displayedScene,
+              (window?.windowController as? VideoEditorWindowController)?.listsFindings == true else { return }
+        let canvas = scene.layout.canvasSize, camera = scene.recordingCamera(at: coverTime, laidOut: true).transform(canvasSize: canvas)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        stage.canvasRectInOverlay.clip()
+        for place in document.privacySearch.places(at: coverTime) {
+            let pixels = scene.layout.canvasRect(forContent: place).applying(camera)
+            let box = viewRect(normalized: CGRect(x: pixels.minX / canvas.width, y: pixels.minY / canvas.height,
+                                                  width: pixels.width / canvas.width, height: pixels.height / canvas.height))
+            let line = NSBezierPath(roundedRect: box.insetBy(dx: -1, dy: -1), xRadius: 2, yRadius: 2)
+            // Readable on a light page and on a dark one.
+            line.lineWidth = 3
+            NSColor(white: 0, alpha: 0.35).setStroke()
+            line.stroke()
+            line.lineWidth = 1.5
+            line.setLineDash([5, 3], count: 2, phase: 0)
+            VideoEditorStyle.censor.setStroke()
+            line.stroke()
+        }
+    }
+
     /// The places of a path while its item shows, each once.
     static func way(of path: VideoCensorPath, from start: Double, to end: Double) -> [(rect: CGRect, isUser: Bool)] {
         var places = [(rect: path.spot(at: start), isUser: false)]

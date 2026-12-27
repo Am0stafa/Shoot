@@ -34,7 +34,7 @@ final class ReadMapTests: XCTestCase {
             let step = map.compare(plane, with: next), reading = map.reading(until: time, before: step)
             if !reading.areas.isEmpty {
                 reads.append((time, reading.areas))
-                map.markRead(reading.areas, on: plane, until: time)
+                map.markRead(reading.areas, on: plane, until: time, isHurried: reading.isHurried)
             }
             missed += reading.missed
             flashed += reading.flashed
@@ -112,6 +112,37 @@ final class ReadMapTests: XCTestCase {
                     XCTAssertLessThan(extent.height, fresh.height + 100, "\(name), \(similar), frame \(index): \(areas) for \(fresh)")
                 }
             }
+        }
+    }
+
+    /// Reading it has failed. It isn't tried again, but the search has to say that it is
+    /// there, for as long as any of it is, wherever it goes.
+    func testWhatCouldNotBeReadIsKnownUntilItIsGone() throws {
+        let page = SecretPage(lines: 200), planes = try planes()
+        planes.noise = 3
+        func plane(_ scroll: CGFloat) throws -> LumaPlane { try planes.plane { page.draw(View(window: Self.window, scroll: scroll), showing: true, in: $0) } }
+        var last = try plane(0)
+        let map = try XCTUnwrap(ReadMap(width: last.width, height: last.height))
+        map.begin(with: last, at: 10)
+        XCTAssertEqual(try XCTUnwrap(map.unreadSince(in: [last.bounds])), 10, accuracy: 0.11)
+        // The window's title and its sides were read well.
+        let text = CGRect(x: 64, y: 64, width: 448, height: 440)
+        map.markRead([CGRect(x: 0, y: 0, width: 800, height: 64), CGRect(x: 0, y: 64, width: 64, height: 496), CGRect(x: 512, y: 64, width: 288, height: 496),
+                      CGRect(x: 0, y: 504, width: 800, height: 56)], on: last, until: 10.5)
+        map.markRead([text], on: last, until: 10.5, isLegible: false)
+        XCTAssertTrue(map.hasIllegible)
+        XCTAssertFalse(map.isTimeToRead(until: 20))
+        XCTAssertTrue(map.reading(until: 20, before: nil).areas.isEmpty)
+        for index in 1...14 {
+            let next = try plane(40 * CGFloat(index)), time = 20 + Double(index)
+            map.go(map.compare(last, with: next), from: last, to: next, at: time)
+            last = next
+            // What comes in is read, with the line above it.
+            let areas = map.reading(until: time + 0.9, before: nil).areas
+            XCTAssertFalse(areas.isEmpty)
+            map.markRead(areas, on: last, until: time + 0.9)
+            if CGFloat(index) * 40 < text.height - 80 { XCTAssertTrue(map.hasIllegible, "\(index)") }
+            if CGFloat(index) * 40 > text.height + 20 { XCTAssertFalse(map.hasIllegible, "\(index)") }
         }
     }
 
@@ -229,7 +260,7 @@ final class ReadMapTests: XCTestCase {
         // read with the line that it is on.
         let pointer = try Run(try plane())
         for index in 0...30 { pointer.go(to: try plane(pointer: CGPoint(x: 90 + index * 7, y: 216)), at: 10 + Double(index) / 10) }
-        pointer.go(to: try plane(), at: 13.5)
+        pointer.go(to: try plane(), at: 13.1)
         XCTAssertTrue(pointer.reads.isEmpty, "\(pointer.reads)")
         XCTAssertTrue(pointer.unread.isEmpty, "\(pointer.unread)")
         pointer.go(to: try plane(pointer: CGPoint(x: 150, y: 216)), at: 14)
@@ -244,7 +275,7 @@ final class ReadMapTests: XCTestCase {
         }
         XCTAssertFalse(pointer.unread.isEmpty)
         pointer.rest(until: 22)
-        XCTAssertEqual(pointer.reads.count, 2)
+        XCTAssertEqual(pointer.reads.count, 3, "with the pointer on it, and without")
     }
 
     /// The rows of a list are made of the same words. A new row is new, although
@@ -289,7 +320,7 @@ final class ReadMapTests: XCTestCase {
         let read = try Run(a)
         read.go(to: b, at: 10.03)
         XCTAssertTrue(read.reads.isEmpty)
-        // A page that only fades hasn't gone.
+        // A page that fades may be about to go. Once it was read, it can.
         let faded = try planes.plane { context in
             first.draw(View(window: Self.window), showing: true, in: context)
             context.setFillColor(CGColor(gray: 0.5, alpha: 0.4))
@@ -297,7 +328,9 @@ final class ReadMapTests: XCTestCase {
         }
         let fading = try Run(a, isRead: false)
         fading.go(to: faded, at: 10.03)
-        XCTAssertTrue(fading.reads.isEmpty)
+        XCTAssertEqual(fading.reads.map(\.time), [10.03])
+        fading.go(to: b, at: 10.06)
+        XCTAssertEqual(fading.reads.count, 1)
         // Nor one that scrolls on, but for what leaves at the top.
         for distance in [40, 90, 260] {
             let scrolled = try planes.plane { first.draw(View(window: Self.window, scroll: CGFloat(distance)), showing: true, in: $0) }
@@ -313,6 +346,51 @@ final class ReadMapTests: XCTestCase {
         }
         XCTAssertLessThan(flashing.reads.count, 30)
         XCTAssertFalse((flashing.missed + flashing.flashed).isEmpty)
+    }
+
+    /// Right after a place was read, nobody looks there for a while. What is complete by
+    /// then, and goes again, isn't missed for that.
+    func testWhatComesAndGoesRightAfterAReadingIsReadBefore() throws {
+        let planes = try planes(), text = "jane.roe@example.net", at = CGPoint(x: 220, y: 200)
+        planes.noise = 3
+        func plane(_ count: Int, over window: CGFloat? = nil) throws -> LumaPlane {
+            try planes.plane { context in
+                sheet(context, [("Your address:", CGPoint(x: 100, y: 200)), (String(text.prefix(count)), at)])
+                if let window { Sheet.fill(CGRect(x: window, y: 100, width: 300, height: 200), gray: 0.8, in: context) }
+            }
+        }
+        /// All but the last letters were read a moment ago, and the rest came since.
+        func typed() throws -> Run {
+            let run = try Run(try plane(0))
+            run.go(to: try plane(text.count - 3), at: 10)
+            run.go(to: try plane(text.count - 3), at: 10.2)
+            XCTAssertEqual(run.reads.count, 1)
+            run.go(to: try plane(text.count), at: 10.3)
+            return run
+        }
+        func assertRead(_ run: Run, at time: Double, _ name: String, line: UInt = #line) {
+            XCTAssertEqual(run.reads.map(\.time), [10.2, time], name, line: line)
+            XCTAssertTrue(run.reads.last?.areas.contains { $0.contains(Sheet.rect(text, at: at)) } == true, name, line: line)
+        }
+        let rested = try typed()
+        rested.rest(until: 10.9)
+        XCTAssertEqual(rested.reads.count, 1, "there may be more to come")
+        rested.rest(until: 11.25)
+        assertRead(rested, at: 11.25, "nothing came for a while")
+        // The last letter is a thin one.
+        let deleted = try typed()
+        for index in 1...8 { deleted.go(to: try plane(text.count - index), at: 10.5 + Double(index) / 30) }
+        assertRead(deleted, at: 10.5 + 1 / 30.0, "before the first letter goes")
+        let covered = try typed()
+        for index in 0...20 { covered.go(to: try plane(text.count, over: 420 - 12 * CGFloat(index)), at: 10.5 + Double(index) / 30) }
+        XCTAssertEqual(covered.reads.first { $0.time > 10.3 }?.areas.contains { $0.contains(Sheet.rect(text, at: at)) }, true)
+        XCTAssertLessThan(covered.reads.first { $0.time > 10.3 }?.time ?? 99, 10.7, "before the window is over most of it")
+        // Another page is no letter that somebody types.
+        let page = SecretPage(), other = try typed(), next = try planes.plane { page.draw(View(window: Self.window), showing: true, in: $0) }
+        other.go(to: next, at: 10.6)
+        other.rest(until: 10.8)
+        XCTAssertEqual(other.reads.last?.time, 10.8)
+        XCTAssertEqual(uncovered(next.bounds, by: other.reads.last?.areas ?? [], on: next), 0)
     }
 
     func testItWaitsForThingsToSettleButNotForever() throws {

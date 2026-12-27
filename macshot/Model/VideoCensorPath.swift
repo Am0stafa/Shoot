@@ -86,6 +86,19 @@ nonisolated struct VideoCensorPath: Equatable, Sendable {
         return max(0, low - 1)
     }
 
+    /// Whether everything that `other` covers in `span` is covered by this one as well.
+    func isOver(_ other: VideoCensorPath, in span: ClosedRange<Double>) -> Bool {
+        // What was saved is rounded a little, in time and space.
+        func isOver(at time: Double, _ slack: Double = 0) -> Bool {
+            spot(at: time - slack).union(spot(at: time + slack)).insetBy(dx: -0.000_01, dy: -0.000_01).contains(other.spot(at: time))
+        }
+        // Most covers are somewhere else altogether.
+        guard isOver(at: (span.lowerBound + span.upperBound) / 2, 0.000_2) else { return false }
+        // Both stay where they are from one key to the next.
+        let times = ([span.lowerBound, span.upperBound] + (keys + other.keys).map(\.time).filter(span.contains)).sorted()
+        return zip(times, times.dropFirst()).allSatisfy { start, end in end - start < 0.000_5 || isOver(at: (start + end) / 2) }
+    }
+
     // MARK: Where it isn't sure
 
     /// The parts of `span` in which nobody has seen that the cover is right:

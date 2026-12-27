@@ -80,34 +80,28 @@ private nonisolated extension PrivateInfoSearch {
         let time: Double
     }
 
-    /// Something private that was read in one frame.
-    struct Found {
-        var kind: Kind
-        var text: String
-        /// In pixels, from the frame's top-left corner.
-        var box: CGRect
-    }
-
     /// It is followed in both directions from the frame it was read in.
     final class Follow {
         var kind: Kind
         /// Everything that was read there, as it is compared. In memory only.
         var texts: Set<String>
         let backwards: TextTrail, forwards: TextTrail
+        let readAt: Double
         /// The same text before all of it was there.
         var earlier: [Sighting] = []
         var picture: CGImage?
 
-        init?(_ found: Found, at place: CGRect, in frame: Frame) {
+        init?(_ found: FoundText, at place: CGRect, in frame: Frame) {
             guard let backwards = TextTrail(place, in: frame.plane, at: frame.time, isBackwards: true),
                   let forwards = TextTrail(place, in: frame.plane, at: frame.time, isBackwards: false) else { return nil }
             kind = found.kind
             texts = [found.text]
+            readAt = frame.time
             self.backwards = backwards
             self.forwards = forwards
         }
 
-        func add(_ found: Found) {
+        func add(_ found: FoundText) {
             texts.insert(found.text)
             if found.kind.severity > kind.severity { kind = found.kind }
         }
@@ -123,12 +117,18 @@ private nonisolated extension PrivateInfoSearch {
         private let looks = LookComparison()
 
         private var map: ReadMap?
+        /// What was read, and is still there.
+        private let text = ScreenText()
         private var history = PlaneHistory()
         private var last: Frame?
         private var takeStart = 0.0, takeStarts: ArraySlice<Double>
         /// What is being followed, and what has gone.
         private var active: [Follow] = [], done: [(follow: Follow, sighting: Sighting, take: Double)] = []
         private var unread: [ClosedRange<Double>] = []
+        /// Some of that may still be on screen.
+        private var hasIllegible = false
+        /// How far things moved from the frame before to the one at a time, by `key(_:)`.
+        private var moves: [Int: [ReadMap.Shift]] = [:]
         /// When a picture was moving too much to be read.
         private var flashed: [ClosedRange<Double>] = []
 
@@ -169,14 +169,18 @@ private nonisolated extension PrivateInfoSearch {
                 return
             }
             let step = map.compare(last.plane, with: plane), reading = map.reading(until: time, before: step)
-            if !reading.missed.isEmpty { unread.append(last.time...time) }
+            let moved = step.shifts.filter { $0 != .zero }
+            if !moved.isEmpty { moves[Self.key(time)] = moved }
+            if !reading.missed.isEmpty { unread.append(min(last.time, map.unreadSince(in: reading.missed) ?? last.time)...time) }
             if !reading.flashed.isEmpty { flashed.append(last.time...time) }
-            try read(reading.areas, until: time)
+            try read(reading.areas, until: time, isHurried: reading.isHurried)
+            noteIllegible(until: time)
 
             let before = active.map(\.forwards.cover), active = active
-            DispatchQueue.concurrentPerform(iterations: active.count) { _ = try? active[$0].forwards.look(at: plane, at: time) }
+            DispatchQueue.concurrentPerform(iterations: active.count) { _ = try? active[$0].forwards.look(at: plane, at: time, hints: step.shifts) }
             map.go(step, from: last.plane, to: plane, at: time, notKnowing: before)
             for (follow, place) in zip(active, before) { checkWhereItWent(follow, from: place, in: last.plane, to: plane, shifts: step.shifts, at: time) }
+            for place in text.go(from: last.plane, at: last.time, to: plane, shifts: step.shifts) { map.forget(place) }
             for follow in active where follow.forwards.isOver { end(follow) }
             self.active.removeAll { $0.forwards.isOver }
             self.last = next
@@ -189,7 +193,7 @@ private nonisolated extension PrivateInfoSearch {
             // A window that opens or a page that is zoomed shows what is there before or
             // after. What goes on for longer is a film.
             outcome.unread = Self.merged(unread + Self.merged(flashed).filter { $0.upperBound - $0.lowerBound >= 1 })
-            outcome.findings = Self.findings(done)
+            outcome.findings = PrivateFinding.limited(Self.findings(done))
             return outcome
         }
 
@@ -197,20 +201,23 @@ private nonisolated extension PrivateInfoSearch {
         private func endTake(at limit: Double) throws {
             guard let last, let map else { return }
             try read(map.reading(until: limit, before: nil).areas, until: limit)
+            noteIllegible(until: limit)
             for follow in active {
                 try follow.forwards.finish(at: limit)
                 end(follow)
             }
             active = []
             history.removeAll()
+            text.removeAll()
             (self.last, self.map) = (nil, nil)
+            moves = [:]
         }
 
         private func end(_ follow: Follow) {
             let limits = takeStart...max(takeStart, takeStarts.first.map { $0 - 0.002 } ?? request.frames.duration)
             guard let sighting = Sighting(follow.backwards, follow.forwards, in: limits),
                   let whole = Sighting.joined([sighting] + follow.earlier) else { return }
-            done.append((follow, whole, takeStart))
+            done += whole.split(after: TextTrail.patience).map { (follow, $0, takeStart) }
         }
 
         /// Something private has to be somewhere where a cover is, or be read again.
@@ -232,26 +239,43 @@ private nonisolated extension PrivateInfoSearch {
 
         /// Reads parts of the last frame, which was up until `time`, and starts to
         /// follow what is found there.
-        private func read(_ areas: [CGRect], until time: Double) throws {
-            guard let last, let map, !areas.isEmpty else { return }
-            guard !reader.hasGivenUp else { return unread.append(last.time...time) }
+        private func read(_ areas: [CGRect], until time: Double, isHurried: Bool = false) throws {
+            guard let last, let map, !areas.isEmpty || text.hasNews else { return }
             var fresh: [Follow] = []
-            for area in areas {
-                let (texts, isRead) = try texts(in: area, of: last)
-                map.markRead([area], on: last.plane, until: time)
-                if !isRead { unread.append(last.time...time) }
+            func start(_ texts: [FoundText]) {
                 for found in texts { if let follow = follow(found, in: last, among: fresh) { fresh.append(follow) } }
             }
-            guard !fresh.isEmpty else { return }
+            for area in areas {
+                let (texts, isRead) = reader.hasGivenUp ? ([], false) : try texts(in: area, of: last)
+                if !isRead {
+                    unread.append(min(last.time, map.unreadSince(in: [area]) ?? last.time)...time)
+                    hasIllegible = true
+                }
+                map.markRead([area], on: last.plane, until: time, isHurried: isHurried, isLegible: isRead)
+                start(texts)
+            }
+            // A password beside a word that was read long ago.
+            let known = text.secrets(by: detector)
+            start(Self.merged(known.now))
             for follow in fresh { map.forget(follow.forwards.cover) }
-            try goBack(fresh)
+            if !fresh.isEmpty { try goBack(fresh, from: last) }
             active += fresh
+            // Or one that was there before the word came.
+            try lookBack(for: known.before)
+        }
+
+        /// What nobody could read is on screen for as long as it stays, and not only in the
+        /// frame in which that was tried.
+        private func noteIllegible(until time: Double) {
+            guard hasIllegible, let last, let map else { return }
+            hasIllegible = map.hasIllegible
+            if hasIllegible { unread.append(last.time...max(last.time, time)) }
         }
 
         /// - Returns: What is private in `area`, and whether all of it could be read.
-        private func texts(in area: CGRect, of frame: Frame) throws -> ([Found], Bool) {
+        private func texts(in area: CGRect, of frame: Frame) throws -> ([FoundText], Bool) {
             guard let image = picture(of: area, in: frame) else { return ([], false) }
-            // The pieces are measured in points, and the detector wants y to go up.
+            // The pieces are measured in points, from the bottom.
             let scale = max(1, request.pixelsPerPoint)
             func pixels(_ rect: CGRect) -> CGRect {
                 CGRect(x: rect.minX * scale, y: -rect.maxY * scale, width: rect.width * scale, height: rect.height * scale)
@@ -261,18 +285,14 @@ private nonisolated extension PrivateInfoSearch {
             var parts = region.pieces.map { (region: $0, isSecondLook: false) }
             // For lines in large type, which are too long for a piece.
             if parts.count > 1 { parts.append((region, true)) }
-            var found: [Found] = [], isRead = true
+            var found: [FoundText] = [], isRead = true
             for part in parts {
                 let reading = try reader.read(Picture(image: part.region.image, area: pixels(part.region.rect), time: frame.time), isSecondLook: part.isSecondLook)
                 guard let reading else { isRead = false; continue }
                 if !reading.isAccurate { isRead = false }
-                let matches = detector.matches(in: reading.lines.map { .init(text: $0.text, bounds: part.region.onCanvas($0.boundingBox)) })
-                for (index, range) in SensitiveTextDetector.covering(matches) {
-                    let kinds = matches.filter { $0.lineIndex == index && $0.range.overlaps(range) }.map(\.kind)
-                    guard let kind = kinds.max(by: { $0.severity < $1.severity }) else { continue }
-                    found.append(Found(kind: kind, text: Self.compared(reading.lines[index].text[range]),
-                                       box: pixels(part.region.onCanvas(reading.lines[index].coverBox(for: range)))))
-                }
+                let lines = reading.lines.map { ScreenText.Line($0, in: pixels(part.region.rect)) }
+                text.add(lines, isSecondLook: part.isSecondLook)
+                found += ScreenText.secrets(in: lines, by: detector)
             }
             return (Self.merged(found), isRead)
         }
@@ -283,33 +303,55 @@ private nonisolated extension PrivateInfoSearch {
             return images.createCGImage(picture, from: CGRect(x: part.minX, y: CGFloat(frame.plane.height) - part.maxY, width: part.width, height: part.height))
         }
 
+        /// For the list of results: the first words of it, and what is around them.
+        private func smallPicture(of box: CGRect, in frame: Frame) -> CGImage? {
+            var area = box.insetBy(dx: -box.height * 2, dy: -box.height).intersection(frame.plane.bounds)
+            guard !area.isNull, area.height > 0 else { return nil }
+            let most = PrivateFinding.pictureSize
+            area.size.width = min(area.width, area.height * most.width / most.height)
+            guard let picture = picture(of: area, in: frame) else { return nil }
+            let scale = most.height / CGFloat(picture.height)
+            guard scale < 1 else { return picture }
+            let small = CIImage(cgImage: picture).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            return images.createCGImage(small, from: CGRect(x: 0, y: 0, width: max(1, small.extent.width.rounded(.down)), height: most.height))
+        }
+
         // MARK: Following
 
         /// - Returns: nil when it is being followed already.
-        private func follow(_ found: Found, in frame: Frame, among fresh: [Follow]) -> Follow? {
+        private func follow(_ found: FoundText, in frame: Frame, among fresh: [Follow]) -> Follow? {
             let scale = max(1, request.pixelsPerPoint)
-            // Vision's boxes are short of the letters by a few pixels.
-            var place = found.box.insetBy(dx: -found.box.height * 0.6, dy: -max(4 * scale, found.box.height * 0.25))
-            var older: [Follow] = []
+            var place = place(of: found)
+            // The least that has to be under a cover, to the last letter.
+            let letters = found.box.insetBy(dx: -max(3 * scale, found.box.height * 0.25), dy: -max(3 * scale, found.box.height * 0.2))
+            var older: [Follow] = [], returned: [Follow] = []
             for other in active + fresh where other.forwards.isInSight {
                 let there = other.forwards.cover, shared = there.intersection(place)
-                if there.insetBy(dx: -2, dy: -2).contains(found.box) {
-                    other.add(found)
-                    return nil
+                guard shared.width * shared.height > 0.5 * min(there.width * there.height, place.width * place.height) else { continue }
+                // Another text may only be passing here, or its cover has gone astray.
+                let isSame = other.texts.contains { $0.contains(found.text) } || other.forwards.isAsItWas
+                if isSame, there.contains(letters) {
+                    guard other.forwards.hasBeenAway else {
+                        other.add(found)
+                        return nil
+                    }
+                    // Nobody has seen how it came back. The next one looks for that from here.
+                    returned.append(other)
+                    continue
                 }
-                // There is more of it by now: somebody types it.
-                if shared.width * shared.height > 0.5 * min(there.width * there.height, place.width * place.height) {
-                    place = place.union(there)
-                    older.append(other)
-                }
+                guard isSame || other.texts.contains(where: { found.text.contains($0) }) else { continue }
+                // There is more of it by now: somebody types it, or it comes out from under
+                // something.
+                place = place.union(there)
+                older.append(other)
             }
-            // With so little to see that its surroundings have to help.
-            guard let follow = Follow(found, at: place, in: frame)
-                    ?? Follow(found, at: place.insetBy(dx: -2 * place.height, dy: -place.height), in: frame) else {
-                unread.append(frame.time...frame.time + 0.1)
-                return nil
+            guard let follow = follow(found, at: place, in: frame) else { return nil }
+            for other in returned {
+                follow.texts.formUnion(other.texts)
+                active.removeAll { $0 === other }
+                try? other.forwards.finish(at: frame.time)
+                end(other)
             }
-            follow.picture = picture(of: found.box.insetBy(dx: -found.box.height * 2, dy: -found.box.height), in: frame)
             for other in older {
                 // One cover from now on, with everything that the other one knows.
                 follow.texts.formUnion(other.texts)
@@ -325,43 +367,109 @@ private nonisolated extension PrivateInfoSearch {
             return follow
         }
 
-        /// Follows everything that is new back to where it came from.
-        private func goBack(_ fresh: [Follow]) throws {
+        /// All of a text that has to be covered. Vision's boxes are short of the letters by
+        /// a few pixels.
+        private func place(of found: FoundText) -> CGRect {
+            found.box.insetBy(dx: -found.box.height * 0.6, dy: -max(4 * max(1, request.pixelsPerPoint), found.box.height * 0.25))
+        }
+
+        private func follow(_ found: FoundText, at place: CGRect, in frame: Frame) -> Follow? {
+            // With so little to see that its surroundings have to help.
+            guard let follow = Follow(found, at: place, in: frame)
+                    ?? Follow(found, at: place.insetBy(dx: -2 * place.height, dy: -place.height), in: frame) else {
+                unread.append(frame.time...frame.time + 0.1)
+                return nil
+            }
+            follow.picture = smallPicture(of: found.box, in: frame)
+            return follow
+        }
+
+        /// These have turned out to be private, and were on screen before. Each is followed
+        /// from the last frame that had it then, in both directions.
+        private func lookBack(for texts: [(text: FoundText, time: Double)]) throws {
             guard let last else { return }
-            var open = fresh
+            for (time, texts) in Dictionary(grouping: texts.filter { !isCovered($0.text, at: $0.time) }, by: \.time).sorted(by: { $0.key < $1.key }) {
+                var fresh: [Follow]?
+                try request.frames.read(from: time, to: last.time + 0.000_1, cancellation: cancellation) { pixels, at in
+                    guard let plane = LumaPlane(pixels) else { throw MovieFrames.ReadError.unreadable }
+                    if let fresh {
+                        let hints = moves[Self.key(at)] ?? []
+                        DispatchQueue.concurrentPerform(iterations: fresh.count) { _ = try? fresh[$0].forwards.look(at: plane, at: at, hints: hints) }
+                    } else {
+                        let frame = Frame(plane: plane, pixels: pixels, time: at)
+                        let found = Self.merged(texts.map(\.text)).compactMap { follow($0, at: place(of: $0), in: frame) }
+                        fresh = found
+                        try goBack(found, from: frame)
+                    }
+                    return fresh?.contains { !$0.forwards.isOver } == true
+                }
+                for follow in fresh ?? [] {
+                    // It has come upon the same text somewhere else, and another one is at that.
+                    if follow.forwards.isInSight, isFollowed(follow) { try follow.forwards.finish(at: last.time) }
+                    if follow.forwards.isOver { end(follow) } else { active.append(follow) }
+                }
+            }
+        }
+
+        /// Whether a cover of the same text was there at a time that is over.
+        private func isCovered(_ found: FoundText, at time: Double) -> Bool {
+            guard let plane = last?.plane else { return false }
+            let width = CGFloat(plane.width), height = CGFloat(plane.height)
+            func holds(_ places: [Sighting.Place]) -> Bool {
+                places.contains { place in
+                    place.start <= time + 0.000_1 && place.end > time + 0.000_1 && place.state == .seen
+                        && CGRect(x: place.rect.minX * width, y: place.rect.minY * height, width: place.rect.width * width, height: place.rect.height * height).contains(found.box)
+                }
+            }
+            return active.contains { $0.texts.contains(found.text) && (holds($0.backwards.sight.places) || holds($0.forwards.sight.places)) }
+                || done.contains { $0.follow.texts.contains(found.text) && holds($0.sighting.places) }
+        }
+
+        /// Whether another one is at the same text.
+        private func isFollowed(_ follow: Follow) -> Bool {
+            let place = follow.forwards.cover
+            return active.contains { other in
+                let there = other.forwards.cover, shared = there.intersection(place)
+                return other.forwards.isInSight && shared.width * shared.height > 0.5 * min(there.width * there.height, place.width * place.height)
+                    && other.texts.contains { one in follow.texts.contains { one.contains($0) || $0.contains(one) } }
+            }
+        }
+
+        private static func key(_ time: Double) -> Int { Int((time * 100_000).rounded()) }
+
+        /// Follows what was found in a frame back to where it came from.
+        private func goBack(_ fresh: [Follow], from frame: Frame) throws {
+            var open = fresh, after = frame.time
             func look(at plane: LumaPlane, at time: Double) throws -> Bool {
-                let trails = open
-                DispatchQueue.concurrentPerform(iterations: trails.count) { _ = try? trails[$0].backwards.look(at: plane, at: time) }
+                // Between two frames everything goes the other way now.
+                let trails = open, hints = (moves[Self.key(after)] ?? []).map { ReadMap.Shift(x: -$0.x, y: -$0.y) }
+                after = time
+                DispatchQueue.concurrentPerform(iterations: trails.count) { _ = try? trails[$0].backwards.look(at: plane, at: time, hints: hints) }
                 open.removeAll { $0.backwards.isOver }
                 return !open.isEmpty
             }
-            for entry in history.entries.reversed() where entry.time < last.time - 0.000_1 {
+            var reached = frame.time
+            for entry in history.entries.reversed() where entry.time < frame.time - 0.000_1 {
                 try cancellation.check()
                 guard try look(at: entry.plane, at: entry.time) else { return }
+                reached = entry.time
             }
             // Most of the time that was enough. If not, the recording has it.
-            if let first = history.entries.first, first.time > takeStart + 0.000_1 {
-                try request.frames.readBackwards(from: first.time, to: takeStart, cancellation: cancellation, look)
+            if reached > takeStart + 0.000_1 {
+                try request.frames.readBackwards(from: reached, to: takeStart, cancellation: cancellation, look)
             }
             for follow in open { try follow.backwards.finish(at: takeStart) }
         }
 
         // MARK: Results
 
-        /// Two readings of the same text are the same text, although Vision may
-        /// take one letter for another that looks like it.
-        private static func compared(_ text: Substring) -> String {
-            let alike: [Character: Character] = ["o": "0", "q": "0", "i": "1", "l": "1", "|": "1", "!": "1", "s": "5", "b": "8", "z": "2"]
-            return String(text.lowercased().compactMap { $0.isWhitespace ? nil : alike[$0] ?? $0 })
-        }
-
         /// What was read in two pieces is one text.
-        private static func merged(_ texts: [Found]) -> [Found] {
+        private static func merged(_ texts: [FoundText]) -> [FoundText] {
             func areOne(_ a: CGRect, _ b: CGRect) -> Bool {
                 let shared = a.intersection(b)
                 return a.contains(b) || b.contains(a) || shared.width > 0 && shared.height > max(a.height, b.height) * 0.6
             }
-            var result: [Found] = []
+            var result: [FoundText] = []
             for var found in texts {
                 while let index = result.firstIndex(where: { areOne($0.box, found.box) }) {
                     let other = result.remove(at: index)
@@ -388,20 +496,20 @@ private nonisolated extension PrivateInfoSearch {
 
         /// One entry for every text, wherever and however often it was in sight.
         private static func findings(_ done: [(follow: Follow, sighting: Sighting, take: Double)]) -> [PrivateFinding] {
-            var groups: [(texts: Set<String>, kind: Kind, picture: CGImage?, sightings: [Double: [Sighting]])] = []
+            var groups: [(texts: Set<String>, kind: Kind, picture: CGImage?, readAt: Set<Double>, sightings: [Double: [Sighting]])] = []
             for (follow, sighting, take) in done.sorted(by: { $0.sighting.span.lowerBound < $1.sighting.span.lowerBound }) {
-                var group = (texts: follow.texts, kind: follow.kind, picture: follow.picture, sightings: [take: [sighting]])
+                var group = (texts: follow.texts, kind: follow.kind, picture: follow.picture, readAt: Set([follow.readAt]), sightings: [take: [sighting]])
                 while let index = groups.firstIndex(where: { !$0.texts.isDisjoint(with: group.texts) }) {
                     let other = groups.remove(at: index)
                     group = (group.texts.union(other.texts), other.kind.severity >= group.kind.severity ? other.kind : group.kind,
-                             other.picture ?? group.picture, other.sightings.merging(group.sightings, uniquingKeysWith: +))
+                             other.picture ?? group.picture, group.readAt.union(other.readAt), other.sightings.merging(group.sightings, uniquingKeysWith: +))
                 }
                 groups.append(group)
             }
             return groups.compactMap { group in
                 // Nothing goes from one take into the next.
-                let covers = group.sightings.values.flatMap { Sighting.bridged($0) }.compactMap(\.cover).sorted { $0.span.lowerBound < $1.span.lowerBound }
-                return covers.isEmpty ? nil : PrivateFinding(kind: group.kind, covers: covers, picture: group.picture)
+                let covers = group.sightings.values.flatMap { Sighting.bridged(Sighting.merged($0)) }.compactMap(\.cover).sorted { $0.span.lowerBound < $1.span.lowerBound }
+                return covers.isEmpty ? nil : PrivateFinding(kind: group.kind, covers: covers, readAt: group.readAt.sorted(), picture: group.picture)
             }.sorted { ($0.covers[0].span.lowerBound) < ($1.covers[0].span.lowerBound) }
         }
     }

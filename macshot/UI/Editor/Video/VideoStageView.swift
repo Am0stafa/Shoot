@@ -349,6 +349,7 @@ final class VideoStageOverlay: NSView {
     // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
+        drawFoundPlaces()
         guard !hidesForPlayback, let item = currentItem() else { return }
         let r = viewRect(normalized: item.rect)
         drawWayOfCover()

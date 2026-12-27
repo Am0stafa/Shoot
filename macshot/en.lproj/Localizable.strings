@@ -1608,6 +1608,51 @@
 "Check this place" = "Check this place";
 /* One bar on the timeline for several boxes that hide something at the same time. */
 "%d covers" = "%d covers";
+/* Studio, the video editor, can look through a recording for text that nobody else should see, such as passwords and e-mail addresses. The next lines belong to that. This is the title of its panel. */
+"Privacy" = "Privacy";
+"Find Private Information…" = "Find Private Information…";
+"Find Private Information" = "Find Private Information";
+"Finds e-mail addresses, card numbers, passwords, keys and other private text in the recording. You then choose what to hide." = "Finds e-mail addresses, card numbers, passwords, keys and other private text in the recording. You then choose what to hide.";
+/* Followed by a button such as "13 of 26 kinds of text", which lists them. */
+"Look for" = "Look for";
+"%1$d of %2$d kinds of text" = "%1$d of %2$d kinds of text";
+"Small, blurred or cut-off text can be missed, so watch the video before you share it. Captions, keystrokes, the camera and added clips aren't searched." = "Small, blurred or cut-off text can be missed, so watch the video before you share it. Captions, keystrokes, the camera and added clips aren't searched.";
+"Looking for private information…" = "Looking for private information…";
+"Reading what is on screen…" = "Reading what is on screen…";
+"Reading what is on screen… Found so far: %d" = "Reading what is on screen… Found so far: %d";
+"Waiting for text recognition. The first time this can take a minute." = "Waiting for text recognition. The first time this can take a minute.";
+"You can go on editing. A video that you save or copy meanwhile waits for the search." = "You can go on editing. A video that you save or copy meanwhile waits for the search.";
+"No private information was found." = "No private information was found.";
+"Private information found: %d. Choose what to hide in the Privacy panel." = "Private information found: %d. Choose what to hide in the Privacy panel.";
+"Some of the video couldn't be searched for private information. See the Privacy panel." = "Some of the video couldn't be searched for private information. See the Privacy panel.";
+/* %@ is the reason. */
+"The search for private information stopped: %@" = "The search for private information stopped: %@";
+/* %1$@ and %2$@ are times in the video, like 0:12.40. The list is the one of what was found. */
+"The text on screen couldn't be read from %1$@ to %2$@, so private information there is missing from the list. Look at it yourself." = "The text on screen couldn't be read from %1$@ to %2$@, so private information there is missing from the list. Look at it yourself.";
+"The text on screen couldn't be read in %d places, so private information there is missing from the list. Look at them yourself." = "The text on screen couldn't be read in %d places, so private information there is missing from the list. Look at them yourself.";
+"Text recognition doesn't work at the moment. Search again later, or restart your Mac." = "Text recognition doesn't work at the moment. Search again later, or restart your Mac.";
+"Found: %d. Nothing is hidden yet. Choose what to hide." = "Found: %d. Nothing is hidden yet. Choose what to hide.";
+"Found: %1$d. Hidden: %2$d." = "Found: %1$d. Hidden: %2$d.";
+"Everything that was found is hidden." = "Everything that was found is hidden.";
+/* Button: covers everything in the list that has a check mark. */
+"Hide Selected" = "Hide Selected";
+"Hide Selected (%d)" = "Hide Selected (%d)";
+"Show %d More" = "Show %d More";
+/* How often a text can be seen in the video. %d is 2 or more. */
+"%d times" = "%d times";
+"Search Again" = "Search Again";
+"Clear List" = "Clear List";
+"Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Covers that a search has added: %d. They are on the timeline, where you can change each of them.";
+"Remove These Covers" = "Remove These Covers";
+/* %d is 2 or more. */
+"Remove All %d Covers of This Search" = "Remove All %d Covers of This Search";
+/* Shown while a video is saved, copied or uploaded, and has to wait for the search. */
+"Looking for private information first..." = "Looking for private information first...";
+/* Why such a video wasn't saved. */
+"Private information was found. Choose what to hide, then export again." = "Private information was found. Choose what to hide, then export again.";
+"Some of the video couldn't be searched for private information. Look at those places in the Privacy panel, then export again." = "Some of the video couldn't be searched for private information. Look at those places in the Privacy panel, then export again.";
+"The search for private information was stopped. Export again to do without it." = "The search for private information was stopped. Export again to do without it.";
+"The recording couldn't be searched for private information. Export again to do without it." = "The recording couldn't be searched for private information. Export again to do without it.";
 /* r2-diagnostics */
 /* Name of a Settings tab, and of what it lists. */
 "Permissions" = "Permissions";

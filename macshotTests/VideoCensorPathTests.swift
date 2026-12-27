@@ -79,6 +79,31 @@ final class VideoCensorPathTests: XCTestCase {
         XCTAssertLessThanOrEqual(long.keys.count, Path.maxKeys)
     }
 
+    /// Whether something is hidden can't depend on how a file rounds it, and one frame
+    /// that shows it is enough.
+    func testWhetherOneCoversAllOfAnother() throws {
+        let path = try scrolling(), saved = try XCTUnwrap(Path(keys: path.keys.map { key in
+            Key(time: (key.time * 10_000).rounded() / 10_000, rect: CGRect(x: key.rect.minX + 1e-6, y: key.rect.minY - 1e-6, width: key.rect.width, height: key.rect.height))
+        }, followed: 1...2))
+        XCTAssertTrue(path.isOver(path, in: 1...2))
+        XCTAssertTrue(saved.isOver(path, in: 1...2))
+        XCTAssertTrue(path.isOver(saved, in: 1...2))
+        let large = path.coarsened(to: 5)
+        XCTAssertTrue(large.isOver(path, in: 1...2))
+        XCTAssertFalse(path.isOver(large, in: 1...2))
+        // It goes ahead by a frame, or skips one.
+        let early = try XCTUnwrap(Path(keys: path.keys.map { Key(time: $0.time - 1.0 / 30, rect: $0.rect) }))
+        XCTAssertFalse(early.isOver(path, in: 1...2))
+        XCTAssertTrue(early.isOver(path, in: 1.97...2), "it has arrived")
+        var keys = path.keys
+        keys.remove(at: 12)
+        let skipping = try XCTUnwrap(Path(keys: keys))
+        XCTAssertFalse(skipping.isOver(path, in: 1...2))
+        XCTAssertTrue(skipping.isOver(path, in: 1.44...2))
+        XCTAssertFalse(skipping.isOver(path, in: 1.41...1.41), "a single moment")
+        XCTAssertTrue(skipping.isOver(path, in: 1.45...1.45))
+    }
+
     // MARK: Correcting it
 
     /// The cover followed the row next to the right one. Since when is

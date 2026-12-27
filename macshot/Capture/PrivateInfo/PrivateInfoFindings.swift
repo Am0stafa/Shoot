@@ -59,7 +59,7 @@ nonisolated struct Sighting: Equatable, Sendable {
                 rect = places.last?.rect ?? .null
                 for sighting in sightings where sighting.places[0].start == end { rect = rect.union(sighting.places[0].rect) }
             }
-            if let last = places.last, last.rect == rect {
+            if let last = places.last, last.rect == rect, (last.state == .seen) == isSeen {
                 places[places.count - 1].end = end
             } else {
                 places.append(Place(start: start, end: end, rect: rect, state: isSeen ? .seen : .hidden))
@@ -68,6 +68,49 @@ nonisolated struct Sighting: Equatable, Sendable {
         result.places = places
         result.seen = sightings.reduce(result.seen) { min($0.lowerBound, $1.seen.lowerBound)...max($0.upperBound, $1.seen.upperBound) }
         return result
+    }
+
+    /// The times it was in sight. What lay on it for longer than `most` isn't covered
+    /// because of it.
+    func split(after most: Double) -> [Sighting] {
+        var result: [Sighting] = [], start = span.lowerBound, from = seen.lowerBound, index = 0
+        while index < places.count {
+            let first = index
+            while index < places.count, places[index].state != .seen { index += 1 }
+            guard index > first else { index += 1; continue }
+            let gone = max(places[first].start, seen.lowerBound), back = min(places[index - 1].end, seen.upperBound), hold = CoverFollowing.holdWhenHidden
+            guard back - gone > max(most, 2 * hold), gone > from else { continue }
+            if let part = Sighting(places, from: start, to: gone + hold, seen: from...gone) { result.append(part) }
+            (start, from) = (back - hold, back)
+        }
+        if let last = Sighting(places, from: start, to: span.upperBound, seen: from...max(from, seen.upperBound)) { result.append(last) }
+        return result
+    }
+
+    /// A text that was followed twice has one cover.
+    static func merged(_ sightings: [Sighting]) -> [Sighting] {
+        var result: [Sighting] = []
+        for var sighting in sightings {
+            while let index = result.firstIndex(where: { $0.goesAlong(with: sighting) }), let one = joined([result[index], sighting]) {
+                result.remove(at: index)
+                sighting = one
+            }
+            result.append(sighting)
+        }
+        return result
+    }
+
+    /// Whether both are in the same place for as long as there are two of them.
+    private func goesAlong(with other: Sighting) -> Bool {
+        guard max(seen.lowerBound, other.seen.lowerBound) <= min(seen.upperBound, other.seen.upperBound) else { return false }
+        func size(_ rect: CGRect) -> CGFloat { rect.isNull ? 0 : rect.width * rect.height }
+        var next = 0
+        for place in places {
+            while next < other.places.count, other.places[next].end <= place.start { next += 1 }
+            for there in other.places[next...].prefix(while: { $0.start < place.end })
+            where size(there.rect.intersection(place.rect)) <= 0.5 * min(size(there.rect), size(place.rect)) { return false }
+        }
+        return true
     }
 
     /// One text that came and went several times.
@@ -106,7 +149,32 @@ nonisolated struct PrivateFinding: Identifiable, @unchecked Sendable {
     let id = UUID()
     let kind: SensitiveTextDetector.Kind
     /// One for each time it was in sight, in the order of time.
-    let covers: [CoverFollowing.Outcome]
+    private(set) var covers: [CoverFollowing.Outcome]
+    /// When it was read, in the order of time.
+    let readAt: [Double]
     /// How it looked, for the list of results. It is never stored.
     let picture: CGImage?
+
+    /// A moment in which the text under a cover can be made out.
+    func moment(of cover: CoverFollowing.Outcome) -> Double {
+        readAt.first(where: cover.span.contains) ?? (cover.span.lowerBound + cover.span.upperBound) / 2
+    }
+
+    /// The largest picture, in pixels.
+    static let pictureSize = CGSize(width: 256, height: 56)
+
+    /// Every step that can be undone holds the whole project, with every place of every
+    /// cover. A page full of addresses that scrolls for a minute would make hundreds of
+    /// megabytes of that. With fewer places, each is larger.
+    static func limited(_ findings: [PrivateFinding], to most: Int = 12_000) -> [PrivateFinding] {
+        let count = findings.lazy.flatMap(\.covers).reduce(0) { $0 + $1.path.keys.count }
+        guard count > most else { return findings }
+        return findings.map { finding in
+            var finding = finding
+            finding.covers = finding.covers.map { cover in
+                .init(path: cover.path.coarsened(to: max(4, cover.path.keys.count * most / count)), span: cover.span)
+            }
+            return finding
+        }
+    }
 }

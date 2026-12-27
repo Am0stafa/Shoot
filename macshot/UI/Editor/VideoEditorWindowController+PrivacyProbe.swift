@@ -1,6 +1,5 @@
 #if VIDEO_EDITOR_PROBE
 import AppKit
-import Vision
 
 /// Commands of `scripts/probe-video-editor.sh` for finding private text.
 extension VideoEditorWindowController {
@@ -10,12 +9,7 @@ extension VideoEditorWindowController {
         let search = editorDocument.privacySearch, entries = search.results?.entries ?? [], index = args.count > 1 ? Int(args[1]) ?? 0 : 0
         switch args.first {
         case "find":
-            // The service that reads text isn't part of the probe.
-            search.readText = { picture, _, completion in
-                _ = VisionOCR.startTextRecognition(cgImage: picture.image, recognitionLevel: .accurate) { result in
-                    completion(result.map { OCRReading(lines: $0, isAccurate: true) })
-                }
-            }
+            search.readText = PrivateInfoSearch.readText
             findPrivateInformationAction()
         case "rough":
             // As if only the model answered that misses small text.

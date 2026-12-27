@@ -1246,7 +1246,7 @@ extension VideoEditorWindowController {
         let args = Array(parts.dropFirst())
         let doc = editorDocument!
         func number(_ i: Int) -> Double { i < args.count ? Double(args[i]) ?? 0 : 0 }
-        if let answer = probeCamera(command, args) ?? probeQuickEditing(command, args) ?? probeOverlays(command, args) { return answer }
+        if let answer = probeCamera(command, args) ?? probeQuickEditing(command, args) ?? probeOverlays(command, args) ?? probePrivacy(command, args) { return answer }
         switch command {
         case "snapshot":
             let name = args.first ?? "snapshot"
@@ -1259,7 +1259,7 @@ extension VideoEditorWindowController {
         case "section":
             let map: [String: VideoInspectorView.Section] = ["background": .background, "cursor": .cursor, "zoom": .zoom,
                                                               "keystrokes": .keystrokes, "camera": .camera, "audio": .audio,
-                                                              "captions": .captions, "timeline": .timeline]
+                                                              "captions": .captions, "privacy": .privacy, "timeline": .timeline]
             if let s = map[args.first ?? ""] { inspector.show(section: s) }
         case "audio": return probeAudio(args)
         case "voiceover": return probeVoiceover(args)

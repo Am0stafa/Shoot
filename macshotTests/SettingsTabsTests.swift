@@ -51,7 +51,7 @@ final class SettingsTabsTests: XCTestCase, NSToolbarDelegate {
             let controller = SettingsWindowController()
             let window = try XCTUnwrap(controller.window), tabs = try XCTUnwrap(window.toolbar).items
             defer { window.close() }
-            XCTAssertEqual(tabs.count, 8)
+            XCTAssertEqual(tabs.count, BuildVariant.isOffline ? 7 : 8, "without Uploads offline")
             func check(_ view: NSView, in tab: NSToolbarItem) {
                 guard !view.isHidden else { return }
                 if let hint = view as? NSTextField, !hint.isEditable, let cell = hint.cell, cell.wraps, !hint.stringValue.isEmpty {

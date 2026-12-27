@@ -191,7 +191,7 @@ nonisolated func runScenarios() {
     check(servicePID() == pidD, "service kept after a genuinely empty image")
 
     log("== 7. Searches, which wait for the accurate model")
-    client.setTiming(.init(softTimeout: 4, hardDeadline: 60, fastTimeout: 10, stuckTimeout: 6))
+    client.setTiming(.init(softTimeout: 4, hardDeadline: 10, fastTimeout: 10))
     // The first of these services is old enough for launchd to start the next
     // one at once. After the others that takes up to ten seconds.
     Thread.sleep(forTimeInterval: 11)

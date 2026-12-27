@@ -28,7 +28,9 @@ final class OCRServiceRecoveryTests: XCTestCase {
         nonisolated(unsafe) private var behaviors: [Behavior]
         nonisolated(unsafe) private var instances: [Instance] = []
 
-        init(_ behaviors: Behavior...) {
+        convenience init(_ behaviors: Behavior...) { self.init(behaviors) }
+
+        init(_ behaviors: [Behavior]) {
             self.behaviors = behaviors
             super.init()
             listener.delegate = self
@@ -142,24 +144,27 @@ final class OCRServiceRecoveryTests: XCTestCase {
     private lazy var invoice = picture(of: "Invoice total due Friday")
 
     /// Long enough that a busy Mac doesn't run into one that isn't meant.
-    private func timing(soft: TimeInterval = 20, stuck: TimeInterval = 20, hard: TimeInterval = 40,
-                        throttle: TimeInterval = 0) -> OCRServiceClient.Timing {
-        .init(softTimeout: soft, hardDeadline: hard, fastTimeout: 20, relaunchThrottle: throttle, stuckTimeout: stuck, exitTime: 0.1)
+    private func timing(soft: TimeInterval = 20, hard: TimeInterval = 40, throttle: TimeInterval = 0) -> OCRServiceClient.Timing {
+        .init(softTimeout: soft, hardDeadline: hard, fastTimeout: 20, relaunchThrottle: throttle, exitTime: 0.1)
     }
 
     // MARK: - Slow
 
-    /// The first request after an update of macOS: the model compiles for a minute.
+    /// After an update of macOS the model compiles for a minute. It does so in parts, and the next one
+    /// can come after many answers, with the first picture that needs it.
     func testASearchWaitsForAModelThatIsBeingPrepared() {
-        let service = Service(.working)
-        let search = ask(service.client(timing(soft: 0.2, stuck: 0.4)), invoice, waits: true)
-        // More time than a service gets that has answered before.
-        Thread.sleep(forTimeInterval: 1.2)
-        service.finishWork()
-        wait(for: [search.done], timeout: 30)
-        XCTAssertEqual(search.answer.route, .service)
-        XCTAssertEqual(search.answer.text, Service.text)
-        XCTAssertEqual(service.launches, 1, "a new service would start compiling all over again")
+        for before in [0, 1, 3] {
+            let service = Service(Array(repeating: .text, count: before) + [.working]), client = service.client(timing(soft: 0.2))
+            for _ in 0..<before { XCTAssertEqual(answer(client, invoice, waits: true).route, .service) }
+            let search = ask(client, invoice, waits: true)
+            Thread.sleep(forTimeInterval: 1.2)
+            service.finishWork()
+            wait(for: [search.done], timeout: 30)
+            XCTAssertEqual(search.answer.route, .service)
+            XCTAssertEqual(search.answer.text, Service.text)
+            XCTAssertEqual(service.launches, 1, "a new service would start compiling all over again")
+        }
+        XCTAssertGreaterThanOrEqual(OCRServiceClient.Timing().hardDeadline, 100, "a part of it took 30 s on an M1 Max, and two can come in a row")
     }
 
     func testOnlyASearchWaitsInLineBehindABusyService() {
@@ -177,7 +182,7 @@ final class OCRServiceRecoveryTests: XCTestCase {
     /// The service reads one image at a time. Those ahead in the line are no
     /// sign that it is stuck.
     func testASearchIsPatientAsLongAsTheServiceGetsOn() {
-        let service = Service(.text, .working), client = service.client(timing(stuck: 1.5))
+        let service = Service(.text, .working), client = service.client(timing(hard: 1.5))
         XCTAssertEqual(answer(client, invoice, waits: true).route, .service)
         let searches = (0..<4).map { _ in ask(client, invoice, waits: true) }
         for _ in searches {
@@ -199,9 +204,8 @@ final class OCRServiceRecoveryTests: XCTestCase {
         XCTAssertEqual(answer(Service(.error, .text).client(timing()), invoice, waits: false).route, .fastAfterServiceFailure)
     }
 
-    /// One that has answered before has its model: it isn't compiling now.
     func testASearchLeavesAStuckServiceBehind() {
-        let service = Service(.text, .stuck, .text), client = service.client(timing(stuck: 2, hard: 600))
+        let service = Service(.text, .stuck, .text), client = service.client(timing(hard: 2))
         XCTAssertEqual(answer(client, invoice, waits: false).route, .service)
         XCTAssertEqual(answer(client, invoice, waits: true).route, .service)
         XCTAssertEqual(service.launches, 2)
@@ -209,7 +213,7 @@ final class OCRServiceRecoveryTests: XCTestCase {
 
     func testARoughAnswerIsTheLastResortAndSaysSo() {
         for service in [Service(.stuck), Service(.error)] {
-            let last = answer(service.client(timing(stuck: 0.5, hard: 0.5)), invoice, waits: true)
+            let last = answer(service.client(timing(hard: 0.5)), invoice, waits: true)
             XCTAssertEqual(last.route?.isAccurate, false)
             XCTAssertTrue(last.text.contains("Invoice"), last.text)
             XCTAssertEqual(service.launches, 2, "a second chance, but not a third")

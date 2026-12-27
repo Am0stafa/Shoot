@@ -15,14 +15,17 @@ import os
 ///   fast model while the service is busy.
 /// - The service keeps working for up to `hardDeadline`, so a first-use model
 ///   compile (44-66 s observed) can still finish, then ends itself if stuck.
-///   launchd starts a fresh process for the next request.
+///   launchd starts a fresh process for the next request. The model comes in
+///   parts, and macOS compiles each when a picture first needs it: a request
+///   can take 30 s long after the first one was answered. In a service that is
+///   given up meanwhile that work is lost, and the next one starts it over.
 /// - An error, or no text where the fast model finds some, means the service
 ///   can't be trusted any more: the connection is dropped, the service exits,
 ///   and the next request starts a new one.
 /// - A rough answer is no use to a search for secrets. Such a caller waits
-///   (`waitsForAccurateModel`): while the model compiles, while the service is
-///   busy or can't start again yet, and for a new service when one fails. It
-///   gets the fast model's answer only when that didn't help either.
+///   (`waitsForAccurateModel`) for up to `hardDeadline`: while the model compiles,
+///   while the service is busy or can't start again yet, and for a new service when
+///   one fails. It gets the fast model's answer only when that didn't help either.
 /// - Every answer comes with its `Route`, which says whose it is.
 /// - Without the embedded service (unit tests) or if it can't launch, the
 ///   original in-process path runs instead.
@@ -65,10 +68,6 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
         var fastTimeout: TimeInterval = 10
         /// launchd won't relaunch a job until this long after its last launch.
         var relaunchThrottle: TimeInterval = 10
-        /// When a request that waits for the accurate model takes the service
-        /// for stuck. Until its first answer the model can still be compiling,
-        /// and the service gets its hard deadline instead.
-        var stuckTimeout: TimeInterval = 25
         /// What a service that was given up needs to exit. A new request sent
         /// at once could still reach it.
         var exitTime: TimeInterval = 0.5
@@ -99,8 +98,6 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
     nonisolated(unsafe) private var nextAttempt: UInt64 = 0
     /// A request outlived its soft timeout and the service hasn't answered since.
     nonisolated(unsafe) private var serviceBusy = false
-    /// The service has read an image since launch: the model is compiled.
-    nonisolated(unsafe) private var hasAnswered = false
     /// It reads one image at a time, so an answer to one request is a sign of
     /// life for all that wait behind it.
     nonisolated(unsafe) private var lastAnswerAt = Date.distantPast
@@ -258,7 +255,7 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
             self?.softTimeoutExpired(attempt: attempt)
         }
         if request.waitsForAccurateModel {
-            queue.asyncAfter(deadline: .now() + timing.stuckTimeout) { [weak self] in
+            queue.asyncAfter(deadline: .now() + timing.hardDeadline) { [weak self] in
                 self?.checkForProgress(attempt: attempt)
             }
         }
@@ -273,7 +270,6 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
         lastAnswerAt = Date()
         consecutiveQuickFailures = 0
         replacedSinceLastAnswer = false
-        if data != nil { hasAnswered = true }
         guard let request = pending.removeValue(forKey: attempt) else { return } // already answered by fast
 
         guard message == nil, let data,
@@ -321,15 +317,12 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
     /// for too long.
     private func checkForProgress(attempt: UInt64) {
         guard let request = pending[attempt] else { return }
-        let patience = hasAnswered ? timing.stuckTimeout : timing.hardDeadline
-        let left = max(request.sentAt, lastAnswerAt).addingTimeInterval(patience).timeIntervalSinceNow
+        let left = max(request.sentAt, lastAnswerAt).addingTimeInterval(timing.hardDeadline).timeIntervalSinceNow
         guard left <= 0 else {
             queue.asyncAfter(deadline: .now() + left) { [weak self] in self?.checkForProgress(attempt: attempt) }
             return
         }
         pending[attempt] = nil
-        // Whatever the next service is slow with, it isn't the compiling.
-        hasAnswered = true
         replaceService()
         if !askNewService(request) { answerFast(request, .fastAfterTimeout) }
     }

@@ -15,11 +15,21 @@ nonisolated struct PrivateTextScrubber: Sendable {
     var names: [String] = []
 
     func scrub(_ text: String) -> String {
-        text.components(separatedBy: .newlines)
+        Self.shortened(text).components(separatedBy: .newlines)
             .map { removingNames(from: Self.removingShapes(from: Self.removingQuotations(from: $0))) }
             .joined(separator: " ")
             .trimmingCharacters(in: .whitespaces)
     }
+
+    /// A server can answer with any amount of text, and the patterns below take very long for one
+    /// without spaces. What is cut off in the middle may have been a name that nothing tells any
+    /// more, so its beginning goes too, back to the last pause, as for a file name.
+    static func shortened(_ text: String) -> String {
+        guard let end = text.index(text.startIndex, offsetBy: longest, limitedBy: text.endIndex), end < text.endIndex else { return text }
+        let pause = text[..<end].lastIndex { ":;,<>".contains($0) || $0.isNewline }
+        return (pause.map { text[...$0] } ?? "") + " …"
+    }
+    private static let longest = 1_000
 
     // MARK: - Quotations
 

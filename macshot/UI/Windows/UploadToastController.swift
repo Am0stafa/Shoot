@@ -213,6 +213,8 @@ class UploadToastController {
 
         guard let panel = window, let contentView = panel.contentView else { return }
 
+        // A server's answer can be longer than the screen is high.
+        let message = message.count > 400 ? message.prefix(400) + "…" : message
         let fullMessage = asUploadFailure ? String(format: L("Upload failed: %@"), message) : message
         let maxLabelW = toastWidth - 66  // 50 left pad + 16 right pad
         // Update label to wrap

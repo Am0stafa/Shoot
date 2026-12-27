@@ -27,44 +27,13 @@ enum ImageContextTransform: Int {
 }
 
 extension NSImage {
+    /// Its pixels move one to one, whatever display is the main one.
     func macshotTransformed(_ transform: ImageContextTransform) -> NSImage? {
-        guard size.width > 0, size.height > 0 else { return nil }
-
-        let sourceSize = size
-        let outputSize: NSSize
         switch transform {
-        case .rotateLeft, .rotateRight:
-            outputSize = NSSize(width: sourceSize.height, height: sourceSize.width)
-        case .flipHorizontal, .flipVertical:
-            outputSize = sourceSize
-        }
-
-        return NSImage(size: outputSize, flipped: false) { _ in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            context.interpolationQuality = .high
-
-            switch transform {
-            case .rotateLeft:
-                context.translateBy(x: sourceSize.height, y: 0)
-                context.rotate(by: .pi / 2)
-            case .rotateRight:
-                context.translateBy(x: 0, y: sourceSize.width)
-                context.rotate(by: -.pi / 2)
-            case .flipHorizontal:
-                context.translateBy(x: sourceSize.width, y: 0)
-                context.scaleBy(x: -1, y: 1)
-            case .flipVertical:
-                context.translateBy(x: 0, y: sourceSize.height)
-                context.scaleBy(x: 1, y: -1)
-            }
-
-            self.draw(
-                in: NSRect(origin: .zero, size: sourceSize),
-                from: .zero,
-                operation: .copy,
-                fraction: 1.0
-            )
-            return true
+        case .rotateLeft: return turned(.left)
+        case .rotateRight: return turned(.right)
+        case .flipHorizontal: return mirrored(horizontally: true)
+        case .flipVertical: return mirrored(horizontally: false)
         }
     }
 }

@@ -359,6 +359,26 @@ final class PictureFlipTests: XCTestCase {
 
     // MARK: - Undo
 
+    /// A preview's picture was drawn again for the main display: beside one that isn't Retina it lost half its pixels.
+    func testTheMenuOfAPreviewMovesPixels() throws {
+        let opposites: [(ImageContextTransform, ImageContextTransform)] = [(.rotateLeft, .rotateRight), (.rotateRight, .rotateLeft),
+                                                                           (.flipHorizontal, .flipHorizontal), (.flipVertical, .flipVertical)]
+        for scale in [1, 2] as [CGFloat] {
+            let image = ImageProbe.quadrantImage(width: 40, height: 28), corner = try PixelGrid(image)
+            image.size = NSSize(width: 40 / scale, height: 28 / scale)
+            for (transform, back) in opposites {
+                let moved = try XCTUnwrap(image.macshotTransformed(transform)), pixels = try PixelGrid(moved)
+                let isTurned = transform == .rotateLeft || transform == .rotateRight
+                XCTAssertEqual([pixels.width, pixels.height], isTurned ? [28, 40] : [40, 28], transform.title)
+                XCTAssertEqual(moved.size, isTurned ? NSSize(width: image.size.height, height: image.size.width) : image.size)
+                XCTAssertEqual(try PixelGrid(XCTUnwrap(moved.macshotTransformed(back))).differences(from: corner), 0, transform.title)
+                // What the top left corner shows now was in this one.
+                let source = [.rotateLeft: (39, 0), .rotateRight: (0, 27), .flipHorizontal: (39, 0), .flipVertical: (0, 27)][transform]!
+                XCTAssertEqual(pixels.rgba(0, 0), corner.rgba(source.0, source.1), transform.title)
+            }
+        }
+    }
+
     func testOneUndoAndRedoCarryThePictureAndEverythingOnIt() throws {
         for horizontally in [true, false] {
             for sample in Turns.samples() {

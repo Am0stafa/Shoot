@@ -130,6 +130,21 @@ final class PrivateTextScrubberTests: XCTestCase {
         check("First line\n/Users/annas/x\nlast line", "First line <path> last line")
     }
 
+    /// A server's answer without spaces kept the main thread busy for as long as it was, squared.
+    func testALongTextIsCutOffAtAPause() {
+        let scrubber = PrivateTextScrubber(names: ["Anna"]), start = Date()
+        for unit in ["abcdefghij", "abc.def.gh", "你好世界这是一个很长"] {
+            XCTAssertEqual(scrubber.scrub(String(repeating: unit, count: 20_000)), "…", unit)
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 10)
+        // The limit is in the middle of the file's name, which has spaces and no ending any more.
+        let text = "It said: " + String(repeating: "no, ", count: 246) + "my secret plan for Christmas.png and more"
+        XCTAssertEqual(text.prefix(1_000).suffix(7), "my secr")
+        XCTAssertEqual(scrubber.scrub(text), "It said: " + String(repeating: "no, ", count: 245) + "no, …")
+        let short = "It said: " + String(repeating: "no, ", count: 240) + "never"
+        XCTAssertEqual(scrubber.scrub(short), short)
+    }
+
     func testAnEmptyNameChangesNothing() {
         XCTAssertEqual(PrivateTextScrubber(names: ["", " ", "a"]).scrub("a plain text"), "a plain text")
     }

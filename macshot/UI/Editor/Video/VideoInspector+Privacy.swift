@@ -200,7 +200,7 @@ extension VideoInspectorView {
             if let search, search.covers().count != count { self?.rebuildSoon() }
         }
         guard count > 0 else { return }
-        add(InspectorSectionHeader(L("Hidden")))
+        add(InspectorSectionHeader(L("Already hidden")))
         add(note(String(format: L("Covers that a search has added: %d. They are on the timeline, where you can change each of them."), count), symbol: "eye.slash"))
         add(actionButton(L("Remove These Covers"), symbol: "trash") { [weak search] in search?.removeCovers() })
     }
@@ -285,7 +285,7 @@ final class VideoFindingRow: NSButton {
         // What it says belongs to nobody but the one who looks at it.
         picture.setAccessibilityElement(false)
         hiddenIcon.contentTintColor = VideoEditorStyle.textSecondary
-        hiddenIcon.toolTip = L("Hidden")
+        hiddenIcon.toolTip = L("Already hidden")
         time.font = VideoEditorStyle.mono(11)
         let labels = NSStackView(views: times > 1 ? [time, more] : [time])
         labels.orientation = .vertical
@@ -322,7 +322,7 @@ final class VideoFindingRow: NSButton {
         time.stringValue = shownAt.map(VideoTransportBar.format) ?? "–"
         toolTip = shownAt == nil ? L("Not in the finished video") : L("Show Me")
         let name = "\(kind.title), \(shownAt.map(VideoTransportBar.format) ?? L("Not in the finished video"))"
-        setAccessibilityLabel(isHidden ? "\(name), \(L("Hidden"))" : name)
+        setAccessibilityLabel(isHidden ? "\(name), \(L("Already hidden"))" : name)
         box.setAccessibilityLabel(name)
     }
 

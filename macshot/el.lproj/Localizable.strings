@@ -1008,6 +1008,7 @@
 "%d times" = "%d φορές";
 "Search Again" = "Νέα αναζήτηση";
 "Clear List" = "Εκκαθάριση λίστας";
+"Already hidden" = "Ήδη κρυμμένο";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Καλύψεις που πρόσθεσε μια αναζήτηση: %d. Βρίσκονται στη λωρίδα χρόνου, όπου μπορείτε να αλλάξετε την καθεμία.";
 "Remove These Covers" = "Αφαίρεση αυτών των καλύψεων";
 "Remove All %d Covers of This Search" = "Αφαίρεση και των %d καλύψεων αυτής της αναζήτησης";

@@ -1008,6 +1008,7 @@
 "%d times" = "%d முறை";
 "Search Again" = "மீண்டும் தேடு";
 "Clear List" = "பட்டியலை அழி";
+"Already hidden" = "ஏற்கனவே மறைக்கப்பட்டது";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "தேடல் சேர்த்த மறைப்புகள்: %d. அவை காலவரிசையில் உள்ளன, அங்கு ஒவ்வொன்றையும் மாற்றலாம்.";
 "Remove These Covers" = "இந்த மறைப்புகளை அகற்று";
 "Remove All %d Covers of This Search" = "இந்தத் தேடலின் %d மறைப்புகளையும் அகற்று";

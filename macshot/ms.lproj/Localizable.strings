@@ -1006,6 +1006,7 @@
 "%d times" = "%d kali";
 "Search Again" = "Cari Semula";
 "Clear List" = "Kosongkan Senarai";
+"Already hidden" = "Sudah disembunyikan";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Kotak sensor yang ditambah oleh carian: %d. Semuanya ada pada garis masa, tempat anda boleh mengubah setiap satu.";
 "Remove These Covers" = "Buang Kotak Sensor Ini";
 "Remove All %d Covers of This Search" = "Buang Semua %d Kotak Sensor Carian Ini";
@@ -1644,7 +1645,7 @@
 "Imported “%@”. Choose it from the Look menu." = "“%@” diimport. Pilihnya daripada menu Penampilan.";
 "Keep size when zooming" = "Kekalkan saiz semasa zum";
 "Keeps the background, frame, pointer, click sound, zoom, keystroke, camera and caption settings for other videos." = "Menyimpan tetapan latar belakang, bingkai, penuding, bunyi klik, zum, ketukan kekunci, kamera dan kapsyen untuk video lain.";
-"Last used look" = "Penampilan yang terakhir digunakan";
+"Last used look" = "Penampilan terakhir";
 "Look" = "Penampilan";
 "Look of new recordings" = "Penampilan rakaman baharu";
 "Look of new recordings:" = "Penampilan rakaman baharu:";

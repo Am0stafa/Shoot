@@ -1006,6 +1006,7 @@
 "%d times" = "de %d ori";
 "Search Again" = "Caută din nou";
 "Clear List" = "Golește lista";
+"Already hidden" = "Deja ascuns";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Cenzuri adăugate de o căutare: %d. Se află pe cronologie, unde le poți modifica pe fiecare.";
 "Remove These Covers" = "Elimină aceste cenzuri";
 "Remove All %d Covers of This Search" = "Elimină toate cele %d cenzuri ale acestei căutări";

@@ -1004,6 +1004,7 @@
 "%d times" = "%d kali";
 "Search Again" = "Cari Lagi";
 "Clear List" = "Kosongkan Daftar";
+"Already hidden" = "Sudah disembunyikan";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Kotak sensor yang ditambahkan oleh pencarian: %d. Semuanya ada di linimasa, tempat Anda dapat mengubah masing-masing.";
 "Remove These Covers" = "Hapus Kotak Sensor Ini";
 "Remove All %d Covers of This Search" = "Hapus Semua %d Kotak Sensor dari Pencarian Ini";
@@ -1647,7 +1648,7 @@
 "Look of new recordings" = "Tampilan rekaman baru";
 "Look of new recordings:" = "Tampilan rekaman baru:";
 "New recordings" = "Rekaman baru";
-"No saved looks" = "Tidak ada tampilan tersimpan";
+"No saved looks" = "Tidak ada tampilan";
 "Padding for each side" = "Padding untuk setiap sisi";
 "Place zooms automatically the first time a recording opens." = "Tempatkan zoom secara otomatis saat rekaman pertama kali dibuka.";
 "Pulse" = "Denyut";

@@ -1004,6 +1004,7 @@
 "%d times" = "%d×";
 "Search Again" = "Szukaj ponownie";
 "Clear List" = "Wyczyść listę";
+"Already hidden" = "Już ukryte";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Ramki dodane przez wyszukiwanie: %d. Są na osi czasu, gdzie możesz zmienić każdą z nich.";
 "Remove These Covers" = "Usuń te ramki";
 "Remove All %d Covers of This Search" = "Usuń wszystkie ramki tego wyszukiwania (%d)";
@@ -1647,7 +1648,7 @@
 "Look of new recordings" = "Wygląd nowych nagrań";
 "Look of new recordings:" = "Wygląd nowych nagrań:";
 "New recordings" = "Nowe nagrania";
-"No saved looks" = "Brak zapisanych wyglądów";
+"No saved looks" = "Brak wyglądów";
 "Padding for each side" = "Margines dla każdej strony";
 "Place zooms automatically the first time a recording opens." = "Automatycznie dodaje powiększenia przy pierwszym otwarciu nagrania.";
 "Pulse" = "Puls";

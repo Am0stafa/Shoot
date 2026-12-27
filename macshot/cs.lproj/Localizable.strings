@@ -1006,6 +1006,7 @@
 "%d times" = "%d×";
 "Search Again" = "Hledat znovu";
 "Clear List" = "Vymazat seznam";
+"Already hidden" = "Již skryto";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Zakrytí přidaná hledáním: %d. Jsou na časové ose, kde můžete každé z nich upravit.";
 "Remove These Covers" = "Odstranit tato zakrytí";
 "Remove All %d Covers of This Search" = "Odstranit všechna zakrytí tohoto hledání (%d)";

@@ -1006,6 +1006,7 @@
 "%d times" = "%d keer";
 "Search Again" = "Zoek opnieuw";
 "Clear List" = "Wis lijst";
+"Already hidden" = "Al verborgen";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Censuurvakken die een zoekopdracht heeft toegevoegd: %d. Ze staan op de tijdlijn, waar je elk vak kunt wijzigen.";
 "Remove These Covers" = "Verwijder deze vakken";
 "Remove All %d Covers of This Search" = "Verwijder alle %d vakken van deze zoekopdracht";

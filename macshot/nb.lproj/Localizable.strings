@@ -1002,6 +1002,7 @@
 "%d times" = "%d ganger";
 "Search Again" = "Søk igjen";
 "Clear List" = "Tøm listen";
+"Already hidden" = "Allerede skjult";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Bokser som et søk har lagt til: %d. De ligger på tidslinjen, der du kan endre hver av dem.";
 "Remove These Covers" = "Fjern disse boksene";
 "Remove All %d Covers of This Search" = "Fjern alle %d boksene fra dette søket";

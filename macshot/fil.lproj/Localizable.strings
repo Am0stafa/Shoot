@@ -1006,6 +1006,7 @@
 "%d times" = "%d beses";
 "Search Again" = "Maghanap Ulit";
 "Clear List" = "I-clear ang Listahan";
+"Already hidden" = "Nakatago na";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Mga sensurang idinagdag ng paghahanap: %d. Nasa timeline ang mga ito, kung saan maaari mong baguhin ang bawat isa.";
 "Remove These Covers" = "Alisin ang mga Sensurang Ito";
 "Remove All %d Covers of This Search" = "Alisin ang Lahat ng %d Sensura ng Paghahanap na Ito";

@@ -1006,6 +1006,7 @@
 "%d times" = "%d puta";
 "Search Again" = "Traži ponovno";
 "Clear List" = "Očisti popis";
+"Already hidden" = "Već skriveno";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Okviri koje je dodala pretraga: %d. Nalaze se na vremenskoj crti, gdje možete promijeniti svaki od njih.";
 "Remove These Covers" = "Ukloni ove okvire";
 "Remove All %d Covers of This Search" = "Ukloni sve okvire ove pretrage (%d)";

@@ -1006,6 +1006,7 @@
 "%d times" = "%d veces";
 "Search Again" = "Buscar de nuevo";
 "Clear List" = "Borrar lista";
+"Already hidden" = "Ya oculto";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Zonas ocultas que añadió una búsqueda: %d. Están en la línea de tiempo, donde puedes cambiar cada una.";
 "Remove These Covers" = "Eliminar estas zonas";
 "Remove All %d Covers of This Search" = "Eliminar las %d zonas de esta búsqueda";

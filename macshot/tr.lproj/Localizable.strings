@@ -1008,6 +1008,7 @@
 "%d times" = "%d kez";
 "Search Again" = "Yeniden Ara";
 "Clear List" = "Listeyi Temizle";
+"Already hidden" = "Zaten gizli";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Aramanın eklediği sansürler: %d. Zaman çizelgesindedirler; her birini orada değiştirebilirsiniz.";
 "Remove These Covers" = "Bu Sansürleri Kaldır";
 "Remove All %d Covers of This Search" = "Bu Aramanın %d Sansürünün Tümünü Kaldır";

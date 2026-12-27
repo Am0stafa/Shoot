@@ -1008,6 +1008,7 @@
 "%d times" = "%d vegades";
 "Search Again" = "Tornar a cercar";
 "Clear List" = "Esborrar la llista";
+"Already hidden" = "Ja amagat";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Zones amagades afegides per una cerca: %d. Són a la línia de temps, on podeu canviar-les una per una.";
 "Remove These Covers" = "Eliminar aquestes zones";
 "Remove All %d Covers of This Search" = "Eliminar les %d zones d'aquesta cerca";

@@ -1004,6 +1004,7 @@
 "%d times" = "%d 回";
 "Search Again" = "もう一度検索";
 "Clear List" = "リストを消去";
+"Already hidden" = "非表示済み";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "検索で追加されたモザイク: %d 個。タイムライン上にあり、それぞれ変更できます。";
 "Remove These Covers" = "これらのモザイクを削除";
 "Remove All %d Covers of This Search" = "この検索のモザイク %d 個をすべて削除";
@@ -1496,7 +1497,7 @@
 "Fill the Frame" = "いっぱいに表示";
 "Left Side" = "左";
 "Right Side" = "右";
-"Side by Side" = "並べて表示";
+"Side by Side" = "横並び";
 "Sound" = "サウンド";
 "Sound…" = "サウンド…";
 "Text, blur, drawings and media" = "テキスト、ぼかし、描画、メディア";

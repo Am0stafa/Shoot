@@ -107,6 +107,7 @@ final class CaptionProgressRow: NSStackView {
         share.setContentCompressionResistancePriority(.required, for: .horizontal)
         title.lineBreakMode = .byTruncatingTail
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        bar.setContentHuggingPriority(.defaultLow, for: .horizontal)
         bar.style = .bar
         bar.controlSize = .small
         bar.minValue = 0
@@ -115,7 +116,8 @@ final class CaptionProgressRow: NSStackView {
         let cancel = VideoPillButton(title: L("Cancel"), target: self, action: #selector(cancel(_:)))
         cancel.heightAnchor.constraint(equalToConstant: 24).isActive = true
         cancel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        for views in [[title, NSView(), share, cancel], [bar]] {
+        // The title has a line to itself: in most languages it needs all of it.
+        for views in [[title], [bar, share, cancel]] {
             let row = NSStackView(views: views)
             row.spacing = 8
             addArrangedSubview(row)

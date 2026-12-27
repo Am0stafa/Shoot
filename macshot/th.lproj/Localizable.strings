@@ -1004,6 +1004,7 @@
 "%d times" = "%d ครั้ง";
 "Search Again" = "ค้นหาอีกครั้ง";
 "Clear List" = "ล้างรายการ";
+"Already hidden" = "ซ่อนแล้ว";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "กล่องปิดบังที่การค้นหาเพิ่มไว้: %d กล่อง อยู่บนไทม์ไลน์ ซึ่งคุณเปลี่ยนแต่ละกล่องได้";
 "Remove These Covers" = "ลบกล่องเหล่านี้ออก";
 "Remove All %d Covers of This Search" = "ลบกล่องทั้งหมด %d กล่องของการค้นหานี้ออก";

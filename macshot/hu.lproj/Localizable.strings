@@ -1006,6 +1006,7 @@
 "%d times" = "%d alkalommal";
 "Search Again" = "Keresés újra";
 "Clear List" = "Lista törlése";
+"Already hidden" = "Már elrejtve";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Egy keresés által hozzáadott dobozok: %d. Az idővonalon vannak, ahol mindegyiket módosíthatod.";
 "Remove These Covers" = "Ezen dobozok eltávolítása";
 "Remove All %d Covers of This Search" = "A keresés mind a(z) %d dobozának eltávolítása";

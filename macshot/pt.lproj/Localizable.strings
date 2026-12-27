@@ -1006,6 +1006,7 @@
 "%d times" = "%d vezes";
 "Search Again" = "Procurar Novamente";
 "Clear List" = "Limpar Lista";
+"Already hidden" = "Já oculto";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Censuras adicionadas por uma procura: %d. Estão na linha temporal, onde pode alterar cada uma delas.";
 "Remove These Covers" = "Remover Estas Censuras";
 "Remove All %d Covers of This Search" = "Remover Todas as %d Censuras Desta Procura";

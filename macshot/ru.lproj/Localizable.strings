@@ -1006,6 +1006,7 @@
 "%d times" = "%d×";
 "Search Again" = "Искать снова";
 "Clear List" = "Очистить список";
+"Already hidden" = "Уже скрыто";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Рамки, добавленные поиском: %d. Они находятся на шкале времени, где каждую из них можно изменить.";
 "Remove These Covers" = "Удалить эти рамки";
 "Remove All %d Covers of This Search" = "Удалить все рамки этого поиска (%d)";
@@ -1644,7 +1645,7 @@
 "Imported “%@”. Choose it from the Look menu." = "Стиль «%@» импортирован. Выберите его в меню «Стиль».";
 "Keep size when zooming" = "Сохранять размер при увеличении";
 "Keeps the background, frame, pointer, click sound, zoom, keystroke, camera and caption settings for other videos." = "Сохраняет для других видео настройки фона, рамки, указателя, звука щелчков, масштаба, нажатий клавиш, камеры и субтитров.";
-"Last used look" = "Последний использованный стиль";
+"Last used look" = "Последний стиль";
 "Look" = "Стиль";
 "Look of new recordings" = "Стиль новых записей";
 "Look of new recordings:" = "Стиль новых записей:";

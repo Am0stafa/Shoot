@@ -1008,6 +1008,7 @@
 "%d times" = "عدد المرات: %d";
 "Search Again" = "البحث مجددًا";
 "Clear List" = "مسح القائمة";
+"Already hidden" = "مُخفى بالفعل";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "مناطق التمويه التي أضافها البحث: %d. تجدها على المخطط الزمني، حيث يمكنك تغيير كل منها.";
 "Remove These Covers" = "إزالة هذه المناطق";
 "Remove All %d Covers of This Search" = "إزالة كل مناطق هذا البحث (%d)";

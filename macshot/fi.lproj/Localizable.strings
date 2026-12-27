@@ -1002,6 +1002,7 @@
 "%d times" = "%d kertaa";
 "Search Again" = "Etsi uudelleen";
 "Clear List" = "Tyhjennä luettelo";
+"Already hidden" = "Jo piilotettu";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Haun lisäämiä laatikoita: %d. Ne ovat aikajanalla, jossa voit muuttaa jokaista.";
 "Remove These Covers" = "Poista nämä laatikot";
 "Remove All %d Covers of This Search" = "Poista tämän haun kaikki %d laatikkoa";

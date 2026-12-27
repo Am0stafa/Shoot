@@ -1004,6 +1004,7 @@
 "%d times" = "%d lần";
 "Search Again" = "Tìm lại";
 "Clear List" = "Xóa danh sách";
+"Already hidden" = "Đã che";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Hộp che do tìm kiếm thêm vào: %d. Chúng nằm trên dòng thời gian, nơi bạn có thể thay đổi từng hộp.";
 "Remove These Covers" = "Xóa các hộp che này";
 "Remove All %d Covers of This Search" = "Xóa tất cả %d hộp che của lần tìm này";

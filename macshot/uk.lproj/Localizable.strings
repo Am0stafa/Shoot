@@ -1006,6 +1006,7 @@
 "%d times" = "%d×";
 "Search Again" = "Шукати знову";
 "Clear List" = "Очистити список";
+"Already hidden" = "Уже приховано";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Рамки, додані пошуком: %d. Вони на шкалі часу, де кожну з них можна змінити.";
 "Remove These Covers" = "Вилучити ці рамки";
 "Remove All %d Covers of This Search" = "Вилучити всі рамки цього пошуку (%d)";

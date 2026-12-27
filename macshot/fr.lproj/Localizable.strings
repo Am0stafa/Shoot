@@ -1004,6 +1004,7 @@
 "%d times" = "%d fois";
 "Search Again" = "Relancer la recherche";
 "Clear List" = "Effacer la liste";
+"Already hidden" = "Déjà masqué";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Zones masquées ajoutées par une recherche : %d. Elles se trouvent sur la chronologie, où vous pouvez modifier chacune d'elles.";
 "Remove These Covers" = "Supprimer ces zones";
 "Remove All %d Covers of This Search" = "Supprimer les %d zones de cette recherche";

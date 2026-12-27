@@ -1002,6 +1002,7 @@
 "%d times" = "%d gånger";
 "Search Again" = "Sök igen";
 "Clear List" = "Rensa listan";
+"Already hidden" = "Redan dolt";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Rutor som en sökning har lagt till: %d. De finns på tidslinjen, där du kan ändra var och en.";
 "Remove These Covers" = "Ta bort dessa rutor";
 "Remove All %d Covers of This Search" = "Ta bort alla %d rutor från denna sökning";

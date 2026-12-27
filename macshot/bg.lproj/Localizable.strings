@@ -1006,6 +1006,7 @@
 "%d times" = "%d пъти";
 "Search Again" = "Ново търсене";
 "Clear List" = "Изчистване на списъка";
+"Already hidden" = "Вече скрито";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Рамки, добавени от търсене: %d. Те са на времевата линия, където можете да промените всяка от тях.";
 "Remove These Covers" = "Премахване на тези рамки";
 "Remove All %d Covers of This Search" = "Премахване на всички %d рамки от това търсене";

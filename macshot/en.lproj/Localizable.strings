@@ -1622,6 +1622,7 @@
 "%d times" = "%d times";
 "Search Again" = "Search Again";
 "Clear List" = "Clear List";
+"Already hidden" = "Already hidden";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Covers that a search has added: %d. They are on the timeline, where you can change each of them.";
 "Remove These Covers" = "Remove These Covers";
 /* %d is 2 or more. */

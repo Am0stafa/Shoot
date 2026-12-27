@@ -1008,6 +1008,7 @@
 "%d times" = "%d פעמים";
 "Search Again" = "חפש שוב";
 "Clear List" = "נקה רשימה";
+"Already hidden" = "כבר הוסתר";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "צנזורים שנוספו בחיפוש: %d. הם נמצאים בציר הזמן, ושם אפשר לשנות כל אחד מהם.";
 "Remove These Covers" = "הסר את הצנזורים האלה";
 "Remove All %d Covers of This Search" = "הסר את כל %d הצנזורים של החיפוש הזה";

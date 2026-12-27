@@ -1008,6 +1008,7 @@
 "%d times" = "%d×";
 "Search Again" = "Тражи поново";
 "Clear List" = "Обриши списак";
+"Already hidden" = "Већ скривено";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Оквири које је додала претрага: %d. Налазе се на временској линији, где можете да промените сваки од њих.";
 "Remove These Covers" = "Уклони ове оквире";
 "Remove All %d Covers of This Search" = "Уклони све оквире ове претраге (%d)";

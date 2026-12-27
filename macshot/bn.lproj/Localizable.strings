@@ -1008,6 +1008,7 @@
 "%d times" = "%d বার";
 "Search Again" = "আবার খুঁজুন";
 "Clear List" = "তালিকা মুছুন";
+"Already hidden" = "ইতিমধ্যে লুকানো";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "খোঁজার সময় যোগ করা সেন্সর: %dটি। এগুলো টাইমলাইনে আছে, সেখানে প্রতিটি পরিবর্তন করতে পারেন।";
 "Remove These Covers" = "এই সেন্সরগুলো সরান";
 "Remove All %d Covers of This Search" = "এই খোঁজার সব %dটি সেন্সর সরান";

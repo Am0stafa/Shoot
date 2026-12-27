@@ -1008,6 +1008,7 @@
 "%d times" = "%d बार";
 "Search Again" = "फिर से खोजें";
 "Clear List" = "सूची साफ़ करें";
+"Already hidden" = "पहले से छिपा हुआ";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "खोज से जोड़े गए सेंसर: %d। ये टाइमलाइन पर हैं, जहाँ आप हर एक को बदल सकते हैं।";
 "Remove These Covers" = "ये सेंसर हटाएँ";
 "Remove All %d Covers of This Search" = "इस खोज के सभी %d सेंसर हटाएँ";

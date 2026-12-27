@@ -1006,6 +1006,7 @@
 "%d times" = "%d-mal";
 "Search Again" = "Erneut suchen";
 "Clear List" = "Liste leeren";
+"Already hidden" = "Bereits verdeckt";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Von einer Suche hinzugefügte Kästen: %d. Sie liegen auf der Zeitleiste, wo Sie jeden einzeln ändern können.";
 "Remove These Covers" = "Diese Kästen entfernen";
 "Remove All %d Covers of This Search" = "Alle %d Kästen dieser Suche entfernen";

@@ -987,6 +987,7 @@
 "%d times" = "%d volte";
 "Search Again" = "Cerca di nuovo";
 "Clear List" = "Svuota elenco";
+"Already hidden" = "Già nascosto";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "Aree nascoste aggiunte da una ricerca: %d. Si trovano sulla timeline, dove puoi modificarle una per una.";
 "Remove These Covers" = "Rimuovi queste aree";
 "Remove All %d Covers of This Search" = "Rimuovi tutte le %d aree di questa ricerca";

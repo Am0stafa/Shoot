@@ -1008,6 +1008,7 @@
 "%d times" = "%d بار";
 "Search Again" = "جستجوی دوباره";
 "Clear List" = "پاک کردن فهرست";
+"Already hidden" = "پنهان‌شده";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "سانسورهایی که یک جستجو افزوده است: %d. آن‌ها روی خط زمانی هستند و می‌توانید هرکدام را تغییر دهید.";
 "Remove These Covers" = "حذف این سانسورها";
 "Remove All %d Covers of This Search" = "حذف هر %d سانسور این جستجو";

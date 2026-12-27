@@ -1006,6 +1006,7 @@
 "%d times" = "%d 次";
 "Search Again" = "重新尋找";
 "Clear List" = "清除列表";
+"Already hidden" = "已隱藏";
 "Covers that a search has added: %d. They are on the timeline, where you can change each of them." = "尋找時加入的遮蔽：%d 處。它們位於時間軸上，可以逐一修改。";
 "Remove These Covers" = "移除這些遮蔽";
 "Remove All %d Covers of This Search" = "移除本次尋找的全部 %d 處遮蔽";

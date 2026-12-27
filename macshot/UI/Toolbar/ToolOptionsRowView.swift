@@ -133,11 +133,13 @@ class ToolOptionsRowView: NSView {
         groupSnapshots = []
     }
 
-    /// Call before the options change the selected labels, so that it can be undone.
-    func willChangeLabels(_ labels: [Annotation]) {
+    /// Call before an option or a color changes selected annotations, so that it can be undone.
+    func willChange(_ annotations: [Annotation]) {
         ensureSnapshot()
-        guard editingAnnotation == nil, groupSnapshots.isEmpty else { return }
-        groupSnapshots = labels.map { ($0, $0.clone()) }
+        guard editingAnnotation == nil else { return }
+        for annotation in annotations where !groupSnapshots.contains(where: { $0.0 === annotation }) {
+            groupSnapshots.append((annotation, annotation.clone()))
+        }
     }
 
     /// Take a snapshot before the first edit so we can undo.
@@ -1842,15 +1844,17 @@ class ToolOptionsRowView: NSView {
 
 
 
-    @objc private func boldToggled() { toggleTextStyle { $0.toggleBold() } }
-    @objc private func italicToggled() { toggleTextStyle { $0.toggleItalic() } }
-    @objc private func underlineToggled() { toggleTextStyle { $0.toggleUnderline() } }
-    @objc private func strikethroughToggled() { toggleTextStyle { $0.toggleStrikethrough() } }
+    @objc private func boldToggled() { toggleTextStyle({ $0.toggleBold() }) { $0.isBold = $1.bold } }
+    @objc private func italicToggled() { toggleTextStyle({ $0.toggleItalic() }) { $0.isItalic = $1.italic } }
+    @objc private func underlineToggled() { toggleTextStyle({ $0.toggleUnderline() }) { $0.isUnderline = $1.underline } }
+    @objc private func strikethroughToggled() {
+        toggleTextStyle({ $0.toggleStrikethrough() }) { $0.isStrikethrough = $1.strikethrough }
+    }
 
-    private func toggleTextStyle(_ toggle: (TextEditingController) -> Void) {
+    private func toggleTextStyle(_ toggle: (TextEditingController) -> Void, change: (Annotation, TextEditingController) -> Void) {
         guard let ov = overlayView else { return }
         toggle(ov.textEditor)
-        ov.applyTextFormattingToSelectedAnnotations()
+        ov.applyTextFormattingToSelectedAnnotations { change($0, ov.textEditor) }
         ov.needsDisplay = true
         // A label can be selected with another tool: its options stay.
         rebuild(for: editingAnnotation?.tool ?? ov.currentTool)
@@ -1931,7 +1935,7 @@ class ToolOptionsRowView: NSView {
             guard let ov = ov else { return }
             ov.textEditor.fontFamily = family
             ov.textEditor.applyFontSizeChange()
-            ov.applyTextFormattingToSelectedAnnotations()
+            ov.applyTextFormattingToSelectedAnnotations { $0.fontFamilyName = family == "System" ? nil : family }
             ov.rebuildToolbarLayout()
             ov.needsDisplay = true
             PopoverHelper.dismiss()
@@ -1947,7 +1951,7 @@ class ToolOptionsRowView: NSView {
         if let align = NSTextAlignment(rawValue: sender.tag) {
             ov.textEditor.alignment = align
             ov.textEditor.applyAlignment()
-            ov.applyTextFormattingToSelectedAnnotations()
+            ov.applyTextFormattingToSelectedAnnotations { $0.textAlignment = align }
             // Update all alignment buttons — only the selected one should be on
             for case let btn as NSButton in subviews where
                 btn.tag == NSTextAlignment.left.rawValue ||
@@ -1959,22 +1963,17 @@ class ToolOptionsRowView: NSView {
         }
     }
 
-    @objc private func fontSizeDecreased() {
-        guard let ov = overlayView else { return }
-        ov.textEditor.fontSize = max(8, ov.textEditor.fontSize - 1)
-        ov.textEditor.applyFontSizeChange()
-        ov.textEditor.resizeToFit()
-        ov.applyTextFormattingToSelectedAnnotations()
-        if let label = viewWithTag(998) as? NSTextField { label.stringValue = "\(Int(ov.textEditor.fontSize))" }
-        ov.needsDisplay = true
-    }
+    // A label on a picture that was resized can be outside the limits. One step must not bring it back
+    // to them the other way.
+    @objc private func fontSizeDecreased() { changeFontSize { min($0, max(8, $0 - 1)) } }
+    @objc private func fontSizeIncreased() { changeFontSize { max($0, min(200, $0 + 1)) } }
 
-    @objc private func fontSizeIncreased() {
+    private func changeFontSize(_ change: (CGFloat) -> CGFloat) {
         guard let ov = overlayView else { return }
-        ov.textEditor.fontSize = min(200, ov.textEditor.fontSize + 1)
+        ov.textEditor.fontSize = change(ov.textEditor.fontSize)
         ov.textEditor.applyFontSizeChange()
         ov.textEditor.resizeToFit()
-        ov.applyTextFormattingToSelectedAnnotations()
+        ov.applyTextFormattingToSelectedAnnotations { $0.fontSize = change($0.fontSize) }
         if let label = viewWithTag(998) as? NSTextField { label.stringValue = "\(Int(ov.textEditor.fontSize))" }
         ov.needsDisplay = true
     }
@@ -1984,7 +1983,8 @@ class ToolOptionsRowView: NSView {
         ov.textEditor.bgEnabled = sender.state == .on
         // Update swatch opacity
         if let swatch = viewWithTag(975) { swatch.layer?.opacity = ov.textEditor.bgEnabled ? 1.0 : 0.3 }
-        ov.applyTextBgOutlineToSelectedAnnotations()
+        let color = ov.textEditor.bgEnabled ? ov.textEditor.bgColor : nil
+        ov.applyTextBgOutlineToSelectedAnnotations { $0.textBgColor = color }
         ov.needsDisplay = true
     }
 
@@ -1992,7 +1992,8 @@ class ToolOptionsRowView: NSView {
         guard let ov = overlayView else { return }
         ov.textEditor.outlineEnabled = sender.state == .on
         if let swatch = viewWithTag(976) { swatch.layer?.opacity = ov.textEditor.outlineEnabled ? 1.0 : 0.3 }
-        ov.applyTextBgOutlineToSelectedAnnotations()
+        let color = ov.textEditor.outlineEnabled ? ov.textEditor.outlineColor : nil
+        ov.applyTextBgOutlineToSelectedAnnotations { $0.textOutlineColor = color }
         ov.needsDisplay = true
     }
 
@@ -2013,7 +2014,8 @@ class ToolOptionsRowView: NSView {
         ov.textEditor.glyphStrokeEnabled = sender.state == .on
         if let swatch = viewWithTag(977) { swatch.layer?.opacity = ov.textEditor.glyphStrokeEnabled ? 1.0 : 0.3 }
         ov.applyGlyphStrokeToLiveTextView()
-        ov.applyTextBgOutlineToSelectedAnnotations()
+        let color = ov.textEditor.glyphStrokeEnabled ? ov.textEditor.glyphStrokeColor : nil
+        ov.applyTextBgOutlineToSelectedAnnotations { $0.textGlyphStrokeColor = color }
         ov.needsDisplay = true
     }
 

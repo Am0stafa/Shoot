@@ -11,6 +11,7 @@ final class TextStyleMemoryTests: XCTestCase {
         "textStrikethrough": nil, "textAlignment": nil, "textBgEnabled": nil, "textBgColor": nil,
         "textOutlineEnabled": nil, "textOutlineColor": nil, "textGlyphStrokeEnabled": nil, "textGlyphStrokeColor": nil,
         "snapGuidesEnabled": false, "doubleClickToCopy": false, "lastUsedTool": nil,
+        "lastUsedColor": nil, "lastUsedColorOpacity": nil,
     ]
 
     private func editor() -> EditorView {
@@ -217,6 +218,81 @@ final class TextStyleMemoryTests: XCTestCase {
             XCTAssertEqual([one.isStrikethrough, two.isStrikethrough], [false, false], "both in one step")
             XCTAssertEqual(style(one), styled)
             XCTAssertEqual(style(two), ["System 20"])
+        }
+    }
+
+    /// The options are of the first one. The others took its size, its font and everything else with
+    /// any of them, and after Undo the options went on showing the style that was gone.
+    func testSeveralLabelsKeepTheRestOfTheirStyle() throws {
+        try withDefaults(settings) {
+            let view = editor()
+            let one = try label("One", at: NSPoint(x: 20, y: 290), in: view)
+            let two = try label("Two", at: NSPoint(x: 20, y: 170), in: view)
+            (one.isBold, two.fontSize, two.isItalic, two.textAlignment, two.textBgColor) = (true, 40, true, .center, .red)
+            for (first, second) in [(one, two), (two, one)] {
+                view.selectAnnotations([first, second])
+                try press("+", in: view)
+                view.applyPickedColor(.blue, for: .textBg)
+                try toggle(.underline, in: view)
+                XCTAssertEqual(style(one), ["System 21", "bold", "underline"] + (first === two ? ["fill 0000FF"] : []))
+                XCTAssertEqual(style(two), ["System 41", "italic", "underline", "fill 0000FF", "centered"])
+                XCTAssertTrue(try isLit(.underline, in: view))
+                view.undo()
+                XCTAssertEqual([style(one), style(two)], [["System 20", "bold"], ["System 40", "italic", "fill FF0000", "centered"]])
+                XCTAssertFalse(try isLit(.underline, in: view), "the options show what the labels have")
+                XCTAssertEqual((try row(view).viewWithTag(998) as? NSTextField)?.stringValue, first === one ? "20" : "40")
+                view.redo()
+                XCTAssertTrue(try isLit(.underline, in: view))
+                view.undo()
+            }
+        }
+    }
+
+    /// These buttons say with their background that they are on.
+    private func isLit(_ letter: Letter, in view: OverlayView) throws -> Bool {
+        try XCTUnwrap(try row(view).viewWithTag(letter.rawValue) as? NSButton).layer?.backgroundColor != nil
+    }
+
+    /// Its letters have their color in the text, which stayed as it was.
+    func testANewColorReachesTheLettersOfASelectedLabel() throws {
+        try withDefaults(settings) {
+            let view = editor()
+            view.currentColor = .red
+            let box = try open("one two", at: NSPoint(x: 20, y: 290), in: view)
+            box.setSelectedRange(NSRange(location: 4, length: 3))
+            try press("+", in: view)
+            let label = try XCTUnwrap(view.commitTextFieldIfNeeded()), rect = label.textDrawRect
+            func colors() throws -> [String?] {
+                let text = try XCTUnwrap(label.attributedText)
+                return [0, 5].map { (text.attribute(.foregroundColor, at: $0, effectiveRange: nil) as? NSColor).flatMap(PresetColorPalette.hex) }
+            }
+            let red = try colors(), before = label.textImage
+            view.selectAnnotations([label])
+            view.applyPickedColor(.blue, for: .drawColor)
+            XCTAssertEqual(try colors(), ["0000FF", "0000FF"])
+            XCTAssertFalse(label.textImage === before, "drawn again")
+            XCTAssertEqual(label.textDrawRect, rect)
+            let sizes = [0, 5].map { (label.attributedText?.attribute(.font, at: $0, effectiveRange: nil) as? NSFont)?.pointSize }
+            XCTAssertEqual(sizes, [20, 21], "a word keeps its own size")
+            view.undo()
+            XCTAssertEqual(try colors(), red)
+            XCTAssertTrue(label.textImage === before)
+        }
+    }
+
+    /// Eight points are the least, but a picture that was made smaller has labels below that.
+    func testMinusMakesNoLabelLarger() throws {
+        try withDefaults(settings) {
+            let view = editor()
+            let label = try label("Small", at: NSPoint(x: 20, y: 290), in: view)
+            let size = try XCTUnwrap(view.pictureSize)
+            XCTAssertTrue(view.resizePicture(to: PictureSize(width: size.width / 4, height: size.height / 4)))
+            XCTAssertEqual(label.fontSize, 5)
+            view.selectAnnotations([label])
+            try press("−", in: view)
+            XCTAssertEqual(label.fontSize, 5)
+            try press("+", in: view)
+            XCTAssertEqual(label.fontSize, 6)
         }
     }
 

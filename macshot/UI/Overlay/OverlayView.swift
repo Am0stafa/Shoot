@@ -422,18 +422,12 @@ class OverlayView: NSView {
             let newSingle = selectedAnnotations.first
             if newSingle !== oldSingle || oldValue.count != selectedAnnotations.count {
                 toolOptionsRowView?.clearEditingAnnotation()
+                showStyleOfSelectedLabel()
 
                 if selectedAnnotations.count == 1, let ann = newSingle {
-                    // Load text annotation properties into textEditor so toolbar shows correct state
-                    if ann.tool == .text {
-                        textEditor.restoreState(from: ann)
-                    } else {
-                        textEditor.showRememberedStyle()
-                    }
                     toolOptionsRowView?.rebuild(forAnnotation: ann)
                     repositionToolbars()
                 } else if selectedAnnotations.isEmpty {
-                    textEditor.showRememberedStyle()
                     if let tool = currentTool as AnnotationTool? {
                         toolOptionsRowView?.rebuild(for: tool)
                         repositionToolbars()
@@ -446,6 +440,15 @@ class OverlayView: NSView {
                     }
                 }
             }
+        }
+    }
+
+    /// The text options show the selected label's style, of several the first one's.
+    private func showStyleOfSelectedLabel() {
+        if let label = selectedAnnotations.first(where: { $0.tool == .text }) {
+            textEditor.restoreState(from: label)
+        } else {
+            textEditor.showRememberedStyle()
         }
     }
 
@@ -4525,11 +4528,15 @@ class OverlayView: NSView {
     /// when another one is selected. What is undone separately needs that step before its own.
     func commitOptionChange() { toolOptionsRowView?.commitEditingSnapshot() }
 
-    /// Shows the selected annotation's options as they are now.
+    /// Shows the options as the selected annotations have them now.
     func refreshAnnotationOptions() {
-        guard let row = toolOptionsRowView, let annotation = row.editingAnnotation else { return }
-        if annotation.tool == .text, !textEditor.isEditing { textEditor.restoreState(from: annotation) }
-        row.rebuild(forAnnotation: annotation)
+        guard let row = toolOptionsRowView, !selectedAnnotations.isEmpty else { return }
+        if !textEditor.isEditing { showStyleOfSelectedLabel() }
+        if let annotation = row.editingAnnotation {
+            row.rebuild(forAnnotation: annotation)
+        } else {
+            row.rebuild(for: currentTool)
+        }
         repositionToolbars()
     }
 
@@ -7140,13 +7147,7 @@ class OverlayView: NSView {
                 // actually moved. Each dragged annotation gets its own entry.
                 commitAnnotationManipulationUndo()
                 if didMoveAnnotation, isDraggingCopies { recordCopies(selectedAnnotations) }
-                isDraggingCopies = false
-                isDraggingAnnotation = false
-                didMoveAnnotation = false
-                cachedAnnotationLayerExcludingSelected = nil
-                cachedAnnotationLayer = nil
-                snapGuideX = nil
-                snapGuideY = nil
+                endAnnotationDrag()
                 NSCursor.openHand.set()
                 for ann in selectedAnnotations {
                     if ann.tool == .loupe { ann.bakeLoupe() }
@@ -8969,32 +8970,27 @@ class OverlayView: NSView {
 
     private func applyColorToSelectedAnnotation() {
         guard !selectedAnnotations.isEmpty else { return }
+        toolOptionsRowView?.willChange(selectedAnnotations)
         for ann in selectedAnnotations {
-            ann.color = opacityAppliedColor(for: ann.tool)
+            ann.recolor(opacityAppliedColor(for: ann.tool))
         }
         cachedCompositedImage = nil
         needsDisplay = true
     }
 
-    /// A text option was picked: the next label starts with it, and the selected ones change now
-    /// (an open box has changed already).
-    func applyTextFormattingToSelectedAnnotations() {
+    /// A text option was picked: the next label starts with it, and `change` gives it to the selected
+    /// ones now (an open box has it already). Each of them keeps the rest of its own style.
+    func applyTextFormattingToSelectedAnnotations(_ change: (Annotation) -> Void) {
+        changeSelectedLabels { label in label.changeLetters { change(label) } }
+    }
+
+    private func changeSelectedLabels(_ change: (Annotation) -> Void) {
         textEditor.rememberStyle()
         guard textEditor.textView == nil else { return }  // skip if actively editing
         let labels = selectedAnnotations.filter { $0.tool == .text }
         guard !labels.isEmpty else { return }
-        toolOptionsRowView?.willChangeLabels(labels)
-        for ann in labels {
-            ann.changeLetters {
-                ann.fontSize = textEditor.fontSize
-                ann.isBold = textEditor.bold
-                ann.isItalic = textEditor.italic
-                ann.isUnderline = textEditor.underline
-                ann.isStrikethrough = textEditor.strikethrough
-                ann.fontFamilyName = textEditor.fontFamily == "System" ? nil : textEditor.fontFamily
-                ann.textAlignment = textEditor.alignment
-            }
-        }
+        toolOptionsRowView?.willChange(labels)
+        labels.forEach(change)
         cachedCompositedImage = nil
         needsDisplay = true
     }
@@ -9017,20 +9013,12 @@ class OverlayView: NSView {
         tv.needsDisplay = true
     }
 
-    /// Apply text background/outline toggle to selected text annotations.
-    func applyTextBgOutlineToSelectedAnnotations() {
-        textEditor.rememberStyle()
-        guard textEditor.textView == nil else { return }
-        let labels = selectedAnnotations.filter { $0.tool == .text }
-        guard !labels.isEmpty else { return }
-        toolOptionsRowView?.willChangeLabels(labels)
-        for ann in labels {
-            ann.textBgColor = textEditor.bgEnabled ? textEditor.bgColor : nil
-            ann.textOutlineColor = textEditor.outlineEnabled ? textEditor.outlineColor : nil
-            ann.textGlyphStrokeColor = textEditor.glyphStrokeEnabled ? textEditor.glyphStrokeColor : nil
-            ann.reRenderTextImage()
+    /// The same for a fill, an outline or a stroke around the letters, which leave them where they are.
+    func applyTextBgOutlineToSelectedAnnotations(_ change: (Annotation) -> Void) {
+        changeSelectedLabels { label in
+            change(label)
+            label.reRenderTextImage()
         }
-        cachedCompositedImage = nil
     }
 
     /// Returns currentColor with opacity applied for tools that respect it.
@@ -9738,6 +9726,8 @@ class OverlayView: NSView {
         // keyboard), and paste, duplicate and undo would edit a capture nobody
         // sees. Other key equivalents (⌘Q) still go through.
         if isRecording, Self.isCaptureEditingCommand(event) { return true }
+        // Nothing else may change what is under the hand: the drag is a step of its own.
+        if isMovingAnnotations, Self.isCaptureEditingCommand(event) { return true }
         // Text editing: forward standard commands to the active text view.
         if let tv = textEditView {
             if let action = EditorCommandShortcutManager.action(for: event) {
@@ -9843,6 +9833,11 @@ class OverlayView: NSView {
                       eventMatchesToolShortcut(event, action: .moveSelection) {
                 _ = startKeyboardMoveSelection()
             }
+            return
+        }
+        // Escape calls a drag off. No other key may change what is under the hand.
+        if isMovingAnnotations {
+            if event.keyCode == 53 { cancelAnnotationDrag() }
             return
         }
 
@@ -10123,24 +10118,25 @@ class OverlayView: NSView {
     private static let annotationPasteboardType = NSPasteboard.PasteboardType("com.sw33tlie.macshot.annotations")
 
     /// Copy selected annotations to the pasteboard.
-    func copySelectedAnnotations() {
+    func copySelectedAnnotations(to pb: NSPasteboard = .general) {
         let toCopy = selectedAnnotations.isEmpty ? [] : selectedAnnotations
         guard !toCopy.isEmpty else { return }
         guard let data = AnnotationSerializer.encode(toCopy.map(detachedCopy)) else { return }
-        let pb = NSPasteboard.general
         pb.clearContents()
         pb.setData(data, forType: Self.annotationPasteboardType)
     }
 
     /// Paste annotations from the pasteboard, offset slightly so they're visible.
-    func pasteAnnotations() {
-        let pb = NSPasteboard.general
+    func pasteAnnotations(from pb: NSPasteboard = .general) {
         guard let data = pb.data(forType: Self.annotationPasteboardType),
               let pasted = AnnotationSerializer.decode(data) else { return }
         selectedAnnotations = []
         var newAnnotations: [Annotation] = []
+        // As for `addCopies`: one step for all of them, and not one with those they are copies of.
+        let groupID = pasted.count > 1 ? UUID() : nil
         for ann in pasted {
             let copy = ann.clone()
+            copy.groupID = groupID
             copy.move(dx: 15, dy: -15)
             copy.censorMode = offered(copy.censorMode)
             rebakeEffect(of: copy)
@@ -10224,6 +10220,31 @@ class OverlayView: NSView {
         (copies ? NSCursor.dragCopy : .closedHand).set()
     }
 
+    /// Annotations follow the pointer: their drag has begun, and the button is still down.
+    private var isMovingAnnotations: Bool { isDraggingAnnotation && didMoveAnnotation }
+
+    /// Everything is where it was before the drag again, and copies are gone.
+    private func cancelAnnotationDrag() {
+        if isDraggingCopies { dragCopies(false) }
+        for (annotation, snapshot) in preMoveSnapshots { annotation.copyProperties(from: snapshot) }
+        endAnnotationDrag()
+        NSCursor.openHand.set()
+        cachedCompositedImage = nil
+        needsDisplay = true
+    }
+
+    private func endAnnotationDrag() {
+        isDraggingAnnotation = false
+        didMoveAnnotation = false
+        isDraggingCopies = false
+        preMoveSnapshots = []
+        shiftClickPendingDeselect = nil
+        cachedAnnotationLayerExcludingSelected = nil
+        cachedAnnotationLayer = nil
+        snapGuideX = nil
+        snapGuideY = nil
+    }
+
     /// Whether the pointer is still so close to where a drag began, a point on the canvas,
     /// that it may only be a click.
     private func isWithinAClick(_ event: NSEvent, of start: NSPoint) -> Bool {
@@ -10285,9 +10306,10 @@ class OverlayView: NSView {
             // Undo an addition — handle batch (groupID) or single
             if let groupID = ann.groupID {
                 var batch: [UndoEntry] = [.added(ann)]
-                while let prev = undoStack.last, prev.annotation.groupID == groupID {
+                // Only what was added: a later change of one of them is a step of its own.
+                while case .added(let previous)? = undoStack.last, previous.groupID == groupID {
                     undoStack.removeLast()
-                    batch.append(prev)
+                    batch.append(.added(previous))
                 }
                 for e in batch { annotations.removeAll { $0 === e.annotation } }
                 if ann.tool == .number { numberCounter = max(0, numberCounter - batch.count) }
@@ -10390,9 +10412,9 @@ class OverlayView: NSView {
         case .added(let ann):
             if let groupID = ann.groupID {
                 var batch: [UndoEntry] = [.added(ann)]
-                while let next = redoStack.last, next.annotation.groupID == groupID {
+                while case .added(let next)? = redoStack.last, next.groupID == groupID {
                     redoStack.removeLast()
-                    batch.append(next)
+                    batch.append(.added(next))
                 }
                 for e in batch { annotations.append(e.annotation) }
                 if ann.tool == .number { numberCounter += batch.count }
@@ -10952,19 +10974,26 @@ class OverlayView: NSView {
             applyColorToSelectedAnnotation()
         case .textBg:
             textEditor.bgColor = color
-            applyTextBgOutlineToSelectedAnnotations()
+            applyTextBgOutlineToSelectedAnnotations { [isOn = textEditor.bgEnabled] in
+                if isOn || $0.textBgColor != nil { $0.textBgColor = color }
+            }
         case .textOutline:
             textEditor.outlineColor = color
-            applyTextBgOutlineToSelectedAnnotations()
+            applyTextBgOutlineToSelectedAnnotations { [isOn = textEditor.outlineEnabled] in
+                if isOn || $0.textOutlineColor != nil { $0.textOutlineColor = color }
+            }
         case .textGlyphStroke:
             textEditor.glyphStrokeColor = color
             applyGlyphStrokeToLiveTextView()
-            applyTextBgOutlineToSelectedAnnotations()
+            applyTextBgOutlineToSelectedAnnotations { [isOn = textEditor.glyphStrokeEnabled] in
+                if isOn || $0.textGlyphStrokeColor != nil { $0.textGlyphStrokeColor = color }
+            }
         case .annotationOutline:
             if let data = try? NSKeyedArchiver.archivedData(withRootObject: color, requiringSecureCoding: false) {
                 UserDefaults.standard.set(data, forKey: "annotationOutlineColor")
             }
             // Apply to selected annotations
+            toolOptionsRowView?.willChange(selectedAnnotations)
             for ann in selectedAnnotations {
                 ann.outlineColor = color
             }
@@ -10982,6 +11011,7 @@ class OverlayView: NSView {
                !targets.contains(where: { $0 === editing }) {
                 targets.append(editing)
             }
+            toolOptionsRowView?.willChange(targets)
             for ann in targets {
                 ann.outlineColor = color
                 ann.loupeOutlineEnabled = true
@@ -11062,7 +11092,7 @@ class OverlayView: NSView {
         keyboardMoveSelectionShortcut = ""
         pendingAutoAdjustSelection = false
         selectedAnnotation = nil
-        isDraggingAnnotation = false
+        endAnnotationDrag()
         hoveredAnnotationClearTimer?.invalidate()
         hoveredAnnotationClearTimer = nil
         hoveredAnnotation = nil

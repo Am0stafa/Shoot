@@ -133,6 +133,82 @@ final class OptionDragTests: XCTestCase {
         }
     }
 
+    private func press(_ view: OverlayView, key: UInt16, _ characters: String, _ modifiers: NSEvent.ModifierFlags = []) {
+        let event = TestKeyEvent.keyDown(characters: characters, keyCode: key, modifiers: modifiers)
+        if !view.performKeyEquivalent(with: event) { view.keyDown(with: event) }
+    }
+
+    /// The copies stayed on the picture, and no step could take them away again.
+    func testEscapeCallsTheDragOff() {
+        withDefaults(settings) {
+            for modifiers in [.option, []] as [NSEvent.ModifierFlags] {
+                for view in canvases() {
+                    let label = "⌥: \(!modifiers.isEmpty), editor: \(view is EditorView)"
+                    let other = NSRect(x: 50, y: 5, width: 10, height: 8), originals = [box(rect), box(other, .ellipse)]
+                    view.annotations = originals
+                    view.selectAnnotations(originals)
+                    press(view, start)
+                    drag(view, to: NSPoint(x: 40, y: 30))
+                    drag(view, to: end, modifiers)
+                    press(view, key: TestKeyEvent.Code.escape, "\u{1b}")
+                    XCTAssertEqual(view.annotations.map(\.boundingRect), [rect, other], label)
+                    // The button is still down.
+                    drag(view, to: NSPoint(x: 60, y: 45), modifiers)
+                    change(view, to: modifiers.isEmpty ? .option : [])
+                    release(view, NSPoint(x: 60, y: 45), modifiers)
+                    XCTAssertEqual(view.annotations.map(\.boundingRect), [rect, other], label)
+                    XCTAssertTrue(zip(view.annotations, originals).allSatisfy { $0 === $1 }, label)
+                    XCTAssertEqual(view.selectedAnnotations.count, 2, "still selected, \(label)")
+                    XCTAssertTrue(view.undoStack.isEmpty, label)
+                    press(view, key: TestKeyEvent.Code.escape, "\u{1b}")
+                    XCTAssertTrue(view.selectedAnnotations.isEmpty, "nothing is dragged now, \(label)")
+                }
+            }
+        }
+    }
+
+    func testEscapePutsAFramedAreaBack() throws {
+        try withDefaults(settings) {
+            for modifiers in [.option, []] as [NSEvent.ModifierFlags] {
+                for view in canvases() {
+                    let before = try PixelGrid(XCTUnwrap(view.captureSelectedRegion())), area = box(rect, .moveArea)
+                    view.selectFramedArea(area)
+                    press(view, start)
+                    drag(view, to: NSPoint(x: 40, y: 30))
+                    drag(view, to: end, modifiers)
+                    press(view, key: TestKeyEvent.Code.escape, "\u{1b}")
+                    release(view, end, modifiers)
+                    XCTAssertTrue(area.isUncutArea)
+                    XCTAssertEqual(area.boundingRect, rect)
+                    XCTAssertEqual(try PixelGrid(XCTUnwrap(view.captureSelectedRegion())).differences(from: before), 0)
+                    XCTAssertTrue(view.undoStack.isEmpty)
+                }
+            }
+        }
+    }
+
+    /// ⌘Z took away what was under the hand, and Delete left copies that Undo brought back.
+    func testNoOtherKeyChangesWhatIsDragged() {
+        withDefaults(settings) {
+            for (key, characters, keyModifiers) in [(TestKeyEvent.Code.z, "z", .command), (2, "d", .command), (51, "\u{7f}", [])]
+                as [(UInt16, String, NSEvent.ModifierFlags)] {
+                for view in canvases() {
+                    let original = box(rect)
+                    view.annotations = [original]
+                    view.undoStack = [.added(original)]
+                    press(view, start)
+                    drag(view, to: end, .option)
+                    press(view, key: key, characters, keyModifiers)
+                    XCTAssertEqual(view.annotations.map(\.boundingRect), [rect, moved], characters)
+                    release(view, end, .option)
+                    XCTAssertEqual(view.undoStack.count, 2, characters)
+                    view.undo()
+                    XCTAssertEqual(view.annotations.map(\.boundingRect), [rect], characters)
+                }
+            }
+        }
+    }
+
     func testAClickLeavesNoCopyOnTopOfTheOriginal() {
         withDefaults(settings) {
             for view in canvases() {

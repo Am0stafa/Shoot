@@ -36,6 +36,18 @@ extension Annotation {
         layOutLabel()
     }
 
+    /// The letters of a label have the color in its text. A word that was given one of its own gets
+    /// the new one too, but keeps its size and font.
+    func recolor(_ color: NSColor) {
+        self.color = color
+        guard tool == .text, let text = attributedText else { return }
+        let recolored = NSMutableAttributedString(attributedString: text)
+        recolored.addAttribute(.foregroundColor, value: color, range: NSRange(location: 0, length: recolored.length))
+        attributedText = recolored
+        outlineGlowImage = nil
+        layOutLabel()
+    }
+
     /// Whether two boxes differ no more than rounding makes them.
     private static func isRounding(from a: NSSize, to b: NSSize) -> Bool {
         abs(a.width - b.width) < 2 && abs(a.height - b.height) < 2

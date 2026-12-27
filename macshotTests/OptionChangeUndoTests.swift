@@ -6,7 +6,10 @@ import XCTest
 @MainActor
 final class OptionChangeUndoTests: XCTestCase {
 
-    private let settings: [String: Any?] = ["currentStrokeWidth": nil, "snapGuidesEnabled": false, "doubleClickToCopy": false]
+    private let settings: [String: Any?] = [
+        "currentStrokeWidth": nil, "snapGuidesEnabled": false, "doubleClickToCopy": false,
+        "lastUsedColor": nil, "lastUsedColorOpacity": nil, "annotationOutlineColor": nil,
+    ]
 
     private func editor(with line: Annotation) -> EditorView {
         let view = EditorRotationTests.makeEditor(width: 300, height: 200)
@@ -87,6 +90,84 @@ final class OptionChangeUndoTests: XCTestCase {
                 view.undo()
                 XCTAssertEqual(line.strokeWidth, 4, name)
                 XCTAssertEqual(line.startPoint, NSPoint(x: 20, y: 30), name)
+            }
+        }
+    }
+
+    /// A new color was there to see and had no step: Undo took the line itself away.
+    func testAColorIsAStep() throws {
+        try withDefaults(settings) {
+            let line = line(), view = editor(with: line)
+            for color in [NSColor.green, .orange, .blue] { view.applyPickedColor(color, for: .drawColor) }  // as in a drag
+            XCTAssertEqual(PresetColorPalette.hex(line.color), "0000FF")
+            XCTAssertTrue(DetachedEditorWindowController(windowlessFor: view).closeNeedsConfirmation())
+            view.undo()
+            XCTAssertEqual(PresetColorPalette.hex(line.color), PresetColorPalette.hex(.red))
+            XCTAssertEqual(view.annotations.count, 1)
+            view.redo()
+            XCTAssertEqual(PresetColorPalette.hex(line.color), "0000FF")
+
+            // With a second one, and after another option.
+            let other = self.line()
+            view.annotations.append(other)
+            view.selectAnnotations([line, other])
+            view.applyPickedColor(.green, for: .drawColor)
+            view.applyPickedColor(.black, for: .annotationOutline)
+            XCTAssertEqual([line, other].map { $0.outlineColor != nil }, [true, true])
+            view.undo()
+            XCTAssertEqual([line, other].map { PresetColorPalette.hex($0.color) }, ["0000FF", PresetColorPalette.hex(.red)])
+            XCTAssertEqual([line, other].map { $0.outlineColor != nil }, [false, false])
+        }
+    }
+
+    // MARK: - Several that were added together
+
+    private func group(in view: EditorView) -> [Annotation] {
+        let lines = [line(), line(), line()], groupID = UUID()
+        lines.forEach { $0.groupID = groupID }
+        view.annotations = lines
+        view.undoStack = lines.map { .added($0) }
+        return lines
+    }
+
+    /// Redo put the changed one there a second time.
+    func testAChangeOfOneOfThemIsAStepOfItsOwn() throws {
+        try withDefaults(settings) {
+            let view = editor(with: line()), lines = group(in: view)
+            view.selectAnnotations([lines[1]])
+            try setStroke(9, of: view)
+            view.undo()
+            XCTAssertEqual(lines.map(\.strokeWidth), [4, 4, 4])
+            view.undo()
+            XCTAssertTrue(view.annotations.isEmpty)
+            view.redo()
+            XCTAssertEqual(view.annotations.count, 3)
+            XCTAssertEqual(lines.map(\.strokeWidth), [4, 4, 4])
+            view.redo()
+            XCTAssertEqual(view.annotations.count, 3)
+            XCTAssertEqual(lines.map(\.strokeWidth), [4, 9, 4])
+            view.undo()
+            view.undo()
+            XCTAssertTrue(view.annotations.isEmpty)
+        }
+    }
+
+    /// Undo after pasting copies of automatic covers took the covers away as well.
+    func testPastedCopiesDoNotBelongToThem() {
+        withDefaults(settings) {
+            let view = editor(with: line()), lines = group(in: view)
+            let pasteboard = NSPasteboard.withUniqueName()
+            defer { pasteboard.releaseGlobally() }
+            for count in [2, 1] {
+                view.selectAnnotations(Array(lines.prefix(count)))
+                view.copySelectedAnnotations(to: pasteboard)
+                view.pasteAnnotations(from: pasteboard)
+                XCTAssertEqual(view.annotations.count, 3 + count)
+                view.undo()
+                XCTAssertEqual(view.annotations.count, 3, "one step for \(count)")
+                view.redo()
+                XCTAssertEqual(view.annotations.count, 3 + count)
+                view.undo()
             }
         }
     }

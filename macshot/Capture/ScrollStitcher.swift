@@ -165,6 +165,11 @@ nonisolated final class ScrollStitcher {
         if !geometryDecided, handlesPinnedContent { held.follow(match, offset: referenceOffset) }
         guard referenceOffset + match.shift <= canvas.rows - (geometryDecided ? 0 : held.rows) else { return missed() }
         failures = 0
+        // The page turns back. Its last rows were too few for a strip, and nobody waits for more.
+        if geometryDecided, let nearby, nearby.match.shift > max(0, match.shift) {
+            _ = place(nearby)
+            return add(frame, pointer: pointer)
+        }
         if let there = leftAt {
             let position = referenceOffset + match.shift
             if match.shift > 0, position <= there { leftAt = position; return .pending }
@@ -177,6 +182,16 @@ nonisolated final class ScrollStitcher {
         // and one exact large shift beats many small ones.
         guard abs(match.shift) >= max(6, frame.height / 24) else { nearby = placement; return .pending }
         return place(placement)
+    }
+
+    /// Whether the page is somewhere else in `frame` than it was last; nil when `frame` can't be
+    /// placed. Adds nothing.
+    func isElsewhere(in frame: CGImage) -> Bool? {
+        guard finishedImage == nil, let referenceSamples, frame.width == reference.width, frame.height == reference.height,
+              let samples = ScrollFrameMatcher.samples(of: frame),
+              let match = ScrollFrameMatcher.match(previous: referenceSamples, current: samples, hint: 0, pinnedBottom: bottomRows)
+        else { return nil }
+        return abs(referenceOffset + match.shift - offset) > 1
     }
 
     /// Keeps the reference: a transient mismatch (an animation, a blank

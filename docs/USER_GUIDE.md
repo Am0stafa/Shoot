@@ -390,7 +390,9 @@ The bar shows how long the image is, and beside the page you see its newest part
   macshot can place the page again it goes on by itself.
 - When another app's window covers the page, the capture waits until the page is
   back. Notifications and menus don't matter.
-- Changing the Space or starting another capture ends it and keeps what it has.
+- You can scroll with the arrow keys or the scroller too; click the page first. Page Down
+  goes too far at once.
+- Changing the Space ends it and keeps what it has. No other capture starts meanwhile.
 
 **Auto Scroll** in the bar, or ⌃⌥A in any app, scrolls to the end of the page by
 itself and stops there. Press it again to take over. The first time, macOS asks
@@ -401,7 +403,7 @@ If it stops earlier, the bar says why, and you go on by scrolling yourself.
 
 **Settings › Recording** has its speed, whether it starts by itself, and the longest
 image you want. The bar warns you before that length is reached; then the capture
-ends and you get everything up to there.
+ends and you get everything up to there, which can be a little more.
 
 ### Text recognition
 

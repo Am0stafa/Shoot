@@ -108,21 +108,18 @@ final class ScrollCaptureController {
     func startSession() async {
         guard phase == .starting else { return }
         await bringPageToFront()
-        guard phase == .starting, let firstFrame = await firstFrame() else { return finish(.stopped) }
+        guard phase == .starting else { return }
+        watches = [environment.watchScrolling { [weak self] in self?.pageWasScrolled(deltaX: $0, deltaY: $1) }]
+        guard let firstFrame = await firstFrame() else { return finish(.stopped) }
         let progress = await engine.begin(with: firstFrame, findsPinnedContent: settings.findsPinnedContent,
                                           maximumLength: settings.maximumLength)
         guard phase == .starting else { return }
         phase = .active
         limit = ScrollCaptureLimit(setting: settings.maximumLength, breadth: firstFrame.width)
-        watches = [
-            environment.watchScrolling { [weak self] in self?.pageWasScrolled(deltaX: $0, deltaY: $1) },
-            environment.every(0.5) { [weak self] in
-                guard let self, self.isActive else { return }
-                _ = self.pageIsCovered()
-            },
-        ]
+        watches.append(environment.every(0.5) { [weak self] in self?.lookAtThePage() })
         show(progress, imageChanged: true)
         if settings.startsAutoScroll { startAutoScroll(asking: false) }
+        if work == nil, wasScrolled { follow() }
     }
 
     /// The app of the page gets the scrolling and the keys without a click
@@ -142,7 +139,9 @@ final class ScrollCaptureController {
 
     private func firstFrame() async -> CGImage? {
         while phase == .starting {
-            if let frame = await settledFrame(timeout: 2.4, capture: grabPage) { return frame }
+            // One that is scrolled already begins as it was before that. With something playing
+            // on it, waiting for it to rest would skip what goes by meanwhile.
+            if let frame = await settledFrame(timeout: 2.4, capture: grabPage, until: { [self] in wasScrolled }) { return frame }
             // Without a window in the way there is just nothing to see.
             guard isCovered else { return nil }
         }
@@ -170,6 +169,7 @@ final class ScrollCaptureController {
     private func finish(_ ending: Ending, lookingAgain: Bool = true) {
         if phase == .starting {
             phase = .ended
+            stopWork()
             onSessionDone?(nil)
             return
         }
@@ -177,12 +177,20 @@ final class ScrollCaptureController {
         // Done can come before the last bit of scrolling was looked at.
         let last = lookingAgain && ending == .stopped ? grabPage() : nil
         let pointer = last.flatMap(pointerRect), axis = preferredAxis
+        // Or while the page is on its way back from beyond its end.
+        let isMoving = environment.now() - lastScrolled < Self.glidingTime
         self.ending = ending
         phase = .finishing
         Log.capture.info("Scroll capture finished: \(String(describing: ending), privacy: .public), \(self.progress.length) px")
         stopWork()
         work = Task {
-            if let last { _ = await engine.add(last, pointer: pointer, preferredAxis: axis) }
+            if let last {
+                _ = await engine.add(last, pointer: pointer, preferredAxis: axis)
+                if isMoving, let rest = await settledFrame(timeout: 0.6, capture: grabPage) {
+                    _ = await engine.add(rest, pointer: pointerRect(in: rest), preferredAxis: axis)
+                }
+                if wentBack == nil { _ = await engine.dropOverscroll() }
+            }
             let image = await engine.finish()
             guard phase == .finishing else { return }
             phase = .ended
@@ -239,16 +247,20 @@ final class ScrollCaptureController {
         return covered
     }
 
+    /// Whether the page's window can still be seen, on whichever Space the displays show now.
+    var pageIsOnScreen: Bool { target?.isOnScreen(in: environment.windows(), area: area, ownProcess: getpid()) ?? false }
+
     /// How far apart two looks at the page are at least: two refreshes of a 60 Hz
     /// display. Closer together they can show the same one while the page glides.
     private static let shortestLook: TimeInterval = 0.035
 
     /// The page once two looks at it are the same. One that keeps moving by
     /// itself never is: then it is what it showed last.
-    func settledFrame(timeout: TimeInterval, capture: () -> CGImage?) async -> CGImage? {
+    /// - Parameter isEnough: Ends the wait with the last look there is.
+    func settledFrame(timeout: TimeInterval, capture: () -> CGImage?, until isEnough: () -> Bool = { false }) async -> CGImage? {
         let deadline = environment.now() + timeout
         var previous: CGImage?, wait = Self.shortestLook
-        while phase != .ended, !Task.isCancelled, environment.now() < deadline {
+        while phase != .ended, !Task.isCancelled, environment.now() < deadline, previous == nil || !isEnough() {
             if let frame = capture() {
                 if let previous, await engine.isSame(previous, frame) {
                     return phase != .ended && !Task.isCancelled ? frame : nil
@@ -276,10 +288,15 @@ final class ScrollCaptureController {
     }
 
     /// Hands a frame to the engine and shows what came of it.
-    private func add(_ frame: CGImage) async {
+    /// - Returns: Whether the page is somewhere else now.
+    @discardableResult
+    private func add(_ frame: CGImage) async -> Bool {
+        let taken = environment.now(), before = progress.offset
         let progress = await engine.add(frame, pointer: pointerRect(in: frame), preferredAxis: preferredAxis)
-        guard phase == .active else { return }
+        guard phase == .active else { return false }
+        if progress.outcome == .appended, let wentBack, wentBack < taken { self.wentBack = nil }
         show(progress, imageChanged: progress.outcome == .appended)
+        return abs(progress.offset - before) > 1
     }
 
     // MARK: - Showing it
@@ -329,24 +346,47 @@ final class ScrollCaptureController {
     // MARK: - The user scrolls
 
     private var lastScrolled = -TimeInterval.infinity
-    /// Whether the page was last scrolled on, down or to the right, and not back.
-    private var scrollsOn = true
+    private var wasScrolled: Bool { lastScrolled > -.infinity }
+    /// A page glides on silently for so long after the last event of a mouse wheel.
+    private static let glidingTime: TimeInterval = 0.6
+    /// When the page last went back, up or to the left, unless something new was added since. What
+    /// the image has below it then was captured, and isn't what shows beyond the page's end.
+    private var wentBack: TimeInterval?
     /// How far was scrolled each way before the page shows which one it moves.
     private var scrolledX: CGFloat = 0
     private var scrolledY: CGFloat = 0
 
     private func pageWasScrolled(deltaX: CGFloat, deltaY: CGFloat) {
-        guard phase == .active, !autoScrollActive, deltaX != 0 || deltaY != 0 else { return }
+        guard phase == .starting || phase == .active, !autoScrollActive, deltaX != 0 || deltaY != 0 else { return }
         if progress.axis == nil {
             scrolledX += abs(deltaX)
             scrolledY += abs(deltaY)
         }
         let delta = progress.axis == .horizontal || (progress.axis == nil && abs(deltaX) > abs(deltaY)) ? deltaX : deltaY
-        if delta != 0 { scrollsOn = delta < 0 }
+        if delta > 0 { wentBack = environment.now() }
         lastScrolled = environment.now()
         if note != nil { note = nil; showStatus() }
-        guard work == nil else { return }
-        work = Task { [weak self] in await self?.followScrolling() }
+        if phase == .active, work == nil { follow() }
+    }
+
+    private func follow() { work = Task { [weak self] in await self?.followScrolling() } }
+
+    /// Every half a second. Keys and the scroller move a page without an event that macshot hears.
+    private func lookAtThePage() {
+        guard isActive, !pageIsCovered(), work == nil, let frame = environment.grab() else { return }
+        let seen = lastScrolled
+        work = Task { [weak self] in
+            guard let self else { return }
+            let hasMoved = await self.engine.hasMoved(in: frame)
+            guard self.isActive, !Task.isCancelled else { return }
+            if hasMoved {
+                // Nobody knows which way.
+                (self.lastScrolled, self.wentBack) = (self.environment.now(), self.environment.now())
+                if self.note != nil { self.note = nil; self.showStatus() }
+            }
+            guard hasMoved || self.lastScrolled != seen else { return self.work = nil }
+            await self.followScrolling()
+        }
     }
 
     /// Which way the page probably scrolls, for the first frames: a page of
@@ -360,9 +400,10 @@ final class ScrollCaptureController {
     /// Takes frames until the page has come to rest after the user's scrolling.
     private func followScrolling() async {
         while isActive, !Task.isCancelled {
-            // A wheel sends one event per notch and the page glides on silently (#484).
-            while isActive, !Task.isCancelled, environment.now() - lastScrolled <= 0.6 {
-                if let frame = grabPage() { await add(frame) }
+            // A wheel sends one event per notch and the page glides on silently (#484), and a key
+            // that is held down sends none at all.
+            while isActive, !Task.isCancelled, environment.now() - lastScrolled <= Self.glidingTime {
+                if let frame = grabPage(), await add(frame) { lastScrolled = environment.now() }
                 await environment.sleep(0.05)
             }
             let seen = lastScrolled
@@ -371,7 +412,7 @@ final class ScrollCaptureController {
             if lastScrolled == seen, let frame = await settledFrame(timeout: 0.45, capture: grabPage) {
                 await add(frame)
                 // Pulled past its end the page showed what isn't part of it. It is back now.
-                if lastScrolled == seen, scrollsOn, isActive, let progress = await engine.dropOverscroll(), isActive {
+                if lastScrolled == seen, wentBack == nil, isActive, let progress = await engine.dropOverscroll(), isActive {
                     show(progress, imageChanged: true)
                 }
             }

@@ -33,6 +33,8 @@ actor ScrollCaptureEngine {
     private var stitcher: ScrollCaptureStitcher?
     /// The latest frame. A page at rest shows the same again and again.
     private var latest: (frame: CGImage, pointer: CGRect?, outcome: ScrollStitcher.Outcome)?
+    /// What `hasMoved` has looked at last, and whether that could be placed.
+    private var looked: (frame: CGImage, isPlaced: Bool)?
 
     /// - Parameters:
     ///   - findsPinnedContent: "Detect fixed/sticky headers" in Settings.
@@ -52,6 +54,16 @@ actor ScrollCaptureEngine {
         let outcome = stitcher.add(frame, pointer: pointer, preferredAxis: preferredAxis)
         latest = (frame, pointer, outcome)
         return progress(outcome)
+    }
+
+    /// Whether the page is somewhere else than in the latest frame that was added. Adds nothing.
+    /// What can't be placed has moved if it rests: something that plays never looks the same twice.
+    func hasMoved(in frame: CGImage) -> Bool {
+        if let latest, isSame(latest.frame, frame) { return false }
+        if let looked, isSame(looked.frame, frame) { return !looked.isPlaced }
+        let isElsewhere = stitcher?.isElsewhere(in: frame)
+        looked = (frame, isElsewhere != nil)
+        return isElsewhere ?? false
     }
 
     /// The next strip starts a part of its own.

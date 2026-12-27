@@ -40,6 +40,8 @@ final class ScrollCaptureCoordinator {
     private var session: Session?
 
     var isRunning: Bool { session != nil }
+    /// Whether the captured page is still there to see.
+    var pageIsOnScreen: Bool { session?.controller.pageIsOnScreen ?? false }
     /// The overlay over the captured area.
     var overlay: OverlayWindowController? { session?.overlay }
 

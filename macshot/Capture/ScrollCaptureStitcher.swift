@@ -151,6 +151,12 @@ nonisolated final class ScrollCaptureStitcher {
     var appendedStrips: Int { leading?.appendedStrips ?? 0 }
     /// Pixels the page has moved along the axis since the first frame.
     var offset: Int { leading?.offset ?? 0 }
+    /// Whether `frame` shows another place of the page than the latest one; nil when that can't be
+    /// told. Adds nothing. Until the axis is known only up and down count: what moves sideways by
+    /// itself is a slide show.
+    func isElsewhere(in frame: CGImage) -> Bool? {
+        axis == .horizontal ? Self.transposed(frame).flatMap { horizontal?.isElsewhere(in: $0) } : vertical?.isElsewhere(in: frame)
+    }
     /// Pixels of a frame along `direction` that scroll, without what stays put at its ends.
     func scrollingLength(along direction: ScrollAxis) -> Int {
         switch direction {

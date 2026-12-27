@@ -50,6 +50,39 @@ final class ScrollRowMatcherTests: XCTestCase {
         }
     }
 
+    /// Every row has the same picture and a label of its own, and between two of them is nothing. In
+    /// a selection this low the pictures say that the page went back, the labels that it went on, and
+    /// the rows both ways have in common are blank. macshot crashed there.
+    func testRowsWithNothingInThemDoNotDecide() throws {
+        var random = SeededGenerator(seed: 11)
+        func noise(_ width: Int, _ height: Int) -> [[Float]] {
+            (0..<height).map { _ in (0..<width).map { _ in Float.random(in: 0...200, using: &random) } }
+        }
+        let picture = noise(32, 32), labels = (0..<4).map { _ in noise(32, 22) }
+        func frame(at offset: Int) -> CGImage {
+            ScrollPage.draw(width: 80, height: 80) { context in
+                for row in 0..<4 {
+                    for (block, x, y) in [(picture, 4, 14), (labels[row], 44, 19)] {
+                        for (line, values) in block.enumerated() {
+                            for (column, value) in values.enumerated() {
+                                context.setFillColor(CGColor(gray: CGFloat(value) / 255, alpha: 1))
+                                context.fill(CGRect(x: x + column, y: row * 60 + y + line - offset, width: 1, height: 1))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (before, after) in [(50, 86), (0, 36), (24, 60), (50, 74), (86, 50)] {
+            let a = try XCTUnwrap(ScrollFrameMatcher.samples(of: frame(at: before))), b = try XCTUnwrap(ScrollFrameMatcher.samples(of: frame(at: after)))
+            for hint in [0, after - before] {
+                _ = ScrollFrameMatcher.match(previous: a, current: b, hint: hint, pinnedBottom: 0)
+                let sides = ScrollRowMatcher(previous: a, current: b, bands: [0...(b.columnCount - 1)]).sides(previous: a, current: b)
+                if let page = sides.page(of: b.columnCount) { XCTAssertFalse(page.isEmpty) }
+            }
+        }
+    }
+
     /// A cookie banner can hide nearly half of the page.
     func testATallBannerDoesNotHoldThePage() throws {
         let page = page(header: 22, banner: 80)

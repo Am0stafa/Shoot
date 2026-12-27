@@ -29,6 +29,21 @@ final class ScrollStitchEndTests: XCTestCase {
         }
     }
 
+    /// Also when it is scrolled back up right after them.
+    func testTheLastFewRowsStayWhenThePageTurnsBack() {
+        for banner in [0, 40] {
+            let page = page(length: 1200, banner: banner)
+            for rest in [1, 4, 7] {
+                for back in [[-2], [-2, -4, -30, -90], [-60, -20, 10]] {
+                    let image = stitcher(page, [0, 50, 100, 150, 150 + rest] + back.map { 150 + $0 }).finish()
+                    let end = 150 + max(rest, back.last ?? 0) + viewport
+                    XCTAssertEqual(image.height, end, "\(rest) rows, then \(back)")
+                    assertSamePixels(image, page.whole(), rows: 0..<min(image.height, end - banner), "\(rest) rows, then \(back)")
+                }
+            }
+        }
+    }
+
     /// The rows above a pinned banner that are kept for the end have to come from
     /// the frame the image ends with, not from wherever the page was last.
     func testScrollingBackUpBeforeStoppingLeavesTheEndAlone() {

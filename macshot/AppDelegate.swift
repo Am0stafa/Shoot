@@ -2369,7 +2369,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     @objc private func spaceDidChange() {
         guard !overlayControllers.isEmpty else { return }
-        dismissOverlays()
+        guard scrollCaptureSession.isRunning, scrollCaptureSession.pageIsOnScreen else { return dismissOverlays() }
+        // Another display changed its Space, and the page is still there. While its own slides
+        // away it can be in the list of windows a moment longer.
+        Task { [weak self] in
+            for _ in 0..<5 {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                guard let self, self.scrollCaptureSession.isRunning else { return }
+                guard self.scrollCaptureSession.pageIsOnScreen else { return self.dismissOverlays() }
+            }
+        }
     }
 
     /// `restoreThumbnails: false` keeps the floating previews hidden: a take

@@ -32,7 +32,13 @@ extension OverlayView {
         isScrollCapturing = true
         updateResolutionBox()  // hide the box during scroll capture
         window?.ignoresMouseEvents = true
-        scrollCaptureControls = ScrollCaptureControls(sources: scrollCaptureSources) { [weak self] in self?.perform($0) }
+        let area = window.map {
+            ScrollCaptureController.fromTopLeft($0.convertToScreen(convert(selectionRect, to: nil)),
+                                                screenHeight: NSScreen.screens.first?.frame.height ?? $0.frame.maxY)
+        } ?? .zero
+        scrollCaptureControls = ScrollCaptureControls(sources: scrollCaptureSources, area: area, isOurs: { [weak self] event in
+            event.window == nil || event.window === self?.window || event.window is ScrollCaptureHUDPanel
+        }) { [weak self] in self?.perform($0) }
         showScrollCapture(ScrollCaptureStatus())
         needsDisplay = true
     }

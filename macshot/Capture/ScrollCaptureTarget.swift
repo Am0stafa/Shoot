@@ -74,13 +74,21 @@ nonisolated struct ScrollCaptureTarget: Equatable {
     /// its menus and dialogs belong to the page.
     func isCovered(in windows: [ScrollWindow], area: CGRect, ownProcess: pid_t) -> Bool {
         let others = windows.filter { $0.isOrdinary && $0.processID != ownProcess }
-        // The page's window may be replaced by another of its app (full screen, a new window).
-        guard let index = others.firstIndex(where: { $0.id == windowID })
-                ?? others.firstIndex(where: { $0.processID == processID && $0.frame.contains(CGPoint(x: area.midX, y: area.midY)) })
-        else { return true }
+        guard let index = place(in: others, area: area) else { return true }
         return others[..<index].contains { window in
             window.processID != processID && Self.coverage(of: area, by: window) > (coveredAtStart[window.id] ?? 0) + 64
         }
+    }
+
+    /// Whether the page is still somewhere on the screen.
+    func isOnScreen(in windows: [ScrollWindow], area: CGRect, ownProcess: pid_t) -> Bool {
+        place(in: windows.filter { $0.isOrdinary && $0.processID != ownProcess }, area: area) != nil
+    }
+
+    /// The page's window may be replaced by another of its app (full screen, a new window).
+    private func place(in others: [ScrollWindow], area: CGRect) -> Int? {
+        others.firstIndex { $0.id == windowID }
+            ?? others.firstIndex { $0.processID == processID && $0.frame.contains(CGPoint(x: area.midX, y: area.midY)) }
     }
 
     /// Where the page's window is now.

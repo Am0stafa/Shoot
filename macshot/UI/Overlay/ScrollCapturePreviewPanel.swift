@@ -58,6 +58,7 @@ class ScrollCapturePreviewPanel: NSPanel {
         // this panel's shadow would be in them. The bar is at 259, so its
         // buttons can be clicked where the two overlap.
         level = NSWindow.Level(258)
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hidesOnDeactivate = false
         ignoresMouseEvents = true
         isReleasedWhenClosed = false

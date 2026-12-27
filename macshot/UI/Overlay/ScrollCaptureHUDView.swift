@@ -246,6 +246,8 @@ final class ScrollCaptureHUDPanel: NSPanel {
         isMovableByWindowBackground = false
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
+        // Like the overlay's: the page may be in a full-screen window.
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         let container = NSView()
         contentView = container

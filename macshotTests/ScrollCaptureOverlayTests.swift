@@ -13,6 +13,7 @@ final class ScrollCaptureOverlayTests: XCTestCase {
         var watched: [Int: (NSEvent) -> Bool] = [:]
         var escapes: [Int: () -> Void] = [:]
         var pointerHolds = 0
+        var heldArea = CGRect.null
         var refusesEscape = false
         private var last = 0
 
@@ -39,6 +40,7 @@ final class ScrollCaptureOverlayTests: XCTestCase {
                 },
                 holdPointer: { [unowned self] in
                     pointerHolds += 1
+                    heldArea = $0
                     return { [unowned self] in pointerHolds -= 1 }
                 })
         }
@@ -75,11 +77,20 @@ final class ScrollCaptureOverlayTests: XCTestCase {
         func overlayDidRequestUndoScrollPart(_ controller: OverlayWindowController) { scrollCapture.undoLastPart() }
         func overlayDidInterruptScrollCapture(_ controller: OverlayWindowController) { scrollCapture.interrupt() }
 
-        func overlayDidCancel(_ controller: OverlayWindowController) {}
-        func overlayDidConfirm(_ controller: OverlayWindowController, capturedImage: NSImage?, annotationData: CaptureAnnotationData?) {}
-        func overlayDidRequestPin(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?, source: PinSource?) {}
-        func overlayDidRequestOCR(_ controller: OverlayWindowController, result: OCRScanResult, image: NSImage?) {}
-        func overlayDidRequestUpload(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?) {}
+        /// What went out of the overlay itself: its picture is the page before it was scrolled.
+        private(set) var outputs: [String] = []
+
+        func overlayDidCancel(_ controller: OverlayWindowController) { outputs.append("cancel") }
+        func overlayDidConfirm(_ controller: OverlayWindowController, capturedImage: NSImage?, annotationData: CaptureAnnotationData?) {
+            outputs.append("confirm")
+        }
+        func overlayDidRequestPin(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?, source: PinSource?) {
+            outputs.append("pin")
+        }
+        func overlayDidRequestOCR(_ controller: OverlayWindowController, result: OCRScanResult, image: NSImage?) { outputs.append("ocr") }
+        func overlayDidRequestUpload(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?) {
+            outputs.append("upload")
+        }
         func overlayDidRequestStartRecording(_ controller: OverlayWindowController, rect: NSRect, screen: NSScreen) {}
         func overlayDidRequestStopRecording(_ controller: OverlayWindowController) {}
         func overlayDidRequestAccessibilityPermission(_ controller: OverlayWindowController) {}
@@ -224,6 +235,69 @@ final class ScrollCaptureOverlayTests: XCTestCase {
         XCTAssertEqual(keyboard.taken, 0)
     }
 
+    /// The overlay often has the keyboard still. U uploaded the first screen, F pinned it, and the
+    /// scroll capture was over.
+    func testTheOverlaysOwnShortcutsRest() async throws {
+        XCTAssertTrue(begin())
+        try await waitForTheFirstFrame()
+        let view = try XCTUnwrap(OverlayProbe.view(of: overlays[0]))
+        view.screenshotImage = ImageProbe.solidImage(width: 400, height: 400)
+        let before = view.currentTool
+        for letter in "abcdefghijklmnoprstuvwxyz123" {
+            let event = TestKeyEvent.keyDown(characters: String(letter), keyCode: 200)
+            if !view.performKeyEquivalent(with: event) { view.keyDown(with: event) }
+        }
+        for (characters, keyCode) in [("s", TestKeyEvent.Code.s), ("z", TestKeyEvent.Code.z), ("v", TestKeyEvent.Code.v)] {
+            let event = TestKeyEvent.keyDown(characters: characters, keyCode: keyCode, modifiers: .command)
+            XCTAssertFalse(view.performKeyEquivalent(with: event), "⌘\(characters) is the menu's")
+        }
+        for keyCode in [TestKeyEvent.Code.returnKey, 48, 51, 123, 125] as [UInt16] {
+            view.keyDown(with: TestKeyEvent.keyDown(characters: "\u{f700}", keyCode: keyCode))
+        }
+        XCTAssertEqual(app.outputs, [])
+        XCTAssertEqual(view.currentTool, before)
+        XCTAssertTrue(app.scrollCapture.isRunning)
+        XCTAssertTrue(try isShown())
+        view.keyDown(with: TestKeyEvent.keyDown(characters: "\u{1b}", keyCode: TestKeyEvent.Code.escape))
+        XCTAssertFalse(app.scrollCapture.isRunning, "but Escape ends it")
+    }
+
+    /// Somebody can type in an editor on another display meanwhile.
+    func testKeysForAnotherWindowOfMacshotAreItsOwn() async throws {
+        XCTAssertTrue(begin())
+        try await waitForTheFirstFrame()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let handler = try XCTUnwrap(keyboard.watched.values.first)
+        let space = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: TestKeyEvent.Code.space))
+        XCTAssertTrue(space.window === window)
+        XCTAssertFalse(handler(space))
+        XCTAssertFalse(app.controllers[0].autoScrollActive)
+        XCTAssertTrue(handler(TestKeyEvent.keyDown(characters: " ", keyCode: TestKeyEvent.Code.space)))
+        XCTAssertTrue(app.controllers[0].autoScrollActive)
+    }
+
+    /// Links and menus on the other displays react to the pointer.
+    func testThePointerIsHeldOverThePageOnly() throws {
+        XCTAssertTrue(begin())
+        let area = app.mac.area
+        XCTAssertEqual(keyboard.heldArea.minX, area.minX, accuracy: 0.5)
+        XCTAssertEqual(keyboard.heldArea.minY, area.minY, accuracy: 0.5)
+        XCTAssertEqual(keyboard.heldArea.size, area.size)
+    }
+
+    /// Another display's Space can change. The capture goes on for as long as its page can be seen.
+    func testThePageIsKnownToBeOnTheScreen() async throws {
+        XCTAssertFalse(app.scrollCapture.pageIsOnScreen, "nothing runs")
+        XCTAssertTrue(begin())
+        try await waitForTheFirstFrame()
+        XCTAssertTrue(app.scrollCapture.pageIsOnScreen)
+        app.mac.isOnAnotherSpace = true
+        XCTAssertFalse(app.scrollCapture.pageIsOnScreen)
+    }
+
     /// Another app can hold Escape for itself. It still calls the capture off.
     func testEscapeWorksWhenAnotherAppHoldsIt() throws {
         keyboard.refusesEscape = true
@@ -243,7 +317,9 @@ final class ScrollCaptureOverlayTests: XCTestCase {
         for window in NSApp.windows where window is ScrollCapturePreviewPanel && window.isVisible {
             XCTAssertGreaterThan(window.level, overlay.level)
             XCTAssertLessThan(window.level, bar.level, "the buttons stay clickable")
+            XCTAssertEqual(window.collectionBehavior, overlay.collectionBehavior)
         }
+        XCTAssertEqual(bar.collectionBehavior, overlay.collectionBehavior, "also over a full-screen window")
         for window in bar.childWindows ?? [] { XCTAssertGreaterThan(window.level, overlay.level) }
     }
 }

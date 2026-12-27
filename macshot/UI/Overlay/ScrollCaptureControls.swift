@@ -20,8 +20,9 @@ final class ScrollCaptureControls {
         var watchEscape: (_ pressed: @escaping () -> Void) -> (() -> Void)?
         /// Keys pressed while macshot is active. The handler says which ones it used.
         var watchKeys: (_ handler: @escaping (NSEvent) -> Bool) -> (() -> Void)?
-        /// Keeps the pointer's movements from the windows under it.
-        var holdPointer: () -> (() -> Void)?
+        /// Keeps the pointer's movements over an area, in points from the top left of the main
+        /// display, from the windows there.
+        var holdPointer: (_ area: CGRect) -> (() -> Void)?
 
         static let live = Sources(
             bindKey: { keyCode, modifiers, pressed in
@@ -37,13 +38,17 @@ final class ScrollCaptureControls {
                 let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { handler($0) ? nil : $0 }
                 return monitor.map { monitor in { NSEvent.removeMonitor(monitor) } }
             },
-            holdPointer: { PointerMovementHold().map { hold in { hold.release() } } })
+            holdPointer: { PointerMovementHold(over: $0).map { hold in { hold.release() } } })
     }
 
     let panel = ScrollCaptureHUDPanel()
     private var giveBack: [() -> Void] = []
 
-    init(sources: Sources = .live, perform: @escaping (Action) -> Void) {
+    /// - Parameters:
+    ///   - area: The captured area, in points from the top left of the main display.
+    ///   - isOurs: Whether a key pressed in macshot is for the capture. Somebody may be typing in
+    ///     an editor on another display meanwhile.
+    init(sources: Sources = .live, area: CGRect, isOurs: @escaping (NSEvent) -> Bool, perform: @escaping (Action) -> Void) {
         // The page being scrolled has the keyboard. These reach macshot anyway,
         // and only these: Return, Space and ⌘C mean something in the page.
         let everywhere: [(UInt32, Int, Action)] = [
@@ -60,11 +65,11 @@ final class ScrollCaptureControls {
         // overlay's own Copy, which would copy the first frame and leave the bar
         // up (#437).
         sources.watchKeys { event in
-            guard let action = OverlayView.scrollCaptureKeyAction(for: event) else { return false }
+            guard isOurs(event), let action = OverlayView.scrollCaptureKeyAction(for: event) else { return false }
             if !event.isARepeat { perform(action) }
             return true
         }.map { giveBack.append($0) }
-        sources.holdPointer().map { giveBack.append($0) }
+        sources.holdPointer(area).map { giveBack.append($0) }
         panel.hudView.onControl = { control in
             switch control {
             case .undo: perform(.undoLastPart)
@@ -94,9 +99,10 @@ final class ScrollCaptureControls {
     }
 }
 
-/// Keeps the pointer's movements from every app while it is held: a link or a
-/// menu under the pointer looks different in every frame of a scrolling page.
-/// The pointer itself still moves, and macshot's own events still arrive.
+/// Keeps the pointer's movements over the captured area from every app while it is
+/// held: a link or a menu under the pointer looks different in every frame of a
+/// scrolling page. The pointer itself still moves, macshot's own events still
+/// arrive, and the rest of the screen reacts as always.
 ///
 /// macOS allows this only with the permission to control other apps. Without it
 /// the stitcher still leaves the pointer and what is right around it out.
@@ -106,27 +112,29 @@ private final class PointerMovementHold {
 
     private final class Tap {
         deinit {}  // as in Annotation
+        let area: CGRect
         var port: CFMachPort?
+        init(area: CGRect) { self.area = area }
     }
     private let tap: Unmanaged<Tap>
     private let port: CFMachPort
     private let source: CFRunLoopSource
 
-    init?() {
+    init?(over area: CGRect) {
         guard AXIsProcessTrusted() else { return nil }
-        let tap = Unmanaged.passRetained(Tap())
+        let tap = Unmanaged.passRetained(Tap(area: area))
         guard let port = CGEvent.tapCreate(
             tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
             eventsOfInterest: CGEventMask(1 << CGEventType.mouseMoved.rawValue),
             callback: { _, type, event, context in
+                let tap = context.map { Unmanaged<Tap>.fromOpaque($0).takeUnretainedValue() }
                 if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
                     // macOS switches a tap off that answered late once.
-                    if let context, let port = Unmanaged<Tap>.fromOpaque(context).takeUnretainedValue().port {
-                        CGEvent.tapEnable(tap: port, enable: true)
-                    }
+                    if let port = tap?.port { CGEvent.tapEnable(tap: port, enable: true) }
                     return nil
                 }
-                return ScrollCaptureInput.isOwn(event) ? Unmanaged.passUnretained(event) : nil
+                let isHeld = tap?.area.contains(event.location) == true && !ScrollCaptureInput.isOwn(event)
+                return isHeld ? nil : Unmanaged.passUnretained(event)
             }, userInfo: tap.toOpaque()) else {
             tap.release()
             return nil

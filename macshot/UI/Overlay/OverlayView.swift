@@ -9715,9 +9715,11 @@ class OverlayView: NSView {
         if ForeignTextEditing.isActive(outside: window) {
             return ForeignTextEditing.keyEquivalentResult(for: event)
         }
-        // The scroll-capture key monitor normally consumes these first; never
-        // let ⌘C reach the overlay's own Copy mid-capture (#437).
-        if isScrollCapturing, Self.scrollCaptureKeyAction(for: event) == .stopAndCopy {
+        // The scroll-capture key monitor normally consumes its keys first; never
+        // let ⌘C reach the overlay's own Copy mid-capture (#437), nor ⌘S its Save:
+        // they have the picture from before. The menu still gets ⌘Q.
+        if isScrollCapturing {
+            guard Self.scrollCaptureKeyAction(for: event) == .stopAndCopy else { return false }
             overlayDelegate?.overlayViewDidRequestCopyScrollCapture()
             return true
         }
@@ -9822,6 +9824,13 @@ class OverlayView: NSView {
             } else {
                 _ = waitsForSnappedWindow(event) { $0.keyDown(with: event) }
             }
+            return
+        }
+        // During a scroll capture the overlay often has the keyboard still. Its
+        // own shortcuts would upload, pin or edit the first screen, and end the
+        // capture: U and F are what scrolls a page in a terminal.
+        if isScrollCapturing {
+            if event.keyCode == 53 { overlayDelegate?.overlayViewDidRequestCancelScrollCapture() }
             return
         }
         // Recording setup allows Move and Escape, without activating screenshot
@@ -9941,10 +9950,6 @@ class OverlayView: NSView {
 
         switch event.keyCode {
         case 53:  // Escape
-            if isScrollCapturing {
-                overlayDelegate?.overlayViewDidRequestCancelScrollCapture()
-                return
-            }
             if isAnchoredSelecting {
                 cancelAnchoredSelection()
                 return

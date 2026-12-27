@@ -285,6 +285,111 @@ final class ScrollCaptureControllerTests: XCTestCase {
         try assertShows(capture, to: page.length)
     }
 
+    /// Neither when Done comes while it is still on its way back.
+    func testDoneRightAfterAPullKeepsNothingBeyondTheEnd() async throws {
+        let page = smallPage(340)
+        for pressedAfter in [0.05, 0.25, 0.45] {
+            let capture = try Capture(page) { $0.glide = 0.1 }
+            capture.mac.swipe(260, after: 0.5, during: 1)
+            await capture.controller.startSession()
+            await capture.mac.run(capture.controller, for: 2)
+            // Not `run`, which waits until the capture has nothing left to do.
+            capture.mac.pullPastTheEnd(by: 45, after: 0)
+            capture.mac.after(pressedAfter) { capture.controller.stopSession() }
+            await capture.mac.run(capture.controller, for: 2)
+            try assertShows(capture, to: page.length, "Done after \(pressedAfter) s")
+        }
+    }
+
+    /// Back up and then on a little: what is below was taken for something from beyond the end.
+    func testGoingBackKeepsWhatWasCaptured() async throws {
+        let page = smallPage(700)
+        let capture = try Capture(page)
+        capture.mac.swipe(300, after: 0.5, during: 1.5)
+        capture.mac.swipe(-90, after: 3.5, during: 0.6)
+        capture.mac.swipe(40, after: 4.2, during: 0.3)
+        await capture.controller.startSession()
+        await capture.mac.run(capture.controller, for: 7)
+        XCTAssertEqual(capture.length, 300 + page.viewport)
+        await capture.stop()
+        try assertShows(capture, to: 300 + page.viewport)
+
+        // Done while it is back up there.
+        let other = try Capture(page)
+        other.mac.swipe(300, after: 0.5, during: 1.5)
+        other.mac.swipe(-60, after: 3.5, during: 0.4)
+        await other.controller.startSession()
+        await other.mac.run(other.controller, for: 3.4)
+        other.mac.after(0.65) { other.controller.stopSession() }
+        await other.mac.run(other.controller, for: 2)
+        try assertShows(other, to: 300 + page.viewport)
+
+        // Once something new has been added, the end of the page is its end again.
+        let third = try Capture(smallPage(440))
+        third.mac.swipe(200, after: 0.5, during: 1)
+        third.mac.swipe(-60, after: 2.5, during: 0.4)
+        third.mac.swipe(160, after: 3.5, during: 0.8)
+        third.mac.pullPastTheEnd(by: 45, after: 4.4)
+        await third.run(for: 8)
+        try assertShows(third, to: 440)
+    }
+
+    /// Something plays, so the page never rests, and the wait for that skipped what went by.
+    func testAPageThatNeverRestsBeginsWhereItWasBeforeItWasScrolled() async throws {
+        let page = ScrollPage(width: 200, viewport: 150, length: 900, video: CGRect(x: 32, y: 30, width: 96, height: 50))
+        let capture = try Capture(page) { $0.isPlaying = true }
+        capture.mac.swipe(400, after: 0.4, during: 2.4)
+        await capture.run(for: 5)
+        let image = try XCTUnwrap(capture.image)
+        XCTAssertEqual(image.height, 400 + page.viewport)
+        for rows in [0..<30, 80..<image.height] { assertSamePixels(image, page.whole(), rows: rows, "rows \(rows)") }
+    }
+
+    /// Arrow keys and the scroller send no scroll events. The image was the first screen then.
+    func testAPageMovedWithoutScrollEventsIsCaptured() async throws {
+        let page = smallPage(900)
+        let capture = try Capture(page) { $0.glide = 0.1 }
+        for press in 0..<24 { capture.mac.after(1 + Double(press) * 0.1) { [mac = capture.mac] in mac.move(to: Double(20 * (press + 1))) } }
+        await capture.controller.startSession()
+        await capture.mac.run(capture.controller, for: 6)
+        XCTAssertEqual(capture.messages, [nil])
+        // Up again, with the same keys: nothing says that this isn't a page springing back.
+        for press in 1...3 { capture.mac.after(Double(press) * 0.1) { [mac = capture.mac] in mac.move(to: Double(480 - 20 * press)) } }
+        await capture.mac.run(capture.controller, for: 4)
+        await capture.stop()
+        try assertShows(capture, to: 480 + page.viewport)
+    }
+
+    /// Page Down goes further than a frame shows. The bar says so without waiting for a scroll event.
+    func testAJumpWithoutScrollEventsIsNamed() async throws {
+        let page = smallPage(1500)
+        let capture = try Capture(page) { $0.glide = 0.1 }
+        capture.mac.after(1) { [mac = capture.mac] in mac.move(to: 400) }
+        await capture.controller.startSession()
+        await capture.mac.run(capture.controller, for: 4)
+        XCTAssertEqual(capture.controller.status.message, .lost)
+        capture.mac.after(0) { [mac = capture.mac] in mac.move(to: 60) }
+        await capture.mac.run(capture.controller, for: 3)
+        XCTAssertNil(capture.controller.status.message)
+        await capture.stop()
+        try assertShows(capture, to: 60 + page.viewport)
+    }
+
+    /// Nobody scrolls: a video alone is no reason to look twenty times a second, nor to say that the page is lost.
+    func testAPageThatOnlyPlaysSomethingIsLeftAlone() async throws {
+        for video in [CGRect(x: 32, y: 30, width: 96, height: 50), CGRect(x: 0, y: 0, width: 200, height: 146)] {
+            let page = ScrollPage(width: 200, viewport: 150, length: 900, video: video)
+            let capture = try Capture(page) { $0.isPlaying = true }
+            await capture.controller.startSession()
+            let looks = capture.mac.looks
+            await capture.mac.run(capture.controller, for: 10)
+            XCTAssertLessThanOrEqual(capture.mac.looks - looks, 21, "\(video)")
+            XCTAssertEqual(capture.messages, [nil], "\(video)")
+            await capture.stop()
+            XCTAssertEqual(capture.image?.height, page.viewport, "\(video)")
+        }
+    }
+
     /// The page went further at once than a frame shows. Nothing is glued on;
     /// the user is told to go back, and then the capture goes on without a gap.
     func testAPageThatMovedTooFarIsNamedAndCaughtUpWith() async throws {

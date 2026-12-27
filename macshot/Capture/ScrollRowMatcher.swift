@@ -155,7 +155,8 @@ nonisolated struct ScrollRowMatcher {
             return best
         }
         let pieces = ways.indices.map(piece)
-        guard let page = pieces.indices.max(by: { pieces[$0].width < pieces[$1].width }), pieces[page].width >= 2 * undecided,
+        // In rows that are blank no column says anything, and there is no page to find.
+        guard let page = pieces.indices.max(by: { pieces[$0].width < pieces[$1].width }), pieces[page].width > 0, pieces[page].width >= 2 * undecided,
               pieces.indices.allSatisfy({ $0 == page || pieces[$0].width * 5 <= pieces[page].width * 4 }) else { return Sides() }
         let range = pieces[page].range
         func isSide(_ other: ArraySlice<Int?>) -> Bool {

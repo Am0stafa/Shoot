@@ -25,6 +25,8 @@ final class SimulatedPage {
     /// Windows over the page, front to back. The page can't be seen where they are.
     var covers: [ScrollWindow] = []
     var pointer = CGPoint(x: 5000, y: 5000)
+    /// The display shows another Space now: the page's window isn't on it.
+    var isOnAnotherSpace = false
 
     private(set) var now: TimeInterval = 100
     private(set) var scrolls: [(amount: Int, unit: AutoScrollPlan.Unit, wasCovered: Bool)] = []
@@ -32,6 +34,8 @@ final class SimulatedPage {
     private(set) var activated: [pid_t] = []
     /// What macshot watches right now; nothing may be left after a capture.
     private(set) var watching = 0
+    /// How often macshot has looked at the page.
+    private(set) var looks = 0
 
     static let app: pid_t = 4711
     static let window = CGWindowID(77)
@@ -175,10 +179,10 @@ final class SimulatedPage {
 
     var environment: ScrollCaptureEnvironment {
         ScrollCaptureEnvironment(
-            grab: { [self] in picture() },
+            grab: { [self] in looks += 1; return picture() },
             windows: { [self] in
                 [ScrollWindow(id: 1, processID: getpid(), layer: 257, frame: CGRect(x: 0, y: 0, width: 4000, height: 4000))] + covers
-                    + [ScrollWindow(id: Self.window, processID: Self.app, frame: area.insetBy(dx: -60, dy: -60))]
+                    + (isOnAnotherSpace ? [] : [ScrollWindow(id: Self.window, processID: Self.app, frame: area.insetBy(dx: -60, dy: -60))])
             },
             pointer: { [self] in pointer },
             movePointer: { [self] in pointer = $0 },

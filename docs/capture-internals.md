@@ -393,9 +393,25 @@ macshot, so tests can scroll a drawn page.
   frame: a bar that lets the page shine through, a picture that has only now loaded, a video on its
   way in. In one pair of frames they look the same, so nothing is held back on suspicion;
   `ScrollStitcher.changedRow` goes up from the lower edge until the pixels are the same again.
-- Rows of the last scroll that are too few for a strip (a 24th of the window) wait for the next one
-  or the end: fewer seams, and sidebars are judged on more rows. So `status.pixelSize` can be a few
-  rows behind while the page rests; the finished image never is.
+- Rows of the last scroll that are too few for a strip (a 24th of the window) wait for the next one,
+  the end, or the page turning back: fewer seams, and sidebars are judged on more rows. So
+  `status.pixelSize` can be a few rows behind while the page rests; the finished image never is.
+- Sidebars that go a way of their own are found first, column by column (`ScrollRowMatcher.sides`), and
+  the page is placed without them: they are there again as completely as the page, so a dense sidebar
+  outvotes a page with little on it. Nothing is taken for a side where no piece stands out, where many
+  columns fit more than one way (most of a list does), or where the page's own rows don't settle it.
+
+**Following the page**
+
+- Scroll events say that the page moves. Every half a second the page is looked at without one, because
+  keys and the scroller send none (`lookAtThePage`). `hasMoved` adds nothing to the image. What it can't
+  place counts as a jump only when it looks the same twice: a video never does. Until the axis is known
+  it looks up and down only, or a slide show would be captured sideways.
+- What a page shows beyond its end is taken back once it rests (`dropOverscroll`), by Done as well. That
+  is decided by the page being further up than the image ends, and so it is after somebody has scrolled
+  back up. `wentBack` tells the two apart until something new is added.
+- A page is watched from before its first frame. Once it is scrolled, the capture begins with the last look
+  before that: on a page that never rests the wait would skip what goes by.
 
 **Auto Scroll**
 
@@ -427,9 +443,13 @@ macshot, so tests can scroll a drawn page.
 
 - Everything it takes from the Mac is in `ScrollCaptureControls` and given back by `stop()`. The
   overlay's `reset()` ends a running capture first (`endScrollCaptureWithTheSession`), so a change of
-  Space, a display that goes and another capture all give the keys and the pointer back.
+  Space and a display that goes both give the keys and the pointer back. Another display's Space may
+  change: what counts is whether the page's window is still on the screen (`pageIsOnScreen`).
 - Escape, ⌃⌥A and ⌃⌥Z are hotkeys only while it runs: the active app doesn't get them. Return, Space
-  and ⌘C mean something in the page, so they count only while macshot is active.
+  and ⌘C mean something in the page, so they count only while the overlay has the keyboard, and never
+  when another window of macshot has it.
+- The overlay often keeps the keyboard until somebody clicks the page. Its own shortcuts rest then: U
+  would upload the first screen. No other capture begins meanwhile (`canStartCapture`).
 - Escape and Quit throw it away; everything else keeps it. One that loses its overlay delivers what it
   has beyond the first frame (`interruptSession`), after the capture that took its place.
 - `OverlayViewDelegate` and `OverlayWindowControllerDelegate` methods with a default must be declared

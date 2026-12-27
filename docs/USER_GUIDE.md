@@ -205,13 +205,16 @@ Shortcuts. Useful habits:
   moves the shape you are drawing.
 - With **Select & Move**, click an annotation to edit its color, width or
   style, drag it, resize or rotate it; drag on empty space to select several.
-  Arrow keys nudge the selection by 1 point (10 with Shift).
+  Arrow keys nudge the selection by 1 point (10 with Shift). **Esc** during a
+  drag puts everything back.
 - Right-click a line or arrow to add a bend point.
 - **Measure** can be calibrated to real units with **Set Scale**.
 - A new text label starts with the style you picked last: font, size, bold, alignment,
-  background and outline. Opening an older label doesn't change that.
+  background and outline. Opening an older label doesn't change that. With several
+  labels selected, only what you click changes; each keeps the rest of its style.
 - Hold **Option** while you drag selected annotations to drag a copy of them; the
-  originals stay. Let go of the mouse button before the key.
+  originals stay. Let go of the mouse button before the key. With a drawing tool, press
+  Option after the drag has begun: pressed before, it draws over what is there.
 - **Radius** in the options of **Highlight** rounds the corners of the spotlight.
 - ⌘Z and ⇧⌘Z undo and redo; the chords can be changed in Settings.
 - **Move Area** drags a part of the screenshot somewhere else. Draw a frame,
@@ -281,7 +284,9 @@ What stays on your Mac afterwards:
   upload; there is no need to click away first.
 - **Save** writes PNG, JPEG, HEIC, WebP or AVIF to your save folder. The
   file name template accepts tokens such as `{date}` and `{window}`, and a
-  `/` creates subfolders inside the save folder.
+  `/` creates subfolders inside the save folder. A long scroll capture can have
+  more pixels than a format allows (WebP 16,383 in one direction, JPEG 65,535); it is
+  saved as a PNG then.
 - **Pin** keeps the capture on screen above all other windows (see
   [Pins](#pins)).
 - **Upload** sends it to imgbb, Google Drive or an S3-compatible bucket (not
@@ -329,7 +334,10 @@ its window forward, so no two windows save over each other.
 
 The editor adds crop, rotate, flip, zoom (0.1×–8×), **Add Capture** to combine
 several regions, and **⌘V** to paste an image as a layer. **Rotate Left** and
-**Rotate Right** turn the picture and everything drawn on it. After a crop the
+**Rotate Right** turn the picture and everything drawn on it. A **flip** mirrors the
+picture and what is drawn on it. Words, numbers and emoji you added stay readable. If a
+shape covers a part of some words, they are mirrored like the picture, so that what you
+covered stays covered; you can't edit them then, but ⌘Z brings them back. After a crop the
 tool you had before is active again; **Esc** cancels the crop.
 
 The size in the top bar, such as 2880 × 1800, is a button: it makes the picture
@@ -338,6 +346,9 @@ smaller or larger, with everything drawn on it.
 Every save panel for a picture has a **Format** and a **Size** for that one file: 100 %,
 50 % or a width of your own. It shows how large the file will be. In a **PDF** the text of
 the picture can be selected, copied and searched for, except what a redaction hides.
+macshot reads that text while the panel is open; if some of it isn't ready in time it says
+so, and you can save again. A pin, and a preview while the history is off, give a PDF that is
+only the picture, because macshot doesn't know any more what was covered in them.
 
 **⇧⌘S** saves an editable `.macshot` project (the image plus every annotation);
 **⌥⇧⌘S** is Save Project As. Double-clicking a `.macshot` file opens it again

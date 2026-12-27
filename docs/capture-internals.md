@@ -164,7 +164,8 @@ Overlays are made once per display and reused (`OverlayPool`).
 - **`Annotation.isRedaction` decides what history and projects may keep.** A new tool that can
   hide something belongs there: censors, the old blur tool, opaque filled shapes, and the hole of an
   area that was moved out from under one. History stores such a capture flattened
-  (`RedactedCapturePolicy`), a project asks (`ProjectRedactions`).
+  (`RedactedCapturePolicy`), a project asks (`ProjectRedactions`). It also decides what a filled shape is
+  painted with (`fillColor`): whatever counts as a redaction is opaque, also at 91 % opacity.
 - **Outputs wait for redactions.** Everything that lets the image leave the overlay or the editor
   starts with `waitsForRedactions`. A held output runs only if every search has covered
   something. Nothing found, a search that failed or could read a part only roughly, or a changed
@@ -175,11 +176,21 @@ Overlays are made once per display and reused (`OverlayPool`).
   cover through `Annotation.drawCover`. Text that macshot finds itself always gets square corners.
 - Text that is covered is never sent to the translation service.
 - **Nothing hidden comes out as text.** A PDF holds what macOS can read in the finished picture, and
-  that is a lot under Pixelate, Blur or a fill that is a little see-through. `Annotation.faintCover` says
+  that is a lot under Pixelate, Blur or a fill of 50 to 90 % opacity. `Annotation.faintCover` says
   where, and words there are left out (`PDFImage.words(of:outside:)`). A cover that is part of a picture
-  already goes along as a note: with a history entry, a project, a combined picture
-  (`isFaintlyCovered`). Without the note (a pin, an old file) a PDF is only the picture. Whatever
-  passes on a finished picture passes on the note.
+  already goes along as a note (`isFaintlyCovered`): with a history entry, a project, a combined picture,
+  a frame of a video (`VideoProject.hasFaintCovers`), and from an overlay whose picture leaves without its
+  annotations (`pictureIsFaintlyCovered`). Whatever passes on a finished picture passes on the note, or
+  says true when it doesn't know: a pin and a preview without a history entry give a PDF that is only
+  the picture. A picture from a file or the clipboard is taken as it is.
+- **The text of a PDF is read in pieces** (`PDFText.swift`), like for automatic redaction. The pieces overlap
+  so far that every word, and every character of a word longer than 200 points, is whole in one of them.
+  Of what was read twice, the reading farther from its piece's edge counts, and lines are put together
+  across the seams. What only the fast model could read stays out, and then a notice says that some of
+  the text can't be selected.
+- **What can't be seen is white in a PDF** (`whiteWhereNothingIsSeen`). The file keeps colors and alpha
+  apart, and some readers mix the colors of neighboring pixels without asking for their alpha: black
+  became a line around a hole.
 
 ## Automatic redaction
 
@@ -266,6 +277,11 @@ redactions are this fork's.
 
 ## The toolbars
 
+- **The options row exists for every tool.** A selected annotation shows its options there, also when the
+  tool has none.
+- **No button leaves the display.** `ToolbarStripView.maximumLength` is the room there is: the buttons move
+  closer together before the last one is cut off. An editor window is at least 800 points wide, which is
+  enough for 24 buttons without gaps. There are 23.
 - **A moved toolbar is never saved.** `ToolbarMover` holds the corner with the grip for one capture or
   one editor window. Automatic placement stays in `OverlayView`, and is used for every strip that wasn't
   moved. Everything about edges, the notch and the side of the options row is in `ToolbarPlacement`.
@@ -291,10 +307,19 @@ redactions are this fork's.
   the overlay and the editor Escape ends a running redaction first, then the crop, then closes.
   Crop stays the first of `EditorTopBarView.toolButtons`.
 - **A quarter turn goes through `OverlayView.rotateImage`.** Pixels move one to one. Each annotation
-  turns in `Annotation.turn(_:on:)`: a new property with a position or a size must be turned there,
-  and the tests compare every tool with the turned flattened picture. Number badges keep their points
+  turns in `Annotation.turn(_:on:)`: a new property with a position goes into `Annotation.movePlaces(by:)`,
+  which the flip uses too, and one with an angle or a size also into `turn`. Number badges keep their points
   and turn only their digits (`numberRotation`), because their handles drag the points directly. Use
   `boxOnCanvas`, not `boundingRect`, for the area an annotation covers.
+- **A flip goes through `OverlayView.flipImage`** (`PictureFlip.swift`). It negates angles, mirrors added
+  pictures, and makes covers and holes again (`remakeCovers()`). A translation is mirrored like the
+  picture whose text it replaces: its `startPoint` and `endPoint` come out swapped, and
+  `drawTranslateOverlay` goes by that. Typed words, numbers and emoji stay readable. But a label that a
+  later shape covers in part is mirrored as a picture and loses its text, or the hidden part would move out
+  from under the shape: a label without `attributedText` can't be edited.
+- Every tool that draws needs a sample in `EditorRotationTests.samples()`
+  (`PictureFlipTests.testThereIsASampleOfEveryToolThatDraws`): the turn, the flip and the resize are
+  compared with the finished picture for each of them.
 - **Another size is another number of pixels.** A pixel stays as large as it is in points, so the picture
   and everything on it get larger or smaller on the canvas, and a saved file keeps its resolution. What
   has a size of its own (a badge, an outline, a text's margins) takes `Annotation.drawScale` into account,
@@ -305,11 +330,29 @@ redactions are this fork's.
 - **A change in the options row is one undo step, stored late.** The row changes the selected annotation at
   once and stores the step with the next thing that happens. Whatever pushes an undo entry of its own calls
   `commitOptionChange()` first, or both are undone in the wrong order. Another selection does it by itself.
+  A color or an option from anywhere else says `ToolOptionsRowView.willChange(_:)` before it changes
+  something.
+- **Several selected labels keep their own styles.** Their options show those of the first one, and a click
+  changes only what was clicked (`applyTextFormattingToSelectedAnnotations(_:)`).
+- **Only additions belong to a group.** `groupID` makes one step of what was added together. Undo and Redo
+  go on only while the next entry is an `.added` one: a later change of one of them is a step of its own.
+  Copies get a group of their own.
 - **Option turns a drag into one of copies** for as long as it is held (`dragCopies`). The annotations
   themselves go back to where they were, with their covers: a redaction that is copied never uncovers.
+- **While annotations follow the pointer no key acts on them** (`isMovingAnnotations`). Escape calls the drag
+  off: they go back, and copies are gone. Anything else would change what is under the hand and leave the
+  drag's undo step wrong.
 - **One fit.** ⌘1, the zoom menu, opening, turning and cropping a picture, and undoing those all go
   through `fitEditorCanvasToWindow` (`EditorFit.swift`). The scroll view's insets (what the toolbars
   cover) are screen points, the clip view's bounds count the document's: divide by the magnification.
+- **A label keeps its lines when its letters change.** Whatever changes the font, size or style of a
+  finished label does it in `Annotation.changeLetters`: the box becomes as wide as the lines need. A box
+  that was dragged keeps its width while there is room. `reRenderTextImage` alone keeps the box and may
+  wrap the text again; it is for a file that is loaded, which must look as it was saved. A color goes
+  through `recolor(_:)`: the letters have theirs in the text.
+- **A picture is a PNG when its format can't hold it** (`ImageEncoder.Format.holds`): WebP ends at 16,383
+  pixels in one direction, JPEG at 65,535, and a scroll capture can be longer. A file for another app gets
+  its ending from `encodeFile`, never from the setting.
 - **A label's style is remembered as a whole, and only when somebody picks one**
   (`TextEditingController.rememberStyle()`). Selecting or opening an older label shows its style in the
   options row but doesn't pass it on, and neither does formatting a few of its words.

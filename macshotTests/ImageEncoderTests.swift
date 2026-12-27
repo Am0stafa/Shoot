@@ -277,11 +277,35 @@ final class ImageEncoderTests: XCTestCase {
         XCTAssertGreaterThan(raw[1], 30, "an sRGB red drawn into P3 should store a visible green value")
     }
 
-    func testWebPRefusesImagesBeyondItsSizeLimitInsteadOfAllocating() {
-        let tall = ImageProbe.solidImage(width: 2, height: ImageEncoder.webPMaximumDimension + 1)
-        withDefaults(["imageFormat": "webp"]) { XCTAssertNil(ImageEncoder.encode(tall)) }
-        let edge = ImageProbe.solidImage(width: 2, height: ImageEncoder.webPMaximumDimension)
-        withDefaults(["imageFormat": "webp"]) { XCTAssertNotNil(ImageEncoder.encode(edge)) }
+    /// A long scroll capture could neither be saved nor dragged out in one of these formats.
+    func testAPictureThatIsTooLargeForItsFormatIsAPNG() throws {
+        for (format, longest) in [(ImageEncoder.Format.webp, ImageEncoder.webPMaximumDimension), (.jpeg, 65_535)] {
+            try withDefaults(["imageFormat": format.rawValue, "downscaleRetina": nil]) {
+                for (height, expected) in [(longest, format), (longest + 1, .png)] {
+                    let image = ImageProbe.solidImage(width: 2, height: height)
+                    let file = try XCTUnwrap(ImageEncoder.encodeFile(image), "\(format), \(height)")
+                    XCTAssertEqual(file.fileExtension, expected.fileExtension)
+                    let source = try XCTUnwrap(CGImageSourceCreateWithData(file.data as CFData, nil))
+                    XCTAssertEqual(CGImageSourceGetType(source).map { $0 as String }, expected.utType.identifier)
+                    let picture = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+                    XCTAssertEqual([picture.width, picture.height], [2, height])
+
+                    let url = try XCTUnwrap(EditorDragHandleView.writeDragFile(for: image))
+                    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+                    XCTAssertEqual(url.pathExtension, expected.fileExtension, "what another app gets")
+                    // Chosen by hand for a size it can't hold: refused before anything is allocated.
+                    var chosen = try ImageEncoder.PreparedImage(image)
+                    chosen.format = format
+                    XCTAssertEqual(chosen.encode() == nil, height > longest)
+                }
+                // What counts is the file, not the capture.
+                try withDefaults(["downscaleRetina": true]) {
+                    let retina = ImageProbe.solidImage(width: 4, height: longest * 2)
+                    retina.size = NSSize(width: 2, height: longest)
+                    XCTAssertEqual(try ImageEncoder.PreparedImage(retina).format, format)
+                }
+            }
+        }
     }
 
     func testUnpremultiplyRestoresStraightAlpha() {

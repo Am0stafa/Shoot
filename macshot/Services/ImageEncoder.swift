@@ -37,6 +37,18 @@ enum ImageEncoder {
             }
         }
 
+        /// How many pixels a picture can have in one direction. ImageIO puts HEIC and AVIF together
+        /// from tiles. A long scroll capture has more than the others can hold.
+        nonisolated var longestSide: Int? {
+            switch self {
+            case .jpeg: return 65_535
+            case .webp: return webPMaximumDimension
+            case .png, .heic, .avif, .pdf: return nil
+            }
+        }
+
+        nonisolated func holds(_ size: PictureSize) -> Bool { size.longSide <= longestSide ?? .max }
+
         nonisolated var hasQuality: Bool {
             switch self {
             case .png, .pdf: return false
@@ -117,6 +129,8 @@ enum ImageEncoder {
             format = ImageEncoder.format
             quality = ImageEncoder.quality
             downscaleRetina = ImageEncoder.downscaleRetina
+            // Better another format than no file.
+            if !format.holds(size) { format = .png }
         }
 
         /// What is written, in pixels.
@@ -189,8 +203,13 @@ enum ImageEncoder {
         dpi(pixelWidth: image.pixels.width, pixelHeight: image.pixels.height, pointSize: image.pointSize)
     }
 
-    static func encode(_ image: NSImage) -> Data? {
-        (try? PreparedImage(image))?.encode()
+    static func encode(_ image: NSImage) -> Data? { encodeFile(image)?.data }
+
+    /// The same with the ending of the file it belongs into: a picture that is too large for the
+    /// configured format is a PNG.
+    static func encodeFile(_ image: NSImage) -> (data: Data, fileExtension: String)? {
+        guard let prepared = try? PreparedImage(image), let data = prepared.encode() else { return nil }
+        return (data, prepared.format.fileExtension)
     }
 
     /// Encode WebP via Swift-WebP (libwebp).
@@ -199,8 +218,8 @@ enum ImageEncoder {
     nonisolated private static func encodeWebP(cgImage srcImage: CGImage, quality: CGFloat) -> Data? {
         let w = srcImage.width
         let h = srcImage.height
-        // WebP cannot exceed 16383 px per side; refuse before allocating.
-        guard w > 0, h > 0, w <= webPMaximumDimension, h <= webPMaximumDimension else { return nil }
+        // Refuse before allocating.
+        guard w > 0, h > 0, Format.webp.holds(PictureSize(width: w, height: h)) else { return nil }
         let stride = w * 4
         let (byteCount, overflow) = stride.multipliedReportingOverflow(by: h)
         // Fallible allocation: a huge capture must fail the save, not the app.
@@ -224,6 +243,7 @@ enum ImageEncoder {
         return try? WebPEncoder().encode(RGBA: pixels, config: config, originWidth: w, originHeight: h, stride: stride)
     }
 
+    /// WebP cannot exceed 16383 px per side.
     nonisolated static let webPMaximumDimension = 16_383
 
     /// Converts premultiplied RGBA8 to straight alpha in place, rounding to nearest.
@@ -242,6 +262,13 @@ enum ImageEncoder {
     }
 
     static var jpegTransparencyWarning: String { L("JPEG has no transparency. Transparent areas will be white.") }
+
+    /// Why a picture can't be saved in `format`, or nil when it can.
+    static func sizeWarning(for format: Format, _ size: PictureSize) -> String? {
+        guard !format.holds(size), let longest = format.longestSide else { return nil }
+        return String(format: L("%@ can't hold more than %@ pixels in one direction. Choose a smaller size or another format."),
+                      format.displayName, NumberFormatter.localizedString(from: longest as NSNumber, number: .decimal))
+    }
 
     /// Whether anything can be seen through `image`, even faintly.
     nonisolated static func isSeeThrough(_ image: CGImage) -> Bool {

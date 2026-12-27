@@ -183,7 +183,7 @@ final class PDFImageTests: XCTestCase {
         XCTAssertEqual(view.formats.titleOfSelectedItem, ImageEncoder.format.displayName, "what Settings say")
         XCTAssertEqual(view.formats.itemTitles, ImageEncoder.availableFormats.map(\.displayName) + ["PDF"])
         XCTAssertFalse(ImageEncoder.availableFormats.contains(.pdf), "not for uploads and the clipboard")
-        XCTAssertNil(view.words)
+        XCTAssertNil(view.reading)
         var asked: [ImageEncoder.Format] = []
         view.onFormat = { asked.append($0) }
         for format in [ImageEncoder.Format.jpeg, .pdf] {
@@ -194,7 +194,12 @@ final class PDFImageTests: XCTestCase {
             XCTAssertEqual(view.result.stringValue, "100 × 60 px · \(bytes)")
         }
         XCTAssertEqual(asked, [.jpeg, .pdf])
-        XCTAssertNotNil(view.words)
+        let reading = try XCTUnwrap(view.reading)
+        XCTAssertFalse(reading.text.isCancelled)
+        view.sizes.selectItem(withTitle: "50%")
+        _ = view.sizes.sendAction(view.sizes.action, to: view.sizes.target)
+        XCTAssertNotNil(view.reading)
+        XCTAssertTrue(reading.text.isCancelled, "nobody needs the text of that size any more")
     }
 
     /// The text would come from anywhere on the picture.
@@ -202,7 +207,7 @@ final class PDFImageTests: XCTestCase {
         let image = try ImageEncoder.PreparedImage(NSImage(cgImage: noise(100, 60), size: NSSize(width: 50, height: 30)))
         let view = SaveOptionsView(image)
         choose(.pdf, in: view)
-        XCTAssertNil(view.words)
+        XCTAssertNil(view.reading)
         XCTAssertEqual(view.output.format, .pdf)
     }
 
@@ -217,6 +222,28 @@ final class PDFImageTests: XCTestCase {
         let opaque = SaveOptionsView(try ImageEncoder.PreparedImage(ImageProbe.solidImage(width: 20, height: 20)))
         choose(.jpeg, in: opaque)
         XCTAssertTrue(opaque.notice.isHidden)
+    }
+
+    func testItSaysWhichFormatIsTooSmallForThePicture() throws {
+        try withDefaults(["imageFormat": "webp", "downscaleRetina": nil]) {
+            let long = SaveOptionsView(try ImageEncoder.PreparedImage(ImageProbe.solidImage(width: 4, height: 20_000)))
+            XCTAssertEqual(long.formats.titleOfSelectedItem, "PNG", "WebP can't hold it")
+            XCTAssertEqual(long.notice.stringValue, "")
+            XCTAssertFalse(long.notice.isHidden, "nothing moves")
+            choose(.webp, in: long)
+            XCTAssertTrue(long.notice.stringValue.contains("WebP") && long.notice.stringValue.contains("383"), long.notice.stringValue)
+            long.layoutSubtreeIfNeeded()
+            XCTAssertTrue(long.bounds.contains(long.notice.frame), "\(long.notice.frame) in \(long.bounds)")
+            long.sizes.selectItem(withTitle: "50%")
+            _ = long.sizes.sendAction(long.sizes.action, to: long.sizes.target)
+            XCTAssertEqual(long.notice.stringValue, "", "half as long it fits")
+            choose(.jpeg, in: long)
+            XCTAssertEqual(long.notice.stringValue, "")
+
+            let small = SaveOptionsView(try ImageEncoder.PreparedImage(ImageProbe.solidImage(width: 20, height: 20)))
+            XCTAssertEqual(small.formats.titleOfSelectedItem, "WebP")
+            XCTAssertTrue(small.notice.isHidden)
+        }
     }
 
     /// How large the file gets is known a moment later, and JPEG says something below.
@@ -252,26 +279,33 @@ final class PDFImageTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appendingPathComponent("capture.pdf"), image = try prepared(noise(100, 60), points: NSSize(width: 50, height: 30))
         let words = words
-        let isSaved = await withCheckedContinuation { continuation in
-            ImageSaveService.writePreparedImage(image, words: Task { words }, to: file, chooseAvailableName: false) { continuation.resume(returning: $0) }
+        defer { ImageSaveService.onNotice = nil }
+        for isComplete in [true, false] {
+            var notices: [String] = []
+            ImageSaveService.onNotice = { notices.append($0) }
+            let text = Task { PDFImage.Text(words: words, isComplete: isComplete) }
+            let isSaved = await withCheckedContinuation { continuation in
+                ImageSaveService.writePreparedImage(image, text: .init(text: text), to: file, chooseAvailableName: false) { continuation.resume(returning: $0) }
+            }
+            XCTAssertTrue(isSaved)
+            XCTAssertTrue(try page(try Data(contentsOf: file)).string?.contains("Total amount") == true)
+            XCTAssertEqual(notices.map { $0.contains("capture.pdf") }, isComplete ? [] : [true], "it says that some text is missing")
         }
-        XCTAssertTrue(isSaved)
-        XCTAssertTrue(try page(try Data(contentsOf: file)).string?.contains("Total amount") == true)
     }
 
     func testAFileDoesNotWaitForSlowText() async {
-        let words = words
-        let slow = Task { () -> [PDFImage.Word] in
+        let text = PDFImage.Text(words: words)
+        let slow = PDFImage.Reading(text: Task {
             try? await Task.sleep(nanoseconds: 60_000_000_000)
-            return words
-        }
+            return text
+        }, patience: 0.2)
         let started = Date()
-        let late = await PDFImage.text(of: slow, within: 0.2)
-        XCTAssertEqual(late, [])
+        let late = await PDFImage.text(of: slow)
+        XCTAssertEqual(late, PDFImage.Text(isComplete: false))
         XCTAssertLessThan(Date().timeIntervalSince(started), 20)
-        slow.cancel()
-        let ready = await PDFImage.text(of: Task { words }, within: 30), none = await PDFImage.text(of: nil)
-        XCTAssertEqual(ready, words)
-        XCTAssertEqual(none, [])
+        XCTAssertTrue(slow.text.isCancelled)
+        let ready = await PDFImage.text(of: .init(text: Task { text }, patience: 30)), none = await PDFImage.text(of: nil)
+        XCTAssertEqual(ready, text)
+        XCTAssertEqual(none, PDFImage.Text(), "a picture has no text to miss")
     }
 }

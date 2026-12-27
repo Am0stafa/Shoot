@@ -186,8 +186,8 @@ extension ScreenshotHistory {
     /// history is off.
     func previewEntryID(existing id: String?, image: NSImage, annotationData: CaptureAnnotationData?) -> String? {
         if let id, containsEntry(id: id) { return id }
-        return add(image: image, rawImage: annotationData?.rawImage,
-                   annotations: annotationData?.annotations, editState: annotationData?.editState)
+        // Nobody knows what is painted into a picture that comes alone.
+        return add(image: image, annotationData: annotationData, isFaintlyCovered: true)
     }
 }
 
@@ -657,10 +657,10 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     }
 
     private func makeCurrentImageFileURL() -> URL? {
-        guard let encodedData = ImageEncoder.encode(image) else { return nil }
-        let url = TmpScratchDirectory.makeURL(filename: FilenameFormatter.defaultImageFilename())
+        guard let file = ImageEncoder.encodeFile(image) else { return nil }
+        let url = TmpScratchDirectory.makeURL(filename: FilenameFormatter.defaultImageFilename(fileExtension: file.fileExtension))
         do {
-            try encodedData.write(to: url)
+            try file.data.write(to: url)
             return url
         } catch {
             return nil
@@ -957,10 +957,10 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
 
     private func startDrag(event: NSEvent) {
         guard let view = thumbnailView else { return }
-        guard let encodedData = ImageEncoder.encode(image) else { return }
+        guard let file = ImageEncoder.encodeFile(image) else { return }
 
-        let tempURL = TmpScratchDirectory.makeURL(filename: FilenameFormatter.defaultImageFilename())
-        do { try encodedData.write(to: tempURL) } catch { return }
+        let tempURL = TmpScratchDirectory.makeURL(filename: FilenameFormatter.defaultImageFilename(fileExtension: file.fileExtension))
+        do { try file.data.write(to: tempURL) } catch { return }
         // Finder keeps extended attributes when the drop copies the file.
         if ScreenCaptureMetadata.isEnabled { ScreenCaptureMetadata.mark(tempURL) }
 

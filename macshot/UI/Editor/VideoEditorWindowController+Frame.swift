@@ -154,8 +154,11 @@ extension VideoEditorWindowController {
 
     @objc func openFrameAction() {
         playback.pause()
+        // As it is now, like the frame: a cover that goes while this is made is still in it.
+        let isFaintlyCovered = editorDocument?.project.hasFaintCovers ?? true
         grabFrame(L("Open Frame in Image Editor"), failure: L("Export failed")) { image, pointSize, _ in
-            DetachedEditorWindowController.open(image: NSImage(cgImage: image, size: pointSize), fromCapture: true)
+            DetachedEditorWindowController.open(image: NSImage(cgImage: image, size: pointSize), fromCapture: true,
+                                                isFaintlyCovered: isFaintlyCovered)
         }
     }
 }

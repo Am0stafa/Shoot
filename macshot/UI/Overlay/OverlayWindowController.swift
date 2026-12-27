@@ -616,6 +616,10 @@ class OverlayWindowController {
         CaptureSound.shared.play()
     }
 
+    /// Pixelate or Blur is painted into the last picture that `captureRegion()` made, see
+    /// `FaintCovers.swift`. Whoever keeps that picture without its annotations can't tell any more.
+    private(set) var pictureIsFaintlyCovered = false
+
     /// The selection as every output sees it. A window snap is its own
     /// capture, whole even where the window runs past this screen.
     private func captureRegion() -> NSImage? {
@@ -625,6 +629,7 @@ class OverlayWindowController {
         guard let view = overlayView else { return nil }
         // In place: editable history keeps these annotations too.
         view.sealCensors()
+        pictureIsFaintlyCovered = !view.annotations.faintCovers.isEmpty
         guard let stitched = stitchedSelection() else { return view.captureSelectedRegion() }
         return Self.annotated(stitched, from: view)
     }
@@ -855,10 +860,10 @@ extension OverlayWindowController: OverlayViewDelegate {
         guard var image = captureRegion() else { return }
         image = applyBeautifyIfNeeded(image) ?? image
         let annotationData = currentAnnotationDataForHistory()
-        guard let imageData = ImageEncoder.encode(image) else { return }
+        guard let file = ImageEncoder.encodeFile(image) else { return }
         let tempURL = TmpScratchDirectory.makeURL(
-            filename: FilenameFormatter.defaultImageFilename(windowTitle: capturedWindowTitle))
-        try? imageData.write(to: tempURL)
+            filename: FilenameFormatter.defaultImageFilename(windowTitle: capturedWindowTitle, fileExtension: file.fileExtension))
+        try? file.data.write(to: tempURL)
 
         // Get the screen position of the share button
         let screenRect: NSRect

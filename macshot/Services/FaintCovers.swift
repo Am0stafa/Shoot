@@ -20,6 +20,13 @@ extension Annotation {
     }
 }
 
+extension VideoProject {
+    /// Whether a picture of this can show something that is covered so, whatever is in sight when.
+    var hasFaintCovers: Bool {
+        censors.contains { $0.style != .solid } || annotations.contains { !$0.annotations.faintCovers.isEmpty }
+    }
+}
+
 extension Array where Element == Annotation {
     /// Those places among these, and the lenses that magnify one of them.
     var faintCovers: [NSRect] {

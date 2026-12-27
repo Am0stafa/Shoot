@@ -80,44 +80,4 @@ nonisolated enum PDFImage {
             CTRunDraw(run, context, CFRange())
         }
     }
-
-    // MARK: - Text
-
-    /// The text in `picture`, except what touches one of `covers`. Nothing when only the fast model
-    /// answered: its mistakes would stay in the file.
-    static func words(in picture: ImageEncoder.PreparedImage, outside covers: [CGRect]) async -> [Word] {
-        guard let pixels = try? await MediaExportIO.perform({ try picture.pixelsForEncoding() }) else { return [] }
-        return await withCheckedContinuation { continuation in
-            VisionOCR.readText(in: pixels, includeCharacterBoxes: true) { result in
-                guard case .success(let reading) = result, reading.isAccurate else { return continuation.resume(returning: []) }
-                continuation.resume(returning: words(of: reading.lines, outside: covers))
-            }
-        }
-    }
-
-    /// What `words` has recognized `seconds` from now, else nothing: a file doesn't wait longer for
-    /// what is an extra.
-    @MainActor static func text(of words: Task<[Word], Never>?, within seconds: TimeInterval = 5) async -> [Word] {
-        guard let words else { return [] }
-        var text: [Word] = []
-        _ = await RecordingEngine.waitAtMost(seconds) { text = await words.value }
-        return text
-    }
-
-    static func words(of lines: [OCRTextObservation], outside covers: [CGRect]) -> [Word] {
-        lines.flatMap { line -> [Word] in
-            let parts = line.text.split(whereSeparator: \.isWhitespace)
-            var words = parts.compactMap { part in
-                line.boundingBox(for: part.startIndex..<part.endIndex).map { box in
-                    // As high as the line, or a reader would find its words on several lines.
-                    Word(text: String(part), place: CGRect(x: box.minX, y: line.boundingBox.minY,
-                                                           width: box.width, height: line.boundingBox.height))
-                }
-            }
-            if words.count < parts.count { words = [Word(text: parts.joined(separator: " "), place: line.boundingBox)] }
-            words.removeAll { word in covers.contains { $0.intersects(word.place) } }
-            if !words.isEmpty { words[words.count - 1].endsLine = true }
-            return words
-        }
-    }
 }

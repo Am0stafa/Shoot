@@ -252,7 +252,7 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
         let base = FilenameFormatter.format(template: template, date: entry.timestamp)
         ImageSaveService.showSavePanel(
             for: image,
-            suggestedFilename: "\(base).\(ImageEncoder.fileExtension)",
+            suggestedName: base,
             panelLevel: .floating,
             faintCovers: ScreenshotHistory.shared.isFaintlyCovered(id: entry.id) ? nil : []
         )

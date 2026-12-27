@@ -163,10 +163,10 @@ final class EditorDragHandleView: NSView, NSDraggingSource {
     /// Encodes `image` in the user's configured format into its own temp folder,
     /// named with the user's filename template. Returns nil if encoding fails.
     static func writeDragFile(for image: NSImage) -> URL? {
-        guard let data = ImageEncoder.encode(image) else { return nil }
-        let url = TmpScratchDirectory.makeURL(filename: FilenameFormatter.defaultImageFilename())
+        guard let file = ImageEncoder.encodeFile(image) else { return nil }
+        let url = TmpScratchDirectory.makeURL(filename: FilenameFormatter.defaultImageFilename(fileExtension: file.fileExtension))
         do {
-            try data.write(to: url, options: .atomic)
+            try file.data.write(to: url, options: .atomic)
             // Finder keeps extended attributes when the drop copies the file.
             if ScreenCaptureMetadata.isEnabled { ScreenCaptureMetadata.mark(url) }
             return url

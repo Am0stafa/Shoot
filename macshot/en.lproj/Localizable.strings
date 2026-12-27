@@ -1988,6 +1988,10 @@
 /* Tooltip of the censor style "Transparent". */
 "Leaves nothing: what is behind the image shows through" = "Leaves nothing: what is behind the image shows through";
 "JPEG has no transparency. Transparent areas will be white." = "JPEG has no transparency. Transparent areas will be white.";
+/* In the save panel, under the menus for format and size. First %@: a file format such as WebP, second %@: a number such as 16,383. */
+"%@ can't hold more than %@ pixels in one direction. Choose a smaller size or another format." = "%@ can't hold more than %@ pixels in one direction. Choose a smaller size or another format.";
+/* A notice after a picture was saved as a PDF, whose text can normally be selected with the mouse. %@: the file's name. */
+"Some of the text in %@ can't be selected. Save it again to try once more." = "Some of the text in %@ can't be selected. Save it again to try once more.";
 /* Title of a window that puts several screenshots into one picture. "Captures" are screenshots. */
 "Combine Captures" = "Combine Captures";
 /* Menu item of one screenshot in the history: begins choosing others that go into one picture with it. */

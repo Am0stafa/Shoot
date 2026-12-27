@@ -930,9 +930,9 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
 
     func overlayViewDidRequestShare(anchorView: NSView?) {
         if waitsForRedactions({ $0.overlayView?.handleToolbarAction(.share) }) { return }
-        guard let save = captureHistorySave(), let imageData = ImageEncoder.encode(save.image) else { return }
-        let tempURL = TmpScratchDirectory.makeURL(filename: FilenameFormatter.defaultImageFilename())
-        try? imageData.write(to: tempURL)
+        guard let save = captureHistorySave(), let file = ImageEncoder.encodeFile(save.image) else { return }
+        let tempURL = TmpScratchDirectory.makeURL(filename: FilenameFormatter.defaultImageFilename(fileExtension: file.fileExtension))
+        try? file.data.write(to: tempURL)
 
         let picker = NSSharingServicePicker(items: [tempURL])
         if let anchor = anchorView {

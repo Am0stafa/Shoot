@@ -257,6 +257,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         ImageSaveService.onFailure = { [weak self] message in
             self?.showFailureToast(message)
         }
+        ImageSaveService.onNotice = { [weak self] message in
+            self?.showNoticeToast { message }
+        }
         FloatingHintPanel.mayAppear = { [weak self] in self?.isCapturingOrRecording != true }
 
         // Disable App Nap. macshot is LSUIElement with no visible windows
@@ -3408,10 +3411,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         captureTimingTrace?.mark("overlayDidConfirm after dismissOverlays")
         if let image = capturedImage {
             let entryID = ScreenshotHistory.shared.add(
-                image: image,
-                rawImage: annotationData?.rawImage,
-                annotations: annotationData?.annotations,
-                editState: annotationData?.editState)
+                image: image, annotationData: annotationData, isFaintlyCovered: controller.pictureIsFaintlyCovered)
             captureTimingTrace?.mark("screenshot added to history")
             // Defer thumbnail to next runloop cycle so overlay teardown completes first
             // and the main thread is free for the next capture trigger
@@ -3431,7 +3431,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                         editState: data.editState
                     )
                 } else {
-                    DetachedEditorWindowController.open(image: image, historyEntryID: entryID, disableBeautify: true)
+                    DetachedEditorWindowController.open(image: image, historyEntryID: entryID, disableBeautify: true,
+                                                        isFaintlyCovered: controller.pictureIsFaintlyCovered)
                 }
             }
 
@@ -3445,11 +3446,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
     func overlayDidRequestPin(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?, source: PinSource?) {
         ScreenshotHistory.shared.add(
-            image: image,
-            rawImage: annotationData?.rawImage,
-            annotations: annotationData?.annotations,
-            editState: annotationData?.editState
-        )
+            image: image, annotationData: annotationData, isFaintlyCovered: controller.pictureIsFaintlyCovered)
         let appToRefocus = previousApp
         dismissOverlays(refocusPreviousApp: false)
         pinBoard.add(PinWindowController(image: image, source: source))
@@ -3485,11 +3482,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     func overlayDidRequestUpload(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?) {
         #if !OFFLINE
         ScreenshotHistory.shared.add(
-            image: image,
-            rawImage: annotationData?.rawImage,
-            annotations: annotationData?.annotations,
-            editState: annotationData?.editState
-        )
+            image: image, annotationData: annotationData, isFaintlyCovered: controller.pictureIsFaintlyCovered)
         let appToRefocus = previousApp
         dismissOverlays(refocusPreviousApp: false)
         showUploadProgress(image: image)

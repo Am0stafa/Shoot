@@ -131,6 +131,69 @@ final class FaintCoversTests: XCTestCase {
         }
     }
 
+    // MARK: - Handed over without annotations
+
+    /// Remove Background gives only its picture away, and so does a selection whose original can't be cut out.
+    func testAnOverlayKnowsWhatItPaintedInto() throws {
+        let screen = try XCTUnwrap(NSScreen.main, "no main screen in this environment")
+        try withDefaults(settings) {
+            let controller = OverlayWindowController(screen: screen), delegate = OverlayRequestRecorder()
+            defer { controller.tearDown() }
+            controller.setScreenshot(Checkerboard.cgImage(width: Int(screen.frame.width), height: Int(screen.frame.height)))
+            controller.applySelection(NSRect(x: 0, y: 0, width: 200, height: 120))
+            controller.overlayDelegate = delegate
+            let view = try XCTUnwrap(OverlayProbe.view(of: controller))
+            XCTAssertFalse(controller.pictureIsFaintlyCovered)
+            for (annotations, isCovered) in [([shape(.pixelate, place)], true), ([shape(.pixelate, place, censor: .solid)], false),
+                                             ([shape(.filledRectangle, place, alpha: 0.8), shape(.arrow, place)], true), ([], false)] {
+                view.annotations = annotations
+                controller.overlayViewDidRequestPin()
+                XCTAssertNotNil(delegate.pinned)
+                XCTAssertEqual(controller.pictureIsFaintlyCovered, isCovered)
+            }
+        }
+    }
+
+    func testTheHistoryKeepsWhatIsKnownAboutAPictureAlone() async throws {
+        let raw = ImageProbe.solidImage(width: 100, height: 70), history = ScreenshotHistory(directory: folder())
+        var ids: [String?] = []
+        withDefaults(settings) {
+            for isCovered in [false, true] { ids.append(history.add(image: raw, annotationData: nil, isFaintlyCovered: isCovered)) }
+            // With annotations, theirs and the picture below them count.
+            var data = CaptureAnnotationData(rawImage: raw, annotations: [shape(.arrow, place)])
+            ids.append(history.add(image: raw, annotationData: data, isFaintlyCovered: true))
+            data.isFaintlyCovered = true
+            ids.append(history.add(image: raw, annotationData: data, isFaintlyCovered: false))
+            data = CaptureAnnotationData(rawImage: raw, annotations: [shape(.pixelate, place)])
+            ids.append(history.add(image: raw, annotationData: data, isFaintlyCovered: false))
+            // A preview whose capture isn't in the history: after Remove Background in the editor it may be anything.
+            ids.append(history.previewEntryID(existing: nil, image: raw, annotationData: nil))
+            ids.append(history.previewEntryID(existing: nil, image: raw, annotationData: CaptureAnnotationData(rawImage: raw, annotations: [shape(.arrow, place)])))
+        }
+        await history.waitUntilIdle()
+        XCTAssertEqual(ids.map { history.isFaintlyCovered(id: $0) }, [false, true, false, true, true, true, false])
+    }
+
+    func testAFrameOfAVideoCanHaveThem() throws {
+        func project(_ change: (VideoProject) -> Void) -> Bool {
+            let project = VideoProject(sourceDuration: 10, look: VideoLook())
+            change(project)
+            return project.hasFaintCovers
+        }
+        func drawing(_ annotations: [Annotation]) throws -> VideoAnnotationSegment {
+            VideoAnnotationSegment(startTime: 1, endTime: 2, canvasSize: CGSize(width: 100, height: 70),
+                                   annotationData: try XCTUnwrap(VideoAnnotationSegment.data(for: annotations)))
+        }
+        XCTAssertFalse(project { _ in })
+        for (style, isCovered) in [(VideoCensorSegment.Style.solid, false), (.pixelate, true), (.blur, true)] {
+            XCTAssertEqual(project { $0.censors = [VideoCensorSegment(startTime: 0, endTime: 1, rect: CGRect(x: 0, y: 0, width: 0.5, height: 0.5), style: style)] },
+                           isCovered, "\(style)")
+        }
+        let solid = try drawing([shape(.arrow, place), shape(.pixelate, place, censor: .solid)]), pixelated = try drawing([shape(.pixelate, place)])
+        XCTAssertFalse(project { $0.annotations = [solid] })
+        XCTAssertTrue(project { $0.annotations = [solid, pixelated] })
+    }
+
     // MARK: - Painted into a picture
 
     private func folder() -> URL {

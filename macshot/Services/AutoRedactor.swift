@@ -107,16 +107,19 @@ enum AutoRedactor {
         /// not one of a 3456-pixel-wide one. Neighbours overlap far enough for a
         /// secret and the name in front of it to be whole in one of them.
         var pieces: [Region] {
+            Self.pieces(width: image.width, height: image.height, scale: scaleX).compactMap(part)
+        }
+
+        /// The pixels of each piece, for a region this large with `scale` pixels per point.
+        static func pieces(width: Int, height: Int, scale: CGFloat) -> [CGRect] {
             func starts(over length: Int, piece: Int, overlap: Double) -> [Int] {
                 guard length > piece else { return [0] }
                 let steps = (Double(length - piece) / (Double(piece) * (1 - overlap))).rounded(.up)
                 return (0...Int(steps)).map { Int(Double(length - piece) * Double($0) / steps) }
             }
-            let side = Int(Self.pieceLength * max(1, scaleX))
-            return starts(over: image.height, piece: side, overlap: 0.2).flatMap { y in
-                starts(over: image.width, piece: side, overlap: 0.45).compactMap { x in
-                    part(CGRect(x: x, y: y, width: side, height: side))
-                }
+            let side = Int(pieceLength * max(1, scale))
+            return starts(over: height, piece: side, overlap: 0.2).flatMap { y in
+                starts(over: width, piece: side, overlap: 0.45).map { x in CGRect(x: x, y: y, width: side, height: side) }
             }
         }
         /// In points.

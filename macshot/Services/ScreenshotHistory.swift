@@ -135,6 +135,14 @@ final class ScreenshotHistory {
         }
     }
 
+    /// A picture as an overlay or a preview hands it over. `isFaintlyCovered` is about `image` itself,
+    /// which is all there is when no annotations come with it.
+    @discardableResult
+    func add(image: NSImage, annotationData: CaptureAnnotationData?, isFaintlyCovered: Bool) -> String? {
+        add(image: image, rawImage: annotationData?.rawImage, annotations: annotationData?.annotations,
+            editState: annotationData?.editState, isFaintlyCovered: annotationData?.isFaintlyCovered ?? isFaintlyCovered)
+    }
+
     /// `isFaintlyCovered`: as for `add`. Nil when the finished picture itself was changed, with all
     /// that is painted into it.
     func updateEntry(id: String, compositedImage: NSImage, rawImage: NSImage?, annotations: [Annotation]?,

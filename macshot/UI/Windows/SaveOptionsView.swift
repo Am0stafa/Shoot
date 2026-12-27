@@ -11,7 +11,7 @@ final class SaveOptionsView: NSView, NSTextFieldDelegate {
     private var format: ImageEncoder.Format
     private let isSeeThrough: Bool
     private let faintCovers: [CGRect]?
-    private var reading: (size: PictureSize, words: Task<[PDFImage.Word], Never>)?
+    private var begun: (size: PictureSize, reading: PDFImage.Reading)?
 
     let formats = NSPopUpButton(frame: .zero, pullsDown: false)
     /// The panel has to know which kind of file it asks for.
@@ -50,13 +50,13 @@ final class SaveOptionsView: NSView, NSTextFieldDelegate {
 
     /// What can be selected in a PDF. It is read while the panel is open, so that saving seldom
     /// waits for it. Nil for the other formats.
-    var words: Task<[PDFImage.Word], Never>? {
+    var reading: PDFImage.Reading? {
         guard format == .pdf, let faintCovers else { return nil }
-        if let reading, reading.size == size { return reading.words }
-        let output = output
-        let words = Task { await PDFImage.words(in: output, outside: faintCovers) }
-        reading = (size, words)
-        return words
+        if let begun, begun.size == size { return begun.reading }
+        begun?.reading.text.cancel()
+        let reading = PDFImage.read(output, outside: faintCovers)
+        begun = (size, reading)
+        return reading
     }
 
     private func build() {
@@ -95,10 +95,12 @@ final class SaveOptionsView: NSView, NSTextFieldDelegate {
         longest.font = result.font
         result.widthAnchor.constraint(greaterThanOrEqualToConstant: longest.fittingSize.width).isActive = true
         notice.textColor = .secondaryLabelColor
-        notice.stringValue = ImageEncoder.jpegTransparencyWarning
+        let warnings = available.compactMap { ImageEncoder.sizeWarning(for: $0, fullSize) }
+            + (isSeeThrough ? [ImageEncoder.jpegTransparencyWarning] : [])
         // Its line is there for every format, as the panel doesn't grow for it.
-        notice.isHidden = !isSeeThrough
-        let lines = isSeeThrough ? [grid, notice] : [grid]
+        notice.isHidden = warnings.isEmpty
+        notice.stringValue = warnings.max { width(of: $0) < width(of: $1) } ?? ""
+        let lines = warnings.isEmpty ? [grid] : [grid, notice]
         var height: CGFloat = 12
         for line in lines {
             line.translatesAutoresizingMaskIntoConstraints = false
@@ -113,14 +115,19 @@ final class SaveOptionsView: NSView, NSTextFieldDelegate {
         updateNotice()
     }
 
+    private func width(of text: String) -> CGFloat {
+        notice.stringValue = text
+        return notice.fittingSize.width
+    }
+
     private func updateNotice() {
-        notice.stringValue = format == .jpeg && isSeeThrough ? ImageEncoder.jpegTransparencyWarning : ""
+        notice.stringValue = ImageEncoder.sizeWarning(for: format, size)
+            ?? (format == .jpeg && isSeeThrough ? ImageEncoder.jpegTransparencyWarning : "")
     }
 
     @objc private func formatChosen() {
         guard let raw = formats.selectedItem?.representedObject as? String, let chosen = ImageEncoder.Format(rawValue: raw) else { return }
         format = chosen
-        updateNotice()
         onFormat?(chosen)
         measure()
     }
@@ -146,6 +153,7 @@ final class SaveOptionsView: NSView, NSTextFieldDelegate {
 
     private func measure(after delay: TimeInterval = 0) {
         measuring?.cancel()
+        updateNotice()
         let pixels = "\(size.width) × \(size.height) px"
         result.stringValue = pixels
         let output = output
@@ -153,7 +161,7 @@ final class SaveOptionsView: NSView, NSTextFieldDelegate {
             // Not for every digit that is typed.
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
             guard !Task.isCancelled else { return }
-            _ = self?.words
+            _ = self?.reading
             let bytes = try? await MediaExportIO.perform { autoreleasepool { output.encode()?.count } }
             guard !Task.isCancelled, let self, let bytes = bytes ?? nil else { return }
             self.result.stringValue = pixels + " · "

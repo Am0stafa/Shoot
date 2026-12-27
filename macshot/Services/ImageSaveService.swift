@@ -127,6 +127,9 @@ enum ImageSaveService {
         DispatchQueue.main.async { onFailure?(message) }
     }
 
+    /// Called with something to know about a file that was saved. AppDelegate shows it.
+    static var onNotice: ((String) -> Void)?
+
     /// Writes a screenshot into `directory` without overwriting an existing
     /// file. Exposed for tests; the app goes through `save`.
     static func writeImageForTesting(_ image: NSImage, toDirectory directory: URL,
@@ -213,7 +216,7 @@ enum ImageSaveService {
     /// knows (nil).
     static func showSavePanel(
         for image: NSImage,
-        suggestedFilename: String? = nil,
+        suggestedName: String? = nil,
         windowTitle: String? = nil,
         appName: String? = nil,
         panelLevel: NSWindow.Level? = nil,
@@ -229,7 +232,7 @@ enum ImageSaveService {
         let options = SaveOptionsView(prepared, faintCovers: faintCovers)
         options.onFormat = { [weak panel] in panel?.allowedContentTypes = [$0.utType] }
         panel.accessoryView = options
-        panel.nameFieldStringValue = suggestedFilename
+        panel.nameFieldStringValue = suggestedName.map { "\($0).\(prepared.format.fileExtension)" }
             ?? (defaultRelativePath(windowTitle: windowTitle, appName: appName, format: prepared.format) as NSString).lastPathComponent
         panel.directoryURL = SaveDirectoryAccess.directoryHint()
         panel.canCreateDirectories = true
@@ -241,11 +244,12 @@ enum ImageSaveService {
         let handler: (NSApplication.ModalResponse) -> Void = { response in
             // Cancelling the panel is not a failure — don't report it.
             guard response == .OK, let url = panel.url else {
+                options.reading?.text.cancel()
                 completionOnMain(completion, false)
                 return
             }
             let accessing = url.startAccessingSecurityScopedResource()
-            writePreparedImage(options.output, words: options.words, to: url, chooseAvailableName: false,
+            writePreparedImage(options.output, text: options.reading, to: url, chooseAvailableName: false,
                                lease: SaveDirectoryLease(alreadyAccessing: accessing ? url : nil),
                                copyPathToClipboard: copyPathToClipboard, completion: completion)
         }
@@ -280,8 +284,8 @@ enum ImageSaveService {
     /// `subfoldersBelow`: an existing save folder under which missing template
     /// subfolders ({yyyy}/{MM}/...) may be created. The folder itself is never
     /// recreated: a vanished save folder must fail and be reported.
-    /// `words`: what can be selected in a PDF, if it is recognized in time.
-    static func writePreparedImage(_ prepared: ImageEncoder.PreparedImage, words: Task<[PDFImage.Word], Never>? = nil,
+    /// `text`: what can be selected in a PDF, if it is recognized in time.
+    static func writePreparedImage(_ prepared: ImageEncoder.PreparedImage, text reading: PDFImage.Reading? = nil,
                                    to url: URL,
                                    chooseAvailableName: Bool, lease: SaveDirectoryLease? = nil,
                                    subfoldersBelow root: URL? = nil,
@@ -290,12 +294,12 @@ enum ImageSaveService {
         let shouldCopyPath = copyPathToClipboard ?? copyPathAfterSave
         let markAsScreenshot = ScreenCaptureMetadata.isEnabled
         MediaExportCoordinator.shared.start(title: url.lastPathComponent, status: L("Saving..."), operation: { cancellation, _ in
-            let text = await PDFImage.text(of: words)
+            let text = await PDFImage.text(of: reading)
             let savedURL = try await MediaExportIO.perform {
                 defer { withExtendedLifetime(lease) {} }
                 return try autoreleasepool {
                     try cancellation.check()
-                    guard let data = prepared.encode(words: text) else { throw CocoaError(.fileWriteUnknown) }
+                    guard let data = prepared.encode(words: text.words) else { throw CocoaError(.fileWriteUnknown) }
                     if chooseAvailableName {
                         try createSubfolders(for: url, below: root)
                         return try writeWithoutOverwriting(
@@ -315,6 +319,9 @@ enum ImageSaveService {
             }
             if shouldCopyPath {
                 copyFilePathToClipboard(savedURL)
+            }
+            if !text.isComplete {
+                onNotice?(String(format: L("Some of the text in %@ can't be selected. Save it again to try once more."), savedURL.lastPathComponent))
             }
         }, completion: { finish($0, completion) })
     }

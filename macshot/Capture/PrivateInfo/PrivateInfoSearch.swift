@@ -182,6 +182,7 @@ private nonisolated extension PrivateInfoSearch {
                 self.last = next
                 return
             }
+            map.findSlowChanges(in: last.plane, since: last.time, until: time)
             let step = map.compare(last.plane, with: plane), reading = map.reading(until: time, before: step)
             let moved = step.shifts.filter { $0 != .zero }
             if !moved.isEmpty { moves[Self.key(time)] = moved }
@@ -231,6 +232,7 @@ private nonisolated extension PrivateInfoSearch {
         /// The last frame is up until `limit`, and nothing comes after it.
         private func endTake(at limit: Double) throws {
             guard let last, let map else { return }
+            map.findSlowChanges(in: last.plane, since: last.time, until: limit)
             try read(map.reading(until: limit, before: nil).areas, until: limit)
             noteIllegible(until: limit)
             for follow in active {

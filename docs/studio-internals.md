@@ -289,7 +289,9 @@ hide too little.
   before it is gone. Where something else comes in every frame, a film or a page that zooms
   in, it is read now and then, and always when it goes after it had rested.
 - A text that dissolves into another one looks the same from one frame to the next. So each
-  place is compared with what it showed when it last counted as new, too.
+  place is also compared with what it showed when it last counted as new or was read, a few
+  times a second and only once it rests (`findSlowChanges`). In the middle of a dissolve it
+  would be read too, and its cover would look for something half faded from then on.
 - A password is known by the word beside it or above it, and the two are rarely read
   together. `ScreenText` keeps what was read along with its page: above and below what can be
   seen of it, and in its place while another page is there. The detector sees all of it.

@@ -84,9 +84,11 @@ nonisolated final class ReadMap {
     /// a pointer that passes, a menu that opens and closes.
     private struct Look { let bytes: [UInt8], strength: Float }
     private var known: [Int: [Look]] = [:]
-    /// What each cell showed when something else in it was last noticed. A page that dissolves into
-    /// another one looks the same in every single step.
+    /// What each cell showed when something else in it was last noticed, or when it was read. A page
+    /// that dissolves into another one looks the same in every single step.
     private let noticed: LumaPlane
+    /// The frame in which that was looked for last.
+    private var looked: (plane: LumaPlane, at: Double)
     /// How strong what is in a cell was when it was read. Text can't be read well
     /// while it fades in, and it is the same text all the time.
     private var strengths: [Float]
@@ -145,6 +147,7 @@ nonisolated final class ReadMap {
         marks = LumaPlane(width: width, height: height)
         spare = LumaPlane(width: width, height: height)
         noticed = LumaPlane(width: width, height: height)
+        looked = (LumaPlane(width: width, height: height), 0)
         knownLooks = width * height > 9_000_000 ? 2 : 3
     }
 
@@ -156,7 +159,8 @@ nonisolated final class ReadMap {
         recent = []
         searchesInVain = 0
         hurriedAt = time
-        memcpy(noticed.bytes, plane.bytes, width * height)
+        for other in [noticed, looked.plane] { memcpy(other.bytes, plane.bytes, width * height) }
+        looked.at = time
         for cell in cells.indices {
             let at = corner(cell), isEmpty = looks.isEmpty(plane, at.x, at.y)
             cells[cell] = Cell(isUnread: !isEmpty, isEmpty: isEmpty, since: isEmpty ? .infinity : time, changed: time)
@@ -164,6 +168,28 @@ nonisolated final class ReadMap {
             strengths[cell] = isEmpty ? LookComparison.noise : .infinity
             peaks[cell] = isEmpty ? 0 : looks.strength(plane, at.x, at.y)
         }
+    }
+
+    /// What has become something else a little in every frame is new as soon as it rests. While it
+    /// changes nobody could read it well, and nothing would be known again by how it looked then.
+    /// - Parameters:
+    ///   - plane: The frame that has been up since `start`, until `time`.
+    func findSlowChanges(in plane: LumaPlane, since start: Double, until time: Double) {
+        guard time - looked.at >= Self.rest else { return }
+        for cell in cells.indices where !cells[cell].isUnread {
+            let at = corner(cell)
+            guard !isIdentical(noticed, plane, at.x, at.y), !isSame(noticed, at.x, at.y, plane, at.x, at.y),
+                  time - start >= Self.rest || isSame(looked.plane, at.x, at.y, plane, at.x, at.y) else { continue }
+            let isEmpty = looks.isEmpty(plane, at.x, at.y)
+            fill(marks, cell, isEmpty ? Self.read : Self.mark(at: looked.at))
+            cells[cell].isEmpty = isEmpty
+            strengths[cell] = isEmpty ? LookComparison.noise : .infinity
+            peaks[cell] = isEmpty ? 0 : looks.strength(plane, at.x, at.y)
+            update(cell, at: time)
+            notice(cell, in: plane)
+        }
+        memcpy(looked.plane.bytes, plane.bytes, width * height)
+        looked.at = time
     }
 
     /// Works out where everything in the next frame comes from.
@@ -176,7 +202,7 @@ nonisolated final class ReadMap {
                 let x = min(column * Self.cellWidth, width - Self.cellWidth)
                 let cell = row * columns + column
                 guard !isIdentical(old, next, x, y) else { continue }
-                guard !isSame(old, x, y, next, x, y) || !isSame(noticed, x, y, next, x, y) else {
+                guard !isSame(old, x, y, next, x, y) else {
                     let strength = looks.strength(next, x, y)
                     if cells[cell].isUnread {
                         step.strengths.append((cell, strength))
@@ -290,7 +316,7 @@ nonisolated final class ReadMap {
             let new = step.sources.compactMap { entry -> Int? in if case .new = entry.source { return entry.cell } else { return nil } }.sorted()
             for cell in runs(of: new, gap: 1).filter(isWide).joined() where cells[cell].unrest < Self.restless { (cells[cell].quiet, cells[cell].calm) = (-.infinity, -.infinity) }
         }
-        for (cell, _) in step.sources { peaks[cell] = strength(next, cell) }
+        for cell in step.sources.map(\.cell) + step.lighter { peaks[cell] = strength(next, cell) }
         for cell in step.lighter {
             fill(spare, cell, mark)
             strengths[cell] = .infinity
@@ -300,8 +326,7 @@ nonisolated final class ReadMap {
         swap(&marks, &spare)
         for cell in step.sources.map(\.cell) + step.lighter {
             update(cell, at: time)
-            let at = corner(cell)
-            for row in at.y..<at.y + Self.cellHeight { memcpy(noticed.bytes + row * width + at.x, next.bytes + row * width + at.x, Self.cellWidth) }
+            notice(cell, in: next)
         }
         recent = Array((step.shifts + recent.filter { !step.shifts.contains($0) }).prefix(3))
     }
@@ -320,6 +345,7 @@ nonisolated final class ReadMap {
             for cell in touched {
                 isCalm[cell] = time - cells[cell].changed >= Self.settle
                 let at = corner(cell)
+                notice(cell, in: plane)
                 strengths[cell] = max(LookComparison.noise, looks.strength(plane, at.x, at.y))
                 if cells[cell].unrest >= Self.restless { cells[cell].pause = min(Self.longestPause, cells[cell].pause * 2) }
                 if !isHurried || cells[cell].unrest >= Self.restless { cells[cell].quiet = time + cells[cell].pause }
@@ -577,6 +603,11 @@ nonisolated final class ReadMap {
         cells[cell].isUnread = since.isFinite
         cells[cell].isWeak = isWeak && !since.isFinite
         cells[cell].isIllegible = isIllegible
+    }
+
+    private func notice(_ cell: Int, in plane: LumaPlane) {
+        let at = corner(cell)
+        for row in at.y..<at.y + Self.cellHeight { memcpy(noticed.bytes + row * width + at.x, plane.bytes + row * width + at.x, Self.cellWidth) }
     }
 
     private func fill(_ plane: LumaPlane, _ cell: Int, _ value: UInt8) {

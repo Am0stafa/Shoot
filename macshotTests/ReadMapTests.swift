@@ -31,6 +31,7 @@ final class ReadMapTests: XCTestCase {
         /// The next frame comes at `time`. The one before is read if that has to be.
         @discardableResult
         func go(to next: LumaPlane, at time: Double, notKnowing places: [CGRect] = []) -> ReadMap.Step {
+            map.findSlowChanges(in: plane, since: self.time, until: time)
             let step = map.compare(plane, with: next), reading = map.reading(until: time, before: step)
             if !reading.areas.isEmpty {
                 reads.append((time, reading.areas))
@@ -424,7 +425,7 @@ final class ReadMapTests: XCTestCase {
         let run = try Run(try plane(0))
         for index in 1...450 { run.go(to: try plane(index), at: 10 + Double(index) / 30) }
         XCTAssertGreaterThan(run.reads.count, 2)
-        XCTAssertLessThan(run.reads.count, 30, "\(run.reads.map(\.time))")
+        XCTAssertLessThan(run.reads.count, 40, "of 450 frames: \(run.reads.map(\.time))")
         XCTAssertGreaterThan(run.flashed.count, 300)
         // Once it stops, it is read as soon as it has rested.
         let reads = run.reads.count

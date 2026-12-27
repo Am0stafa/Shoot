@@ -884,12 +884,12 @@
 "Preset" = "Предв. настройка";
 "YouTube 1080p" = "YouTube 1080p";
 "YouTube 4K" = "YouTube 4K";
-"Social vertical" = "Вертикално за соцмрежи";
+"Social vertical" = "Вертикално за социални мрежи";
 "Slack or email (under 25 MB)" = "Slack или имейл (под 25 MB)";
 "GitHub (under 10 MB)" = "GitHub (под 10 MB)";
 "Docs GIF" = "GIF за документация";
 "Final Cut (ProRes)" = "Final Cut (ProRes)";
-"Save as Preset…" = "Запазване като предварителна настройка…";
+"Save as Preset…" = "Запазване като предв. настройка…";
 "Rename “%@”…" = "Преименуване на „%@“…";
 "Delete “%@”" = "Изтриване на „%@“";
 "There is already a preset with this name." = "Вече има предварителна настройка с това име.";

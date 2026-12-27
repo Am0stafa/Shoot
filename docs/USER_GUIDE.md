@@ -454,8 +454,10 @@ button and a line next to the bar says what it does.
   the same area again with the same choices. **Discard** (trash can) stops and
   moves it to the Trash. During the first 30 seconds one click is enough.
   After that the bar asks: click the red button again within 4 seconds, or do
-  nothing and the recording goes on. To get a recording back, open the Trash
-  and drag the movie out of its folder, the one with the long name.
+  nothing and the recording goes on. To get a recording back, drag its folder,
+  the one with the long name, from the Trash into the recordings folder (menu
+  bar › **Show Recordings in Finder**). Then the Recordings window lists it
+  again, and Studio can still edit its pointer, clicks and webcam.
 - **Mark Moment** (flag) remembers an important moment for the editor. In a
   full-screen recording use a shortcut instead: the bar isn't in the video,
   but the pointer on its way to it is.

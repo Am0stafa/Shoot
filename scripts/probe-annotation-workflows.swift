@@ -631,8 +631,9 @@ extension AnnotationWorkflowsProbe {
             }
         }
         guard isAccurate else { return log("SKIP the text of a PDF: the accurate text model doesn't answer") }
-        let words = await PDFImage.words(in: output, outside: covers)
-        guard let data = output.encode(words: words) else { return fail("no PDF") }
+        let read = await PDFImage.read(output, outside: covers).text.value
+        check(read.isComplete, "all of the picture's text is read for a PDF")
+        guard let data = output.encode(words: read.words) else { return fail("no PDF") }
         try? data.write(to: self.output.appendingPathComponent("33-page.pdf"))
         let text = PDFDocument(data: data)?.string ?? ""
         log("text of the PDF: \(text.split(separator: "\n"))")
@@ -642,7 +643,7 @@ extension AnnotationWorkflowsProbe {
 
     /// The panel itself is drawn by another process; its options are ours.
     private func runSaveScenario(_ picture: NSImage, covers: [CGRect]) async {
-        ImageSaveService.showSavePanel(for: picture, suggestedFilename: "Invoice.png", faintCovers: covers)
+        ImageSaveService.showSavePanel(for: picture, suggestedName: "Invoice", faintCovers: covers)
         await pause(1.5)
         guard let panel = NSApp.windows.compactMap({ $0 as? NSSavePanel }).first,
               let options = panel.accessoryView as? SaveOptionsView else { return fail("no save panel") }

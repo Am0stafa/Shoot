@@ -17,8 +17,8 @@ import os
 ///   compile (44-66 s observed) can still finish, then ends itself if stuck.
 ///   launchd starts a fresh process for the next request. The model comes in
 ///   parts, and macOS compiles each when a picture first needs it: a request
-///   can take 30 s long after the first one was answered. In a service that is
-///   given up meanwhile that work is lost, and the next one starts it over.
+///   can take 30 s long after the first one was answered. Giving the service up
+///   meanwhile can mean that the next one starts over.
 /// - An error, or no text where the fast model finds some, means the service
 ///   can't be trusted any more: the connection is dropped, the service exits,
 ///   and the next request starts a new one.
@@ -26,6 +26,8 @@ import os
 ///   (`waitsForAccurateModel`) for up to `hardDeadline`: while the model compiles,
 ///   while the service is busy or can't start again yet, and for a new service when
 ///   one fails. It gets the fast model's answer only when that didn't help either.
+///   On a busy Mac the compiling can take minutes. So after a service that was too
+///   slow the next one gets longer.
 /// - Every answer comes with its `Route`, which says whose it is.
 /// - Without the embedded service (unit tests) or if it can't launch, the
 ///   original in-process path runs instead.
@@ -130,6 +132,8 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
         let waitsForAccurateModel: Bool
         /// Whether it may ask one more service after one that failed.
         var hasSecondChance: Bool
+        /// How many services haven't answered it in time.
+        var slowServices = 0
         var sentAt = Date.distantPast
         let finish: Finish
     }
@@ -237,7 +241,7 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
         let message = OCRServiceRequest(width: packed.width, height: packed.height, bytesPerRow: packed.bytesPerRow,
                                         accurate: true, preferredLanguages: request.languages,
                                         includeCharacterBoxes: request.includeCharacterBoxes,
-                                        hardDeadline: timing.hardDeadline, debugBehavior: debugBehavior)
+                                        hardDeadline: deadline(for: request), debugBehavior: debugBehavior)
         let generation = connectionGeneration
         guard let messageData = try? JSONEncoder().encode(message),
               let proxy = proxy(errorHandler: { [weak self] error in
@@ -255,7 +259,7 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
             self?.softTimeoutExpired(attempt: attempt)
         }
         if request.waitsForAccurateModel {
-            queue.asyncAfter(deadline: .now() + timing.hardDeadline) { [weak self] in
+            queue.asyncAfter(deadline: .now() + deadline(for: request)) { [weak self] in
                 self?.checkForProgress(attempt: attempt)
             }
         }
@@ -317,14 +321,14 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
     /// for too long.
     private func checkForProgress(attempt: UInt64) {
         guard let request = pending[attempt] else { return }
-        let left = max(request.sentAt, lastAnswerAt).addingTimeInterval(timing.hardDeadline).timeIntervalSinceNow
+        let left = max(request.sentAt, lastAnswerAt).addingTimeInterval(deadline(for: request)).timeIntervalSinceNow
         guard left <= 0 else {
             queue.asyncAfter(deadline: .now() + left) { [weak self] in self?.checkForProgress(attempt: attempt) }
             return
         }
         pending[attempt] = nil
         replaceService()
-        if !askNewService(request) { answerFast(request, .fastAfterTimeout) }
+        if !askNewService(request, wasTooSlow: true) { answerFast(request, .fastAfterTimeout) }
     }
 
     /// The service process went away (crash, its own deadline, or replacement)
@@ -353,19 +357,30 @@ nonisolated final class OCRServiceClient: @unchecked Sendable {
             disabled = true
             dropConnection()
         }
+        // One that reaches its deadline ends itself.
+        let wasTooSlow = Date().timeIntervalSince(request.sentAt) >= deadline(for: request) * 0.9
         if disabled {
             runWithoutService(request.image, languages: request.languages, finish: request.finish)
-        } else if !askNewService(request) {
+        } else if !askNewService(request, wasTooSlow: wasTooSlow) {
             answerFast(request, .fastAfterServiceFailure)
         }
     }
 
+    /// How long a service may take for a request. When the last one was too slow, it was
+    /// stuck, or macOS needs more time for the model.
+    private func deadline(for request: Request) -> TimeInterval { timing.hardDeadline * TimeInterval(1 + request.slowServices) }
+
     /// Sends a request that waits for the accurate model to the next service.
-    /// False for any other, and for one that failed there as well.
-    private func askNewService(_ request: Request) -> Bool {
-        guard request.hasSecondChance else { return false }
+    /// False for any other, and for one that has tried often enough.
+    private func askNewService(_ request: Request, wasTooSlow: Bool = false) -> Bool {
         var next = request
-        next.hasSecondChance = false
+        if wasTooSlow {
+            guard request.waitsForAccurateModel, request.slowServices < 2 else { return false }
+            next.slowServices += 1
+        } else {
+            guard request.hasSecondChance else { return false }
+            next.hasSecondChance = false
+        }
         queue.asyncAfter(deadline: .now() + timing.exitTime) { [self] in start(next) }
         return true
     }

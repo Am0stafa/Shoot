@@ -211,12 +211,25 @@ final class OCRServiceRecoveryTests: XCTestCase {
         XCTAssertEqual(service.launches, 2)
     }
 
+    /// On a busy Mac macOS can take minutes for the model. If a new service started over every time and
+    /// got no longer than the last one, that would never come to an end.
+    func testASlowServiceIsFollowedByOneThatGetsLonger() {
+        let service = Service(.stuck, .working), search = ask(service.client(timing(hard: 1)), invoice, waits: true)
+        // The first one is given up after a second. The second one takes a second and a half.
+        Thread.sleep(forTimeInterval: 2.6)
+        service.finishWork()
+        wait(for: [search.done], timeout: 30)
+        XCTAssertEqual(search.answer.route, .service)
+        XCTAssertEqual(search.answer.text, Service.text)
+        XCTAssertEqual(service.launches, 2)
+    }
+
     func testARoughAnswerIsTheLastResortAndSaysSo() {
-        for service in [Service(.stuck), Service(.error)] {
+        for (service, launches) in [(Service(.stuck), 3), (Service(.error), 2)] {
             let last = answer(service.client(timing(hard: 0.5)), invoice, waits: true)
             XCTAssertEqual(last.route?.isAccurate, false)
             XCTAssertTrue(last.text.contains("Invoice"), last.text)
-            XCTAssertEqual(service.launches, 2, "a second chance, but not a third")
+            XCTAssertEqual(service.launches, launches)
         }
     }
 

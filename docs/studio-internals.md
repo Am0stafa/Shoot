@@ -330,8 +330,9 @@ hide too little.
 - The last frames are kept to look back in them, up to 200 MB (`PlaneHistory`). A text that has
   gone keeps none of the frames it was followed through (`Past`): one of a 5K display is 15 MB.
 - The text model comes in parts, and macOS prepares each of them when a picture first needs it:
-  half a minute more, long after the first answer. A search waits for that
-  (`OCRServiceClient.Timing.hardDeadline`). A new service would have to start over.
+  half a minute more, long after the first answer, and minutes on a busy Mac. A search waits
+  for that (`OCRServiceClient.Timing.hardDeadline`), and a service that follows one that was
+  too slow gets longer than that one.
 - In a real recording no two frames are quite the same, because it is compressed. The test films
   aren't, so equal frames are skipped there. What is to be done once must not wait for two
   equal frames: a text behind a window was looked for again in every frame that way, and a

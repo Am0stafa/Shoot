@@ -375,8 +375,9 @@ taken from it, never code.
   notices when its last run ended without quitting and says so there.
 - The system log no longer gets file names or other names from macshot, and
   every failure macshot shows is logged.
-- Fork CI tests each variant in a job of its own, with more time: the suite has
-  about 4,100 tests now.
+- The suite has about 4,100 tests now. They are built with the optimizer, which
+  makes them take 20 minutes instead of more than an hour, and fork CI tests each
+  variant in a job of its own.
 
 ## 2026-12-22
 

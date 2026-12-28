@@ -107,4 +107,37 @@ final class TextTrailTests: XCTestCase {
             XCTAssertEqual(parts[1].span.lowerBound, 1.7 + pause, accuracy: 0.001)
         }
     }
+
+    /// A window fades in over a list and grows. Some of the list was read with the text in the
+    /// window, so its box is too wide: in the first half there is nothing but what hardly shines
+    /// through. That half is no rest of the text.
+    func testAnEmptyPlaceIsNoRestOfAText() throws {
+        let list = SecretPage(width: 1200, lines: 40, secretLine: 39, similar: true), view = SecretPage.View(window: CGRect(x: 40, y: 20, width: 1200, height: 760))
+        let size = CGSize(width: 1280, height: 800), planes = try PlaneFixture(size), text = "4111 1111 1111 1111"
+        func plane(_ open: Double) throws -> LumaPlane {
+            try planes.plane { context in
+                list.draw(view, showing: true, in: context)
+                guard open > 0 else { return }
+                let scale = 0.7 + 0.3 * open
+                context.translateBy(x: 640, y: 400)
+                context.scaleBy(x: scale, y: scale)
+                context.translateBy(x: -640, y: -400)
+                context.setAlpha(open)
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+                Sheet.fill(CGRect(x: 60, y: 180, width: 1100, height: 440), gray: 1, in: context)
+                Sheet.write(text, at: CGPoint(x: 340, y: 330), size: 21, in: context)
+                context.endTransparencyLayer()
+            }
+        }
+        let place = Sheet.rect(text, at: CGPoint(x: 340, y: 330), size: 21).insetBy(dx: -10, dy: -7)
+        let box = CGRect(x: 120, y: place.minY, width: place.maxX - 120, height: place.height)
+        let trail = try XCTUnwrap(TextTrail(box, in: plane(0.96), at: 4, isBackwards: true))
+        var time = 4.0
+        for open in [0.96, 0.9, 0.74, 0.58, 0.42, 0.26, 0.12] + [Double](repeating: 0, count: 30) {
+            time -= 1 / 30
+            guard try trail.look(at: plane(open), at: time) else { break }
+        }
+        XCTAssertFalse(trail.isInSight)
+        XCTAssertGreaterThan(trail.inSight, 4 - 8.0 / 30, "it came with its window")
+    }
 }

@@ -20,6 +20,9 @@ nonisolated final class TextTrail {
     private var trail: CoverFollowing.Trail
     /// How much wider the text is than what is followed of it.
     private var more: CGFloat = 0
+    /// Where the first letters were when it was read. A box can be too wide: some of a page that
+    /// shone through was read with the text.
+    private let firstInk: CGFloat
     /// From when on `trail` is the one that knows.
     private var since: Double
     /// What the ones before it have seen.
@@ -38,6 +41,7 @@ nonisolated final class TextTrail {
         self.plane = plane
         self.time = time
         self.isBackwards = isBackwards
+        firstInk = trail.firstInk
         since = time
     }
 
@@ -88,12 +92,13 @@ nonisolated final class TextTrail {
                 isBackwards ? trail.inSight - trail.hold : trail.inSight + trail.hold)
     }
 
-    /// The first part of what was followed that can still be followed.
+    /// The first part of what was followed that can still be followed. There have to be some of
+    /// its letters in it: an empty place would be in sight for as long as its page is there.
     private func rest(of cover: CGRect, in next: LumaPlane, at time: Double) throws -> CoverFollowing.Trail? {
         var part = cover
         while true {
             part.size.width = (part.width / 2).rounded(.up)
-            guard part.width >= max(16, cover.height) else { return nil }
+            guard part.width >= max(16, cover.height, firstInk) else { return nil }
             guard let rest = CoverFollowing.Trail(part, in: plane, at: self.time, isBackwards: isBackwards) else { continue }
             if try rest.look(at: next, at: time), rest.isInSight { return rest }
         }

@@ -303,7 +303,8 @@ hide too little.
   through. Going back from that frame, the text gets weaker and the page stronger. So
   `ScreenFollower` knows how strong everything was at first: what is much stronger by now isn't
   the text, and what was fading when it went doesn't leave a rest to follow (`wasStrong`).
-  Otherwise the cover would stay on the page for as long as that is there.
+  Otherwise the cover would stay on the page for as long as that is there. Some of the page can
+  be read with the text, too, and a rest without any of the text's letters is none (`firstInk`).
 - **What couldn't be read is part of the result** (`Outcome.unread`, `isReaderFailing`). "No
   private information was found" is said only when `isComplete`. The fast text model doesn't
   count as reading. An animation of less than a second is worth a warning only when something

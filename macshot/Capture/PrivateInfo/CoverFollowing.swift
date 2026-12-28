@@ -205,6 +205,8 @@ nonisolated enum CoverFollowing {
         var isAsItWas: Bool { follower.isAsItWas(in: plane) }
         /// It wasn't fading when it was last in sight.
         var wasStrong: Bool { follower.wasStrong }
+        /// How far from its left side there is something in it that can be followed.
+        var firstInk: CGFloat { beyond.left + original.firstInk }
         /// Since when what is followed may be something else.
         private(set) var doubtSince: Double?
         /// Since when nobody knows whether the cover is where it has to be.

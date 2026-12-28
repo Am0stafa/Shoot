@@ -199,6 +199,11 @@ nonisolated final class ScreenFollower {
     /// What is this much stronger than that was only shining through at first. A line that
     /// is no longer selected, or no longer in the shade, stays below.
     private static let rise: Float = 1.8
+    /// How far from its left side there is something in it that can be followed.
+    var firstInk: CGFloat {
+        let ends = first.blocks.filter { $0.part == 0 }.map { $0.x + $0.width }.sorted()
+        return ends.count < 3 ? 0 : CGFloat(ends[2])
+    }
     /// Whether what was in sight of it last was no weaker than it should be. If not it was
     /// fading, and what is in its place next is something else.
     private(set) var wasStrong = true

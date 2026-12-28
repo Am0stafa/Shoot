@@ -376,8 +376,8 @@ taken from it, never code.
 - The system log no longer gets file names or other names from macshot, and
   every failure macshot shows is logged.
 - The suite has about 4,100 tests now. They are built with the optimizer, which
-  makes them take 20 minutes instead of more than an hour, and fork CI tests each
-  variant in a job of its own.
+  makes the slowest of them a hundred times as fast: all of them take about 20
+  minutes on an M1 Max. Fork CI tests each variant in a job of its own.
 
 ## 2026-12-22
 

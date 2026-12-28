@@ -286,4 +286,5 @@ however many `--build-only` or dirty builds follow it.
   upstream's `LastUpgradeCheck`. Accepting rewrites `project.pbxproj` and
   conflicts with every upstream sync.
 - Run the tests with `scripts/run-tests.sh` (add `--offline` for the offline
-  variant). The tests need no permissions and no app.
+  variant). The tests need no permissions and no app. All of them take about
+  20 minutes on an M1 Max; pass a class name to run only that.

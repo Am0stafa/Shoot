@@ -49,12 +49,13 @@ struct Outcome {
 }
 
 nonisolated func recognize(_ image: CGImage, languages: [String] = ["en-US"],
-                           characterBoxes: Bool = false) -> Outcome {
+                           characterBoxes: Bool = false, waits: Bool = false) -> Outcome {
     let done = DispatchSemaphore(value: 0)
     let started = Date()
     nonisolated(unsafe) var result: Outcome?
     OCRServiceClient.shared.recognize(cgImage: image, preferredLanguages: languages,
-                                      includeCharacterBoxes: characterBoxes) { lines, error, route in
+                                      includeCharacterBoxes: characterBoxes,
+                                      waitsForAccurateModel: waits) { lines, error, route in
         result = Outcome(lines: lines, error: error, route: route, seconds: Date().timeIntervalSince(started))
         done.signal()
     }
@@ -89,11 +90,25 @@ nonisolated func runScenarios() {
     check(ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil, "app runs sandboxed")
     check(client.serviceName != nil, "embedded service found: \(client.serviceName ?? "nil")")
 
-    log("== 1. First request (may include the one-time model compile)")
+    log("== 1. First requests (may include the one-time model compile)")
+    // A search for secrets comes first and waits. The next request, right
+    // behind it, takes what it can get.
+    let compiling = servicePID()
+    let searched = DispatchSemaphore(value: 0)
+    nonisolated(unsafe) var search: Outcome?
+    Thread.detachNewThread {
+        search = recognize(english, waits: true)
+        searched.signal()
+    }
+    Thread.sleep(forTimeInterval: 0.5)
     var first = recognize(english)
     log("  " + describe(first))
     check(first.text.contains("Invoice"), "first request returns text without waiting for the compile")
     check(first.seconds < 12, "first request answered within the soft timeout")
+    searched.wait()
+    log("  search: " + describe(search!))
+    check(search!.route == .service && search!.text.contains("Invoice"), "a search gets the accurate model, however long that takes")
+    check(compiling != nil && servicePID() == compiling, "without restarting the service over it")
     let warmStart = Date()
     var polls = 0
     while first.route != .service && Date().timeIntervalSince(warmStart) < 150 {
@@ -175,9 +190,25 @@ nonisolated func runScenarios() {
     check(blank.lines.isEmpty && blank.route == .service, "a blank image is just empty, no replacement")
     check(servicePID() == pidD, "service kept after a genuinely empty image")
 
+    log("== 7. Searches, which wait for the accurate model")
+    client.setTiming(.init(softTimeout: 4, hardDeadline: 10, fastTimeout: 10))
+    // The first of these services is old enough for launchd to start the next
+    // one at once. After the others that takes up to ten seconds.
+    Thread.sleep(forTimeInterval: 11)
+    var previous = servicePID()
+    for (behavior, service) in [("hang", "a stuck service"), ("error", "one that failed"), ("empty", "one that saw nothing")] {
+        client.injectNextServiceBehavior(behavior)
+        let outcome = recognize(mixed, languages: zh, waits: true)
+        let pid = servicePID()
+        log("  " + describe(outcome) + ", pid \(pid.map(String.init) ?? "nil")")
+        check(outcome.route == .service && outcome.text.contains("隐私"), "the accurate model answers after \(service)")
+        check(pid != nil && pid != previous, "in a new process")
+        previous = pid
+    }
+
     client.setTiming(.init())
 
-    log("== 7. Sequential requests")
+    log("== 8. Sequential requests")
     var times: [Double] = []
     var sequentialOK = true
     for index in 0..<25 {
@@ -189,7 +220,7 @@ nonisolated func runScenarios() {
     log(String(format: "  median %.3fs, max %.3fs", times[times.count / 2], times.last!))
     check(sequentialOK, "25 sequential requests answered by the service")
 
-    log("== 8. Burst of 12 concurrent requests")
+    log("== 9. Burst of 12 concurrent requests")
     let group = DispatchGroup()
     let lock = NSLock()
     nonisolated(unsafe) var burst: [Outcome] = []
@@ -207,7 +238,7 @@ nonisolated func runScenarios() {
                Dictionary(grouping: burst, by: \.route.rawValue).mapValues(\.count).description))
     check(burst.count == 12 && burst.allSatisfy { $0.text.contains("Burst") }, "every burst request returned its text")
 
-    log("== 9. Full-screen sized capture")
+    log("== 10. Full-screen sized capture")
     let big = textImage((0..<30).map { "Row \($0): The quick brown fox jumps over the lazy dog" },
                         width: 5120, height: 2880, fontSize: 40)
     let large = recognize(big)

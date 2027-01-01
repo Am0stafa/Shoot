@@ -5,13 +5,18 @@ import AppKit
 /// direct-manipulation overlay for zoom windows, text boxes, blur regions
 /// and cropping.
 final class VideoStageView: NSView {
-    private let document: VideoEditorDocument
-    private let playback: VideoEditorPlayback
+    let document: VideoEditorDocument
+    let playback: VideoEditorPlayback
     private let canvasView = NSView()
     private let playerLayer: AVPlayerLayer
     let overlay: VideoStageOverlay
+    let cameraBubble: VideoCameraBubbleView
     private var observerID: UUID?
     private var lastCanvasAspect: CGFloat = 0
+    /// The picture is being dragged behind a window that doesn't move by itself.
+    var pictureDrag: PictureDrag?
+    /// Around the canvas while files are dragged over it.
+    let dropFrame = CALayer()
 
     /// Crop editing mode shows the full recording and a crop box.
     var isCropping = false {
@@ -30,6 +35,7 @@ final class VideoStageView: NSView {
         self.playback = playback
         playerLayer = AVPlayerLayer(player: playback.player)
         overlay = VideoStageOverlay(document: document)
+        cameraBubble = VideoCameraBubbleView(document: document, playback: playback)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = VideoEditorStyle.stage.cgColor
@@ -43,14 +49,18 @@ final class VideoStageView: NSView {
         playerLayer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         canvasView.layer?.addSublayer(playerLayer)
         addSubview(canvasView)
+        cameraBubble.stage = self
+        addSubview(cameraBubble)
         overlay.stage = self
         addSubview(overlay)
+        acceptDroppedFiles()
 
         observerID = document.observe { [weak self] change in
             guard let self else { return }
             if change.contains(.render) || change.contains(.selection) || change.contains(.segments) {
                 self.needsLayout = true
                 self.overlay.needsDisplay = true
+                self.cameraBubble.refresh()
                 self.updateCameraSuspension()
             }
         }
@@ -83,13 +93,16 @@ final class VideoStageView: NSView {
         if canvasView.frame != frame {
             canvasView.frame = frame
             overlay.frame = frame.insetBy(dx: -14, dy: -14)
+            cameraBubble.frame = frame.insetBy(dx: -VideoCameraBubbleView.outset, dy: -VideoCameraBubbleView.outset)
         }
+        window?.invalidateCursorRects(for: self)
         // Render the preview at the canvas's on-screen pixel size.
         let backing = window?.backingScaleFactor ?? 2
         let scale = min(1, max(0.1, size.width * backing / canvas.width))
         let rounded = (scale * 20).rounded(.up) / 20
         if abs(playback.previewScale - rounded) > 0.001 { playback.previewScale = rounded }
         overlay.needsDisplay = true
+        cameraBubble.refresh()
     }
 
     /// Playback always shows the final result; editing aids appear only while
@@ -99,21 +112,27 @@ final class VideoStageView: NSView {
             guard isPlaying != oldValue else { return }
             updateCameraSuspension()
             overlay.needsDisplay = true
+            cameraBubble.refresh()
         }
     }
 
     /// Paused spatial edits show the whole canvas: the camera would move the
     /// content out from under the handles.
-    private func updateCameraSuspension() {
+    func updateCameraSuspension() {
         let spatial: Bool
         switch document.selection {
-        case .zoom?, .censor?, .text?: spatial = true
+        case .zoom?, .censor?, .text?, .overlay?, .annotation?: spatial = true
         default: spatial = false
         }
         let suspend = (spatial && !isPlaying) || isCropping
-        if playback.options.suspendCamera != suspend {
+        let keepsLayouts = suspend && playback.planner.selectionLiesOnWebcam(at: playback.currentSourceTime)
+        let held = suspend ? heldWindow : nil
+        if playback.options.suspendCamera != suspend || playback.options.keepsCameraLayouts != keepsLayouts
+            || playback.options.heldWindow != held {
             var options = playback.options
             options.suspendCamera = suspend
+            options.keepsCameraLayouts = keepsLayouts
+            options.heldWindow = held
             playback.options = options
         }
     }
@@ -126,9 +145,22 @@ final class VideoStageView: NSView {
     override func mouseDown(with event: NSEvent) {
         // While playing, a click pauses: editing happens on a still frame.
         if isPlaying, !isCropping { playback.pause(); return }
-        // Clicking the empty stage clears the selection.
         overlay.endTextEditing(commit: true)
-        if !isCropping { document.select(nil) }
+        // Normally `VideoStageOverlay` claims clicks over its own handles/box
+        // (including the double-click-to-edit case for annotations). This is
+        // a fallback for the rare frame where an annotation is selected but
+        // hasn't rasterized yet (`VideoRenderPlanner.annotationBounds`
+        // returns nil), so the overlay reports no current item to hit-test.
+        if event.clickCount == 2, case .annotation(let id)? = document.selection {
+            (window?.windowController as? VideoEditorWindowController)?.editAnnotation(id: id)
+            return
+        }
+        // What is covered is taken hold of by its cover.
+        if !isCropping, let id = overlay.cover(at: overlay.convert(event.locationInWindow, from: nil)) { document.select(.censor(id)); return }
+        // Clicking the empty stage clears the selection.
+        guard !isCropping else { return }
+        document.select(nil)
+        beginPictureDrag(with: event)
     }
 }
 
@@ -138,11 +170,35 @@ final class VideoStageOverlay: NSView {
     enum Mode { case selection, crop }
 
     weak var stage: VideoStageView?
-    private let document: VideoEditorDocument
+    let document: VideoEditorDocument
     var mode: Mode = .selection { didSet { needsDisplay = true } }
 
-    private enum Handle { case body, n, s, e, w, ne, nw, se, sw }
+    private enum Handle { case body, n, s, e, w, ne, nw, se, sw, rotate }
     private var drag: (handle: Handle, startRect: CGRect, startPoint: NSPoint)?
+    /// The way of a followed cover as the drag of its box found it.
+    var draggedWay: VideoCensorPath?
+    /// The current drag changed something already.
+    private var hasDragged = false
+    var isDragging: Bool { drag != nil }
+    /// Drag state for the rotatable items (annotations, overlays): unlike
+    /// `drag`, corner handles scale uniformly about the item's own pivot
+    /// instead of resizing freely/aspect-locked, and there's a rotation
+    /// handle. Model values are captured once at mouse-down and every
+    /// `mouseDragged` recomputes an absolute new value from them (never
+    /// accumulates deltas), matching how `drag`'s `startRect` is used.
+    ///
+    /// `annotationStartOffset`/`annotationStartScale` and
+    /// `overlayStartOffset`/`overlayStartScale` are the *sampled* transform
+    /// at mouse-down (identity/`rect`-relative-zero when not animated, via
+    /// `VideoAnnotationSegment.transform(at:)`/`VideoOverlaySegment.transform(atLocal:)`)
+    /// so a drag on an animated item continues smoothly from what's shown.
+    private typealias RotatableDrag = (handle: Handle, startPoint: NSPoint, startViewRect: CGRect, startRotation: CGFloat,
+                                       annotationPivotContent: CGPoint?, annotationStartOffset: CGPoint,
+                                       annotationStartScale: Double, overlayStartRect: CGRect,
+                                       overlayStartOffset: CGPoint, overlayStartScale: Double)
+    private var rotatableDrag: RotatableDrag?
+    /// How far above the box's rotated top edge the rotation handle floats.
+    private static let rotationHandleDistance: CGFloat = 26
     private var textEditor: InlineVideoTextView?
     private var textEditorScroll: NSScrollView?
     private var editingTextID: UUID?
@@ -160,10 +216,10 @@ final class VideoStageOverlay: NSView {
 
     // MARK: Geometry
 
-    private var layout: VideoSceneLayout? { stage?.layoutForDisplay }
+    var layout: VideoSceneLayout? { stage?.layout(for: document.selection) }
     private var canvasRect: NSRect { stage?.canvasRectInOverlay ?? bounds }
 
-    private func viewRect(normalized r: CGRect) -> NSRect {
+    func viewRect(normalized r: CGRect) -> NSRect {
         let c = canvasRect
         return NSRect(x: c.minX + r.minX * c.width, y: c.minY + r.minY * c.height,
                       width: r.width * c.width, height: r.height * c.height)
@@ -175,8 +231,40 @@ final class VideoStageOverlay: NSView {
                       width: r.width / c.width, height: r.height / c.height)
     }
 
-    /// The edited item's rect in normalized canvas coordinates.
-    private func currentRect() -> (CGRect, NSColor, String)? {
+    /// The edited item's un-rotated box, in normalized canvas coordinates,
+    /// plus its rotation if it has one. `rotation == nil` (zoom, censor,
+    /// text, crop) keeps the plain rect-based drawing/hit-testing/dragging
+    /// below unchanged; annotations and overlays go through the rotatable
+    /// path instead, with only corner (uniform-scale) handles — no free or
+    /// edge resize — plus a rotation handle.
+    private struct EditedItem {
+        var rect: CGRect
+        var color: NSColor
+        var label: String
+        var rotation: CGFloat?
+    }
+
+    /// The box around what is selected, before it is turned; nil without one.
+    var selectionRect: NSRect? { currentItem().map { viewRect(normalized: $0.rect) } }
+
+    private var stagePlanner: VideoRenderPlanner? { stagePlayback?.planner }
+
+    // MARK: Keyframe local time
+
+    /// The current playhead, source-asset seconds — `0` only if playback
+    /// isn't wired up yet (never in practice).
+    var currentSourceTime: Double { stagePlayback?.currentSourceTime ?? 0 }
+
+    private func annotationLocalTime(_ segment: VideoAnnotationSegment) -> Double {
+        VideoKeyframeEditing.drawingLocalTime(sourceTime: currentSourceTime, startTime: segment.startTime,
+                                              duration: segment.duration)
+    }
+
+    private func overlayLocalTime(_ segment: VideoOverlaySegment) -> Double {
+        stagePlayback?.localTime(of: segment) ?? 0
+    }
+
+    private func currentItem() -> EditedItem? {
         guard let layout else { return nil }
         let canvas = layout.canvasSize
         func sceneRect(forContent r: CGRect) -> CGRect {
@@ -185,33 +273,86 @@ final class VideoStageOverlay: NSView {
                           width: pixels.width / canvas.width, height: pixels.height / canvas.height)
         }
         if mode == .crop {
-            return (document.project.crop, VideoEditorStyle.accent, L("Crop"))
+            return EditedItem(rect: document.project.crop, color: VideoEditorStyle.accent, label: L("Crop"), rotation: nil)
         }
+        // An insert covers the recording and everything on it.
+        if stagePlayback?.currentInsert != nil { return nil }
         let p = document.project
         switch document.selection {
         case .zoom(let id)?:
             guard let z = p.zooms.first(where: { $0.id == id }) else { return nil }
-            let f = CameraState.clampedFocus(layout.sceneNormalized(forContent: z.center), zoom: z.zoomLevel)
-            let side = 1 / z.zoomLevel
-            let label = z.followsCursor ? String(format: L("%.1f× · follows pointer"), z.zoomLevel)
-                                        : String(format: "%.1f×", z.zoomLevel)
-            return (CGRect(x: f.x - side / 2, y: f.y - side / 2, width: side, height: side), VideoEditorStyle.zoom, label)
+            let level = z.shownLevel(in: layout.fill)
+            let center = (hasDragged ? nil : stage?.followedCenter(of: z)) ?? z.center
+            let f = CameraState.clampedFocus(layout.sceneNormalized(forContent: center), zoom: level)
+            let side = 1 / level
+            let label = z.followsCursor ? String(format: L("%.1f× · follows pointer"), level)
+                                        : String(format: "%.1f×", level)
+            return EditedItem(rect: CGRect(x: f.x - side / 2, y: f.y - side / 2, width: side, height: side),
+                              color: VideoEditorStyle.zoom, label: label, rotation: nil)
         case .censor(let id)?:
             guard let c = p.censors.first(where: { $0.id == id }) else { return nil }
-            return (sceneRect(forContent: c.rect), VideoEditorStyle.censor, "")
+            return EditedItem(rect: sceneRect(forContent: spot(of: c)), color: VideoEditorStyle.censor, label: label(of: c), rotation: nil)
         case .text(let id)?:
             guard let t = p.texts.first(where: { $0.id == id }) else { return nil }
-            return (sceneRect(forContent: t.rect), VideoEditorStyle.text, "")
+            return EditedItem(rect: sceneRect(forContent: t.rect), color: VideoEditorStyle.text, label: "", rotation: nil)
+        case .overlay(let id)?:
+            guard let o = p.overlays.first(where: { $0.id == id }) else { return nil }
+            // Sampled at the playhead when animated (the transform then
+            // moves/scales the box relative to `rect` and replaces
+            // `rotation`); otherwise `staticTransform` is `rect` unchanged.
+            let sampled = o.transform(atLocal: overlayLocalTime(o))
+            let box = VideoOverlayEditing.transformedRect(o.rect, offset: sampled.offset, scale: sampled.scale)
+            return EditedItem(rect: sceneRect(forContent: box), color: VideoEditorStyle.overlay, label: "",
+                              rotation: CGFloat(sampled.rotation))
+        case .annotation(let id)?:
+            guard let seg = p.annotations.first(where: { $0.id == id }),
+                  let bounds = stagePlanner?.annotationBounds(segmentID: id) else { return nil }
+            // The drawing's current (offset-shifted) pivot and (scale-grown)
+            // box, both still content-normalized — `sceneRect` below carries
+            // them through crop/camera the same affine way any other rect
+            // gets placed, so the scaling here is safe (it isn't a rotation,
+            // which would need pixel space — see `VideoSceneRenderer`).
+            // `transform(at:)` samples keyframes when animated, else
+            // `offset`/`scale` unchanged.
+            let sampled = seg.transform(at: currentSourceTime)
+            let pivot = CGPoint(x: bounds.pivot.x + sampled.offset.x, y: bounds.pivot.y + sampled.offset.y)
+            let scale = CGFloat(sampled.scale)
+            let box = CGRect(x: pivot.x - bounds.contentRect.width * scale / 2, y: pivot.y - bounds.contentRect.height * scale / 2,
+                             width: bounds.contentRect.width * scale, height: bounds.contentRect.height * scale)
+            return EditedItem(rect: sceneRect(forContent: box), color: VideoEditorStyle.accent, label: "",
+                              rotation: CGFloat(sampled.rotation))
         default:
             return nil
         }
     }
 
+    /// How far an item can go, normalized to the canvas: to its edges. What covers
+    /// something on a recording that fills the canvas goes to the recording's.
+    private var dragLimits: CGRect {
+        guard mode == .selection, case .censor? = document.selection, let layout, layout.fill != nil else {
+            return CGRect(x: 0, y: 0, width: 1, height: 1)
+        }
+        let start = layout.sceneNormalized(forContent: .zero), end = layout.sceneNormalized(forContent: CGPoint(x: 1, y: 1))
+        return CGRect(x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y)
+    }
+
+    /// Zoom windows keep the canvas's aspect, resizing uniformly from corner
+    /// handles about the opposite corner. `nil` means free (unconstrained)
+    /// resizing (censor, text). Annotations and overlays never reach this —
+    /// they're rotatable, so `currentItem()` returns non-nil `rotation` and
+    /// the corner-handle behavior comes from `RotatedBoxEditing` instead.
+    private var lockedAspect: CGFloat? {
+        guard mode == .selection, case .zoom? = document.selection else { return nil }
+        return 1
+    }
+
     // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
-        guard !hidesForPlayback, let (rect, color, label) = currentRect() else { return }
-        let r = viewRect(normalized: rect)
+        drawFoundPlaces()
+        guard !hidesForPlayback, let item = currentItem() else { return }
+        let r = viewRect(normalized: item.rect)
+        drawWayOfCover()
         if mode == .crop || (document.selection.map { if case .zoom = $0 { return true }; return false } ?? false) {
             // Dim everything outside the box.
             let outside = NSBezierPath(rect: canvasRect)
@@ -219,54 +360,88 @@ final class VideoStageOverlay: NSView {
             NSColor(white: 0, alpha: 0.45).setFill()
             outside.fill()
         }
-        let border = NSBezierPath(rect: r.insetBy(dx: -0.5, dy: -0.5))
-        border.lineWidth = 2
-        color.setStroke()
-        border.stroke()
-        if mode == .crop {
-            // Rule-of-thirds guides.
-            let guides = NSBezierPath()
-            for i in 1...2 {
-                let x = r.minX + r.width * CGFloat(i) / 3, y = r.minY + r.height * CGFloat(i) / 3
-                guides.move(to: NSPoint(x: x, y: r.minY)); guides.line(to: NSPoint(x: x, y: r.maxY))
-                guides.move(to: NSPoint(x: r.minX, y: y)); guides.line(to: NSPoint(x: r.maxX, y: y))
+        if let rotation = item.rotation {
+            let corners = RotatedBoxEditing.corners(of: r, rotation: rotation)
+            let border = NSBezierPath()
+            border.move(to: corners[0])
+            for c in corners.dropFirst() { border.line(to: c) }
+            border.close()
+            border.lineWidth = 2
+            item.color.setStroke()
+            border.stroke()
+            // Stem connecting the rotated top edge's midpoint to the
+            // rotation handle, so the handle reads as part of the box.
+            let topMid = RotatedBoxEditing.rotate(NSPoint(x: r.midX, y: r.minY), around: RotatedBoxEditing.center(of: r), by: rotation)
+            let handle = RotatedBoxEditing.rotationHandlePosition(for: r, rotation: rotation, distance: Self.rotationHandleDistance)
+            let stem = NSBezierPath()
+            stem.move(to: topMid)
+            stem.line(to: handle)
+            stem.lineWidth = 1.5
+            item.color.setStroke()
+            stem.stroke()
+            for (handleKind, point) in rotatableHandlePoints(for: r, rotation: rotation) {
+                let radius: CGFloat = handleKind == .rotate ? 6 : 5
+                let knob = NSRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
+                NSColor.white.setFill()
+                NSBezierPath(ovalIn: knob).fill()
+                item.color.setStroke()
+                let ring = NSBezierPath(ovalIn: knob)
+                ring.lineWidth = 1.5
+                ring.stroke()
             }
-            NSColor(white: 1, alpha: 0.3).setStroke()
-            guides.lineWidth = 1
-            guides.stroke()
+        } else {
+            let border = NSBezierPath(rect: r.insetBy(dx: -0.5, dy: -0.5))
+            border.lineWidth = 2
+            item.color.setStroke()
+            border.stroke()
+            if mode == .crop {
+                // Rule-of-thirds guides.
+                let guides = NSBezierPath()
+                for i in 1...2 {
+                    let x = r.minX + r.width * CGFloat(i) / 3, y = r.minY + r.height * CGFloat(i) / 3
+                    guides.move(to: NSPoint(x: x, y: r.minY)); guides.line(to: NSPoint(x: x, y: r.maxY))
+                    guides.move(to: NSPoint(x: r.minX, y: y)); guides.line(to: NSPoint(x: r.maxX, y: y))
+                }
+                NSColor(white: 1, alpha: 0.3).setStroke()
+                guides.lineWidth = 1
+                guides.stroke()
+            }
+            for (_, point) in handles(for: r) {
+                let knob = NSRect(x: point.x - 5, y: point.y - 5, width: 10, height: 10)
+                NSColor.white.setFill()
+                NSBezierPath(ovalIn: knob).fill()
+                item.color.setStroke()
+                let ring = NSBezierPath(ovalIn: knob)
+                ring.lineWidth = 1.5
+                ring.stroke()
+            }
         }
-        for (_, point) in handles(for: r) {
-            let knob = NSRect(x: point.x - 5, y: point.y - 5, width: 10, height: 10)
-            NSColor.white.setFill()
-            NSBezierPath(ovalIn: knob).fill()
-            color.setStroke()
-            let ring = NSBezierPath(ovalIn: knob)
-            ring.lineWidth = 1.5
-            ring.stroke()
-        }
-        if !label.isEmpty {
+        if !item.label.isEmpty {
             let attrs: [NSAttributedString.Key: Any] = [.font: VideoEditorStyle.font(11, .semibold), .foregroundColor: NSColor.white]
-            let size = (label as NSString).size(withAttributes: attrs)
+            let size = (item.label as NSString).size(withAttributes: attrs)
             let badge = NSRect(x: r.minX, y: max(canvasRect.minY, r.minY - size.height - 10), width: size.width + 14, height: size.height + 6)
-            color.setFill()
+            item.color.setFill()
             NSBezierPath(roundedRect: badge, xRadius: 5, yRadius: 5).fill()
-            (label as NSString).draw(at: NSPoint(x: badge.minX + 7, y: badge.minY + 3), withAttributes: attrs)
+            (item.label as NSString).draw(at: NSPoint(x: badge.minX + 7, y: badge.minY + 3), withAttributes: attrs)
         }
     }
 
     private func handles(for r: NSRect) -> [(Handle, NSPoint)] {
         var result: [(Handle, NSPoint)] = [(.nw, NSPoint(x: r.minX, y: r.minY)), (.ne, NSPoint(x: r.maxX, y: r.minY)),
                                            (.sw, NSPoint(x: r.minX, y: r.maxY)), (.se, NSPoint(x: r.maxX, y: r.maxY))]
-        if !isZoomSelected {
+        if lockedAspect == nil {
             result += [(.n, NSPoint(x: r.midX, y: r.minY)), (.s, NSPoint(x: r.midX, y: r.maxY)),
-                       (.w, NSPoint(x: r.minX, y: r.midY)), (.e, NSPoint(x: r.maxX, y: r.midY))]
+                       (.w, NSPoint(x: r.minX, y: r.midY)), (.e, NSPoint(x: r.maxX, y: r.midY))].filter { hasRoom(forHandleAt: $0.1, on: r) }
         }
         return result
     }
 
-    private var isZoomSelected: Bool {
-        guard mode == .selection, case .zoom? = document.selection else { return false }
-        return true
+    /// Corner (uniform-scale) handles at their rotated positions, plus the
+    /// rotation handle — the full handle set for annotations and overlays.
+    private func rotatableHandlePoints(for r: NSRect, rotation: CGFloat) -> [(Handle, NSPoint)] {
+        let corners = RotatedBoxEditing.corners(of: r, rotation: rotation)
+        return [(.nw, corners[0]), (.ne, corners[1]), (.se, corners[2]), (.sw, corners[3]),
+                (.rotate, RotatedBoxEditing.rotationHandlePosition(for: r, rotation: rotation, distance: Self.rotationHandleDistance))]
     }
 
     // MARK: Input
@@ -274,50 +449,299 @@ final class VideoStageOverlay: NSView {
     /// Handles are hidden during playback, where the camera moves the content.
     private var hidesForPlayback: Bool { mode == .selection && stage?.isPlaying == true }
 
+    override var acceptsFirstResponder: Bool { true }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
         if hidesForPlayback { return nil }
         let local = convert(point, from: superview)
         if let textEditorScroll, textEditorScroll.frame.contains(local) { return super.hitTest(point) }
-        guard let (rect, _, _) = currentRect() else { return nil }
-        let r = viewRect(normalized: rect).insetBy(dx: -8, dy: -8)
-        return r.contains(local) ? self : nil
+        guard let item = currentItem() else { return nil }
+        let r = viewRect(normalized: item.rect)
+        if let rotation = item.rotation {
+            if RotatedBoxEditing.contains(local, in: r.insetBy(dx: -8, dy: -8), rotation: rotation) { return self }
+            let handle = RotatedBoxEditing.rotationHandlePosition(for: r, rotation: rotation, distance: Self.rotationHandleDistance)
+            return hypot(handle.x - local.x, handle.y - local.y) < 12 ? self : nil
+        }
+        return r.insetBy(dx: -8, dy: -8).contains(local) ? self : nil
     }
 
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        guard let (rect, _, _) = currentRect() else { return }
-        let r = viewRect(normalized: rect)
-        if event.clickCount == 2, case .text(let id)? = document.selection {
-            beginTextEditing(id: id)
+        guard let item = currentItem() else { return }
+        if event.clickCount == 2 {
+            if case .text(let id)? = document.selection { beginTextEditing(id: id); return }
+            // Double-clicking a selected drawing opens it for editing
+            // instead of moving/scaling/rotating it.
+            if case .annotation(let id)? = document.selection {
+                (window?.windowController as? VideoEditorWindowController)?.editAnnotation(id: id)
+                return
+            }
+        }
+        window?.makeFirstResponder(self)
+        let r = viewRect(normalized: item.rect)
+        if let rotation = item.rotation {
+            let handle = rotatableHandlePoints(for: r, rotation: rotation).first { hypot($0.1.x - p.x, $0.1.y - p.y) < 10 }?.0
+                ?? (RotatedBoxEditing.contains(p, in: r, rotation: rotation) ? .body : nil)
+            guard let handle else { return }
+            var pivotContent: CGPoint?
+            var startOffset = CGPoint.zero, startScale = 1.0
+            var overlayStartRect = CGRect.zero, overlayStartOffset = CGPoint.zero, overlayStartScale = 1.0
+            switch document.selection {
+            case .annotation(let id)?:
+                if let seg = document.project.annotations.first(where: { $0.id == id }) {
+                    // Sampled at the playhead: identity to `staticTransform`
+                    // when not animated, so this is exactly `seg.offset`/
+                    // `seg.scale` there — only animated items start from
+                    // something other than the static fields.
+                    let sampled = seg.transform(at: currentSourceTime)
+                    startOffset = sampled.offset; startScale = sampled.scale
+                }
+                pivotContent = stagePlanner?.annotationBounds(segmentID: id)?.pivot
+            case .overlay(let id)?:
+                if let o = document.project.overlays.first(where: { $0.id == id }) {
+                    overlayStartRect = o.rect
+                    let sampled = o.transform(atLocal: overlayLocalTime(o))
+                    overlayStartOffset = sampled.offset; overlayStartScale = sampled.scale
+                }
+            default: break
+            }
+            rotatableDrag = (handle: handle, startPoint: p, startViewRect: r, startRotation: rotation,
+                             annotationPivotContent: pivotContent, annotationStartOffset: startOffset,
+                             annotationStartScale: startScale, overlayStartRect: overlayStartRect,
+                             overlayStartOffset: overlayStartOffset, overlayStartScale: overlayStartScale)
+            document.beginGesture()
             return
         }
         let handle = handles(for: r).first { hypot($0.1.x - p.x, $0.1.y - p.y) < 9 }?.0 ?? .body
-        drag = (handle, rect, p)
+        drag = (handle, item.rect, p)
+        if case .censor(let id)? = document.selection { draggedWay = document.project.censors.first { $0.id == id }?.path }
+        hasDragged = false
+        stage?.updateCameraSuspension()
         document.beginGesture()
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let drag else { return }
         let p = convert(event.locationInWindow, from: nil)
+        if let rd = rotatableDrag {
+            applyRotatableDrag(rd, to: p, snap: event.modifierFlags.contains(.shift))
+            needsDisplay = true
+            return
+        }
+        guard let drag else { return }
         let c = canvasRect
         let dx = (p.x - drag.startPoint.x) / c.width, dy = (p.y - drag.startPoint.y) / c.height
         var r = drag.startRect
         switch drag.handle {
         case .body:
             r.origin.x += dx; r.origin.y += dy
-            r.origin.x = min(max(0, r.origin.x), 1 - r.width)
-            r.origin.y = min(max(0, r.origin.y), 1 - r.height)
+            let limits = dragLimits
+            r.origin.x = min(max(limits.minX, r.origin.x), limits.maxX - r.width)
+            r.origin.y = min(max(limits.minY, r.origin.y), limits.maxY - r.height)
         default:
             r = resized(drag.startRect, handle: drag.handle, dx: dx, dy: dy)
         }
         apply(r, moved: drag.handle == .body)
+        hasDragged = true
         needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
+        if rotatableDrag != nil {
+            rotatableDrag = nil
+            document.endGesture()
+            return
+        }
         guard drag != nil else { return }
         drag = nil
+        draggedWay = nil
+        hasDragged = false
         document.endGesture()
+        stage?.updateCameraSuspension()
+    }
+
+    /// One drag on a rotatable item's corner (uniform scale about its own
+    /// pivot), rotation handle, or body (move) — recomputed as an absolute
+    /// new value from the captured mouse-down state every call, never
+    /// accumulated, matching `resized`'s pattern for the non-rotatable path.
+    private func applyRotatableDrag(_ rd: RotatableDrag, to p: NSPoint, snap: Bool) {
+        let center = RotatedBoxEditing.center(of: rd.startViewRect)
+        switch rd.handle {
+        case .rotate:
+            applyRotation(Double(RotatedBoxEditing.rotation(fromCenter: center, to: p, snap: snap)))
+        case .body:
+            let c = canvasRect
+            applyMove(rd, dxScene: (p.x - rd.startPoint.x) / c.width, dyScene: (p.y - rd.startPoint.y) / c.height)
+        case .nw, .ne, .se, .sw:
+            let corners = RotatedBoxEditing.corners(of: rd.startViewRect, rotation: rd.startRotation)
+            let originalCorner: NSPoint
+            switch rd.handle {
+            case .nw: originalCorner = corners[0]
+            case .ne: originalCorner = corners[1]
+            case .se: originalCorner = corners[2]
+            default: originalCorner = corners[3]
+            }
+            applyScale(rd, factor: RotatedBoxEditing.cornerDragScale(pivot: center, originalCorner: originalCorner,
+                                                                     draggedPoint: p, range: 0.1...10))
+        default:
+            break
+        }
+    }
+
+    private func applyMove(_ rd: RotatableDrag, dxScene: CGFloat, dyScene: CGFloat) {
+        guard let layout else { return }
+        let startScene = normalized(viewRect: rd.startViewRect)
+        let newCenterScene = CGPoint(x: startScene.midX + dxScene, y: startScene.midY + dyScene)
+        switch document.selection {
+        case .overlay(let id)?:
+            var newRect = CGRect(x: startScene.minX + dxScene, y: startScene.minY + dyScene,
+                                 width: startScene.width, height: startScene.height)
+            // Its middle stays in a picture that isn't the whole recording: out there
+            // nobody finds it again.
+            if layout.fill != nil {
+                newRect.origin.x = min(max(newRect.minX, -newRect.width / 2), 1 - newRect.width / 2)
+                newRect.origin.y = min(max(newRect.minY, -newRect.height / 2), 1 - newRect.height / 2)
+            }
+            let a = layout.contentNormalized(forScene: CGPoint(x: newRect.minX, y: newRect.minY))
+            let b = layout.contentNormalized(forScene: CGPoint(x: newRect.maxX, y: newRect.maxY))
+            let newContentRect = CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
+            document.edit([.render]) { project in
+                guard let seg = project.overlays.first(where: { $0.id == id }) else { return }
+                if VideoKeyframeEditing.isAnimated(seg.keyframes) {
+                    // `rect` stays put; the dragged box (already offset by
+                    // the sampled keyframe) moves relative to it instead.
+                    let newOffset = VideoOverlayEditing.moveOffset(
+                        newCenter: CGPoint(x: newContentRect.midX, y: newContentRect.midY), rect: seg.rect)
+                    let t = overlayLocalTime(seg)
+                    seg.keyframes = VideoKeyframeEditing.autoKeyed(seg.keyframes, at: t) { $0.offset = newOffset }
+                } else {
+                    seg.rect = VideoOverlaySegment.clampedRect(newContentRect)
+                }
+            }
+        case .annotation(let id)?:
+            guard let pivot = rd.annotationPivotContent else { return }
+            let newCenterContent = layout.contentNormalized(forScene: newCenterScene)
+            document.edit([.render]) { project in
+                guard let seg = project.annotations.first(where: { $0.id == id }) else { return }
+                let newOffset = CGPoint(x: newCenterContent.x - pivot.x, y: newCenterContent.y - pivot.y)
+                if VideoKeyframeEditing.isAnimated(seg.keyframes) {
+                    let t = annotationLocalTime(seg)
+                    seg.keyframes = VideoKeyframeEditing.autoKeyed(seg.keyframes, at: t) { $0.offset = newOffset }
+                } else {
+                    seg.offset = newOffset
+                }
+            }
+        default:
+            break
+        }
+    }
+
+    private func applyScale(_ rd: RotatableDrag, factor: Double) {
+        switch document.selection {
+        case .overlay(let id)?:
+            document.edit([.render]) { project in
+                guard let seg = project.overlays.first(where: { $0.id == id }) else { return }
+                if VideoKeyframeEditing.isAnimated(seg.keyframes) {
+                    let newScale = min(VideoKeyframes.maxScale, max(VideoKeyframes.minScale, rd.overlayStartScale * factor))
+                    let t = overlayLocalTime(seg)
+                    seg.keyframes = VideoKeyframeEditing.autoKeyed(seg.keyframes, at: t) { $0.scale = newScale }
+                } else {
+                    seg.rect = document.scaled(rd.overlayStartRect, by: CGFloat(factor))
+                }
+            }
+        case .annotation(let id)?:
+            document.edit([.render]) { project in
+                guard let seg = project.annotations.first(where: { $0.id == id }) else { return }
+                let newScale = VideoAnnotationSegment.clampedScale(rd.annotationStartScale * factor)
+                if VideoKeyframeEditing.isAnimated(seg.keyframes) {
+                    let t = annotationLocalTime(seg)
+                    seg.keyframes = VideoKeyframeEditing.autoKeyed(seg.keyframes, at: t) { $0.scale = newScale }
+                } else {
+                    seg.scale = newScale
+                }
+            }
+        default:
+            break
+        }
+    }
+
+    private func applyRotation(_ radians: Double) {
+        switch document.selection {
+        case .overlay(let id)?:
+            document.edit([.render]) { project in
+                guard let seg = project.overlays.first(where: { $0.id == id }) else { return }
+                if VideoKeyframeEditing.isAnimated(seg.keyframes) {
+                    let t = overlayLocalTime(seg)
+                    seg.keyframes = VideoKeyframeEditing.autoKeyed(seg.keyframes, at: t) { $0.rotation = radians }
+                } else {
+                    seg.rotation = radians
+                }
+            }
+        case .annotation(let id)?:
+            document.edit([.render]) { project in
+                guard let seg = project.annotations.first(where: { $0.id == id }) else { return }
+                if VideoKeyframeEditing.isAnimated(seg.keyframes) {
+                    let t = annotationLocalTime(seg)
+                    seg.keyframes = VideoKeyframeEditing.autoKeyed(seg.keyframes, at: t) { $0.rotation = radians }
+                } else {
+                    seg.rotation = radians
+                }
+            }
+        default:
+            break
+        }
+    }
+
+    // MARK: Arrow-key nudge
+
+    /// Nudges the selected annotation/overlay by 1 source pixel (Shift: 10).
+    /// Left/right arrows are already bound to frame-step/seek at the editor
+    /// window level (`VideoEditorWindowController.handleKeyDown`), so this
+    /// only claims them while a spatial item is selected *and* the stage
+    /// itself is first responder — `handleKeyDown` checks both before this
+    /// ever runs, exactly like `VideoTimelineView`'s own `keyDown` claims
+    /// Delete only while the timeline has focus. Per CLAUDE.md, arrows are
+    /// compared by raw `keyCode` (layout-independent), not character.
+    func nudgeSelection(keyCode: UInt16, shift: Bool) -> Bool {
+        guard let layout, let selection = document.selection else { return false }
+        let amountSourcePixels: CGFloat = shift ? 10 : 1
+        guard let sourceDelta = RotatedBoxEditing.nudge(forArrowKeyCode: keyCode, amount: amountSourcePixels) else { return false }
+        // 1 source pixel -> content-normalized fraction of the content size.
+        let deltaContent = CGPoint(x: sourceDelta.x / max(layout.contentSize.width, 1),
+                                   y: sourceDelta.y / max(layout.contentSize.height, 1))
+        switch selection {
+        case .annotation(let id):
+            document.extendRun(of: selection, pause: 1.5) {
+                document.edit([.render]) { project in
+                    guard let seg = project.annotations.first(where: { $0.id == id }) else { return }
+                    if VideoKeyframeEditing.isAnimated(seg.keyframes) {
+                        let t = self.annotationLocalTime(seg)
+                        seg.keyframes = VideoKeyframeEditing.autoKeyed(seg.keyframes, at: t) {
+                            $0.offset = CGPoint(x: $0.offset.x + deltaContent.x, y: $0.offset.y + deltaContent.y)
+                        }
+                    } else {
+                        seg.offset = CGPoint(x: seg.offset.x + deltaContent.x, y: seg.offset.y + deltaContent.y)
+                    }
+                }
+            }
+            return true
+        case .overlay(let id):
+            document.extendRun(of: selection, pause: 1.5) {
+                document.edit([.render]) { project in
+                    guard let o = project.overlays.first(where: { $0.id == id }) else { return }
+                    if VideoKeyframeEditing.isAnimated(o.keyframes) {
+                        let t = self.overlayLocalTime(o)
+                        o.keyframes = VideoKeyframeEditing.autoKeyed(o.keyframes, at: t) {
+                            $0.offset = CGPoint(x: $0.offset.x + deltaContent.x, y: $0.offset.y + deltaContent.y)
+                        }
+                    } else {
+                        o.rect = VideoOverlaySegment.clampedRect(o.rect.offsetBy(dx: deltaContent.x, dy: deltaContent.y))
+                    }
+                }
+            }
+            return true
+        default:
+            return false
+        }
     }
 
     private func resized(_ start: CGRect, handle: Handle, dx: CGFloat, dy: CGFloat) -> CGRect {
@@ -331,22 +755,31 @@ final class VideoStageOverlay: NSView {
         case .ne: maxX += dx; minY += dy
         case .sw: minX += dx; maxY += dy
         case .se: maxX += dx; maxY += dy
-        case .body: break
+        case .body, .rotate: break
         }
-        if isZoomSelected {
-            // Zoom windows keep the canvas aspect: resize uniformly about the
-            // opposite corner.
-            let side = max(maxX - minX, maxY - minY)
+        if let aspect = lockedAspect {
+            // Resize uniformly about the opposite (anchor) corner, at the
+            // locked aspect ratio (1 = the canvas's own, for zoom windows;
+            // the media's, for overlays).
+            let anchor: CGPoint, free: CGPoint
             switch handle {
-            case .nw: minX = maxX - side; minY = maxY - side
-            case .ne: maxX = minX + side; minY = maxY - side
-            case .sw: minX = maxX - side; maxY = minY + side
-            default: maxX = minX + side; maxY = minY + side
+            case .nw: anchor = CGPoint(x: maxX, y: maxY); free = CGPoint(x: minX, y: minY)
+            case .ne: anchor = CGPoint(x: minX, y: maxY); free = CGPoint(x: maxX, y: minY)
+            case .sw: anchor = CGPoint(x: maxX, y: minY); free = CGPoint(x: minX, y: maxY)
+            default: anchor = CGPoint(x: minX, y: minY); free = CGPoint(x: maxX, y: maxY)
+            }
+            let corrected = VideoOverlayEditing.aspectLockedCorner(anchor: anchor, freeCorner: free, aspect: aspect)
+            switch handle {
+            case .nw: minX = corrected.x; minY = corrected.y
+            case .ne: maxX = corrected.x; minY = corrected.y
+            case .sw: minX = corrected.x; maxY = corrected.y
+            default: maxX = corrected.x; maxY = corrected.y
             }
         }
-        let minSize: CGFloat = 0.03
-        minX = max(0, min(minX, maxX - minSize)); minY = max(0, min(minY, maxY - minSize))
-        maxX = min(1, max(maxX, minX + minSize)); maxY = min(1, max(maxY, minY + minSize))
+        let minSize = smallestSide
+        let limits = dragLimits
+        minX = max(limits.minX, min(minX, maxX - minSize)); minY = max(limits.minY, min(minY, maxY - minSize))
+        maxX = min(limits.maxX, max(maxX, minX + minSize)); maxY = min(limits.maxY, max(maxY, minY + minSize))
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
@@ -357,7 +790,8 @@ final class VideoStageOverlay: NSView {
         func contentRect(_ r: CGRect) -> CGRect {
             let a = layout.contentNormalized(forScene: CGPoint(x: r.minX, y: r.minY))
             let b = layout.contentNormalized(forScene: CGPoint(x: r.maxX, y: r.maxY))
-            return CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
+            let content = CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
+            return moved ? VideoProjectLimits.movedInside(content) : content
         }
         _ = canvas
         if mode == .crop {
@@ -375,15 +809,17 @@ final class VideoStageOverlay: NSView {
                 z.center = CGPoint(x: min(1, max(0, c.x)), y: min(1, max(0, c.y)))
                 // Moving the frame means "look here": pin it.
                 if moved { z.followsCursor = false; z.isAutomatic = false }
+                // An automatic one shows less there than its level says.
+                if layout.fill != nil { z.isAutomatic = false }
             }
         case .censor(let id)?:
-            document.edit([.render]) { project in
-                project.censors.first { $0.id == id }?.rect = VideoCensorSegment.clampedRect(contentRect(rect))
-            }
+            moveCover(id, to: contentRect(rect), from: draggedWay)
         case .text(let id)?:
             document.edit([.render]) { project in
                 project.texts.first { $0.id == id }?.rect = VideoTextSegment.clampedRect(contentRect(rect))
             }
+        // Overlays are rotatable (see `currentItem()`/`rotatableDrag`) and
+        // never reach this rect-only path.
         default:
             break
         }
@@ -394,11 +830,16 @@ final class VideoStageOverlay: NSView {
     func beginTextEditing(id: UUID) {
         endTextEditing(commit: true)
         guard let segment = document.project.texts.first(where: { $0.id == id }),
-              let (rect, _, _) = currentRect(), let layout else { return }
-        let frame = viewRect(normalized: rect)
-        let displayedVideoHeight = canvasRect.height * (layout.videoRect.height / max(layout.crop.height, 0.01))
-            / layout.canvasSize.height
-        let fontSize = max(8, min(segment.fontSize * displayedVideoHeight / 1080, frame.height * 0.78))
+              let item = currentItem(), let layout else { return }
+        let frame = viewRect(normalized: item.rect)
+        let displayedVideoHeight = canvasRect.height * layout.textReference / layout.canvasSize.height
+        var fontSize = max(8, min(segment.fontSize * displayedVideoHeight / 1080, frame.height * 0.78))
+        if layout.fill != nil {
+            let spec = VideoTextRasterizer.spec(for: segment, pixelWidth: Int(frame.width), pixelHeight: Int(frame.height),
+                                                renderHeight: Int(displayedVideoHeight), wraps: true)
+            let unit = VideoTextRasterizer.layoutScale(of: spec)
+            fontSize = VideoTextRasterizer.fittedSize(spec, upTo: fontSize / unit) * unit
+        }
         let font = VideoTextRasterizer.font(family: segment.fontFamily, size: fontSize, bold: segment.bold, italic: segment.italic)
         let paragraph = NSMutableParagraphStyle()
         switch segment.alignment {
@@ -452,7 +893,7 @@ final class VideoStageOverlay: NSView {
     }
 
     private var stageOptions: VideoRenderPlanner.Options? { stagePlayback?.options }
-    private var stagePlayback: VideoEditorPlayback? { (window?.windowController as? VideoEditorWindowController)?.playback }
+    var stagePlayback: VideoEditorPlayback? { stage?.playback }
     private func setStageOptions(_ options: VideoRenderPlanner.Options) { stagePlayback?.options = options }
 
     func endTextEditing(commit: Bool) {

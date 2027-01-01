@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// Which way the content of a scroll capture moves.
-enum ScrollAxis: Equatable {
+nonisolated enum ScrollAxis: Equatable {
     /// The page scrolls down; the image grows taller.
     case vertical
     /// The page scrolls right; the image grows wider.
@@ -28,7 +28,7 @@ enum ScrollAxis: Equatable {
 /// otherwise vertical, the common case.
 ///
 /// Free of capture and timing so it can be driven by synthetic frames in tests.
-final class ScrollCaptureStitcher {
+nonisolated final class ScrollCaptureStitcher {
 
     /// The axis the capture grows along; nil until the first strip is appended.
     private(set) var axis: ScrollAxis?
@@ -48,28 +48,40 @@ final class ScrollCaptureStitcher {
     ///     screen orientation (top-left origin).
     ///   - handlesPinnedContent: passed to both inner stitchers; false stitches
     ///     every frame as captured, without sidebar filling or held-back banners.
-    init(firstFrame: CGImage, handlesPinnedContent: Bool = true) {
+    ///   - maximumLength: pixels along the scroll axis at which the caller ends the capture.
+    init(firstFrame: CGImage, handlesPinnedContent: Bool = true, maximumLength: Int? = nil) {
         self.firstFrame = firstFrame
-        vertical = ScrollStitcher(firstFrame: firstFrame, handlesPinnedContent: handlesPinnedContent)
+        vertical = ScrollStitcher(firstFrame: firstFrame, handlesPinnedContent: handlesPinnedContent, maximumLength: maximumLength)
         horizontal = Self.transposed(firstFrame).map {
-            ScrollStitcher(firstFrame: $0, handlesPinnedContent: handlesPinnedContent)
+            ScrollStitcher(firstFrame: $0, handlesPinnedContent: handlesPinnedContent, maximumLength: maximumLength)
         }
     }
 
     // Reading the HUD dimensions must never allocate a full-size transpose.
     var pixelSize: CGSize {
         if let horizontal, axis == .horizontal {
-            return CGSize(width: horizontal.image.height, height: horizontal.image.width)
+            return CGSize(width: horizontal.length, height: horizontal.breadth)
         }
-        let image = vertical?.image ?? firstFrame
-        return CGSize(width: image.width, height: image.height)
+        return CGSize(width: firstFrame.width, height: vertical?.length ?? firstFrame.height)
     }
 
-    /// The preview panel is small. Transpose directly into a bounded bitmap,
-    /// reserving the full-resolution transpose for the final export.
+    /// How many times taller than wide the live preview can be. Of a longer
+    /// capture it shows the end, where the page is.
+    var tallestPreview: CGFloat = 5
+    /// Pixels across the preview: 200 points on a Retina display.
+    static let previewWidth = 400
+
+    /// A small picture for the live preview, drawn straight from the image so
+    /// far: neither its size nor the memory it takes grows with the capture.
     var preview: CGImage? {
-        guard axis == .horizontal, let horizontal else { return vertical?.image ?? firstFrame }
-        return Self.transposed(horizontal.image, previewLimit: 512)
+        var picture: CGImage?
+        if axis == .horizontal, let horizontal {
+            horizontal.withImage { picture = Self.transposed($0, previewLimit: 512) }
+        } else if let vertical {
+            let rows = Int((CGFloat(vertical.breadth) * max(1, tallestPreview)).rounded())
+            vertical.withImage(lastRows: rows) { picture = Self.reduced($0, toWidth: Self.previewWidth) }
+        }
+        return picture ?? firstFrame
     }
 
     /// Length of the stitched image along the scroll axis, in pixels: its
@@ -77,8 +89,8 @@ final class ScrollCaptureStitcher {
     /// the maximum-length limit without transposing anything.
     var length: Int {
         switch axis {
-        case .horizontal: return horizontal?.image.height ?? firstFrame.width
-        case .vertical, nil: return vertical?.image.height ?? firstFrame.height
+        case .horizontal: return horizontal?.length ?? firstFrame.width
+        case .vertical, nil: return vertical?.length ?? firstFrame.height
         }
     }
 
@@ -122,6 +134,50 @@ final class ScrollCaptureStitcher {
             }
         }
     }
+
+    // MARK: - What the capture needs to know
+
+    /// The stitcher that has the say. Before the axis is known that is the one
+    /// that has seen the page move.
+    private var leading: ScrollStitcher? {
+        switch axis {
+        case .vertical: return vertical
+        case .horizontal: return horizontal
+        case nil: return vertical?.offset != 0 ? vertical : horizontal?.offset != 0 ? horizontal ?? vertical : vertical
+        }
+    }
+
+    /// Strips appended after the first frame.
+    var appendedStrips: Int { leading?.appendedStrips ?? 0 }
+    /// Pixels the page has moved along the axis since the first frame.
+    var offset: Int { leading?.offset ?? 0 }
+    /// Whether `frame` shows another place of the page than the latest one; nil when that can't be
+    /// told. Adds nothing. Until the axis is known only up and down count: what moves sideways by
+    /// itself is a slide show.
+    func isElsewhere(in frame: CGImage) -> Bool? {
+        axis == .horizontal ? Self.transposed(frame).flatMap { horizontal?.isElsewhere(in: $0) } : vertical?.isElsewhere(in: frame)
+    }
+    /// Pixels of a frame along `direction` that scroll, without what stays put at its ends.
+    func scrollingLength(along direction: ScrollAxis) -> Int {
+        switch direction {
+        case .vertical: return vertical?.scrollingRows ?? firstFrame.height
+        case .horizontal: return horizontal?.scrollingRows ?? firstFrame.width
+        }
+    }
+    /// The page went so far at once that the last frames show nothing of what was captured.
+    var isLost: Bool { [vertical, horizontal].allSatisfy { $0?.isLost ?? true } }
+    /// There is no room for another strip.
+    var isFull: Bool { leading?.isFull ?? false }
+
+    var canUndo: Bool { leading?.canUndo ?? false }
+    /// The next strip starts a part of its own.
+    func endPart() { [vertical, horizontal].forEach { $0?.endPart() } }
+    /// Takes back what the last part added. The axis stays as it is.
+    @discardableResult
+    func undoPart() -> Bool { leading?.undoPart() ?? false }
+    /// Takes back what a page showed beyond its end. Call it once the page is at rest.
+    @discardableResult
+    func dropOverscroll() -> Bool { leading?.dropOverscroll() ?? false }
 
     /// The finished image in screen orientation, with any held-back banner
     /// added once. A capture that never moved returns the first frame.
@@ -191,6 +247,19 @@ final class ScrollCaptureStitcher {
         context.concatenate(CGAffineTransform(a: 0, b: -1, c: -1, d: 0,
                                               tx: CGFloat(image.height), ty: CGFloat(image.width)))
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return context.makeImage()
+    }
+
+    /// A copy of `image` that is `width` pixels wide, or as wide as `image` when that is less.
+    private nonisolated static func reduced(_ image: CGImage, toWidth width: Int) -> CGImage? {
+        let width = min(width, image.width)
+        let height = max(1, Int((CGFloat(image.height) * CGFloat(width) / CGFloat(image.width)).rounded()))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         return context.makeImage()
     }
 

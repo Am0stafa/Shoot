@@ -1,12 +1,36 @@
 import AVFoundation
 
-/// Small, owned PCM buffers for ScreenCaptureKit's omitted silent intervals.
+/// Small, owned PCM buffers for the quiet intervals a sound source leaves out.
+///
+/// AVFoundation writes a track's sound end to end, whatever the times of its
+/// buffers say (macOS 27.2): sound that comes back after an interval without
+/// buffers would land right behind the last one, and everything after it would
+/// play that much too early for the rest of the take. Only the time before a
+/// track's first buffer is kept.
 /// Never allocate in proportion to a gap or the length of the recording.
 enum RecordingAudioSilence {
     nonisolated static let maximumFrames = 4_800
 
-    /// Keep a delivery-latency margin, and never replace a pending real sample
-    /// or fill a healthy track just because ScreenCaptureKit omitted silence.
+    /// Where silence has to reach before the next buffer is written; nil when
+    /// that one follows the sound already `written`, give or take the jitter
+    /// and drift of its clock (`AudioBoundaryPolicy`).
+    nonisolated static func target(after written: CMTime, before next: CMTime) -> CMTime? {
+        guard written.isNumeric, next.isNumeric,
+              CMTimeCompare(CMTimeSubtract(next, written), AudioBoundaryPolicy.continuityTolerance) >= 0 else { return nil }
+        return next
+    }
+
+    /// A quiet interval is written while it lasts, a second behind for buffers
+    /// that arrive late: whatever ends a long one then has little left to wait
+    /// for. A source that never had a sound gets no track of silence.
+    nonisolated static func target(quietSince written: CMTime, progress: CMTime) -> CMTime? {
+        guard written.isNumeric, progress.isNumeric, CMTimeSubtract(progress, written).seconds > 2 else { return nil }
+        return CMTimeSubtract(progress, CMTime(value: 1, timescale: 1))
+    }
+
+    /// The same for a system track without buffers that holds up the
+    /// microphone's. Keep a delivery-latency margin, and never replace a
+    /// pending real sample.
     nonisolated static func target(boundary: CMTime, progress: CMTime,
                                    hasQueuedAudio: Bool, siblingStalled: Bool) -> CMTime? {
         guard !hasQueuedAudio, siblingStalled, boundary.isNumeric, progress.isNumeric,

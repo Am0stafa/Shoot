@@ -2,27 +2,39 @@ import Cocoa
 
 class OCRResultController: NSObject {
 
-    private var window: NSPanel?
+    /// What the window shows: the recognized text, or a translation of it.
+    private struct Content {
+        var recognized: RecognizedText
+        var translation: String?
+        var text: String { translation ?? recognized.text }
+    }
+
+    private(set) var window: NSPanel?
     private var textView: ScopedUndoTextView?
     private var charCountLabel: NSTextField?
     private var translateButton: NSButton?
     private var langPopup: NSPopUpButton?
+    private var joinLinesCheckbox: NSButton?
     private var copyButton: NSButton?
     private var spinnerView: NSProgressIndicator?
 
-    private var originalText: String
+    private var content: Content
     private var qrCodes: [QRCodePayload]
-    private var isShowingTranslation = false
+
+    /// Replaced in tests, which don't use the network.
+    var translateTexts: @MainActor ([String], String, @escaping (Result<[String], Error>) -> Void) -> Void = {
+        TranslationService.translateBatch(texts: $0, targetLang: $1, completion: $2)
+    }
 
     /// Invoked once when the window closes (either close button or title-bar
     /// red-X), so the owner can drop its reference to this controller.
     var onClose: (() -> Void)?
 
-    init(text: String, image: NSImage?, qrCodes: [QRCodePayload] = []) {
-        self.originalText = text
-        self.qrCodes = qrCodes
+    init(result: OCRScanResult, image: NSImage?) {
+        content = Content(recognized: RecognizedText(lines: result.lines, joinsLines: OCRScanResult.joinsLines))
+        qrCodes = result.qrCodes
         super.init()
-        buildWindow(text: text, image: image, qrCodes: qrCodes)
+        buildWindow(text: content.text, image: image, qrCodes: qrCodes)
     }
 
     // MARK: - Build
@@ -54,7 +66,6 @@ class OCRResultController: NSObject {
         // in-app close buttons (otherwise the controller stays retained with a
         // live-but-hidden panel).
         panel.delegate = self
-        panel.minSize = NSSize(width: 480, height: 300)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isMovableByWindowBackground = false
 
@@ -202,6 +213,20 @@ class OCRResultController: NSObject {
         aiSearchBtn.autoresizingMask = [.minXMargin]
         footer.addSubview(aiSearchBtn)
 
+        // Join lines (left-aligned)
+        let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let joinLines = NSButton(checkboxWithTitle: L("Join lines"), target: self, action: #selector(joinLinesChanged(_:)))
+        joinLines.toolTip = L("Puts the lines of a paragraph on one line. Lists and separate paragraphs stay as they are.")
+        joinLines.state = content.recognized.joinsLines ? .on : .off
+        joinLines.isEnabled = hasText
+        joinLines.sizeToFit()
+        joinLines.setFrameOrigin(NSPoint(x: 14, y: (footerH - joinLines.frame.height) / 2))
+        joinLines.autoresizingMask = [.maxXMargin]
+        footer.addSubview(joinLines)
+        self.joinLinesCheckbox = joinLines
+        // Wide enough for the footer in every language.
+        panel.minSize = NSSize(width: max(480, rightX + joinLines.frame.maxX + 230), height: 300)
+
         let qrSectionH = qrCodes.isEmpty ? CGFloat(0) : min(CGFloat(46 + qrCodes.count * 36), 168)
 
         // Scrollable text view
@@ -227,10 +252,8 @@ class OCRResultController: NSObject {
         tv.autoresizingMask = [.width, .height]
         tv.drawsBackground = false
         let noTextMessage = L("(No text detected in the selected area)")
-        tv.string = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? noTextMessage
-            : text
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        tv.string = hasText ? text : noTextMessage
+        if !hasText {
             tv.textColor = .secondaryLabelColor
         }
         tv.usesFindBar = true
@@ -377,70 +400,81 @@ class OCRResultController: NSObject {
         guard let code = sender.selectedItem?.representedObject as? String else { return }
         TranslationService.targetLanguage = code
         // If currently showing translation, re-translate with new language
-        if isShowingTranslation {
-            performTranslation(targetLang: code)
+        if content.translation != nil {
+            showTranslation(of: content.recognized)
         }
     }
 
     @objc private func toggleTranslate() {
-        if isShowingTranslation {
-            restoreOriginal()
+        var new = current
+        if new.translation != nil {
+            new.translation = nil
+            display(new, undoName: L("Translation"))
         } else {
-            let code = (langPopup?.selectedItem?.representedObject as? String)
-                ?? TranslationService.targetLanguage
-            performTranslation(targetLang: code)
+            showTranslation(of: new.recognized)
         }
     }
 
-    @objc private func restoreOriginal() {
-        isShowingTranslation = false
-        setTextViewString(originalText)  // registers undo back to translated state
-        translateButton?.title = L("Translate")
-        updateCharCount(for: originalText)
+    @objc private func joinLinesChanged(_ sender: NSButton) {
+        var new = current
+        new.recognized.joinsLines = sender.state == .on
+        if new.translation != nil {
+            // Whole sentences also translate better than single lines.
+            showTranslation(of: new.recognized)
+        } else {
+            display(new, undoName: L("Join lines"))
+        }
     }
 
-    /// Sets the text view string and registers an undo action that restores
-    /// the previous string AND flips isShowingTranslation + button title.
-    private func setTextViewString(_ newText: String) {
-        guard let tv = textView, let um = tv.undoManager else {
-            textView?.string = newText
-            return
-        }
-        let previousText = tv.string
-        let wasShowingTranslation = isShowingTranslation
-        tv.string = newText
-        um.registerUndo(withTarget: self) { [weak self] target in
-            guard let self = self else { return }
-            self.isShowingTranslation = wasShowingTranslation
-            self.setTextViewString(previousText)
-            self.translateButton?.title = wasShowingTranslation ? L("Show Original") : L("Translate")
-            self.updateCharCount(for: previousText)
-        }
-        um.setActionName(L("Translation"))
+    /// The content with what the user typed since it was displayed.
+    private var current: Content {
+        var current = content
+        guard let typed = textView?.string, typed != L("(No text detected in the selected area)") else { return current }
+        if current.translation == nil { current.recognized.text = typed } else { current.translation = typed }
+        return current
     }
 
-    private func performTranslation(targetLang: String) {
+    /// Switches everything the window shows. One undo step.
+    private func display(_ new: Content, undoName: String) {
         guard let tv = textView else { return }
-        let sourceText = isShowingTranslation ? originalText : tv.string
-        guard !sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !sourceText.hasPrefix("(No text") else { return }
+        let previous = current
+        // The user's choice, also when it is undone.
+        if new.recognized.joinsLines != previous.recognized.joinsLines {
+            OCRScanResult.joinsLines = new.recognized.joinsLines
+        }
+        content = new
+        let selectsAll = tv.selectedRange().length == (tv.string as NSString).length
+        tv.breakUndoCoalescing()
+        tv.string = new.text
+        if selectsAll { tv.selectAll(nil) }
+        tv.undoManager?.registerUndo(withTarget: self) { $0.display(previous, undoName: undoName) }
+        tv.undoManager?.setActionName(undoName)
+        updateControls()
+    }
+
+    private func showTranslation(of recognized: RecognizedText) {
+        guard !recognized.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
 
         translateButton?.isEnabled = false
+        joinLinesCheckbox?.isEnabled = false
         spinnerView?.isHidden = false
         spinnerView?.startAnimation(nil)
 
         // Split into lines for per-line translation (preserves layout)
-        let lines = sourceText.components(separatedBy: "\n")
+        let lines = recognized.text.components(separatedBy: "\n")
         let nonEmpty = lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let targetLang = (langPopup?.selectedItem?.representedObject as? String) ?? TranslationService.targetLanguage
 
-        TranslationService.translateBatch(texts: nonEmpty, targetLang: targetLang) { [weak self] result in
+        translateTexts(nonEmpty, targetLang) { [weak self] result in
             guard let self = self else { return }
             self.spinnerView?.stopAnimation(nil)
             self.spinnerView?.isHidden = true
             self.translateButton?.isEnabled = true
+            self.joinLinesCheckbox?.isEnabled = true
 
             switch result {
             case .failure(let error):
+                self.updateControls()
                 let alert = NSAlert()
                 alert.messageText = L("Translation Failed")
                 alert.informativeText = error.localizedDescription
@@ -457,13 +491,16 @@ class OCRResultController: NSObject {
                         result.append(translated[i])
                     }
                 }
-                let translatedText = result.joined(separator: "\n")
-                self.isShowingTranslation = true
-                self.setTextViewString(translatedText)
-                self.translateButton?.title = L("Show Original")
-                self.updateCharCount(for: translatedText)
+                self.display(Content(recognized: recognized, translation: result.joined(separator: "\n")),
+                             undoName: L("Translation"))
             }
         }
+    }
+
+    private func updateControls() {
+        translateButton?.title = content.translation == nil ? L("Translate") : L("Show Original")
+        joinLinesCheckbox?.state = content.recognized.joinsLines ? .on : .off
+        updateCharCount(for: content.text)
     }
 
     private func updateCharCount(for text: String) {

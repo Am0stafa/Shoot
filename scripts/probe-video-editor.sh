@@ -1,118 +1,81 @@
 #!/bin/bash
-# Compile the production editor/media code into an isolated native UI probe.
-# Usage: scripts/probe-video-editor.sh /path/to/synthetic-fixture.mp4 [--audio-merge] [--normal]
+# Build the real app in a private source copy with the Studio probe as its
+# entry point, and open a video in the real editor.
+#
+# Usage: scripts/probe-video-editor.sh /path/to/fixture.mp4 [--audio-merge] [--normal] [--app PATH]
+#        scripts/probe-video-editor.sh --build-only [--normal]
+#
+#   --audio-merge  open the audio mixer with the fixture first
+#   --normal       the normal variant's interface instead of the offline one
+#                  (never signed in to an upload provider)
+#   --build-only   build and print the app's path, for runs with --app
+#   --app PATH     use an app built earlier instead of building again
+#
+# Scripted runs: PROBE_COMMANDS names a file whose lines are commands (see
+# `probe(_:)` in VideoEditorWindowController); each line appended to it runs
+# once and prints its result to run.log. PROBE_OUT is where snapshots go,
+# PROBE_VIDEO opens that file in place of a private copy (its project is saved
+# beside it) and PROBE_ROOT is treated as the recordings folder.
+#
 # Saves replace only the private copy printed below; the input is untouched.
-# Uploads and capture are disabled. Other app services are minimal stubs.
+# The probe has a bundle id and a home folder of its own: no real preferences,
+# recordings or history are read or written, and it never takes the focus.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ $# -lt 1 || ! -f "$1" ]]; then
-  echo "Usage: $0 /absolute/path/to/synthetic-fixture.mp4 [--audio-merge] [--normal]" >&2
-  exit 2
-fi
-probe_source="$1"
-shift
-probe_conditions=(-D OFFLINE -D VIDEO_EDITOR_PROBE)
+
+usage() { sed -n '5,6s/^# //p' "$0" >&2; exit 2; }
+probe_source=""
+probe_app=""
 probe_audio_merge=false
-for option in "$@"; do
-  case "$option" in
+probe_build_only=false
+probe_conditions="OFFLINE VIDEO_EDITOR_PROBE"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
     --audio-merge) probe_audio_merge=true ;;
-    --normal) probe_conditions=(-D MACSHOT_UI_PROBE -D VIDEO_EDITOR_PROBE) ;;
-    *) echo "Unknown probe option: $option" >&2; exit 2 ;;
+    --normal) probe_conditions="VIDEO_EDITOR_PROBE" ;;
+    --build-only) probe_build_only=true ;;
+    --app) [[ $# -ge 2 && -d "$2" ]] || usage; probe_app=$2; shift ;;
+    -*) echo "Unknown probe option: $1" >&2; usage ;;
+    *) [[ -z "$probe_source" && -f "$1" ]] || usage; probe_source=$1 ;;
   esac
+  shift
 done
+[[ $probe_build_only == true || -n "$probe_source" || -n "${PROBE_VIDEO:-}" ]] || usage
+
 probe_directory=$(mktemp -d "${TMPDIR:-/tmp}/macshot-source-editor-probe.XXXXXX")
-probe_bundle="$probe_directory/SourceEditorProbe.app"
-mkdir -p "$probe_bundle/Contents/MacOS"
-cp "$probe_source" "$probe_directory/input.mp4"
-cat > "$probe_bundle/Contents/Info.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.macshot.source-editor-probe</string>
-<key>CFBundleName</key><string>Source Editor Probe</string>
-<key>CFBundleExecutable</key><string>SourceEditorProbe</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-</dict></plist>
-PLIST
-if [[ $probe_audio_merge == true ]]; then
-  /usr/libexec/PlistBuddy -c 'Add :AudioMergeProbe bool true' "$probe_bundle/Contents/Info.plist"
+echo "PROBE DIRECTORY: $probe_directory"
+
+if [[ -z "$probe_app" ]]; then
+  cp -R macshot macshotOCRService macshot.xcodeproj "$probe_directory/"
+  cp scripts/probe-video-editor.swift "$probe_directory/macshot/main.swift"
+  # Reuse an existing package checkout instead of fetching the packages again.
+  packages=()
+  [[ -d build/spm ]] && packages=(-clonedSourcePackagesDirPath "$PWD/build/spm")
+  # Unsandboxed, unlike the other probes, so that scripted runs can hand it
+  # fixtures and collect its pictures anywhere.
+  xcodebuild -project "$probe_directory/macshot.xcodeproj" -scheme macshot -configuration "${CONFIGURATION:-Release}" \
+    -derivedDataPath "$probe_directory/build" -destination 'platform=macOS' \
+    ${packages[@]+"${packages[@]}"} -scmProvider system -packageAuthorizationProvider netrc \
+    CODE_SIGNING_ALLOWED=NO MACSHOT_BUNDLE_ID=com.macshot.source-editor-probe MACSHOT_PRODUCT_NAME="Studio Probe" \
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) $probe_conditions" \
+    build > "$probe_directory/build.log" 2>&1 || { grep -E "error:" "$probe_directory/build.log" | sort -u | head -20; exit 1; }
+  probe_app="$probe_directory/Studio Probe.app"
+  mv "$probe_directory"/build/Build/Products/*/"Studio Probe.app" "$probe_app"
+  # Ad hoc and without entitlements: signing needs no identity here.
+  codesign --force --deep --sign - "$probe_app" 2>> "$probe_directory/build.log"
+  rm -rf "$probe_directory/build" "$probe_directory/macshot" "$probe_directory/macshotOCRService" "$probe_directory/macshot.xcodeproj"
 fi
-sources=(
-  macshot/Capture/AudioTrackMixer.swift
-  macshot/Capture/CancellableRenderQueue.swift
-  macshot/Capture/CameraPlacementTrack.swift
-  macshot/Capture/CursorMotion.swift
-  macshot/Capture/CursorTelemetry.swift
-  macshot/Capture/EffectsVideoCompositor.swift
-  macshot/Capture/GIFEncoder.swift
-  macshot/Capture/GIFExporter.swift
-  macshot/Capture/KeystrokeTimeline.swift
-  macshot/Capture/MediaExportPump.swift
-  macshot/Capture/PauseTrimmer.swift
-  macshot/Capture/PreparedVideoSource.swift
-  macshot/Capture/RecordingSessionStore.swift
-  macshot/Capture/SafeNumerics.swift
-  macshot/Capture/SampleBufferTiming.swift
-  macshot/Capture/ScreenChangeDetector.swift
-  macshot/Capture/VideoCameraRecorder.swift
-  macshot/Capture/VideoCaptionTranscriber.swift
-  macshot/Capture/VideoCompositionBuilder.swift
-  macshot/Capture/VideoCompositionRendering.swift
-  macshot/Capture/VideoEffectSnapshot.swift
-  macshot/Capture/VideoEncodingSettings.swift
-  macshot/Capture/VideoExportEncodingPlan.swift
-  macshot/Capture/VideoExportJob.swift
-  macshot/Capture/VideoFrameCadence.swift
-  macshot/Capture/VideoRenderGeometry.swift
-  macshot/Capture/VideoSceneBuilder.swift
-  macshot/Capture/VideoSceneGeometry.swift
-  macshot/Capture/VideoSceneRenderer.swift
-  macshot/Capture/VideoTextRasterizer.swift
-  macshot/Capture/VideoTimelineMapping.swift
-  macshot/Capture/VideoTranscoder.swift
-  macshot/Model/LenientDecoding.swift
-  macshot/Model/VideoCensorSegment.swift
-  macshot/Model/VideoCutSegment.swift
-  macshot/Model/VideoFreezeSegment.swift
-  macshot/Model/VideoProject.swift
-  macshot/Model/VideoSpeedSegment.swift
-  macshot/Model/VideoTextSegment.swift
-  macshot/Model/VideoZoomSegment.swift
-  macshot/Services/ApplicationTerminationCoordinator.swift
-  macshot/Services/AtomicMediaSave.swift
-  macshot/Services/BeautifyRenderer.swift
-  macshot/Services/EditorCommandShortcutManager.swift
-  macshot/Services/FilenameSanitizer.swift
-  macshot/Services/KeyboardShortcutMatcher.swift
-  macshot/Services/MediaExportCoordinator.swift
-  macshot/Services/PresetColorPalette.swift
-  macshot/Services/VideoSourceSnapshot.swift
-  macshot/Services/ScreenFallback.swift
-  macshot/Services/UIFonts.swift
-  macshot/UI/Editor/Video/VideoEditorChrome.swift
-  macshot/UI/Editor/Video/VideoEditorDocument.swift
-  macshot/UI/Editor/Video/VideoEditorExporter.swift
-  macshot/UI/Editor/Video/VideoEditorPlayback.swift
-  macshot/UI/Editor/Video/VideoEditorStyle.swift
-  macshot/UI/Editor/Video/VideoExportReporting.swift
-  macshot/UI/Editor/Video/VideoInspectorView.swift
-  macshot/UI/Editor/Video/VideoRenderPlanner.swift
-  macshot/UI/Editor/Video/VideoStageView.swift
-  macshot/UI/Editor/Video/VideoTimelineView.swift
-  macshot/UI/Editor/VideoEditorWindowController.swift
-  macshot/UI/Editor/VideoEditorWindowController+Export.swift
-  macshot/UI/Popover/ColorPickerView.swift
-  macshot/UI/Popover/ForeignTextEditing.swift
-  macshot/UI/Popover/PopoverHelper.swift
-  macshot/UI/Tools/ScopedUndoTextView.swift
-  macshot/UI/Windows/MediaExportProgressController.swift
-  macshot/UI/Windows/AudioMergeController.swift
-  macshot/UI/Windows/UploadToastController.swift
-)
-swiftc -O -swift-version 5 -default-isolation MainActor "${probe_conditions[@]}" -parse-as-library   "${sources[@]}" scripts/probe-video-editor.swift   -o "$probe_bundle/Contents/MacOS/SourceEditorProbe" > "$probe_directory/build.log" 2>&1 || {
-    cat "$probe_directory/build.log" >&2
-    exit 1
-  }
-echo "Probe artifacts: $probe_directory"
-echo "Saving in this editor replaces only: $probe_directory/input.mp4"
-"$probe_bundle/Contents/MacOS/SourceEditorProbe" > "$probe_directory/runtime.log" 2>&1
+echo "PROBE APP: $probe_app"
+[[ $probe_build_only == true ]] && exit 0
+
+mkdir -p "$probe_directory/home/Library/Preferences"
+if [[ -z "${PROBE_VIDEO:-}" ]]; then
+  cp "$probe_source" "$probe_directory/input.mp4"
+  export PROBE_VIDEO="$probe_directory/input.mp4"
+  echo "Saving in this editor replaces only: $PROBE_VIDEO"
+fi
+export PROBE_AUDIO_MERGE=$probe_audio_merge
+export PROBE_OUT=${PROBE_OUT:-$probe_directory}
+CFFIXED_USER_HOME="$probe_directory/home" "$probe_app/Contents/MacOS/Studio Probe" \
+  > "$probe_directory/run.log" 2> "$probe_directory/run.err"
+cat "$probe_directory/run.log"

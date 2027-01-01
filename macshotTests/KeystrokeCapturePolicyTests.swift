@@ -455,6 +455,47 @@ final class KeystrokeTapEventTests: XCTestCase {
         }
     }
 
+    /// Marking a moment or pausing with a shortcut must not show in the video,
+    /// at just that moment. The same key on its own is still the app's.
+    func testTheTakesOwnShortcutsLeaveNothing() throws {
+        let markMoment: CGEventFlags = [.maskControl, .maskShift, .maskCommand]
+        let own: Set<[UInt32]> = [[UInt32(kVK_ANSI_M), UInt32(controlKey | shiftKey | cmdKey)]]
+        for mode in [CursorTelemetry.KeystrokeMode.shortcutsOnly, .allKeystrokes] {
+            for flags in [markMoment, markMoment.union(.maskAlphaShift)] {
+                let mark = KeystrokeOverlay.press(from: try keyDown(kVK_ANSI_M, flags, typing: "m"), mode: mode,
+                                                  pillShowsAll: true, ownChords: own)
+                XCTAssertNil(mark.recorded)
+                XCTAssertNil(mark.pill)
+            }
+            let others: [(Int, CGEventFlags)] = [(kVK_ANSI_M, .maskCommand), (kVK_ANSI_M, markMoment.union(.maskAlternate)),
+                                                 (kVK_ANSI_N, markMoment)]
+            for (code, flags) in others {
+                let other = KeystrokeOverlay.press(from: try keyDown(code, flags, typing: "m"), mode: mode,
+                                                   pillShowsAll: true, ownChords: own)
+                XCTAssertNotNil(other.recorded)
+                XCTAssertNotNil(other.pill)
+            }
+        }
+    }
+
+    /// What goes into the speaker notes is in no recording, not even as keys.
+    func testKeysForAWindowNoRecordingShowsLeaveNothing() async throws {
+        let overlay = KeystrokeOverlay(screen: try XCTUnwrap(NSScreen.screens.first))
+        var recorded: [String] = []
+        overlay.onKey = { _, _, text in recorded.append(text) }
+        overlay.isPrivate = { $0 <= 100 }
+        // The last one was made by another app, without a time: it is a key of now.
+        for (text, seconds) in [("a", 99), ("b", 101), ("c", 0)] {
+            let event = try keyDown(kVK_ANSI_A, typing: text)
+            event.timestamp = CGEventTimestamp(seconds) * NSEC_PER_SEC
+            overlay.handleCGEvent(type: .keyDown, event: event, mode: .allKeystrokes, ownChords: [])
+        }
+        let delivered = expectation(description: "keys delivered")
+        DispatchQueue.main.async { delivered.fulfill() }
+        await fulfillment(of: [delivered], timeout: 10)
+        XCTAssertEqual(recorded, ["b", "c"])
+    }
+
     func testBareModifierKeysAreNeverRecorded() throws {
         let result = press(try keyDown(kVK_Shift, .maskShift), .allKeystrokes, pillShowsAll: true)
         XCTAssertNil(result.recorded)

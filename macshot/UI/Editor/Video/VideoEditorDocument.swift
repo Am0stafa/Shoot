@@ -21,11 +21,13 @@ struct VideoEditChange: OptionSet {
 
 enum VideoSelection: Equatable {
     case zoom(UUID), censor(UUID), text(UUID), cut(UUID), speed(UUID), freeze(UUID), caption(UUID)
+    case annotation(UUID), overlay(UUID), insert(UUID), audio(UUID), cameraLayout(UUID), marker(UUID)
 
     var id: UUID {
         switch self {
         case .zoom(let id), .censor(let id), .text(let id), .cut(let id), .speed(let id), .freeze(let id),
-             .caption(let id): return id
+             .caption(let id), .annotation(let id), .overlay(let id), .insert(let id), .audio(let id),
+             .cameraLayout(let id), .marker(let id): return id
         }
     }
 }
@@ -56,6 +58,23 @@ final class VideoEditorDocument {
     /// Folder for the project file and any imported background image.
     let projectDirectory: URL?
     private let projectURL: URL?
+    /// Where an edit that couldn't be used goes before the first save replaces it.
+    private let unusedProjectURL: URL?
+    /// Whether this video had an edit that couldn't be used, so it starts anew.
+    var hasUnusedProject: Bool { unusedProjectURL != nil }
+    /// The added sounds' files, and everything known about what sounds.
+    private(set) lazy var sounds = VideoSoundLibrary(document: self)
+    /// Where the window goes while the recording fills the canvas.
+    let followPaths = VideoFollowPaths()
+    /// Which frames of the recording a cover hides.
+    private(set) lazy var coverFrames = VideoCoverFrames(picture: asset.tracks(withMediaType: .video).first, frameDuration: frameDuration)
+    let drawingCovers = VideoDrawingCovers()
+    /// What a file has to wait for.
+    let unfinishedCovers = VideoUnfinishedCovers()
+    /// Turns speech into captions. Tests give it another recognizer.
+    lazy var transcription = CaptionTranscription(document: self)
+    /// Looks for private text and keeps what it found until the user has chosen.
+    lazy var privacySearch = VideoPrivacySearch(document: self)
 
     private(set) var project: VideoProject
     private(set) var selection: VideoSelection? {
@@ -66,7 +85,14 @@ final class VideoEditorDocument {
     private var redoStack: [Data] = []
     private var gestureBase: Data?
     private var gestureDepth = 0
-    private var savedState: Data
+    /// Small edits that are still one undo step, and what ends it (`extendRun`).
+    private var run: (item: VideoSelection, end: DispatchWorkItem)?
+    private var isExtendingRun = false
+    /// What was opened, or saved last. Nil while a save is running, and after one failed.
+    private var savedState: Data?
+    private var writes = 0
+    /// Whether an edit was saved since the video was opened.
+    private(set) var wasSaved = false
     private var autosaveWork: DispatchWorkItem?
     private var observers: [UUID: (VideoEditChange) -> Void] = [:]
     private var trackCache: (smoothing: Double, track: CursorTrack)?
@@ -80,6 +106,8 @@ final class VideoEditorDocument {
     private static let saveQueue = DispatchQueue(label: "macshot.video-project-save", qos: .utility)
     /// Revision bumps on every change; exports and caches key off it.
     private(set) var revision: UInt64 = 0
+    /// True when no saved project existed: this is the first time the take is opened.
+    private(set) var isNewProject = false
 
     /// Video pixels per screen point while recording (2 on Retina); 1 when
     /// the take didn't record it, such as a file from elsewhere.
@@ -89,24 +117,40 @@ final class VideoEditorDocument {
         return ratio.isFinite ? min(4, max(1, ratio)) : 1
     }
 
+    /// The part of the recording that shows while it fills the canvas; nil when
+    /// it is fitted on a background.
+    var fillWindow: VideoFillWindow? {
+        VideoFillWindow(contentSize: contentSize, crop: project.crop, frame: project.look.frame)
+    }
+
+    /// How close a zoom starts, and one that was never set by hand gets.
+    var defaultZoomLevel: CGFloat {
+        max(VideoZoomSegment.minZoom, VideoZoomSegment.level(CGFloat(project.look.zoom.defaultLevel), in: fillWindow))
+    }
+
     /// Cursor, click and keystroke rendering is available because the take
     /// recorded them separately from its pixels.
-    var cursorIsEditable: Bool { recording?.header.cursorHiddenInVideo == true && recording?.isEmpty == false }
-    var overlaysAreEditable: Bool { recording?.header.overlaysInTelemetry == true }
+    /// In a joined take that can hold for some of its takes only.
+    var cursorIsEditable: Bool { recording?.drawsPointer == true }
+    var overlaysAreEditable: Bool { recording?.drawsOverlays == true }
     var hasPointerData: Bool { recording?.isEmpty == false }
     var hasKeystrokes: Bool { !(recording?.keys.isEmpty ?? true) }
     /// A Shortcuts Only take kept typing out of its keystrokes.
     var keystrokesExcludeTyping: Bool { recording?.header.keystrokesIncludeTyping == false }
 
-    var canUndo: Bool { !undoStack.isEmpty }
+    var canUndo: Bool { !undoStack.isEmpty || run != nil }
     var canRedo: Bool { !redoStack.isEmpty }
     /// A continuous interaction (dragging, slider tracking) is in progress.
     var isInGesture: Bool { gestureDepth > 0 }
     var isDirty: Bool { project.encoded() != savedState }
 
-    /// - Parameter externalProjectsRoot: Where projects for files outside the
-    ///   recording library are kept; tests pass a temporary folder.
-    init(prepared: PreparedVideoSource, asset: AVAsset, externalProjectsRoot: URL? = nil) {
+    /// - Parameters:
+    ///   - externalProjectsRoot: Where projects for files outside the
+    ///     recording library are kept; tests pass a temporary folder.
+    ///   - recordingsRoot: The recording library, whose takes bring their
+    ///     pointer data and webcam; tests pass a temporary folder.
+    init(prepared: PreparedVideoSource, asset: AVAsset, externalProjectsRoot: URL? = nil,
+         recordingsRoot: URL = RecordingSessionStore.rootURL) {
         source = prepared.snapshot
         self.asset = asset
         duration = prepared.duration
@@ -119,7 +163,7 @@ final class VideoEditorDocument {
         fileSize = prepared.fileSize
 
         let original = prepared.snapshot.originalURL
-        let sessionOwned = RecordingSessionStore.owns(original)
+        let sessionOwned = RecordingSessionStore.owns(original, root: recordingsRoot)
         let directory: URL?
         if sessionOwned {
             directory = original.resolvingSymlinksInPath().deletingLastPathComponent()
@@ -142,18 +186,25 @@ final class VideoEditorDocument {
             saved.sourceDuration = prepared.duration
             saved.sanitizeSegments()
             project = saved
+            unusedProjectURL = nil
         } else {
             let look = Self.initialLook(sessionOwned: sessionOwned,
                                         remembered: sessionOwned ? VideoLook.remembered() : nil,
                                         keystrokeMode: recording?.header.keystrokeMode,
                                         hasCameraPlacement: cameraPlacement != nil)
-            project = VideoProject(sourceDuration: prepared.duration, look: look)
+            let start = sessionOwned ? Self.startingLook(over: look, directory: directory, hasCameraPlacement: cameraPlacement != nil)
+                : (look: look, preset: nil)
+            project = VideoProject(sourceDuration: prepared.duration, look: start.look)
+            project.lookPresetID = start.preset
+            isNewProject = true
+            if sessionOwned { project.markers = VideoMarker.recorded(besides: original.resolvingSymlinksInPath(), lasting: prepared.duration) }
+            unusedProjectURL = projectURL.flatMap(VideoProjectFolder.placeAside)
         }
-        savedState = project.encoded()
-        initialState = savedState
+        initialState = project.encoded()
+        savedState = initialState
         terminationObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                                      object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.saveNow(synchronously: true) }
+            MainActor.assumeIsolated { _ = self?.saveNow(synchronously: true) }
         }
     }
 
@@ -213,8 +264,11 @@ final class VideoEditorDocument {
 
     /// Applies one edit. Outside a gesture it becomes its own undo step.
     func edit(_ change: VideoEditChange, _ body: (VideoProject) -> Void) {
+        endRun()
         let before = gestureDepth > 0 ? nil : project.encoded()
+        let places = VideoPicturePlaces(of: project, contentSize: contentSize)
         body(project)
+        places.keep(in: project, contentSize: contentSize)
         if let before, project.encoded() != before {
             pushUndo(before)
         }
@@ -222,9 +276,23 @@ final class VideoEditorDocument {
         scheduleAutosave()
     }
 
+    /// For edits nobody is making right now: a file was imported, a box was followed.
+    /// They can come while the user drags or types something. Then they are a step of
+    /// their own in the middle of it, or undoing the drag would take them away as well.
+    func meanwhile(_ edits: () -> Void) {
+        endRun()
+        guard gestureDepth > 0 else { return edits() }
+        let before = project.encoded()
+        if let gestureBase, gestureBase != before { pushUndo(gestureBase) }
+        edits()
+        gestureBase = project.encoded()
+        if gestureBase != before { pushUndo(before) }
+    }
+
     /// Groups a continuous interaction (dragging, slider tracking) into a
     /// single undo step.
     func beginGesture() {
+        endRun()
         if gestureDepth == 0 { gestureBase = project.encoded() }
         gestureDepth += 1
     }
@@ -240,6 +308,30 @@ final class VideoEditorDocument {
         notify(.history)
     }
 
+    /// A small edit that belongs with the ones just before it, such as one more
+    /// press of an arrow key. Those of one item are one undo step, which ends
+    /// after a pause or as soon as anything else is edited.
+    func extendRun(of item: VideoSelection, pause: TimeInterval = 0.5, _ edits: () -> Void) {
+        if run?.item != item { endRun() }
+        if run == nil { beginGesture() }
+        run?.end.cancel()
+        let end = DispatchWorkItem { [weak self] in self?.endRun() }
+        run = (item, end)
+        isExtendingRun = true
+        edits()
+        isExtendingRun = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + pause, execute: end)
+    }
+
+    /// Every edit and every gesture calls this first, so none of them becomes
+    /// part of a run it doesn't belong to.
+    private func endRun() {
+        guard !isExtendingRun, let run else { return }
+        run.end.cancel()
+        self.run = nil
+        endGesture()
+    }
+
     private func pushUndo(_ state: Data) {
         undoStack.append(state)
         if undoStack.count > 200 { undoStack.removeFirst(undoStack.count - 200) }
@@ -247,12 +339,14 @@ final class VideoEditorDocument {
     }
 
     func undo() {
+        endRun()
         guard gestureDepth == 0, let state = undoStack.popLast(), let restored = VideoProject.decode(state) else { return }
         redoStack.append(project.encoded())
         replaceProject(restored)
     }
 
     func redo() {
+        endRun()
         guard gestureDepth == 0, let state = redoStack.popLast(), let restored = VideoProject.decode(state) else { return }
         undoStack.append(project.encoded())
         replaceProject(restored)
@@ -278,6 +372,12 @@ final class VideoEditorDocument {
         case .speed(let id): return project.speeds.contains { $0.id == id }
         case .freeze(let id): return project.freezes.contains { $0.id == id }
         case .caption(let id): return project.captions.contains { $0.id == id }
+        case .annotation(let id): return project.annotations.contains { $0.id == id }
+        case .overlay(let id): return project.overlays.contains { $0.id == id }
+        case .insert(let id): return project.inserts.contains { $0.id == id }
+        case .audio(let id): return project.audioClips.contains { $0.id == id }
+        case .cameraLayout(let id): return project.cameraLayouts.contains { $0.id == id }
+        case .marker(let id): return project.markers.contains { $0.id == id }
         }
     }
 
@@ -294,6 +394,12 @@ final class VideoEditorDocument {
             case .speed(let id): project.speeds.removeAll { $0.id == id }
             case .freeze(let id): project.freezes.removeAll { $0.id == id }
             case .caption(let id): project.captions.removeAll { $0.id == id }
+            case .annotation(let id): project.annotations.removeAll { $0.id == id }
+            case .overlay(let id): project.overlays.removeAll { $0.id == id }
+            case .insert(let id): project.inserts.removeAll { $0.id == id }
+            case .audio(let id): project.audioClips.removeAll { $0.id == id }
+            case .cameraLayout(let id): project.cameraLayouts.removeAll { $0.id == id }
+            case .marker(let id): project.markers.removeAll { $0.id == id }
             }
         }
         self.selection = nil
@@ -310,6 +416,7 @@ final class VideoEditorDocument {
                             keepsRememberedShortcutsOnly: recording?.header.keystrokeMode == .shortcutsOnly
                                 && !choseShortcutsOnly,
                             remembered: VideoLook.remembered()).remember()
+        VideoLookPresets.standard.keepLast(backgroundPictureURL)
     }
 
     /// The look to remember from a project. "Shortcuts only" turned on by a
@@ -324,6 +431,22 @@ final class VideoEditorDocument {
         return look
     }
 
+    // MARK: Annotation hold freezes
+
+    /// Freezes tied to an annotation's `holdTime` are matched within half a
+    /// frame — tight enough that it can only be the freeze that hold created.
+    var freezeFrameTolerance: Double { frameDuration.seconds / 2 }
+
+    /// Keeps a "hold video while shown" freeze attached to a drawing whose
+    /// `holdTime` just moved (its entrance, entrance duration, stagger or
+    /// start changed, or its annotation count changed). No-op unless a freeze
+    /// actually sits at `oldHoldTime`; callers run this inside the same
+    /// `edit(_:_:)` body that moved it, so the move is one undo step.
+    func relocateAnnotationFreeze(in project: VideoProject, from oldHoldTime: Double, to newHoldTime: Double) {
+        VideoAnnotationSegment.relocateHoldFreeze(in: project.freezes, from: oldHoldTime, to: newHoldTime,
+                                                  tolerance: freezeFrameTolerance)
+    }
+
     // MARK: Pointer motion
 
     /// Smoothed pointer track for the current smoothing amount. Short takes
@@ -333,7 +456,7 @@ final class VideoEditorDocument {
         guard let recording, !recording.isEmpty else { return nil }
         let smoothing = project.look.cursor.smoothing
         if let cached = trackCache, cached.smoothing == smoothing { return cached.track }
-        if recording.times.count < 200_000 {
+        if recording.times.count < Self.longTake {
             let track = CursorMotion.buildTrack(from: recording, smoothing: smoothing)
             trackCache = (smoothing, track)
             return track
@@ -358,11 +481,22 @@ final class VideoEditorDocument {
         return trackCache?.track
     }
 
-    /// The exact track for the current settings, computed now if needed.
-    /// Exports use this so they never freeze a stale or missing pointer.
-    func cursorTrackForExport() -> CursorTrack? {
+    /// The track there is, without asking for a new one: only who asks for it first
+    /// hears when it is ready.
+    var readyCursorTrack: CursorTrack? {
+        guard let recording, recording.times.count >= Self.longTake else { return cursorTrack(onReady: {}) }
+        return trackCache?.track
+    }
+
+    /// Positions of a take whose track takes a while to build.
+    private static let longTake = 200_000
+
+    /// The exact track for an edit, computed now if needed. Exports use this so
+    /// they never freeze a stale or missing pointer; one that waited for a sound
+    /// may be of an older edit than the editor's.
+    func cursorTrackForExport(of edit: VideoProject) -> CursorTrack? {
         guard let recording, !recording.isEmpty else { return nil }
-        let smoothing = project.look.cursor.smoothing
+        let smoothing = edit.look.cursor.smoothing
         if let cached = trackCache, cached.smoothing == smoothing { return cached.track }
         let track = CursorMotion.buildTrack(from: recording, smoothing: smoothing)
         trackCache = (smoothing, track)
@@ -380,37 +514,67 @@ final class VideoEditorDocument {
 
     /// Writes the project atomically on a serial queue. A failed write keeps
     /// the project dirty so the next change or close retries it.
-    func saveNow(synchronously: Bool = false) {
+    /// - Returns: Whether it is on disk now; one that is still being written
+    ///   isn't.
+    @discardableResult
+    func saveNow(synchronously: Bool = false) -> Bool {
         autosaveWork?.cancel()
         autosaveWork = nil
-        guard let url = projectURL else { return }
+        guard let url = projectURL else { return false }
         let data = project.encoded()
         let exists = FileManager.default.fileExists(atPath: url.path)
-        guard data != savedState || (!exists && data != initialState) else { return }
         // A project never changed from its initial state needs no file.
-        if data == initialState && !exists { return }
+        if savedState != nil, data == (exists ? savedState : initialState) { return true }
+        let aside = unusedProjectURL
         let write = { () -> Bool in
             do {
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if let aside, !FileManager.default.fileExists(atPath: aside.path) { try? FileManager.default.moveItem(at: url, to: aside) }
                 try data.write(to: url, options: .atomic)
                 return true
             } catch {
                 return false
             }
         }
+        writes += 1
+        savedState = nil
         if synchronously {
-            if Self.saveQueue.sync(execute: write) { savedState = data }
-            return
+            let isWritten = Self.saveQueue.sync(execute: write)
+            if isWritten { (savedState, wasSaved) = (data, true) }
+            return isWritten
         }
+        let number = writes
         Self.saveQueue.async { [weak self] in
             let ok = write()
             DispatchQueue.main.async {
                 guard ok, let self else { return }
-                // A newer edit may already be queued; only mark what was written.
-                if self.project.encoded() == data { self.savedState = data }
+                self.wasSaved = true
+                // A newer edit may already be queued.
+                if self.writes == number { self.savedState = data }
             }
         }
+        return false
     }
+
+    // MARK: Imported media
+
+    /// A file imported into the project folder. Names come from the project
+    /// file, so anything that could leave the folder is refused.
+    func projectMediaURL(_ fileName: String) -> URL? {
+        guard !fileName.isEmpty, !fileName.contains("/"), fileName != "..", fileName != "." else { return nil }
+        return projectDirectory?.appendingPathComponent(fileName)
+    }
+
+    /// Reserves a unique name in the project folder for media about to be
+    /// imported. It doesn't copy anything: sources can be large, so the
+    /// caller copies off the main thread.
+    func mediaImportDestination(prefix: String, extension ext: String, fallback: String) -> URL? {
+        let safeExtension = ext.isEmpty ? fallback : ext.lowercased()
+        return projectDirectory?.appendingPathComponent("\(prefix)-\(UUID().uuidString.prefix(8)).\(safeExtension)")
+    }
+
+    /// Where an overlay's media lives (copied into the project folder on import).
+    func overlayURL(for segment: VideoOverlaySegment) -> URL? { projectMediaURL(segment.fileName) }
 
     /// Copies a user-chosen background image into the project folder.
     func importBackgroundImage(from url: URL) -> String? {

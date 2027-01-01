@@ -36,6 +36,14 @@ final class VideoCensorSegment: Codable {
     var style: Style
     var fadeIn: Double
     var fadeOut: Double
+    /// Where the cover is while it follows what it hides; nil for one that stays
+    /// at `rect`. With a path, `rect` is everywhere it ever is: a build that
+    /// doesn't know paths then covers too much instead of the wrong place.
+    var path: VideoCensorPath? { didSet { if let path { rect = Self.clampedRect(path.bounds) } } }
+    /// Covers that one search added, so they can go together.
+    var group: UUID?
+    /// What a search found here: the name of its kind, never the text itself.
+    var finding: String?
 
     init(id: UUID = UUID(),
          startTime: Double,
@@ -53,7 +61,7 @@ final class VideoCensorSegment: Codable {
         self.fadeOut = fadeOut
     }
 
-    private enum CodingKeys: String, CodingKey { case id, startTime, endTime, rect, style, fadeIn, fadeOut }
+    private enum CodingKeys: String, CodingKey { case id, startTime, endTime, rect, style, fadeIn, fadeOut, path, group, finding }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -64,9 +72,40 @@ final class VideoCensorSegment: Codable {
         style = c.decode(.style, or: .blur)
         fadeIn = c.decode(.fadeIn, or: Self.defaultFade)
         fadeOut = c.decode(.fadeOut, or: Self.defaultFade)
+        path = c.decodeOptional(.path)
+        group = c.decodeOptional(.group)
+        finding = c.decodeOptional(.finding)
     }
 
     var duration: Double { max(0, endTime - startTime) }
+
+    /// What to cover in the frame at a moment of the recording. Everything that
+    /// draws the cover asks here or `VideoCensorSnapshot`, which asks the same
+    /// path.
+    func place(at time: Double) -> CGRect { path?.rect(at: time) ?? rect }
+
+    /// The box the user sees and drags while that frame shows.
+    func spot(at time: Double) -> CGRect { path?.spot(at: time) ?? rect }
+
+    /// The user dragged the box to `rect` while the frame at `time` showed.
+    /// - Parameter start: The path as the drag found it. Every step of a drag
+    ///   counts from there, so going back undoes it exactly.
+    func move(to rect: CGRect, at time: Double, from start: VideoCensorPath? = nil) {
+        guard var path = start ?? path else { self.rect = Self.clampedRect(rect); return }
+        path.move(to: rect, at: time)
+        self.path = path
+    }
+
+    /// Moves the item, and the way its cover takes, to another place on the
+    /// timeline.
+    func place(start: Double, end: Double) {
+        path?.shift(by: start - startTime)
+        (startTime, endTime) = (start, end)
+    }
+
+    /// A copy belongs to whoever made it: it stays when what a search has added
+    /// is removed, and nobody knows what it hides.
+    func leaveSearch() { (group, finding) = (nil, nil) }
 
     static func autoFade(for duration: Double) -> Double { defaultFade }
 
@@ -75,7 +114,7 @@ final class VideoCensorSegment: Codable {
 
     func opacity(at t: Double) -> CGFloat {
         VideoEffectTiming.opacity(at: t, start: startTime, end: endTime,
-                                  fadeIn: fadeIn, fadeOut: fadeOut)
+                                  fadeIn: fadeIn, fadeOut: fadeOut, coversEnd: true)
     }
 
     /// Keep the rect fully inside the normalized video bounds and prevent

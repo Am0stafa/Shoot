@@ -32,6 +32,8 @@ final class VideoEditorTopBar: NSView {
         subtitleLabel.alignment = .center
         subtitleLabel.font = VideoEditorStyle.mono(11, .regular)
         statusLabel.alignment = .right
+        // A narrow window has no room for long sentences.
+        statusLabel.allowsExpansionToolTips = true
         let titles = NSStackView(views: [titleLabel, subtitleLabel])
         titles.orientation = .vertical
         titles.spacing = 1
@@ -76,9 +78,10 @@ final class VideoEditorTopBar: NSView {
     }
 }
 
-/// Above the stage: aspect ratio and crop.
+/// Above the stage: aspect ratio, crop, and the frame in view as a picture.
 final class VideoStageToolbar: NSView {
     let aspectPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    let fillPopup = VideoFillPopup()
     let cropButton: VideoPillButton
     let resetCropButton: VideoPillButton
 
@@ -100,15 +103,22 @@ final class VideoStageToolbar: NSView {
         aspectPopup.target = target
         aspectPopup.action = #selector(VideoEditorWindowController.aspectChanged(_:))
         aspectPopup.toolTip = L("Aspect ratio")
+        fillPopup.target = target
+        fillPopup.action = #selector(VideoEditorWindowController.fillChanged(_:))
         let aspectIcon = NSImageView(image: VideoEditorStyle.symbol("aspectratio", size: 13) ?? NSImage())
         aspectIcon.contentTintColor = VideoEditorStyle.textSecondary
-        let stack = NSStackView(views: [aspectIcon, aspectPopup, NSBox.verticalDivider(), cropButton, resetCropButton])
+        let frameButton = VideoIconButton(symbol: "photo", size: 13, tooltip: L("Save or copy this frame"), target: target,
+                                          action: #selector(VideoEditorWindowController.showFrameMenu(_:)))
+        let stack = NSStackView(views: [aspectIcon, aspectPopup, fillPopup, NSBox.verticalDivider(), cropButton, resetCropButton,
+                                        NSBox.verticalDivider(), frameButton])
         stack.orientation = .horizontal
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         cropButton.heightAnchor.constraint(equalToConstant: 26).isActive = true
         resetCropButton.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        frameButton.widthAnchor.constraint(equalToConstant: 30).isActive = true
+        frameButton.heightAnchor.constraint(equalToConstant: 28).isActive = true
         resetCropButton.isHidden = true
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 44),
@@ -146,6 +156,8 @@ final class VideoTransportBar: NSView {
     let previewSpeedButton: VideoPillButton
     let previousButton: VideoIconButton
     let nextButton: VideoIconButton
+    let loopButton: VideoIconButton
+    let shortcutsButton: VideoIconButton
     let timeLabel = VideoEditorStyle.label("0:00.00", size: 12.5, weight: .medium)
     let durationLabel = VideoEditorStyle.label("/ 0:00.00", size: 12.5, color: VideoEditorStyle.textTertiary)
     let muteButton: VideoIconButton
@@ -166,7 +178,11 @@ final class VideoTransportBar: NSView {
                                          action: #selector(VideoEditorWindowController.previousEditAction))
         nextButton = VideoIconButton(symbol: "forward.end.fill", size: 12, tooltip: L("Next edit"), target: target,
                                      action: #selector(VideoEditorWindowController.nextEditAction))
-        muteButton = VideoIconButton(symbol: "speaker.wave.2.fill", size: 13, tooltip: L("Mute"), target: target,
+        loopButton = VideoIconButton(symbol: "repeat", size: 12, tooltip: L("Loop the video or the selected item"), target: target,
+                                     action: #selector(VideoEditorWindowController.toggleLoopAction))
+        shortcutsButton = VideoIconButton(symbol: "keyboard", size: 13, tooltip: L("Keyboard Shortcuts"), target: target,
+                                          action: #selector(VideoEditorWindowController.showShortcutsAction(_:)))
+        muteButton = VideoIconButton(symbol: "speaker.wave.2.fill", size: 13, tooltip: L("Mute the recording"), target: target,
                                      action: #selector(VideoEditorWindowController.toggleMuteAction))
         zoomOutButton = VideoIconButton(symbol: "minus.magnifyingglass", size: 13, tooltip: L("Zoom out timeline"),
                                         target: target, action: #selector(VideoEditorWindowController.timelineZoomOut))
@@ -182,7 +198,7 @@ final class VideoTransportBar: NSView {
         playButton.tint = .white
         // Not the timeline's Speed segment: say that exports keep their speed.
         previewSpeedButton.toolTip = L("Preview playback speed. Exports are not affected.")
-        for button in [previousButton, nextButton, muteButton, zoomOutButton, zoomInButton] {
+        for button in [previousButton, nextButton, loopButton, muteButton, zoomOutButton, zoomInButton, shortcutsButton] {
             button.widthAnchor.constraint(equalToConstant: 30).isActive = true
             button.heightAnchor.constraint(equalToConstant: 28).isActive = true
         }
@@ -195,12 +211,13 @@ final class VideoTransportBar: NSView {
         let left = NSStackView(views: [addButton, autoZoomButton])
         left.spacing = 8
         let center = NSStackView(views: [timeLabel, durationLabel, NSBox.verticalDivider(),
-                                         previousButton, playButton, nextButton, previewSpeedButton])
+                                         previousButton, playButton, nextButton, previewSpeedButton, loopButton])
         center.spacing = 6
         center.setCustomSpacing(4, after: timeLabel)
         center.setCustomSpacing(14, after: durationLabel)
         center.setCustomSpacing(10, after: center.arrangedSubviews[2])
-        let right = NSStackView(views: [muteButton, NSBox.verticalDivider(), zoomOutButton, fitButton, zoomInButton])
+        let right = NSStackView(views: [muteButton, NSBox.verticalDivider(), zoomOutButton, fitButton, zoomInButton,
+                                        NSBox.verticalDivider(), shortcutsButton])
         right.spacing = 4
         for stack in [left, center, right] {
             stack.orientation = .horizontal
@@ -235,8 +252,9 @@ final class VideoTransportBar: NSView {
         playButton.setAccessibilityLabel(playButton.toolTip)
     }
 
+    /// Below zero while J plays backwards.
     func setPreviewRate(_ rate: Float) {
-        let label = VideoTimelineView.speedLabel(Double(rate))
+        let label = (rate < 0 ? "−" : "") + VideoTimelineView.speedLabel(Double(abs(rate)))
         previewSpeedButton.title = label
         previewSpeedButton.setAccessibilityLabel("\(L("Speed")) (\(label))")
     }
@@ -244,10 +262,11 @@ final class VideoTransportBar: NSView {
     func setMuted(_ muted: Bool) {
         muteButton.image = VideoEditorStyle.symbol(muted ? "speaker.slash.fill" : "speaker.wave.2.fill", size: 13)
         muteButton.isActive = muted
-        muteButton.toolTip = muted ? L("Unmute") : L("Mute")
+        muteButton.toolTip = muted ? L("Unmute the recording") : L("Mute the recording")
+        muteButton.setAccessibilityLabel(muteButton.toolTip)
     }
 
-    static func format(_ seconds: Double) -> String {
+    nonisolated static func format(_ seconds: Double) -> String {
         let hundredths = Int((max(0, seconds) * 100).rounded())
         let m = hundredths / 6000, s = (hundredths / 100) % 60, h = hundredths % 100
         if m >= 60 { return String(format: "%d:%02d:%02d.%02d", m / 60, m % 60, s, h) }

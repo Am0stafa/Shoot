@@ -4,24 +4,28 @@ import Speech
 /// Transcribes a recording's audio on this Mac with Apple's speech
 /// recognizer. Audio never leaves the device: recognition is refused when
 /// on-device support is unavailable for the current language.
+///
+/// This is `SFSpeechRecognizer`, for systems before macOS 26 and languages the
+/// recognizers there don't know (`SpeechSupport`).
 enum VideoCaptionTranscriber {
+    /// The rest is a UUID. `ScratchDirectoryCleaner` looks for what a crash left.
+    nonisolated static let folderPrefix = "macshot-captions-"
+
     enum TranscriptionError: LocalizedError {
-        case notAuthorized, unavailable, noAudio, exportFailed
+        case notAuthorized, unavailable
         var errorDescription: String? {
             switch self {
             case .notAuthorized:
                 return L("Speech recognition is turned off for macshot in System Settings › Privacy & Security.")
             case .unavailable:
                 return L("On-device speech recognition isn't available for your language on this Mac.")
-            case .noAudio: return L("This recording has no audio to transcribe.")
-            case .exportFailed: return L("The recording's audio could not be read.")
             }
         }
     }
 
     /// Recognition runs on chunks: long requests are less reliable and a
     /// chunk boundary only risks splitting one word.
-    static let chunkDuration: Double = 50
+    nonisolated static let chunkDuration: Double = 50
 
     /// What the recognizer heard.
     nonisolated struct Transcript: Sendable {
@@ -53,45 +57,41 @@ enum VideoCaptionTranscriber {
         }
     }
 
-    /// The user's language when the recognizer supports it, else the system's.
-    private static func makeRecognizer() -> SFSpeechRecognizer? {
-        SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer()
+    /// The language asked for. The recognizer finds the closest variant itself,
+    /// and for the user's own language also another one they use.
+    private static func makeRecognizer(for language: Locale) -> SFSpeechRecognizer? {
+        SFSpeechRecognizer(locale: language) ?? (SpeechSupport.isSame(language, SpeechSupport.systemLanguage) ? SFSpeechRecognizer() : nil)
     }
 
-    static func transcribe(asset: AVAsset, lease: TemporaryMediaLease) async throws -> Transcript {
-        defer { withExtendedLifetime(lease) {} }
+    /// - Parameter heard: Everything heard so far, and how far it got, 0 to 1.
+    static func transcribe(_ sound: SpeechSound, in language: Locale,
+                           heard: @escaping @Sendable ([CaptionTimeline.Word], Double) -> Void) async throws -> Transcript {
+        let recognizer = makeRecognizer(for: language)
+        // Asking for a permission that would be of no use helps nobody.
+        guard let recognizer, recognizer.supportsOnDeviceRecognition else { throw TranscriptionError.unavailable }
         guard try await authorize() else { throw TranscriptionError.notAuthorized }
-        let recognizer = makeRecognizer()
-        guard let recognizer, recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
-            throw TranscriptionError.unavailable
-        }
-        guard !(try await asset.load(.tracks)).filter({ $0.mediaType == .audio }).isEmpty else {
-            throw TranscriptionError.noAudio
-        }
-        let duration = try await asset.load(.duration).seconds
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("macshot-captions-\(UUID().uuidString)",
+        guard recognizer.isAvailable else { throw TranscriptionError.unavailable }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(folderPrefix + UUID().uuidString,
                                                                                    isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
+        let hold = ScratchHold(folder: folder)
+        defer { withExtendedLifetime(hold) {} }
         var transcript = Transcript(words: [], language: recognizer.locale.identifier)
-        var start = 0.0
-        var index = 0
-        while start < duration - 0.05 {
+        let begin = sound.range?.lowerBound ?? 0
+        let chunks = try await SystemSpeech.leaving { try SpeechChunks(sound, length: chunkDuration, folder: folder) }
+        while let chunk = try await SystemSpeech.leaving({ try chunks.next() }) {
             try Task.checkCancellation()
-            let length = min(chunkDuration, duration - start)
-            let url = folder.appendingPathComponent("chunk-\(index).m4a")
-            try await exportAudio(asset: asset, range: CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
-                                                                   duration: CMTime(seconds: length, preferredTimescale: 600)),
-                                  to: url)
-            if let chunk = try await recognize(url: url, recognizer: recognizer) {
-                transcript.words += chunk.map {
+            let start = begin + chunk.start
+            if let words = try await recognize(url: chunk.url, recognizer: recognizer) {
+                transcript.words += words.map {
                     CaptionTimeline.Word(text: $0.text, start: $0.start + start, end: $0.end + start)
                 }
             } else {
-                transcript.unrecognized.append((start, start + length))
+                transcript.unrecognized.append((start, start + chunk.length))
             }
-            start += length
-            index += 1
+            try? FileManager.default.removeItem(at: chunk.url)
+            heard(transcript.words, chunks.duration > 0 ? min(1, (chunk.start + chunk.length) / chunks.duration) : 1)
         }
         return transcript
     }
@@ -106,17 +106,6 @@ enum VideoCaptionTranscriber {
             }
         @unknown default: return false
         }
-    }
-
-    private static func exportAudio(asset: AVAsset, range: CMTimeRange, to url: URL) async throws {
-        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
-            throw TranscriptionError.exportFailed
-        }
-        session.outputURL = url
-        session.outputFileType = .m4a
-        session.timeRange = range
-        await session.export()
-        guard session.status == .completed else { throw session.error ?? TranscriptionError.exportFailed }
     }
 
     /// The chunk's words, or nil when the recognizer gave up on it.

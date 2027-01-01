@@ -25,9 +25,7 @@ final class VideoCameraRecorder: @unchecked Sendable {
     nonisolated(unsafe) private var url: URL?
     nonisolated(unsafe) private var writer: AVAssetWriter?
     nonisolated(unsafe) private var input: AVAssetWriterInput?
-    nonisolated(unsafe) private var anchor: Double?
-    nonisolated(unsafe) private var pausedTotal = 0.0
-    nonisolated(unsafe) private var paused = false
+    nonisolated(unsafe) private var clock = RecordingMediaClock()
     nonisolated(unsafe) private var lastTime = CMTime.invalid
     nonisolated(unsafe) private var lastDuration = CMTime(value: 1, timescale: 30)
     nonisolated(unsafe) private var failed = false
@@ -39,8 +37,6 @@ final class VideoCameraRecorder: @unchecked Sendable {
     nonisolated(unsafe) private var placements: [CameraPlacementTrack.Sample] = []
     /// Latest placement before the first screen frame; becomes time zero.
     nonisolated(unsafe) private var initialPlacement: CameraPlacementTrack.Sample?
-    /// Media time at which the current pause began.
-    nonisolated(unsafe) private var pausedMediaTime: Double?
 
     /// Called once (on the recorder's queue) if the camera file fails, so
     /// the caller can put the camera back into the screen capture.
@@ -61,24 +57,16 @@ final class VideoCameraRecorder: @unchecked Sendable {
 
     /// Host time of the screen recording's first frame (media zero).
     nonisolated func markStart(hostTime: Double) {
-        queue.async { if self.anchor == nil { self.anchor = hostTime } }
+        queue.async { self.clock.start(at: hostTime) }
     }
 
     nonisolated func pause(hostTime: Double? = nil) {
         let host = hostTime ?? Self.hostNow()
-        queue.async {
-            self.paused = true
-            self.pausedMediaTime = Self.mediaTime(host: host, anchor: self.anchor, pausedTotal: self.pausedTotal)
-        }
+        queue.async { self.clock.pause(at: host) }
     }
 
     nonisolated func resume(pausedDuration: Double) {
-        queue.async {
-            guard self.paused else { return }
-            self.paused = false
-            self.pausedMediaTime = nil
-            if pausedDuration.isFinite, pausedDuration > 0 { self.pausedTotal += pausedDuration }
-        }
+        queue.async { self.clock.resume(pausedDuration: pausedDuration) }
     }
 
     nonisolated func append(_ sample: CMSampleBuffer, hostTime: Double) {
@@ -99,12 +87,9 @@ final class VideoCameraRecorder: @unchecked Sendable {
         queue.async {
             guard !self.finished,
                   let sample = CameraPlacementTrack.Sample.normalized(frame: frame, in: bounds, time: 0) else { return }
-            let media = self.paused
-                ? self.pausedMediaTime
-                : Self.mediaTime(host: host, anchor: self.anchor, pausedTotal: self.pausedTotal)
-            guard let media else {
+            guard let media = self.clock.mediaTime(at: host) else {
                 // Before the first screen frame: the latest one starts the take.
-                if self.anchor == nil { self.initialPlacement = sample }
+                if !self.clock.hasStarted { self.initialPlacement = sample }
                 return
             }
             if self.placements.isEmpty {
@@ -147,16 +132,9 @@ final class VideoCameraRecorder: @unchecked Sendable {
                         options: .atomic)
     }
 
-    /// Media time for a host time, or nil before the first screen frame.
-    nonisolated static func mediaTime(host: Double, anchor: Double?, pausedTotal: Double) -> Double? {
-        guard let anchor else { return nil }
-        let t = host - anchor - pausedTotal
-        return t >= 0 ? t : nil
-    }
-
     nonisolated private func appendOnQueue(_ sample: CMSampleBuffer, hostTime: Double) {
-        guard !failed, !finished, !paused, let url,
-              let media = Self.mediaTime(host: hostTime, anchor: anchor, pausedTotal: pausedTotal) else { return }
+        guard !failed, !finished, !clock.isPaused, let url,
+              let media = clock.mediaTime(at: hostTime) else { return }
         let time = CMTime(seconds: media, preferredTimescale: 60_000)
         guard !lastTime.isValid || CMTimeCompare(time, lastTime) > 0 else { return }
         if writer == nil {

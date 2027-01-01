@@ -1,68 +1,87 @@
 import Foundation
+import ObjectiveC
 import XCTest
 
-/// The test bundle has no host app, so code under test writes its
-/// `UserDefaults.standard` keys (enabled tools, toolbar actions, …) into
-/// xctest's own preferences domain, and those keys outlived every run. This
-/// principal class (`NSPrincipalClass` of the test bundle) snapshots that
-/// domain before the first test and puts it back after the last one, so a
-/// test run leaves the developer's preferences exactly as it found them.
+/// The test bundle has no host app, so code under test would write its
+/// `UserDefaults.standard` keys (enabled tools, history size, …) into xctest's
+/// own preferences, which every test process on this Mac shares: two runs at
+/// once changed each other's settings, and values that a run left there made
+/// tests fail in every checkout from then on. This principal class
+/// (`NSPrincipalClass` of the test bundle) gives each process preferences of its
+/// own before the first test and throws them away after the last one, so the
+/// developer's preferences are never touched.
 @objc(TestHygiene)
 nonisolated final class TestHygiene: NSObject, XCTestObservation {
 
-    private var domain: String?
-    private var snapshot: [String: Any]?
+    /// What `UserDefaults.standard` is in this process.
+    private static let preferences = try! ScratchDefaults.make(prefix: "macshot-test-preferences")
+
+    /// Made in the real Application Support by the Google Drive uploader as
+    /// soon as it looks for its token, here without anything to put in it.
+    private let supportFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("com.sw33tlie.macshot", isDirectory: true)
+    private var hadSupportFolder = true
 
     override init() {
         super.init()
+        Self.takeOverStandardPreferences()
         XCTestObservationCenter.shared.addTestObserver(self)
     }
 
+    private static func takeOverStandardPreferences() {
+        let standard = NSSelectorFromString("standardUserDefaults")
+        guard let method = class_getClassMethod(UserDefaults.self, standard) else {
+            fatalError("UserDefaults.standard can't be replaced: tests would write into shared preferences")
+        }
+        let own: @convention(block) (AnyObject) -> UserDefaults = { _ in preferences.defaults }
+        method_setImplementation(method, imp_implementationWithBlock(own))
+    }
+
     func testBundleWillStart(_ testBundle: Bundle) {
-        guard let domain = Bundle.main.bundleIdentifier else { return }
-        self.domain = domain
-        snapshot = UserDefaults.standard.persistentDomain(forName: domain)
+        hadSupportFolder = FileManager.default.fileExists(atPath: supportFolder.path)
     }
 
     func testBundleDidFinish(_ testBundle: Bundle) {
-        // cfprefsd can flush an emptied suite's plist after `discard`
-        // deleted it, so sweep every scratch suite once more at the end.
-        ScratchDefaults.discardAll()
-        guard let domain else { return }
-        if let snapshot {
-            UserDefaults.standard.setPersistentDomain(snapshot, forName: domain)
-        } else {
-            UserDefaults.standard.removePersistentDomain(forName: domain)
-        }
-        CFPreferencesAppSynchronize(domain as CFString)
+        // rmdir takes only an empty folder.
+        if !hadSupportFolder { rmdir(supportFolder.path) }
+        ScratchDefaults.discard(Self.preferences.name)
     }
 }
 
-/// A throwaway preferences suite for tests that need their own defaults.
-/// `removePersistentDomain` empties a suite but leaves its plist behind in
-/// ~/Library/Preferences, one file per test, so `discard` deletes the file too.
+final class TestHygieneTests: XCTestCase {
+
+    func testSettingsStayInThisProcess() {
+        let key = "macshotTestHygiene"
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        UserDefaults.standard.set("here", forKey: key)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: key), "here")
+        XCTAssertNil(CFPreferencesCopyAppValue(key as CFString, kCFPreferencesCurrentApplication),
+                     "the preferences every test process on this Mac shares")
+    }
+
+    /// The system's settings and launch arguments still count.
+    func testSystemSettingsAreStillRead() {
+        XCTAssertNotNil(UserDefaults.standard.array(forKey: "AppleLanguages"))
+    }
+}
+
+/// A throwaway preferences suite for tests that need their own defaults. A
+/// suite named by a path is kept there, in the temporary folder: emptying one
+/// in ~/Library/Preferences leaves its plist behind, and cfprefsd can write a
+/// deleted one again after the run.
 nonisolated enum ScratchDefaults {
 
-    private static let lock = NSLock()
-    private nonisolated(unsafe) static var created: Set<String> = []
-
     static func make(prefix: String) throws -> (defaults: UserDefaults, name: String) {
-        let name = "\(prefix)-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        lock.lock(); created.insert(name); lock.unlock()
-        return (defaults, name)
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(prefix)-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = folder.appendingPathComponent("defaults").path
+        return (try XCTUnwrap(UserDefaults(suiteName: name)), name)
     }
 
     static func discard(_ name: String) {
         UserDefaults.standard.removePersistentDomain(forName: name)
         CFPreferencesAppSynchronize(name as CFString)
-        let file = URL(fileURLWithPath: NSHomeDirectory())
-            .appendingPathComponent("Library/Preferences/\(name).plist")
-        try? FileManager.default.removeItem(at: file)
-    }
-
-    static func discardAll() {
-        lock.lock(); let names = created; lock.unlock()
-        names.forEach(discard)
+        try? FileManager.default.removeItem(at: URL(fileURLWithPath: name).deletingLastPathComponent())
     }
 }

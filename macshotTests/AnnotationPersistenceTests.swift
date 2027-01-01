@@ -12,7 +12,8 @@ final class AnnotationPersistenceTests: XCTestCase {
     enum Survival {
         /// Preserved by both `clone()` and a codable round-trip.
         case persisted
-        /// Preserved by `clone()` only — legacy fields not written to history.
+        /// Preserved by `clone()` only: legacy fields not written to history, and
+        /// what is worked out again when a capture is opened.
         case clonedOnly
         /// Deliberately dropped by both: caches and drawing-time scratch state.
         case transient
@@ -45,6 +46,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         // Number
         "number": .persisted,
         "numberFormat": .persisted,
+        "numberRotation": .persisted,
         // Geometry
         "points": .persisted,
         "pressures": .persisted,
@@ -64,11 +66,16 @@ final class AnnotationPersistenceTests: XCTestCase {
         "isCaptureStamp": .persisted,
         // Censor / loupe
         "bakedBlurNSImage": .persisted,
+        "coverSurroundings": .clonedOnly,
         "censorMode": .persisted,
         "loupeMagnification": .persisted,
         "loupeSourceRect": .persisted,
         "loupeOutlineEnabled": .persisted,
+        // Moved area
+        "moveSourceRect": .persisted,
+        "isCutFromRedaction": .persisted,
         // Misc
+        "drawScale": .persisted,
         "measureInPoints": .persisted,
         "measureCalibration": .persisted,
         "groupID": .persisted,
@@ -117,6 +124,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         ann.fontFamilyName = "Helvetica"
         ann.number = 42
         ann.numberFormat = .roman
+        ann.numberRotation = 1.5707963267948966  // 90°
         ann.points = [NSPoint(x: 1, y: 2), NSPoint(x: 3.5, y: 4.25), NSPoint(x: 9, y: 11)]
         ann.pressures = [0.25, 0.5, 1.0]
         ann.controlPoint = NSPoint(x: 55, y: 66)
@@ -132,10 +140,14 @@ final class AnnotationPersistenceTests: XCTestCase {
         ann.stampImage = ImageProbe.quadrantImage(width: 32, height: 32)
         ann.isCaptureStamp = true
         ann.bakedBlurNSImage = ImageProbe.quadrantImage(width: 24, height: 24)
+        ann.coverSurroundings = .init(hidden: [NSRect(x: 8, y: 9, width: 10, height: 11)], visible: NSRect(x: 1, y: 2, width: 3, height: 4))
         ann.censorMode = .erase
         ann.loupeMagnification = 3.5
         ann.loupeSourceRect = NSRect(x: 5, y: 6, width: 70, height: 70)
         ann.loupeOutlineEnabled = true
+        ann.moveSourceRect = NSRect(x: 9, y: 10, width: 200, height: 150)
+        ann.isCutFromRedaction = true
+        ann.drawScale = 0.5
         ann.measureInPoints = true
         ann.measureCalibration = MeasureCalibration(pointsPerUnit: 3.25, unit: .inches)
         ann.groupID = UUID(uuidString: "11111111-2222-3333-4444-555555555555")

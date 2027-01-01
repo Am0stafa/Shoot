@@ -5,6 +5,8 @@ import Cocoa
 /// Grows from the vertical center, scales down smoothly when approaching screen edges.
 class ScrollCapturePreviewPanel: NSPanel {
 
+    deinit {}  // as in Annotation: goes with the capture
+
     private let imageView = NSImageView()
     private let captureRect: NSRect
     private let targetScreen: NSScreen
@@ -18,7 +20,7 @@ class ScrollCapturePreviewPanel: NSPanel {
 
     enum Side { case left, right }
 
-    init?(captureRect: NSRect, screen: NSScreen, overlayLevel: Int) {
+    init?(captureRect: NSRect, screen: NSScreen) {
         self.captureRect = captureRect
         self.targetScreen = screen
 
@@ -52,7 +54,12 @@ class ScrollCapturePreviewPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
-        level = NSWindow.Level(rawValue: overlayLevel - 1)  // below overlay so HUD/stop button stays clickable
+        // The overlay is at 257 and frames show what is behind it: below it,
+        // this panel's shadow would be in them. The bar is at 259, so its
+        // buttons can be clicked where the two overlap.
+        level = NSWindow.Level(258)
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        hidesOnDeactivate = false
         ignoresMouseEvents = true
         isReleasedWhenClosed = false
 
@@ -73,6 +80,14 @@ class ScrollCapturePreviewPanel: NSPanel {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// From the bottom of the captured area to just under the top of the screen.
+    private var availableHeight: CGFloat {
+        max(minHeight, targetScreen.visibleFrame.maxY - 20 - (captureRect.minY - selectionBorderOutset))
+    }
+
+    /// How many times taller than wide an image can be before it gets narrower here.
+    var tallest: CGFloat { (availableHeight - 8) / (previewWidth - 8) }
+
     /// Update the preview with the latest stitched image.
     func updatePreview(image: NSImage) {
         imageView.image = image
@@ -88,7 +103,6 @@ class ScrollCapturePreviewPanel: NSPanel {
         // and grow upward. Clamp so it doesn't exceed the screen top.
         let anchorBottom = captureRect.minY - selectionBorderOutset  // align with visible border bottom
         let ceilingY = screenFrame.maxY - 20  // small margin from screen top
-        let availableHeight = max(minHeight, ceilingY - anchorBottom)
 
         // Desired height based on image aspect ratio
         let imageAspect = image.size.height / max(1, image.size.width)

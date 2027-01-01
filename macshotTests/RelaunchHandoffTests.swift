@@ -7,14 +7,13 @@ final class RelaunchHandoffTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suiteName: String!
 
-    override func setUp() {
-        super.setUp()
-        suiteName = "RelaunchHandoffTests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        (defaults, suiteName) = try ScratchDefaults.make(prefix: "RelaunchHandoffTests")
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
+        ScratchDefaults.discard(suiteName)
         super.tearDown()
     }
 

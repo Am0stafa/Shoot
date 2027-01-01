@@ -14,6 +14,8 @@ enum CaptureMenuItemID: String, CaseIterable {
     case quickCapture = "quickCapture"
     case captureLastArea = "captureLastArea"
     case scrollCapture = "scrollCapture"
+    case captureActiveWindow = "captureActiveWindow"
+    case captureFullScreenInstant = "captureFullScreenInstant"
 
     static let userDefaultsKey = "captureMenuItemOrder"
     static let defaultOrder: [CaptureMenuItemID] = [
@@ -23,6 +25,8 @@ enum CaptureMenuItemID: String, CaseIterable {
         .quickCapture,
         .captureLastArea,
         .scrollCapture,
+        .captureActiveWindow,
+        .captureFullScreenInstant,
     ]
 
     var title: String {
@@ -33,6 +37,8 @@ enum CaptureMenuItemID: String, CaseIterable {
         case .quickCapture: return L("Quick Capture")
         case .captureLastArea: return L("Capture Last Area")
         case .scrollCapture: return L("Scroll Capture")
+        case .captureActiveWindow: return L("Capture Active Window")
+        case .captureFullScreenInstant: return L("Capture Full Screen Instantly")
         }
     }
 
@@ -44,6 +50,8 @@ enum CaptureMenuItemID: String, CaseIterable {
         case .quickCapture: return "square.and.arrow.down"
         case .captureLastArea: return "arrow.counterclockwise.circle"
         case .scrollCapture: return "scroll"
+        case .captureActiveWindow: return "macwindow"
+        case .captureFullScreenInstant: return "bolt"
         }
     }
 
@@ -55,6 +63,8 @@ enum CaptureMenuItemID: String, CaseIterable {
         case .quickCapture: return .quickCapture
         case .captureLastArea: return .captureLastArea
         case .scrollCapture: return .scrollCapture
+        case .captureActiveWindow: return .captureActiveWindow
+        case .captureFullScreenInstant: return .captureFullScreenInstant
         }
     }
 
@@ -82,9 +92,7 @@ enum CaptureMenuItemID: String, CaseIterable {
     }
 }
 
-import os.log
-
-private let timingLog = OSLog(subsystem: "com.sw33tlie.macshot.macshot", category: "capture-timing")
+import os
 
 // MARK: - Signal-safe diagnostic logging
 
@@ -114,80 +122,10 @@ private let sigtermHandler: @convention(c) (Int32) -> Void = { _ in
 /// Tracks whether the first (cursor-display) overlay has already been shown,
 /// so only that one marks the capture INTERACTIVE.
 private final class ProgressiveOverlayState {
+    deinit {}  // as in Annotation: goes when a capture is on screen
     var shownAny = false
     /// Controllers already showing their display's capture.
     var installed = Set<ObjectIdentifier>()
-}
-
-private final class CaptureTimingTrace: @unchecked Sendable {
-    private struct Entry {
-        let label: String
-        let elapsed: TimeInterval
-        let delta: TimeInterval
-        let thread: String
-    }
-
-    private let lock = NSLock()
-    private let startTime: CFAbsoluteTime
-    private var lastTime: CFAbsoluteTime
-    private var entries: [Entry] = []
-
-    init(startAbsoluteTime: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) {
-        self.startTime = startAbsoluteTime
-        self.lastTime = startAbsoluteTime
-        os_log("=== TRACE START ===", log: timingLog, type: .info)
-    }
-
-    func mark(_ label: String) {
-        let now = CFAbsoluteTimeGetCurrent()
-        lock.lock()
-        let entry = Entry(
-            label: label,
-            elapsed: now - startTime,
-            delta: now - lastTime,
-            thread: Thread.isMainThread ? "main" : "bg")
-        entries.append(entry)
-        lastTime = now
-        lock.unlock()
-        os_log("%{public}.1fms (+%{public}.1f) [%{public}@] %{public}@",
-               log: timingLog, type: .info,
-               entry.elapsed * 1000, entry.delta * 1000, entry.thread, label)
-    }
-
-    func measure<T>(_ label: String, _ work: () -> T) -> T {
-        mark("\(label) begin")
-        let result = work()
-        mark("\(label) end")
-        return result
-    }
-
-    func report(finalLabel: String) -> String {
-        mark(finalLabel)
-
-        lock.lock()
-        let snapshot = entries
-        lock.unlock()
-
-        let total = snapshot.last?.elapsed ?? 0
-        var lines: [String] = []
-        lines.append("macshot capture timing — total: \(Self.format(total))")
-        lines.append("")
-        lines.append(" elapsed    delta  thread  event")
-        lines.append("-----------------------------------------------")
-        for entry in snapshot {
-            lines.append(String(
-                format: "%8.1f  %7.1f  %-6@  %@",
-                entry.elapsed * 1000,
-                entry.delta * 1000,
-                entry.thread as NSString,
-                entry.label as NSString))
-        }
-        return lines.joined(separator: "\n")
-    }
-
-    private static func format(_ interval: TimeInterval) -> String {
-        String(format: "%.1f ms", interval * 1000)
-    }
 }
 
 @MainActor
@@ -201,7 +139,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var onboardingController: PermissionOnboardingController?
     // Snapshot before Sparkle starts and can mark this as a previous launch.
     private let hasUsedMacshotBefore = PermissionOnboardingController.isReturningUser()
-    private var pinControllers: [PinWindowController] = []
+    private lazy var pinBoard = PinBoard(
+        show: { [weak self] in self?.showOutsideTake($0) },
+        hide: { [weak self] in
+            self?.leftOutWindows.forget($0)
+            $0.orderOut(nil)
+        })
+    private let leftOutWindows = LeftOutWindowPresenter()
+    private lazy var speakerNotes = SpeakerNotesController(
+        show: { [weak self] in self?.showOutsideTake($0) },
+        hide: { [weak self] in
+            self?.leftOutWindows.forget($0)
+            $0.orderOut(nil)
+        },
+        onChange: { [weak self] in self?.showSpeakerNotesState() })
+    private weak var speakerNotesMenuItem: NSMenuItem?
     private var thumbnailControllers: [FloatingThumbnailController] = []
     private var ocrController: OCRResultController?
     private var historyMenu: NSMenu?
@@ -223,8 +175,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private let terminationCoordinator = ApplicationTerminationCoordinator()
     private var recordingTerminationWaiter: CheckedContinuation<Void, Never>?
     private var audioMergeControllers: [UUID: AudioMergeController] = [:]
+    /// Finished takes whose audio was still being merged when the next capture
+    /// or take began. Delivering one then would open a window in the middle of it.
+    private var deliveriesAfterCapture: [() -> Void] = []
     private var recordingOverlayController: OverlayWindowController?
     private var recordingHUDPanel: RecordingHUDPanel?
+    /// The menu bar item as it is during a take. Nil while there is none.
+    private var recordingStatusItem: RecordingStatusItem?
+    /// The running take as it was requested: a restart asks for it again.
+    private var currentTake: TakeRequest?
+    /// What becomes of the running take once it has ended.
+    private var takeDisposition = TakeDisposition.deliver
+    /// Asks before a long take is given up: in the recording controls, or in
+    /// the menu bar while those are hidden.
+    private lazy var takeGuard = TakeGuard { [weak self] question in
+        self?.messageDisplay?.show(question)
+    }
     private var recordingScreenRect: NSRect = .zero  // screen-space capture rect
     private var recordingScreen: NSScreen?
     private var mouseHighlightOverlay: MouseHighlightOverlay?
@@ -232,19 +198,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var webcamOverlay: WebcamOverlay?
     private var selectionBorderOverlay: SelectionBorderOverlay?
     private var menuBarIconWasHidden: Bool = false  // restore after recording if user had it hidden
-    private var scrollCaptureController: ScrollCaptureController?
-    /// Set when the session is stopped with ⌘C: copy the result whatever the mode.
-    private var scrollCaptureCopyRequested = false
-    /// The overlay controller whose selection is being scroll-captured.
-    private var scrollCaptureOverlayController: OverlayWindowController?
-    private var scrollCapturePreviewPanel: ScrollCapturePreviewPanel?
+    /// At most one scroll capture runs at a time.
+    private lazy var scrollCaptureSession: ScrollCaptureCoordinator = {
+        let coordinator = ScrollCaptureCoordinator()
+        coordinator.onEnd = { [weak self] in self?.scrollCaptureEnded(with: $0, overlay: $1) }
+        return coordinator
+    }()
     private var statusBarMenu: NSMenu?
     private var captureSessionID: UInt = 0
     private var captureTimingTrace: CaptureTimingTrace?
     /// Launch Services can deliver file/URL open requests before
     /// `applicationDidFinishLaunching`. Defer them until launch setup and the
     /// initial overlay-pool prewarm have completed; otherwise a cold-launch
-    /// capture can be torn down by `rebuildOverlayPool()` later in startup.
+    /// capture can be torn down by `OverlayPool.rebuild()` later in startup.
     private var isReadyForOpenRequests = false
     private var pendingOpenURLs: [URL] = []
     /// Capture and record actions wait for Screen Recording permission.
@@ -279,6 +245,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             return
         }
 
+        RunRecord.shared.begin(otherPIDs: otherPIDs, launched: launchDate, version: BuildOrigin.versionText(of: .main))
+
         // Clear image-effect state written by a pre-June-2026 build, which
         // otherwise leaves Vivid silently applied to every capture (#345).
         EffectsMigration.runIfNeeded()
@@ -289,6 +257,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         ImageSaveService.onFailure = { [weak self] message in
             self?.showFailureToast(message)
         }
+        ImageSaveService.onNotice = { [weak self] message in
+            self?.showNoticeToast { message }
+        }
+        FloatingHintPanel.mayAppear = { [weak self] in self?.isCapturingOrRecording != true }
 
         // Disable App Nap. macshot is LSUIElement with no visible windows
         // when idle, so macOS can add wake-up latency to global hotkey
@@ -311,10 +283,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
         migrateFilenameTemplateIfNeeded()
 
+        // Keep the sandbox container's Caches/tmp footprint minimal so macOS
+        // CacheDeleteAppContainerCaches (0xBADDD15C) has less reason to target
+        // macshot while idle under disk pressure.
+        LaunchCleanup.configureZeroDiskURLCache()
+
         // Reclaim disk from stale tmp leftovers (cancelled recordings,
         // legacy clipboard PNGs, share-sheet scratch). Runs off the main
-        // thread so it can't delay launch.
+        // thread so it can't delay launch, then repeats periodically so
+        // drag/share scratch files don't accumulate across long sessions.
         LaunchCleanup.runAll()
+        LaunchCleanup.schedulePeriodicSweep()
 
         // Force-init the history singleton so its launch-time orphan
         // prune runs even if the user doesn't take a screenshot this
@@ -393,6 +372,24 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // Offer any take that never reached the user: cut short by a crash,
         // force quit or power loss, ended by Quit, or never finalized.
         RecoveredRecordingsNotice.offer(createdBefore: launchDate, afterExitOf: otherPIDs)
+        pinBoard.onFailure = { [weak self] error in
+            self?.showFailureToast(L("A pin could not be saved for the next start.") + " " + error.localizedDescription)
+        }
+        Task { [pinBoard] in
+            // An outgoing instance still writes where its pins are.
+            await RunningCopies.system.waitForExit(of: otherPIDs)
+            await pinBoard.restorePins()
+        }
+
+        // The movie the last run was reading when it went down, if it did, isn't
+        // opened again on its own. Settled before anything opens one.
+        DispatchQueue.global(qos: .userInitiated).async { TakeReadingJournal.settle(in: RecordingSessionStore.rootURL) }
+
+        // Off unless the user turned it on in Settings.
+        RecordingCleanupRunner.shared.report = { [weak self] outcome in
+            self?.showNoticeToast { RecordingTexts.cleanup(outcome) }
+        }
+        RecordingCleanupRunner.shared.start()
 
         // Replay requests on the next run-loop turn so AppKit has completely
         // finished its launch lifecycle before an action presents UI or starts
@@ -407,7 +404,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
     }
 
-    private func showOnboarding(returningUser: Bool? = nil) {
+    func showOnboarding(returningUser: Bool? = nil) {
         // If already open, just bring it to front
         if let existing = onboardingController {
             existing.show()
@@ -456,7 +453,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// back after every capture and keep focus from returning to the
     /// previous app.
     private func screenCaptureKitProvedTheGrant() {
-        ScreenRecordingPermission.shared.clearDenial()
+        ScreenRecordingPermission.shared.noteCaptureWorked()
         guard !isReadyForScreenCapture else { return }
         PermissionOnboardingController.rememberGranted()
         // This capture supersedes actions queued behind onboarding; replaying
@@ -490,7 +487,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // controller owns a permanent NSPanel; on hotkey we reuse it rather
         // than creating fresh. This is what keeps captures fast — WindowServer
         // caches composition state per-window, and reused windows stay hot.
-        rebuildOverlayPool()
+        overlayPool.rebuild()
     }
 
     private func markScreenCaptureReady() {
@@ -507,45 +504,34 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         handleOpenURLs(urls)
     }
 
-    /// Persistent per-screen overlay controller pool. Held for the app's
-    /// lifetime so each panel's CGSWindow stays alive in WindowServer.
-    /// Rebuilt on screen-config change.
-    private var overlayControllerPool: [ObjectIdentifier: OverlayWindowController] = [:]
-
-    private func rebuildOverlayPool() {
-        // Tear down stale controllers (screens removed, etc.) before rebuilding.
-        for (_, controller) in overlayControllerPool {
-            controller.tearDown()
-        }
-        overlayControllerPool.removeAll()
-        for screen in NSScreen.screens {
-            let controller = OverlayWindowController(screen: screen)
-            overlayControllerPool[ObjectIdentifier(screen)] = controller
-            // Warm the panel: brief invisible orderFront so WindowServer
-            // allocates the surface + composes one frame. This is what the
-            // first real capture would otherwise pay.
-            controller.warmPanel()
-        }
-    }
+    private let overlayPool = OverlayPool()
 
     private func pooledController(for screen: NSScreen) -> OverlayWindowController {
-        if let existing = overlayControllerPool[ObjectIdentifier(screen)] {
-            return existing
-        }
-        // New screen showed up between prewarms — create on demand.
-        let controller = OverlayWindowController(screen: screen)
-        overlayControllerPool[ObjectIdentifier(screen)] = controller
-        controller.warmPanel()
-        return controller
+        overlayPool.overlay(for: screen)
     }
 
+    /// The displays changed, or the Mac woke, while a capture or a take was
+    /// using the overlays. They are made anew once it ends.
+    private var capturePathIsOutdated = false
+
     @objc private func systemDidWake() {
-        guard !isCapturing, recordingEngine == nil else { return }
         refreshCapturePathAfterSystemChange()
     }
 
     @objc private func screenParametersDidChange() {
-        guard !isCapturing, recordingEngine == nil else { return }
+        // An overlay that is up shows its display as it was, and macOS moves it
+        // to another display when its own goes. With nothing selected yet the
+        // capture ends, as with a change of Space, and so does a scroll capture:
+        // its page has moved too. Otherwise only what has no part in the
+        // selection goes, before it covers the user's work.
+        let misplaced = overlayControllers.filter { !overlayPool.isInPlace($0) }
+        if !misplaced.isEmpty, scrollCaptureSession.isRunning || !overlayControllers.contains(where: \.hasSelection) {
+            dismissOverlays()
+        } else {
+            for overlay in misplaced where !overlay.hasSelection && overlay.remoteSelectionRect.isEmpty {
+                overlay.dismiss()
+            }
+        }
         refreshCapturePathAfterSystemChange()
     }
 
@@ -553,10 +539,25 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// display changes; the ScreenCaptureKit prewarm waits for access because
     /// it can raise the system prompt.
     private func refreshCapturePathAfterSystemChange() {
+        guard !isCapturing, recordingScreen == nil, recordingEngine == nil else {
+            capturePathIsOutdated = true
+            return
+        }
+        capturePathIsOutdated = false
         if isReadyForScreenCapture {
             prewarmCapturePath()
         } else {
-            rebuildOverlayPool()
+            overlayPool.rebuild()
+        }
+    }
+
+    /// Call when a capture or a take ends. What ended it comes first, and so
+    /// does a capture that starts right away.
+    private func refreshOutdatedCapturePath() {
+        guard capturePathIsOutdated else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.capturePathIsOutdated else { return }
+            self.refreshCapturePathAfterSystemChange()
         }
     }
 
@@ -568,8 +569,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private func makeCaptureTimingTrace() -> CaptureTimingTrace? {
         let start = pendingCaptureEntryTime ?? CFAbsoluteTimeGetCurrent()
         pendingCaptureEntryTime = nil
-        // Always-on while we hunt the cold-hotkey latency bug.
-        return CaptureTimingTrace(startAbsoluteTime: start)
+        return CaptureTimingTrace.isEnabled() ? CaptureTimingTrace(startAbsoluteTime: start) : nil
     }
 
     private func measureCaptureTiming<T>(_ label: String, _ work: () -> T) -> T {
@@ -715,8 +715,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // pending countdown would still run out and start a capture or a take
         // after the user quit.
         countdowns.cancelForQuit()
+        // Its keys and its event tap go back at once, not when the drain is done.
+        scrollCaptureSession.cancel()
         return terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MP4WriterSession.parkedWritersHoldUpQuit
-                                                  || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites,
+                                                  || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites
+                                                  || pinBoard.hasPendingWrites,
             drain: { [weak self] in
                 if let self, let engine = self.recordingEngine {
                     self.terminatingAfterRecording = true
@@ -728,6 +731,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 }
                 await MediaExportCoordinator.shared.waitUntilIdle()
                 await ScreenshotHistory.shared.waitUntilIdle()
+                await self?.pinBoard.waitUntilIdle()
                 // A take whose finalization outlived its watchdog gets one more
                 // window (15 s from then) to complete before the process exits.
                 // After it the writer no longer counts as active work, so the
@@ -737,16 +741,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     func applicationWillTerminate(_ aNotification: Notification) {
-        os_log(.fault, log: timingLog, "macshot terminating — thermalState=%d", ProcessInfo.processInfo.thermalState.rawValue)
+        Log.lifecycle.notice("Quitting, thermalState=\(ProcessInfo.processInfo.thermalState.rawValue)")
         // Normal quit drains the recording writer and coordinated exports.
         // A force quit leaves the durable take in place.
         // A pending countdown gives its Escape binding back before the hotkeys
         // go (a backstop: Quit already called it off in applicationShouldTerminate).
         countdowns.cancelForQuit()
-        for (_, controller) in overlayControllerPool {
-            controller.tearDown()
-        }
-        overlayControllerPool.removeAll()
+        overlayPool.tearDown()
+        LaunchCleanup.stopPeriodicSweep()
         HotkeyManager.shared.unregister()
         // A login item removed in System Settings while this copy ran stays
         // removed, even if the next copy is signed differently.
@@ -756,6 +758,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             close(macshotSignalLogFd)
             macshotSignalLogFd = -1
         }
+        // Last: whatever goes wrong before this is not a normal end.
+        RunRecord.shared.end()
     }
 
     // MARK: - Signal Handlers
@@ -764,10 +768,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// The fd is used by the signal handler (which can only call
     /// async-signal-safe functions; os_log is NOT safe in that context).
     private func setupSignalHandlers() {
-        let logDir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("Logs/macshot", isDirectory: true)
-        try? FileManager.default.createDirectory(at: logDir, withIntermediateDirectories: true)
-        let logPath = logDir.appendingPathComponent("termination.log")
+        let logPath = RunRecord.terminationLogURL
+        try? FileManager.default.createDirectory(at: logPath.deletingLastPathComponent(), withIntermediateDirectories: true)
         macshotSignalLogFd = open(logPath.path, O_WRONLY | O_CREAT | O_APPEND, 0o644)
         signal(SIGTERM, sigtermHandler)
     }
@@ -816,6 +818,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             action: #selector(DetachedEditorWindowController.saveMacshotProjectAs(_:)), keyEquivalent: "s")
         saveProjectAsItem.keyEquivalentModifierMask = [.command, .shift, .option]
         fileMenu.addItem(saveProjectAsItem)
+        fileMenu.addItem(NSMenuItem.separator())
+        fileMenu.addItem(withTitle: L("Combine with Recent Captures..."),
+            action: #selector(DetachedEditorWindowController.combineWithRecentCaptures(_:)), keyEquivalent: "")
         fileMenuItem.submenu = fileMenu
 
         let editMenuItem = NSMenuItem()
@@ -948,7 +953,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// from Settings so changes take effect without a relaunch. No-op while recording — the
     /// recording state owns the icon then and restores the preferred one when it ends.
     func refreshStatusBarIcon() {
-        guard recordingEngine == nil, let button = statusItem.button else { return }
+        guard recordingStatusItem == nil, let button = statusItem.button else { return }
         applyPreferredIconImage(to: button)
     }
 
@@ -1049,11 +1054,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         HotkeyManager.applyMenuShortcut(for: .recordScreen, to: recordScreenItem)
         menu.addItem(recordScreenItem)
 
+        let notesItem = NSMenuItem(title: L("Speaker Notes"), action: #selector(toggleSpeakerNotes), keyEquivalent: "")
+        notesItem.target = self
+        notesItem.image = NSImage(systemSymbolName: "note.text", accessibilityDescription: nil)
+        notesItem.keepImageVisible()
+        menu.addItem(notesItem)
+        speakerNotesMenuItem = notesItem
+        showSpeakerNotesState()
+
         menu.addItem(NSMenuItem.separator())
 
         // Recent Captures submenu
         let historyItem = NSMenuItem(title: L("Recent Captures"), action: nil, keyEquivalent: "")
         historyItem.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
+        historyItem.keepImageVisible()
         let historySubmenu = NSMenu()
         historySubmenu.delegate = self
         historyItem.submenu = historySubmenu
@@ -1063,8 +1077,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         let historyOverlayItem = NSMenuItem(title: L("Show History Panel"), action: #selector(showHistoryOverlay), keyEquivalent: "")
         historyOverlayItem.target = self
         historyOverlayItem.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
+        historyOverlayItem.keepImageVisible()
         HotkeyManager.applyMenuShortcut(for: .historyOverlay, to: historyOverlayItem)
         menu.addItem(historyOverlayItem)
+
+        let editLastItem = NSMenuItem(title: L("Edit Last Capture"), action: #selector(editLastCapture), keyEquivalent: "")
+        editLastItem.target = self
+        editLastItem.image = NSImage(systemSymbolName: "pencil.and.outline", accessibilityDescription: nil)
+        editLastItem.keepImageVisible()
+        HotkeyManager.applyMenuShortcut(for: .editLastCapture, to: editLastItem)
+        menu.addItem(editLastItem)
 
         menu.addItem(NSMenuItem.separator())
 
@@ -1077,6 +1099,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         openVideoItem.target = self
         openVideoItem.image = NSImage(systemSymbolName: "film", accessibilityDescription: nil)
         menu.addItem(openVideoItem)
+
+        let libraryItem = NSMenuItem(title: L("Recordings..."), action: #selector(showRecordings), keyEquivalent: "")
+        libraryItem.target = self
+        libraryItem.image = NSImage(systemSymbolName: "film.stack", accessibilityDescription: nil)
+        menu.addItem(libraryItem)
 
         let recordingsItem = NSMenuItem(title: L("Show Recordings in Finder"),
             action: #selector(showRecordingsInFinder), keyEquivalent: "")
@@ -1096,6 +1123,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         pinClipboardItem.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: pinClipboardTitle)
         HotkeyManager.applyMenuShortcut(for: .pinFromClipboard, to: pinClipboardItem)
         menu.addItem(pinClipboardItem)
+        menu.addItem(pinBoard.makeMenuItem())
 
         menu.addItem(NSMenuItem.separator())
 
@@ -1124,13 +1152,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // or another item already claims the chord.
         Self.applyDefaultMenuKeyEquivalent("v", to: pasteImageItem, in: menu)
         Self.applyDefaultMenuKeyEquivalent("o", to: openImageItem, in: menu)
+        statusMenuHotkeys.addHiddenItems(to: menu)
 
         menu.delegate = self  // menuWillOpen dismisses any modal + prewarms capture
         statusBarMenu = menu
         // Re-attach to the status item unless we're in recording mode (which owns
-        // the icon and uses a custom stop action with no menu). macOS 27 pops the
-        // menu up from the button action instead (see `applyNormalStatusBarIcon`).
-        if #unavailable(macOS 27.0), recordingEngine == nil {
+        // the icon and answers its clicks). macOS 27 pops the menu up from the
+        // button action instead (see `applyNormalStatusBarIcon`).
+        if #unavailable(macOS 27.0), recordingStatusItem == nil {
             statusItem?.menu = menu
         }
     }
@@ -1144,6 +1173,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         case .quickCapture: action = #selector(quickCapture)
         case .captureLastArea: action = #selector(captureLastArea)
         case .scrollCapture: action = #selector(scrollCapture)
+        case .captureActiveWindow: action = #selector(captureActiveWindow)
+        case .captureFullScreenInstant: action = #selector(captureFullScreenInstant)
         }
 
         let item = NSMenuItem(title: itemID.title, action: action, keyEquivalent: "")
@@ -1163,6 +1194,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var statusMenuRefusedHotkeys: Set<HotkeyManager.HotkeySlot> = []
     /// The chords the status menu was last built with (`chordSnapshot`).
     private var statusMenuChords: [[UInt32]] = []
+    private let statusMenuHotkeys = StatusMenuHotkeys()
 
     /// A chord macOS refused never fires: keep it out of the status menu, mark
     /// it in Settings if that's open, and say so once. HotkeyManager calls
@@ -1196,9 +1228,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // Stamp entry time at the very FIRST instruction of each callback so
         // any runloop wake-up cost before startCapture is attributed.
         let stamp: () -> Void = { [weak self] in
+            guard CaptureTimingTrace.isEnabled() else { return }
             let now = CFAbsoluteTimeGetCurrent()
             self?.pendingCaptureEntryTime = now
-            os_log("HOTKEY CALLBACK FIRED at abs=%{public}.6f", log: timingLog, type: .info, now)
+            Log.hotkeys.info("HOTKEY CALLBACK FIRED at abs=\(now, format: .fixed(precision: 6))")
         }
         HotkeyManager.shared.registerAll(
             captureArea: { [weak self] in
@@ -1248,6 +1281,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             recordGIF: { [weak self] in
                 stamp()
                 self?.perform(#selector(AppDelegate.recordGIFFromHotkey))
+            },
+            editLastCapture: { [weak self] in
+                DispatchQueue.main.async { self?.editLastCapture() }
+            },
+            captureActiveWindow: { [weak self] in
+                stamp()
+                self?.perform(#selector(AppDelegate.captureActiveWindowFromHotkey))
+            },
+            captureFullScreenInstant: { [weak self] in
+                stamp()
+                self?.perform(#selector(AppDelegate.captureFullScreenInstantFromHotkey))
             }
         )
     }
@@ -1264,7 +1308,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         var isGIF = false
         var appName: String?
         var startDate = Date()
-        var backingScale: CGFloat = 1
+        /// The movie's pixels per point of the screen.
+        var pixelsPerPoint: CGFloat = 1
     }
     private var pendingFullScreen: Bool = false
     private var pendingFullScreenRecord: Bool = false
@@ -1274,6 +1319,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var pendingTranslateOverlayLang: String?
     private var pendingQuickCaptureMode: Bool = false
     private var pendingScrollCaptureMode: Bool = false
+    private var pendingInstantCapture: InstantCapture?
     private var capturedWindowTitle: String?
     /// The app in front when the capture started, for the `{app}` filename token.
     private var capturedAppName: String?
@@ -1294,6 +1340,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private var backgroundWindowRestoreObserver: NSObjectProtocol?
     private var stashedWindowCloseObserver: NSObjectProtocol?
 
+    /// A take is counting down or recording.
+    private var hasTake: Bool { recordingScreen != nil || recordingEngine != nil }
+
+    /// macshot is showing its overlay, counting down to a recording, or
+    /// recording: whatever it puts on screen now would be in the way or in the take.
+    private var isCapturingOrRecording: Bool {
+        isCapturing || hasTake
+    }
+
     /// Toasts stay out of every screenshot and recording: hidden from the
     /// start of a capture until macshot is neither showing its overlay,
     /// counting down to a recording, nor recording. They also take turns at
@@ -1301,7 +1356,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// (`ToastVisibility`, `FailureToastQueue`). Call it whenever capturing
     /// starts or ends, and whenever a toast comes or goes.
     private func updateToastVisibility() {
-        let capturing = isCapturing || recordingScreen != nil || recordingEngine != nil
+        let capturing = isCapturingOrRecording
         #if OFFLINE
         let uploadToastUp = false
         #else
@@ -1315,11 +1370,34 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         #endif
         VideoExportToasts.setHidden(visibility.otherToastsHidden)
         RecoveredRecordingsNotice.setHidden(visibility.recoveredNoticeHidden)
+        // The copied color is said on top of the overlay, so it does not wait
+        // for the capture to end: it goes when the next one or a take starts.
+        if capturing { ColorCopyToastController.dismiss() }
+        // No screenshot shows them, but a take leaves them out by itself, and
+        // that is when they are needed.
+        speakerNotes.setHidden(isCapturing)
+        if !capturing, !deliveriesAfterCapture.isEmpty {
+            // Once the capture that just ended has finished cleaning up.
+            DispatchQueue.main.async { [weak self] in self?.deliverWaitingTakes() }
+        }
+    }
+
+    private func deliverWhenNotCapturing(_ delivery: @escaping () -> Void) {
+        deliveriesAfterCapture.append(delivery)
+        deliverWaitingTakes()
+    }
+
+    private func deliverWaitingTakes() {
+        // When macshot is quitting, the next launch offers them instead.
+        guard !isCapturingOrRecording, !terminationCoordinator.isWaiting else { return }
+        let waiting = deliveriesAfterCapture
+        deliveriesAfterCapture = []
+        waiting.forEach { $0() }
     }
 
     /// True when floating thumbnails or pin windows are visible.
     var hasVisibleFloatingPanels: Bool {
-        !thumbnailControllers.isEmpty || !pinControllers.isEmpty
+        !thumbnailControllers.isEmpty || !pinBoard.pins.isEmpty
     }
 
     /// Call when a macshot window closes. If no titled windows remain,
@@ -1364,6 +1442,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 )
             }
         }
+    }
+
+    /// A save panel that a preview or a pin opens needs the keyboard. Run the
+    /// result when it is gone: the app that had the keyboard gets it back.
+    static func borrowFocus() -> () -> Void {
+        guard !NSApp.isActive, let app = NSWorkspace.shared.frontmostApplication else { return {} }
+        return { if NSApp.isActive { activateApp(app) } }
     }
 
     /// Activate another app using the modern cooperative activation API.
@@ -1411,11 +1496,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             historyOverlayController = nil
             return
         }
+        showHistoryPanel()
+    }
+
+    /// With `picture`, which an editor shows, to choose the captures that go beside it.
+    func showHistoryPanel(combiningWith picture: CombinableCapture? = nil) {
         let controller = HistoryOverlayController()
-        controller.onDismiss = { [weak self] in
-            self?.historyOverlayController = nil
+        controller.onDismiss = { [weak self, weak controller] in
+            // It slides away for a moment, and another one can be open by then.
+            if self?.historyOverlayController === controller { self?.historyOverlayController = nil }
         }
-        controller.show()
+        controller.show(combiningWith: picture)
         historyOverlayController = controller
     }
 
@@ -1454,6 +1545,28 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     private func beginQuickCapture(fromMenu: Bool) {
         guard prepareToStartCapture() else { return }
         pendingQuickCaptureMode = true
+        startCapture(fromMenu: fromMenu)
+    }
+
+    @objc private func captureActiveWindow() {
+        beginInstantCapture(.activeWindow(openedByLink: false), fromMenu: true)
+    }
+
+    @objc private func captureActiveWindowFromHotkey() {
+        beginInstantCapture(.activeWindow(openedByLink: false), fromMenu: false)
+    }
+
+    @objc private func captureFullScreenInstant() {
+        beginInstantCapture(.fullScreen, fromMenu: true)
+    }
+
+    @objc private func captureFullScreenInstantFromHotkey() {
+        beginInstantCapture(.fullScreen, fromMenu: false)
+    }
+
+    private func beginInstantCapture(_ capture: InstantCapture, fromMenu: Bool) {
+        guard prepareToStartCapture() else { return }
+        pendingInstantCapture = capture
         startCapture(fromMenu: fromMenu)
     }
 
@@ -1508,7 +1621,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// off its countdown. True when the press did one of those.
     private func recordHotkeyEndedATake() -> Bool {
         countdowns.recordHotkeyPressed(takeRunning: recordingEngine != nil) {
-            recordingEngine?.stopRecording()
+            performTakeAction(.stop, from: .shortcut)
         }
     }
 
@@ -1634,17 +1747,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         isCapturing = true
 
-        // Hide non-overlay titled windows so they don't end up in the screenshot.
-        // Restored in dismissOverlays once capture is over.
-        measureCaptureTiming("stash background windows") {
-            stashBackgroundWindows()
-        }
-
-        // Hide floating thumbnails so they don't appear in the captured image.
-        measureCaptureTiming("hide thumbnails before capture") {
-            for tc in thumbnailControllers { tc.hideWindow() }
-        }
-        updateToastVisibility()
+        // A window captured on its own has none of macshot's in the picture.
+        if case .activeWindow = pendingInstantCapture {} else { hideOwnWindowsForCapture() }
 
         // Capture Delay waits before the freeze for screenshots only: a take
         // counts down once, right before it starts.
@@ -1661,6 +1765,31 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
         performCapture(fromMenu: fromMenu)
     }
+
+    /// Takes macshot's own windows, previews and toasts off the screen, so they
+    /// aren't in the picture. `dismissOverlays` brings them back.
+    private func hideOwnWindowsForCapture() {
+        measureCaptureTiming("stash background windows") {
+            stashBackgroundWindows()
+        }
+        measureCaptureTiming("hide thumbnails before capture") {
+            for tc in thumbnailControllers { tc.hideWindow() }
+            pinBoard.captureStarts()
+        }
+        updateToastVisibility()
+        // Otherwise they leave the screen at the end of this turn, and the
+        // first display may be captured before that.
+        CATransaction.flush()
+    }
+
+    /// The editor's Add Capture takes a screenshot of its own. A pin that is
+    /// hidden from screenshots isn't in that one either.
+    func addCaptureStarts() {
+        pinBoard.captureStarts()
+        CATransaction.flush()
+    }
+
+    func addCaptureEnded() { pinBoard.captureEnded() }
 
     /// Capture Delay. The countdown never activates macshot, so the app being
     /// captured keeps its hover states, open menus and active window chrome
@@ -1726,6 +1855,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         pendingTranslateOverlayLang = nil
         pendingQuickCaptureMode = false
         pendingScrollCaptureMode = false
+        pendingInstantCapture = nil
         restoreLastAreaSession = nil
         nextRecordingIsGIF = false
         captureTimingTrace = nil
@@ -1736,6 +1866,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     private func performCapture(fromMenu: Bool) {
         captureTimingTrace?.mark("performCapture entered fromMenu=\(fromMenu)")
+        if let instant = pendingInstantCapture {
+            pendingInstantCapture = nil
+            performInstantCapture(instant)
+            return
+        }
         let screens = measureCaptureTiming("NSScreen.screens") {
             NSScreen.screens
         }
@@ -1750,6 +1885,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // so they won't appear in the capture.
         let captureContext = measureCaptureTiming("makeImmediateCaptureContext") {
             ScreenCaptureManager.makeImmediateCaptureContext()
+        }
+        // What lies where, before popovers and menus close: an overlay takes the
+        // keyboard as soon as it shows.
+        let frozenWindows = measureCaptureTiming("window list") {
+            FrozenWindow.windowsOnScreen()
         }
         let trace = captureTimingTrace
         let sessionID = captureSessionID
@@ -1778,7 +1918,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             let controller = measureCaptureTiming("acquire pooled overlay") {
                 pooledController(for: screen)
             }
-            controller.usePresetSession(presetSession)
+            controller.beginSession(presets: presetSession)
+            controller.frozenWindows = frozenWindows
             controller.overlayDelegate = self
             if let trace = captureTimingTrace {
                 controller.timingMark = { label in trace.mark(label) }
@@ -1830,7 +1971,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 // lands, `firstCaptureScreen` first, instead of waiting for all of them.
                 let batch = await ScreenCaptureManager.captureAllScreensImmediatelySCK(
                     priorityScreen: firstCaptureScreen,
-                    timing: { label in trace?.mark(label) },
+                    timing: trace?.marker,
                     onCapture: { capture in
                         guard let self = self, self.isCapturing,
                               self.captureSessionID == sessionID else { return }
@@ -1879,7 +2020,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             // path): install only the displays not yet shown.
             let finalCaptures = captures ?? ScreenCaptureManager.captureAllScreensImmediately(
                 context: captureContext,
-                timing: { label in trace?.mark(label) })
+                timing: trace?.marker)
             trace?.mark("background screenshot end count=\(finalCaptures.count)")
             await MainActor.run {
                 guard let self = self, self.isCapturing,
@@ -1918,6 +2059,82 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
     }
 
+    // MARK: Captures without an overlay
+
+    /// Takes an instant capture and hands it to Quick Capture's output. The
+    /// overlay that renders it is never shown and stays out of
+    /// `overlayControllers`: changing Space doesn't call the capture off, and
+    /// the keyboard stays where it is.
+    private func performInstantCapture(_ capture: InstantCapture) {
+        let sessionID = captureSessionID
+        switch capture {
+        case .activeWindow(let openedByLink):
+            guard let target = FrontmostWindowResolver.resolve(openedByLink: openedByLink) else {
+                abandonPendingCapture()
+                showNoticeToast { L("There is no window to capture.") }
+                return
+            }
+            // Sheets and popovers are cut out of the screen.
+            if target.hasAttachedWindows { hideOwnWindowsForCapture() }
+            Task { [weak self] in
+                let outcome = await InstantCapture.picture(of: target)
+                self?.finishInstantCapture(
+                    outcome, sessionID: sessionID, screen: target.screen,
+                    windowOwner: NSRunningApplication(processIdentifier: target.ownerPID),
+                    failure: L("Could not capture the window.")
+                ) { controller, window in
+                    controller.capturedWindowTitle = target.title
+                    controller.quickSaveWindow(window, id: target.windowID)
+                }
+            }
+        case .fullScreen:
+            guard let screen = OverlayDisplayScope.screens(
+                from: NSScreen.screens, pointer: NSEvent.mouseLocation, preferredFrame: nil,
+                pointerDisplayOnly: true).first
+            else {
+                abandonPendingCapture()
+                return
+            }
+            Task { [weak self] in
+                let outcome = await InstantCapture.picture(of: screen)
+                self?.finishInstantCapture(
+                    outcome, sessionID: sessionID, screen: screen, windowOwner: nil,
+                    failure: L("Could not capture the screen.")
+                ) { controller, image in
+                    controller.quickSaveDisplay(image)
+                }
+            }
+        }
+    }
+
+    private func finishInstantCapture<Picture>(
+        _ outcome: InstantCapture.Outcome<Picture>, sessionID: UInt, screen: NSScreen,
+        windowOwner: NSRunningApplication?, failure: String,
+        deliver: (OverlayWindowController, Picture) -> Void
+    ) {
+        guard isCapturing, captureSessionID == sessionID else { return }
+        // No overlay took the focus, so the app that has it keeps it, also when
+        // the user switched to it meanwhile. A link made macshot the active
+        // app: then the window that was captured gets it back.
+        previousApp = NSApp.isActive ? windowOwner ?? previousApp : NSWorkspace.shared.frontmostApplication
+        switch outcome {
+        case .permissionDenied:
+            abortCaptureForMissingScreenRecordingPermission()
+        case .failed:
+            abandonPendingCapture()
+            showFailureToast(failure)
+        case .captured(let picture):
+            // Since macOS 14.2 a picture comes from ScreenCaptureKit, or from
+            // the window list after macOS said yes to the preflight.
+            if #available(macOS 14.2, *) { screenCaptureKitProvedTheGrant() }
+            let controller = pooledController(for: screen)
+            controller.overlayDelegate = self
+            controller.capturedWindowTitle = capturedWindowTitle
+            controller.capturedAppName = capturedAppName
+            deliver(controller, picture)
+        }
+    }
+
     /// Keeps keyboard focus on the overlay the user is working on while other
     /// displays appear: the one with a selection, else the one under the pointer.
     private func refocusOverlay(among controllers: [OverlayWindowController], installed: Set<ObjectIdentifier>?) {
@@ -1942,6 +2159,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         markInteractive: Bool = true
     ) {
         if captures.isEmpty {
+            Log.capture.error("No display was captured")
             captureTimingTrace?.mark("no captures returned — bailing out")
             // This accepted capture is ending without a selection, so nothing
             // consumes the remaining pending flags. Clear them here so they don't
@@ -1964,6 +2182,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 measureCaptureTiming("set screenshot") {
                     controller.setScreenshot(image)
                 }
+                // What came up while the display was captured, such as a notification, is on it.
+                controller.frozenWindows = FrozenWindow.windowsOnScreen(since: controller.frozenWindows)
             }
             measureCaptureTiming("show overlay") {
                 controller.showOverlay()
@@ -1993,7 +2213,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // Fires every 50ms for 3 seconds, then auto-cancels.
         if let trace = captureTimingTrace {
             let report = trace.report(finalLabel: "INTERACTIVE-checkpoint")
-            os_log("=== TRACE @ INTERACTIVE ===\n%{public}@", log: timingLog, type: .info, report)
+            Log.capture.info("=== TRACE @ INTERACTIVE ===\n\(report, privacy: .public)")
             startRunloopBeacon()
         }
     }
@@ -2107,7 +2327,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// the other app finished activating; a moment later it holds. With the
     /// pointer on a display that has no overlay (`OverlayDisplayScope`) the
     /// app isn't hidden: the user is working in it, and it keeps the keyboard.
-    /// Scroll capture works in the app beneath and keeps its own Esc monitor,
+    /// Scroll capture works in the app beneath and takes its own keys,
     /// and a recording has no overlay left, so both are left alone. A text
     /// annotation being typed keeps the keys (`reclaimKeyboard`).
     ///
@@ -2131,7 +2351,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     private var overlaysHoldTheKeyboard: Bool {
-        isCapturing && !overlayControllers.isEmpty && recordingEngine == nil && scrollCaptureController == nil
+        isCapturing && !overlayControllers.isEmpty && recordingEngine == nil && !scrollCaptureSession.isRunning
     }
 
     /// The overlay that should have the keyboard: of those showing their
@@ -2149,11 +2369,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     @objc private func spaceDidChange() {
         guard !overlayControllers.isEmpty else { return }
-        dismissOverlays()
+        guard scrollCaptureSession.isRunning, scrollCaptureSession.pageIsOnScreen else { return dismissOverlays() }
+        // Another display changed its Space, and the page is still there. While its own slides
+        // away it can be in the list of windows a moment longer.
+        Task { [weak self] in
+            for _ in 0..<5 {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                guard let self, self.scrollCaptureSession.isRunning else { return }
+                guard self.scrollCaptureSession.pageIsOnScreen else { return self.dismissOverlays() }
+            }
+        }
     }
 
     /// `restoreThumbnails: false` keeps the floating previews hidden: a take
-    /// is about to start, and anything macshot shows would be recorded.
+    /// is about to start, and says itself whether they may be in it
+    /// (`settlePreviewsForTake`).
     private func dismissOverlays(refocusPreviousApp: Bool = true, restoreThumbnails: Bool = true) {
         captureTimingTrace?.mark("dismissOverlays entered refocus=\(refocusPreviousApp)")
         autoreleasepool {
@@ -2164,12 +2394,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         captureTimingTrace?.mark("overlay controllers dismissed")
         isCapturing = false
+        refreshOutdatedCapturePath()
         // Restore hidden thumbnails
         if restoreThumbnails {
             measureCaptureTiming("restore thumbnails") {
                 for tc in thumbnailControllers { tc.showWindow() }
             }
         }
+        pinBoard.captureEnded()
         // Stays hidden when the capture continues as a recording.
         updateToastVisibility()
         if refocusPreviousApp {
@@ -2187,43 +2419,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         captureTimingTrace?.mark("dismissOverlays completed")
         if refocusPreviousApp, let trace = captureTimingTrace {
             let report = trace.report(finalLabel: "OVERLAY DISMISSED")
-            os_log("=== FINAL TRACE ===\n%{public}@", log: timingLog, type: .info, report)
-            Self.appendTimingReport(report)
+            Log.capture.info("=== FINAL TRACE ===\n\(report, privacy: .public)")
+            TimingLog.shared.save(report)
             captureTimingTrace = nil
-        }
-    }
-
-    /// Path to the rolling timing log inside the sandbox container.
-    /// Real path on disk:
-    ///   ~/Library/Containers/com.sw33tlie.macshot.macshot/Data/Library/Application Support/macshot/timing.log
-    static let timingLogURL: URL = {
-        let fm = FileManager.default
-        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = support.appendingPathComponent("macshot", isDirectory: true)
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("timing.log")
-    }()
-
-    /// Append a timing report to the rolling log file. Each entry is prefixed
-    /// with a wall-clock timestamp so cold vs warm runs are easy to compare.
-    /// Runs synchronously on whatever queue calls it — file writes are fast.
-    static func appendTimingReport(_ report: String) {
-        let ts = ISO8601DateFormatter().string(from: Date())
-        let entry = "\n========== \(ts) ==========\n\(report)\n"
-        let url = timingLogURL
-        do {
-            if FileManager.default.fileExists(atPath: url.path) {
-                let handle = try FileHandle(forWritingTo: url)
-                handle.seekToEndOfFile()
-                if let data = entry.data(using: .utf8) {
-                    handle.write(data)
-                }
-                try? handle.close()
-            } else {
-                try entry.write(to: url, atomically: true, encoding: .utf8)
-            }
-        } catch {
-            os_log("appendTimingReport failed: %{public}@", log: timingLog, type: .error, "\(error)")
         }
     }
 
@@ -2400,11 +2598,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         controller.onSave = { [weak self, weak controller] in
             guard let self = self, let image = controller?.image else { return }
-            self.saveThumbnailImage(image)
+            self.saveThumbnailImage(image, historyEntryID: controller?.historyEntryID)
         }
         controller.onSaveAs = { [weak self, weak controller] in
             guard let self = self, let image = controller?.image else { return }
-            self.saveThumbnailImageAs(image)
+            self.saveThumbnailImageAs(image, historyEntryID: controller?.historyEntryID)
         }
         controller.onPin = { [weak self, weak controller] in
             guard let self = self, let controller = controller else { return }
@@ -2431,6 +2629,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                     image: data.rawImage,
                     annotations: data.annotations,
                     historyEntryID: id,
+                    isFaintlyCovered: data.isFaintlyCovered,
                     editState: data.editState,
                     hooks: hooks
                 )
@@ -2443,13 +2642,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                     image: editable.rawImage,
                     annotations: editable.annotations,
                     historyEntryID: id,
+                    isFaintlyCovered: editable.isFaintlyCovered,
                     editState: editable.editState,
                     hooks: hooks
                 )
                 return
             }
             // Image already has beautify/effects baked in — disable to avoid double-applying
-            DetachedEditorWindowController.open(image: image, historyEntryID: id, disableBeautify: true, hooks: hooks)
+            DetachedEditorWindowController.open(image: image, historyEntryID: id, disableBeautify: true,
+                                                isFaintlyCovered: id == nil ? true : nil, hooks: hooks)
         }
         #if !OFFLINE
         controller.onUpload = { [weak self, weak controller] in
@@ -2487,45 +2688,36 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         thumbnailControllers.append(controller)
         controller.show(at: NSPoint(x: xOrigin, y: yOrigin), corner: corner)
+        if hasTake { settlePreviewsForTake() }
     }
 
     private func saveAllThumbnailsToFolder() {
         // Only what the user can see: not a preview hidden while it's edited.
-        let images = thumbnailControllers.filter { !$0.isSuspended }.map { $0.image }
-        guard !images.isEmpty else { return }
+        let batch = thumbnailControllers.filter { !$0.isSuspended }
+        guard !batch.isEmpty else { return }
 
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.prompt = "Save Here"
-        panel.message = "Choose a folder to save \(images.count) screenshot\(images.count == 1 ? "" : "s")"
+        panel.message = "Choose a folder to save \(batch.count) screenshot\(batch.count == 1 ? "" : "s")"
         panel.level = .floating
 
         NSApp.activate(ignoringOtherApps: true)
         DispatchQueue.main.async {
             panel.begin { [weak self] response in
                 guard response == .OK, let dirURL = panel.url else { return }
-                let rawTemplate = UserDefaults.standard.string(forKey: FilenameFormatter.userDefaultsKey) ?? FilenameFormatter.defaultTemplate
-                // Ensure batch writes don't collide when the template lacks {index}.
-                let template = rawTemplate.contains("{index}") ? rawTemplate : "\(rawTemplate)-{index}"
-                let batchDate = Date()
-
-                DispatchQueue.global(qos: .userInitiated).async {
-                    for (i, image) in images.enumerated() {
-                        guard let data = ImageEncoder.encode(image) else { continue }
-                        let base = FilenameFormatter.format(template: template, index: i + 1, date: batchDate)
-                        let filename = "\(base).\(ImageEncoder.fileExtension)"
-                        let fileURL = dirURL.appendingPathComponent(filename)
-                        try? data.write(to: fileURL)
+                ImageSaveService.saveAll(batch.map { $0.image }, in: dirURL) { success in
+                    // After a failure the previews stay, so nothing is lost.
+                    guard success, let self else { return }
+                    self.playCopySound()
+                    // Not one that appeared since: it hasn't been saved.
+                    let saved = self.thumbnailControllers.filter { controller in
+                        !controller.isSuspended && batch.contains { $0 === controller }
                     }
-                    DispatchQueue.main.async {
-                        guard let self else { return }
-                        self.playCopySound()
-                        let saved = self.thumbnailControllers.filter { !$0.isSuspended }
-                        self.thumbnailControllers.removeAll { controller in saved.contains { $0 === controller } }
-                        for c in saved { c.dismiss() }
-                    }
+                    self.thumbnailControllers.removeAll { controller in saved.contains { $0 === controller } }
+                    for c in saved { c.dismiss() }
                 }
             }
         }
@@ -2646,7 +2838,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
                     if shouldShowWindow {
                         self.ocrController?.close()
-                        let ocr = OCRResultController(text: result.text, image: image, qrCodes: result.qrCodes)
+                        let ocr = OCRResultController(result: result, image: image)
                         // Drop our reference when the window closes (incl. red-X),
                         // but only if it's still this controller (a newer OCR run
                         // may have replaced it).
@@ -2661,16 +2853,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
     }
 
-    private func saveThumbnailImage(_ image: NSImage) {
-        ImageSaveService.save(image, panelLevel: .floating, activateApp: true) { [weak self] success in
+    private func saveThumbnailImage(_ image: NSImage, historyEntryID: String?) {
+        let returnFocus = Self.borrowFocus()
+        ImageSaveService.save(image, panelLevel: .floating, activateApp: true,
+                              faintCovers: ScreenshotHistory.shared.isFaintlyCovered(id: historyEntryID) ? nil : []) { [weak self] success in
+            returnFocus()
             if success {
                 self?.playCopySound()
             }
         }
     }
 
-    private func saveThumbnailImageAs(_ image: NSImage) {
-        ImageSaveService.showSavePanel(for: image, panelLevel: .floating, activateApp: true) { [weak self] success in
+    private func saveThumbnailImageAs(_ image: NSImage, historyEntryID: String?) {
+        let returnFocus = Self.borrowFocus()
+        ImageSaveService.showSavePanel(for: image, panelLevel: .floating, activateApp: true,
+                                       faintCovers: ScreenshotHistory.shared.isFaintlyCovered(id: historyEntryID) ? nil : []) { [weak self] success in
+            returnFocus()
             if success {
                 self?.playCopySound()
             }
@@ -2701,6 +2899,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// Reports a failure the user needs to know about. Losing a capture without
     /// any indication is worse than any error message.
     func showFailureToast(_ message: String) {
+        Log.ui.error("Shown to the user: \(Log.scrub(message), privacy: .public)")
         failureToastQueue.postFailure()
         putUpFailureToast(message)
     }
@@ -2740,10 +2939,24 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     func showPin(image: NSImage) {
-        let pin = PinWindowController(image: image)
-        pin.delegate = self
-        pin.show()
-        pinControllers.append(pin)
+        pinBoard.add(PinWindowController(image: image))
+    }
+
+    // MARK: - Speaker notes
+
+    @objc private func toggleSpeakerNotes() { speakerNotes.toggle() }
+
+    /// Whatever opens them also says whether they are open.
+    private func showSpeakerNotesState() {
+        speakerNotesMenuItem?.state = speakerNotes.isOpen ? .on : .off
+        recordingHUDPanel?.areNotesOpen = speakerNotes.isOpen
+        recordingStatusItem?.areNotesOpen = speakerNotes.isOpen
+    }
+
+    /// Shows a window that a running take may have to leave out.
+    private func showOutsideTake(_ window: NSWindow) {
+        let engine = recordingEngine
+        leftOutWindows.show(window, leavingOut: engine.map { engine in { await engine.leaveOut($0) } })
     }
 
     #if !OFFLINE
@@ -2922,10 +3135,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 switch contents {
                 case .editable(let rawImage, let annotations, let editState):
                     DetachedEditorWindowController.open(
-                        image: rawImage, annotations: annotations, editState: editState, projectURL: url)
+                        image: rawImage, annotations: annotations,
+                        isFaintlyCovered: (try? decoded.get())?.isFaintlyCovered, editState: editState, projectURL: url)
                     NSDocumentController.shared.noteNewRecentDocumentURL(url)
                 case .flattened(let image):
-                    DetachedEditorWindowController.open(image: image, disableBeautify: true)
+                    DetachedEditorWindowController.open(image: image, disableBeautify: true, isFaintlyCovered: true)
                     self.showFailureToast(L("Some annotations in this project could not be restored, so it opened flattened. The original file is unchanged."))
                 }
             }
@@ -2961,6 +3175,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// external tools re-open a specific capture for editing — `macshot://edit?id=<id>` —
     /// without flattening it, which `open?file=` cannot do.
     private func openHistoryEntryInEditor(id: String) {
+        if DetachedEditorWindowController.focusEditor(forHistoryEntryID: id) { return }
         guard let entry = ScreenshotHistory.shared.entries.first(where: { $0.id == id }) else { return }
 
         if entry.hasAnnotations,
@@ -2969,6 +3184,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 image: editable.rawImage,
                 annotations: editable.annotations,
                 historyEntryID: id,
+                isFaintlyCovered: editable.isFaintlyCovered,
                 editState: editable.editState
             )
             return
@@ -2978,6 +3194,25 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         guard let image = ScreenshotHistory.shared.loadImage(for: entry) else { return }
         DetachedEditorWindowController.open(image: image, historyEntryID: id, disableBeautify: true)
     }
+
+    /// Reopen the newest capture in the editor, annotations still editable, or
+    /// bring its editor forward if it is open.
+    @objc private func editLastCapture() {
+        Task { @MainActor in
+            let history = ScreenshotHistory.shared
+            // A capture or edit that just finished may still be writing its files.
+            await history.waitUntilIdle()
+            // The overlay owns the keyboard until a capture ends.
+            guard !isCapturing, overlayControllers.isEmpty else { return NSSound.beep() }
+            historyOverlayController?.dismiss()
+            let newest = HistoryEntry.newest(in: history.entries)
+            if DetachedEditorWindowController.focusEditor(forLastCapture: newest) { return }
+            guard let newest else { return NSSound.beep() }
+            openHistoryEntryInEditor(id: newest.id)
+        }
+    }
+
+    @objc private func showRecordings() { RecordingsWindowController.show() }
 
     @objc private func showRecordingsInFinder() {
         let folder = RecordingSessionStore.rootURL
@@ -3077,7 +3312,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// Handle macshot:// URL scheme actions from external tools (Raycast, Alfred, etc.).
     /// Usage: `open macshot://capture`, `open macshot://ocr`, etc.
     private static let screenCaptureURLActions: Set<String> = [
-        "capture", "capture-fullscreen", "capture-last", "quick-capture",
+        "capture", "capture-fullscreen", "capture-window", "capture-last", "quick-capture",
         "ocr", "ocr-translate", "record", "record-fullscreen", "scroll-capture",
     ]
 
@@ -3086,6 +3321,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         switch action {
         case "capture":             captureScreen()
         case "capture-fullscreen":  captureFullScreen()
+        case "capture-window":      beginInstantCapture(.activeWindow(openedByLink: true), fromMenu: true)
         case "quick-capture":       quickCapture()
         case "ocr":                 captureOCR()
         case "ocr-translate":
@@ -3099,7 +3335,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         case "scroll-capture":      scrollCapture()
         case "history":             showHistoryOverlay()
         case "settings":            openSettings()
-        case "stop-recording":      stopRecording()
         case "capture-last":        captureLastArea()
         // `open?file=` never gets here: OpenRoute turns it into a file to open.
         case "edit":
@@ -3107,7 +3342,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                let id = components.queryItems?.first(where: { $0.name == "id" })?.value {
                 openHistoryEntryInEditor(id: id)
             }
-        default: break
+        default:
+            // stop-recording, pause-recording and the rest of what can be done to a take.
+            if let takeAction = TakeAction(urlAction: action) { performTakeAction(takeAction, from: .link) }
         }
     }
 
@@ -3183,10 +3420,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         captureTimingTrace?.mark("overlayDidConfirm after dismissOverlays")
         if let image = capturedImage {
             let entryID = ScreenshotHistory.shared.add(
-                image: image,
-                rawImage: annotationData?.rawImage,
-                annotations: annotationData?.annotations,
-                editState: annotationData?.editState)
+                image: image, annotationData: annotationData, isFaintlyCovered: controller.pictureIsFaintlyCovered)
             captureTimingTrace?.mark("screenshot added to history")
             // Defer thumbnail to next runloop cycle so overlay teardown completes first
             // and the main thread is free for the next capture trigger
@@ -3202,10 +3436,12 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                         image: data.rawImage,
                         annotations: data.annotations,
                         historyEntryID: entryID,
+                        isFaintlyCovered: data.isFaintlyCovered,
                         editState: data.editState
                     )
                 } else {
-                    DetachedEditorWindowController.open(image: image, historyEntryID: entryID, disableBeautify: true)
+                    DetachedEditorWindowController.open(image: image, historyEntryID: entryID, disableBeautify: true,
+                                                        isFaintlyCovered: controller.pictureIsFaintlyCovered)
                 }
             }
 
@@ -3219,17 +3455,10 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
     func overlayDidRequestPin(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?, source: PinSource?) {
         ScreenshotHistory.shared.add(
-            image: image,
-            rawImage: annotationData?.rawImage,
-            annotations: annotationData?.annotations,
-            editState: annotationData?.editState
-        )
+            image: image, annotationData: annotationData, isFaintlyCovered: controller.pictureIsFaintlyCovered)
         let appToRefocus = previousApp
         dismissOverlays(refocusPreviousApp: false)
-        let pin = PinWindowController(image: image, source: source)
-        pin.delegate = self
-        pin.show()
-        pinControllers.append(pin)
+        pinBoard.add(PinWindowController(image: image, source: source))
         // Return focus to previous app — pin stays visible (hidesOnDeactivate=false, orderFrontRegardless)
         if let app = appToRefocus, !app.isTerminated, app.bundleIdentifier != Bundle.main.bundleIdentifier {
             DispatchQueue.main.async { AppDelegate.activateApp(app) }
@@ -3250,7 +3479,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
         if shouldShowWindow {
             ocrController?.close()
-            let ocr = OCRResultController(text: result.text, image: image, qrCodes: result.qrCodes)
+            let ocr = OCRResultController(result: result, image: image)
             ocr.onClose = { [weak self, weak ocr] in
                 if self?.ocrController === ocr { self?.ocrController = nil }
             }
@@ -3262,11 +3491,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     func overlayDidRequestUpload(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?) {
         #if !OFFLINE
         ScreenshotHistory.shared.add(
-            image: image,
-            rawImage: annotationData?.rawImage,
-            annotations: annotationData?.annotations,
-            editState: annotationData?.editState
-        )
+            image: image, annotationData: annotationData, isFaintlyCovered: controller.pictureIsFaintlyCovered)
         let appToRefocus = previousApp
         dismissOverlays(refocusPreviousApp: false)
         showUploadProgress(image: image)
@@ -3283,14 +3508,18 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             dismissOverlays()
             return
         }
+        // Asked before anything changes: Cancel goes back to the setup.
+        guard let microphone = TakeMicrophone.forTake(run: controller.askInRecordingSetup) else { return }
         controller.rememberSelection()
         recordingScreenRect = rect
         recordingScreen = screen
 
         // Capture session overrides before dismissing overlays (which destroys the overlay view)
-        let delayOverride = controller.sessionRecordingDelay
+        let delay = CountdownPlan.secondsBeforeTake(
+            sessionOverride: controller.sessionRecordingDelay,
+            configured: UserDefaults.standard.integer(forKey: "captureDelaySeconds"))
         pendingRecordingOutput = RecordingOutput(isGIF: nextRecordingIsGIF, appName: controller.resolvedAppName(),
-                                                 startDate: Date(), backingScale: screen.backingScaleFactor)
+                                                 startDate: Date())
         nextRecordingIsGIF = false
         // One request for the immediate and the delayed start alike. The
         // webcam preview is detached before the overlays go, so the take
@@ -3300,7 +3529,9 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             fpsOverride: controller.sessionRecordingFPS,
             onStopOverride: controller.sessionRecordingOnStop,
             existingWebcam: controller.detachWebcamPreview(),
-            hideHUD: controller.sessionHideRecordingHUD ?? UserDefaults.standard.bool(forKey: "hideRecordingHUD"))
+            hideHUD: controller.sessionHideRecordingHUD ?? UserDefaults.standard.bool(forKey: "hideRecordingHUD"),
+            microphone: microphone,
+            countdownSeconds: delay)
 
         // Put the recorded area's marker up BEFORE the overlay comes down.
         // Both draw the same scrim outside the selection; building the marker
@@ -3314,35 +3545,52 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         // dismissOverlays with refocus → returnFocusIfNeeded, which activates
         // the previous app. This reliably transfers focus AND mouse event
         // routing. The recording UI is all non-activating panels, so it
-        // appears without stealing focus back. Floating previews stay hidden
-        // until the take ends: they would be recorded.
+        // appears without stealing focus back.
         dismissOverlays(restoreThumbnails: false)
-        for tc in thumbnailControllers { tc.holdOffScreen() }
+        settlePreviewsForTake()
         previousApp = nil
 
-        let delay = CountdownPlan.secondsBeforeTake(
-            sessionOverride: delayOverride,
-            configured: UserDefaults.standard.integer(forKey: "captureDelaySeconds"))
-        if delay > 0 {
-            // The take's one countdown, over the live screen with the recorded
-            // area marked. Started right away: a capture must not slip in
-            // before it exists.
-            countdowns.startTakeCountdown(
-                take, seconds: delay,
-                display: CountdownPanel(centeredAt: NSPoint(x: rect.midX, y: rect.midY), on: screen),
-                begin: { [weak self] in self?.beginRecording($0) },
-                abandon: { [weak self] in self?.abandonPendingTake($0) })
-            return
-        }
+        // Started right away: a capture must not slip in before the countdown
+        // exists.
+        if countDown(to: take) { return }
         DispatchQueue.main.async { [weak self] in
             self?.beginRecording(take)
         }
     }
 
+    /// Floating previews are off screen from the setup of a take to its end,
+    /// unless the user wants them in recordings.
+    private func settlePreviewsForTake() {
+        let hidesPreviews = CleanRecordingOptions.stored().hidesPreviewsAndPins
+        for preview in thumbnailControllers {
+            if hidesPreviews {
+                preview.holdOffScreen()
+            } else {
+                preview.releaseOffScreenHold()
+                preview.showWindow()
+            }
+        }
+    }
+
+    /// The take's one countdown, over the live screen with the recorded area
+    /// marked. The take starts when it is over. False when the take has none.
+    private func countDown(to take: TakeRequest) -> Bool {
+        guard take.countdownSeconds > 0 else { return false }
+        countdowns.startTakeCountdown(
+            take, seconds: take.countdownSeconds,
+            display: CountdownPanel(centeredAt: NSPoint(x: take.rect.midX, y: take.rect.midY), on: take.screen),
+            begin: { [weak self] in self?.beginRecording($0) },
+            abandon: { [weak self] in self?.abandonPendingTake($0) })
+        return true
+    }
+
     /// Starts the take a request describes, right away or once its countdown
     /// is over.
     private func beginRecording(_ take: TakeRequest) {
+        currentTake = take
+        takeDisposition = .deliver
         beginRecording(rect: take.rect, screen: take.screen,
+                       microphone: take.microphone,
                        fpsOverride: take.fpsOverride,
                        onStopOverride: take.onStopOverride,
                        existingWebcam: take.existingWebcam,
@@ -3351,18 +3599,14 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
     /// The take was called off before it started: take down what was put up
     /// for it, including its webcam preview, and bring the floating previews
-    /// back.
+    /// back. A take that was starting over leaves the controls and overlays
+    /// of the one before it, and they go too.
     private func abandonPendingTake(_ take: TakeRequest) {
         take.existingWebcam?.stopPreview()
         take.existingWebcam?.close()
-        selectionBorderOverlay?.close()
-        selectionBorderOverlay = nil
         pendingRecordingOutput = RecordingOutput()
         // No recording follows.
-        recordingScreenRect = .zero
-        recordingScreen = nil
-        for tc in thumbnailControllers { tc.releaseOffScreenHold() }
-        updateToastVisibility()
+        stopRecordingUI()
     }
 
     /// The failure toast for a take. A delivered movie had a problem; a take
@@ -3398,16 +3642,22 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     }
 
     private func beginRecording(rect: NSRect, screen: NSScreen,
+                                 microphone: TakeMicrophone,
                                  fpsOverride: Int?,
                                  onStopOverride: String?,
                                  existingWebcam: WebcamOverlay? = nil,
                                  hideHUD: Bool = false) {
+        let pixelsPerPoint = RecordingVideoFormat.pixelsPerPoint(backingScale: screen.backingScaleFactor)
         // The border, overlays, HUD, camera placement and the take all use
         // the exact area the video holds: whole pixels with even sides.
         let rect = RecordingConfiguration.capturedRect(for: rect, displayBounds: screen.frame,
-                                                       backingScale: screen.backingScaleFactor) ?? rect
+                                                       backingScale: pixelsPerPoint) ?? rect
         recordingScreenRect = rect
+        // Again for a take that starts over: the setting can have changed.
+        pinBoard.takeStarts()
+        settlePreviewsForTake()
         let engine = RecordingEngine()
+        pendingRecordingOutput.pixelsPerPoint = pixelsPerPoint
         let output = pendingRecordingOutput
         pendingRecordingOutput = RecordingOutput()
         engine.onProgress = { [weak self] seconds in
@@ -3415,18 +3665,26 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
         // Capture audio settings before recording starts (they may change during)
         let hadSystemAudio = UserDefaults.standard.bool(forKey: "recordSystemAudio")
-        let hadMicAudio = UserDefaults.standard.bool(forKey: "recordMicAudio")
         // Shortcuts Only (the default) keeps typed text out of the take's data.
         let keystrokeMode: CursorTelemetry.KeystrokeMode =
             UserDefaults.standard.bool(forKey: "keystrokeShowAll") ? .allKeystrokes : .shortcutsOnly
-        // Such a take is delivered only once the audio-track prompt below is
-        // answered: until then it stays on offer for the next launch.
-        engine.deliveryAwaitsConfirmation = hadSystemAudio && hadMicAudio
+        let opensInEditor = (onStopOverride ?? UserDefaults.standard.string(forKey: "recordingOnStop") ?? "editor") == "editor"
+        let audioStep = RecordingAudioMergeMode.stored().step(
+            microphone: microphone.isOn, systemAudio: hadSystemAudio, isGIF: output.isGIF,
+            opensInEditor: opensInEditor)
+        // Such a take is delivered only once its audio is merged, or the
+        // prompt is answered: until then it stays on offer for the next launch.
+        engine.deliveryAwaitsConfirmation = audioStep != .deliver
 
         engine.onCompletion = { [weak self, weak engine] url, error in
             guard let self = self else { return }
+            let ending = self.takeDisposition.ending(quitting: self.terminatingAfterRecording)
+            if ending.movesToTrash {
+                self.giveUpTake(recordsAgain: ending.recordsAgain, output: output)
+                return
+            }
             self.stopRecordingUI()
-            if self.terminatingAfterRecording {
+            guard ending.delivers else {
                 self.terminatingAfterRecording = false
                 self.recordingTerminationWaiter?.resume()
                 self.recordingTerminationWaiter = nil
@@ -3440,39 +3698,67 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             }
 
             if let url = url {
+                // What the controls warned about during the take, for whoever missed it.
+                if engine?.microphoneHeardNothing == true {
+                    self.showNoticeToast { L("No sound came from the microphone during the recording. Check that it isn't muted.") }
+                }
+                if let apps = engine?.audibleHiddenApps, !apps.isEmpty {
+                    self.showNoticeToast { TakeExclusionState.Warning.audible(apps).text }
+                }
+                // Merging the audio and making a GIF take a while: whatever
+                // is copied from here on is newer than the recording.
+                let clipboard = ClipboardMoment()
                 let deliverRecording: (URL) -> Void = { [weak self] finalURL in
                     guard let self = self else { return }
                     let onStop = onStopOverride ?? UserDefaults.standard.string(forKey: "recordingOnStop") ?? "editor"
                     // The editor exports GIFs itself; every other destination
                     // receives the converted GIF.
                     if output.isGIF, onStop != "editor", finalURL.pathExtension.lowercased() != "gif" {
-                        self.convertRecordingToGIF(finalURL, backingScale: output.backingScale) { [weak self] gifURL in
-                            self?.deliverFinishedRecording(gifURL, onStop: onStop, output: output)
+                        self.convertRecordingToGIF(finalURL, pixelsPerPoint: output.pixelsPerPoint) { [weak self] gifURL in
+                            self?.deliverFinishedRecording(gifURL, onStop: onStop, output: output, clipboard: clipboard)
                         }
                         return
                     }
-                    self.deliverFinishedRecording(finalURL, onStop: onStop, output: output)
+                    self.deliverFinishedRecording(finalURL, onStop: onStop, output: output, clipboard: clipboard)
                 }
 
-                // Offer audio merge when both mic + system audio were recorded
-                if hadSystemAudio && hadMicAudio {
+                // Held until the audio is dealt with, to confirm delivery.
+                let engine = engine
+                // Nor does the take go to the Trash until then.
+                let hold = ScratchHold(url)
+                switch audioStep {
+                case .deliver:
+                    deliverRecording(url)
+                case .merge:
+                    let job = RecordingAudioMerge.start(source: url, volumes: .stored()) { [weak self] result in
+                        self?.deliverWhenNotCapturing {
+                            // A problem the take itself had is on screen already.
+                            if case .failure(let mergeError) = result, error == nil {
+                                self?.reportUnmergedAudio(mergeError)
+                            }
+                            engine?.confirmDelivery()
+                            // The original has both sources, on separate tracks.
+                            deliverRecording((try? result.get()) ?? url)
+                            withExtendedLifetime(hold) {}
+                        }
+                    }
+                    MediaExportProgressController.show(for: job)
+                case .ask:
                     let merger = AudioMergeController()
                     let mergeID = UUID()
                     self.audioMergeControllers[mergeID] = merger
-                    // Held until the prompt is answered, to confirm delivery.
-                    let engine = engine
                     merger.show(url: url) { [weak self] finalURL in
                         self?.audioMergeControllers.removeValue(forKey: mergeID)
                         engine?.confirmDelivery()
                         deliverRecording(finalURL)
+                        withExtendedLifetime(hold) {}
                     }
-                } else {
-                    deliverRecording(url)
                 }
             }
         }
         recordingEngine = engine
         updateToastVisibility()
+        HotkeyManager.shared.holdTakeHotkeys { [weak self] in self?.performTakeAction($0, from: .shortcut) }
 
         // Always show the selection border so the user knows what area is
         // being recorded. The one put up when the take was requested is
@@ -3482,42 +3768,55 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         showSelectionBorder(rect: rect, screen: screen, dimsSurroundings: !hideHUD)
 
         if !hideHUD {
-            // Show the floating timer HUD
-            let hud = RecordingHUDPanel()
-            hud.update(elapsedSeconds: 0)
-            hud.positionOnScreen(relativeTo: rect, screen: screen)
-            hud.onStopRecording = { [weak self] in
-                self?.stopRecording()
-            }
-            hud.onPauseRecording = { [weak self] in
-                self?.recordingEngine?.pauseRecording()
-            }
-            hud.onResumeRecording = { [weak self] in
-                self?.recordingEngine?.resumeRecording()
-            }
+            // Show the floating controls. A restart keeps the bar that is up,
+            // wherever the user dragged it.
+            let hud = recordingHUDPanel ?? RecordingHUDPanel()
+            hud.showsMicrophone = microphone.isOn
+            hud.showsHiddenApps = !CleanRecordingOptions.storedApps().isEmpty
+            hud.prepareForTake()
+            if !hud.userHasDragged { hud.positionOnScreen(relativeTo: rect, screen: screen) }
+            hud.onAction = { [weak self] in self?.performTakeAction($0, from: .click) }
+            hud.onSpeakerNotes = { [weak self] in self?.toggleSpeakerNotes() }
+            hud.areNotesOpen = speakerNotes.isOpen
             hud.orderFrontRegardless()
             recordingHUDPanel = hud
-
-            engine.onPauseChanged = { [weak self] paused in
-                self?.recordingHUDPanel?.setPaused(paused)
-            }
         }
+        engine.onStarted = { [weak self] in
+            self?.takeDisplays.forEach { $0.takeStarted() }
+        }
+        engine.onPauseChanged = { [weak self] paused in
+            self?.takeDisplays.forEach { $0.setPaused(paused) }
+        }
+        engine.onMicrophone = { [weak self] in self?.messageDisplay?.update(microphone: $0) }
+        engine.onExclusions = { [weak self] in self?.messageDisplay?.update(exclusions: $0) }
 
-        // Start mouse highlight overlay if enabled (requires Input Monitoring permission)
+        // Start mouse highlight overlay if enabled (requires Input Monitoring
+        // permission). A restart keeps the overlays that are up, unless they
+        // were turned off in the meantime.
         if UserDefaults.standard.bool(forKey: "recordMouseHighlight") && CGPreflightListenEventAccess() {
-            let overlay = MouseHighlightOverlay(screen: screen)
+            let overlay = mouseHighlightOverlay ?? MouseHighlightOverlay(screen: screen)
             overlay.orderFrontRegardless()
             overlay.startMonitoring()
             mouseHighlightOverlay = overlay
+        } else {
+            closeMouseHighlightOverlay()
         }
 
         // Start keystroke overlay if enabled
         if UserDefaults.standard.bool(forKey: "recordKeystroke") && KeystrokeOverlay.hasInputMonitoringPermission {
-            let overlay = KeystrokeOverlay(screen: screen)
+            let overlay = keystrokeOverlay ?? KeystrokeOverlay(screen: screen)
             overlay.setRecordingRect(rect)
+            overlay.isPrivate = { [weak self, weak engine] in
+                self?.speakerNotes.hadKeyboard(at: $0) == true || engine?.hidesTyping(at: $0) == true
+            }
             overlay.orderFrontRegardless()
+            // Monitoring keeps the mode it started with, so every take starts
+            // its own: its data never holds more than the mode it states.
+            overlay.stopMonitoring()
             overlay.startMonitoring(mode: keystrokeMode)
             keystrokeOverlay = overlay
+        } else {
+            closeKeystrokeOverlay()
         }
 
         // Start webcam overlay if enabled — reuse existing session to avoid camera restart flash
@@ -3551,39 +3850,33 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         // Turn menu bar icon into a stop button (ensure it's visible even if user hid it)
         enterRecordingMenuBarMode()
 
-        // Collect window IDs of UI chrome to exclude from the recording
-        // (selection border + HUD). Webcam, mouse highlight, and keystroke
-        // overlays are captured, unless the take opens in the video editor
-        // with an editable pointer: then the editor renders the pointer,
-        // clicks and keystrokes from recorded data, restyleable afterwards.
-        var excludeIDs: [CGWindowID] = []
-        if let w = selectionBorderOverlay { excludeIDs.append(CGWindowID(w.windowNumber)) }
-        if let w = recordingHUDPanel { excludeIDs.append(CGWindowID(w.windowNumber)) }
-        let onStop = onStopOverride ?? UserDefaults.standard.string(forKey: "recordingOnStop") ?? "editor"
-        let editable = onStop == "editor" && Self.recordsEditablePointer
-        if editable {
-            if let w = mouseHighlightOverlay { excludeIDs.append(CGWindowID(w.windowNumber)) }
-            if let w = keystrokeOverlay { excludeIDs.append(CGWindowID(w.windowNumber)) }
-            // The camera records to its own file when its frames can be
-            // tapped; otherwise it stays in the pixels as before.
-            if let webcam = webcamOverlay {
-                let recorder = VideoCameraRecorder()
-                if webcam.startFrameTap({ sample, host in recorder.append(sample, hostTime: host) }) {
-                    engine.cameraRecorder = recorder
-                    // Moves and resizes during the take are replayed by the editor (#425).
-                    recorder.recordPlacement(frame: webcam.frame, in: rect)
-                    webcam.onFrameChanged = { [weak recorder] frame in
-                        recorder?.recordPlacement(frame: frame, in: rect)
-                    }
-                    engine.onCameraFinished = { [weak webcam] in
-                        webcam?.onFrameChanged = nil
-                        webcam?.stopFrameTap()
-                    }
-                    excludeIDs.append(CGWindowID(webcam.windowNumber))
+        // Every window of macshot's says for itself whether it is recorded
+        // (`NSWindow.takeRole`), except these overlays. They are part of the
+        // picture, unless the take opens in the video editor with an editable
+        // pointer: then the editor draws the clicks, keystrokes and camera
+        // from recorded data, restyleable afterwards.
+        func ids(_ windows: NSWindow?...) -> [CGWindowID] { windows.compactMap { $0.map { CGWindowID($0.windowNumber) } } }
+        let inputOverlays = ids(mouseHighlightOverlay, keystrokeOverlay)
+        let editable = opensInEditor && Self.recordsEditablePointer
+        // The camera records to its own file when its frames can be tapped;
+        // otherwise it stays in the pixels as before.
+        if editable, let webcam = webcamOverlay {
+            let recorder = VideoCameraRecorder()
+            if webcam.startFrameTap({ sample, host in recorder.append(sample, hostTime: host) }) {
+                engine.cameraRecorder = recorder
+                // Moves and resizes during the take are replayed by the editor (#425).
+                recorder.recordPlacement(frame: webcam.frame, in: rect)
+                webcam.onFrameChanged = { [weak recorder] frame in
+                    recorder?.recordPlacement(frame: frame, in: rect)
+                }
+                engine.onCameraFinished = { [weak webcam] in
+                    webcam?.onFrameChanged = nil
+                    webcam?.stopFrameTap()
                 }
             }
         }
-        let cameraWindowID = engine.cameraRecorder != nil ? webcamOverlay.map { CGWindowID($0.windowNumber) } : nil
+        let recordsCamera = engine.cameraRecorder != nil
+        let camera = ids(webcamOverlay)
         engine.onTelemetryStarted = { [weak self] telemetry in
             guard editable else { return }
             self?.keystrokeOverlay?.onKey = { [weak telemetry] code, mods, text in
@@ -3592,14 +3885,16 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
 
         // Start recording
-        engine.startRecording(rect: rect, screen: screen, fpsOverride: fpsOverride, excludeWindowNumbers: excludeIDs,
-                              editablePointer: editable, cameraWindowID: cameraWindowID, appName: output.appName,
-                              keystrokeMode: keystrokeMode)
+        engine.startRecording(rect: rect, screen: screen, fpsOverride: fpsOverride,
+                              excludeWindowNumbers: editable ? inputOverlays : [],
+                              keepWindowNumbers: (editable ? [] : inputOverlays) + (recordsCamera ? [] : camera),
+                              editablePointer: editable, cameraWindowID: recordsCamera ? camera.first : nil,
+                              appName: output.appName, keystrokeMode: keystrokeMode, microphone: microphone)
     }
 
     func overlayDidRequestStopRecording(_ controller: OverlayWindowController) {
-        if let engine = recordingEngine {
-            engine.stopRecording()
+        if recordingEngine != nil {
+            performTakeAction(.stop, from: .click)
         } else {
             // Recording mode was entered but capture never started — just dismiss
             dismissOverlays()
@@ -3608,45 +3903,145 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
     // MARK: - Recording UI
 
-    /// Stops the take. Before it has started (macshot://stop-recording),
-    /// this calls off its countdown instead.
-    @objc private func stopRecording() {
-        if let engine = recordingEngine {
-            engine.stopRecording()
-        } else {
-            countdowns.stopRequestedBeforeTake()
+    /// Everything the user can do to a take, from wherever it was asked: the
+    /// recording controls, the menu bar, a shortcut or a macshot:// link.
+    private func performTakeAction(_ action: TakeAction, from source: TakeActionSource) {
+        guard let engine = recordingEngine else {
+            // Nothing runs yet: Stop and Discard call off the countdown.
+            if action == .stop || action == .discard { countdowns.stopRequestedBeforeTake() }
+            return
+        }
+        let isPaused = engine.state == .paused
+        guard action.isAvailable(hasStarted: engine.hasStarted, isPaused: isPaused) else { return }
+        // A take that was already given up has nothing left to lose.
+        let recordedSeconds = takeDisposition == .deliver ? engine.recordedSeconds : 0
+        guard takeGuard.allows(action, from: source, recordedSeconds: recordedSeconds,
+                               showsControls: recordingHUDPanel != nil) else { return }
+        switch action {
+        case .pause: engine.pauseRecording()
+        case .resume: engine.resumeRecording()
+        case .togglePause: isPaused ? engine.resumeRecording() : engine.pauseRecording()
+        case .stop: endTake(engine, as: .deliver)
+        case .discard: endTake(engine, as: .discard)
+        case .markMoment: if engine.markMoment() { recordingHUDPanel?.showMomentMarked() }
+        case .restart:
+            // What shows the take is about the next one from here on.
+            takeDisplays.forEach { $0.prepareForTake() }
+            endTake(engine, as: .restart)
         }
     }
 
+    private func endTake(_ engine: RecordingEngine, as disposition: TakeDisposition) {
+        takeDisposition = disposition
+        engine.stopRecording()
+    }
+
+    /// The take that just ended was given up with Restart or Discard: its
+    /// folder goes to the Trash, and a restart records the same area again.
+    /// A problem that take ended with is not worth a toast any more.
+    private func giveUpTake(recordsAgain: Bool, output: RecordingOutput) {
+        // Quit waits until the take is in the Trash.
+        let quit = recordingTerminationWaiter
+        recordingTerminationWaiter = nil
+        terminatingAfterRecording = false
+        recordingEngine?.trashFinishedTake { [weak self] result in
+            self?.reportTrashedTake(result, saysWhenMoved: !recordsAgain && quit == nil)
+            quit?.resume()
+        }
+        guard recordsAgain, var take = currentTake else {
+            stopRecordingUI()
+            return
+        }
+        // The area's border, the controls, the overlays and the camera stay
+        // up for the next take. Only what belongs to this one goes.
+        recordingEngine = nil
+        take.existingWebcam = webcamOverlay
+        webcamOverlay = nil
+        pendingRecordingOutput = output
+        pendingRecordingOutput.startDate = Date()
+        // The microphone may have been plugged in or out since.
+        guard let microphone = TakeMicrophone.forTake(after: take.microphone, run: askBetweenTakes) else {
+            abandonPendingTake(take)
+            return
+        }
+        take.microphone = microphone
+        if !countDown(to: take) { beginRecording(take) }
+    }
+
+    /// Shows an alert while a take is starting over, with the recorded app in
+    /// front and the area marked. The marker would dim the alert, so it goes
+    /// behind, and the recorded app gets the keyboard back afterwards.
+    private func askBetweenTakes(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        let app = NSWorkspace.shared.frontmostApplication
+        let level = selectionBorderOverlay?.level
+        selectionBorderOverlay?.level = .normal
+        NSApp.activate(ignoringOtherApps: true)
+        defer {
+            if let level { selectionBorderOverlay?.level = level }
+            if let app, app != .current { Self.activateApp(app) }
+        }
+        return alert.runModal()
+    }
+
+    /// Says what became of a take that was given up. One that couldn't be
+    /// moved is still in the recordings folder, and the user is always told.
+    func reportTrashedTake(_ result: Result<URL?, Error>, saysWhenMoved: Bool) {
+        switch result {
+        case .success(let trashed):
+            if trashed != nil, saysWhenMoved { showNoticeToast { L("The recording was moved to the Trash.") } }
+        case .failure(let error):
+            // The system's reason names the take by its folder's ID, which
+            // tells the user nothing.
+            Log.recording.error("A take was not moved to the Trash: \(Log.describe(error), privacy: .public)")
+            showFailureToast(L("The recording could not be moved to the Trash. It is still in the recordings folder."))
+        }
+    }
+
+    private var takeDisplays: [RecordingTakeDisplay] {
+        let displays: [RecordingTakeDisplay?] = [recordingHUDPanel, recordingStatusItem]
+        return displays.compactMap { $0 }
+    }
+
+    /// Where the take asks and warns. A full-screen take records the menu
+    /// bar, so its item speaks up only when there are no controls to do it.
+    private var messageDisplay: RecordingTakeDisplay? { recordingHUDPanel ?? recordingStatusItem }
+
     private func updateRecordingHUD(seconds: Int) {
-        recordingHUDPanel?.update(elapsedSeconds: seconds)
+        takeDisplays.forEach { $0.update(elapsedSeconds: seconds) }
         if let screen = recordingScreen, !(recordingHUDPanel?.userHasDragged ?? false) {
             recordingHUDPanel?.positionOnScreen(relativeTo: recordingScreenRect, screen: screen)
         }
     }
 
     private func enterRecordingMenuBarMode() {
+        if let item = recordingStatusItem {
+            item.prepareForTake()  // starting over
+            return
+        }
         menuBarIconWasHidden = UserDefaults.standard.bool(forKey: "hideMenuBarIcon")
         if menuBarIconWasHidden {
             setMenuBarIconVisible(true)
         }
-        // Replace menu with a single stop action, change icon to stop symbol
-        if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: "Stop Recording")
-            button.image?.isTemplate = true
-            button.image?.size = NSSize(width: 22, height: 22)
-        }
+        // Replace the menu with a stop button and the take's elapsed time.
         statusItem.menu = nil
-        statusItem.button?.target = self
-        statusItem.button?.action = #selector(stopRecording)
-        if #available(macOS 27.0, *) {
-            // The normal macOS 27 icon also acts on right-click; stopping a take
-            // stays left-click only, as on earlier versions.
-            statusItem.button?.sendAction(on: .leftMouseUp)
+        recordingStatusItem = statusItem.button.map { button in
+            RecordingStatusItem(button: button, onSpeakerNotes: { [weak self] in self?.toggleSpeakerNotes() }) { [weak self] in
+                self?.performTakeAction($0, from: $1)
+            }
+        }
+        showSpeakerNotesState()
+        // The status menu is gone until the take ends, and a locked pin can
+        // be in the way of what is being recorded.
+        recordingStatusItem?.extraItems = { [weak self] in
+            guard let self, !self.pinBoard.pins.isEmpty else { return [] }
+            return [self.pinBoard.makeMenuItem()]
         }
     }
 
     private func exitRecordingMenuBarMode() {
+        guard let item = recordingStatusItem else { return }
+        item.end()
+        recordingStatusItem = nil
         applyNormalStatusBarIcon()
         rebuildStatusBarMenu()
 
@@ -3657,16 +4052,29 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
     }
 
-    private func deliverFinishedRecording(_ finalURL: URL, onStop: String, output: RecordingOutput) {
+    /// Merging the take's audio was cancelled or failed. Nothing is lost: the
+    /// take is delivered as it was recorded.
+    private func reportUnmergedAudio(_ error: Error) {
+        if error is CancellationError {
+            showNoticeToast { L("The audio was not merged. The microphone and system audio are on separate tracks.") }
+        } else {
+            showFailureToast(String(
+                format: L("The audio could not be merged. The microphone and system audio are on separate tracks: %@"),
+                error.localizedDescription))
+        }
+    }
+
+    /// - Parameter clipboard: As it was when the take ended.
+    private func deliverFinishedRecording(_ finalURL: URL, onStop: String, output: RecordingOutput, clipboard: ClipboardMoment) {
         switch onStop {
         case "finder":
             // Publish a user-visible copy while keeping the
             // original take available in the recording library.
             revealRecordingInFinder(tmpURL: finalURL, appName: output.appName, date: output.startDate)
         case "clipboard":
-            copyRecordingToClipboard(url: finalURL)
+            copyRecordingToClipboard(url: finalURL, ifUnchangedSince: clipboard)
         case "save":
-            archiveRecording(tmpURL: finalURL, appName: output.appName, date: output.startDate)
+            archiveRecording(tmpURL: finalURL, appName: output.appName, date: output.startDate, clipboard: clipboard)
         default:
             // Record GIF keeps the take editable and opens it ready to export a GIF.
             VideoEditorWindowController.open(url: finalURL, exportFormat: output.isGIF ? .gif : nil)
@@ -3675,17 +4083,19 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
     /// Record GIF: encode the finished take as a looping GIF at point size.
     /// On failure the MP4 is delivered instead, so a take is never lost.
-    private func convertRecordingToGIF(_ source: URL, backingScale: CGFloat, completion: @escaping (URL) -> Void) {
+    private func convertRecordingToGIF(_ source: URL, pixelsPerPoint: CGFloat, completion: @escaping (URL) -> Void) {
         let gifName = source.deletingPathExtension().lastPathComponent + ".gif"
         let gifURL = TmpScratchDirectory.makeURL(filename: gifName)
         let savedFPS = UserDefaults.standard.integer(forKey: VideoExportSettings.gifFPSKey)
         let fps = (5...30).contains(savedFPS) ? savedFPS : 15
+        let hold = ScratchHold(source)
         let job = MediaExportCoordinator.shared.start(title: gifName, status: L("Exporting..."),
             operation: { cancellation, progress in
                 try await RecordingGIFConverter.convert(source: source, to: gifURL, fps: fps,
-                                                        scale: 1 / max(1, backingScale),
+                                                        scale: 1 / max(1, pixelsPerPoint),
                                                         cancellation: cancellation, progress: progress)
             }, completion: { [weak self] result in
+                defer { withExtendedLifetime(hold) {} }
                 switch result {
                 case .success:
                     completion(gifURL)
@@ -3702,8 +4112,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     /// (screenshot folder as fallback) using the recording filename template,
     /// whose `/` separators may create dated subfolders, then copy the saved
     /// file to the clipboard, like a screenshot's "Save + copy".
-    private func archiveRecording(tmpURL: URL, appName: String?, date: Date) {
-        let copySaved: (URL) -> Void = { [weak self] in self?.copyRecordingToClipboard(url: $0) }
+    private func archiveRecording(tmpURL: URL, appName: String?, date: Date, clipboard: ClipboardMoment) {
+        let copySaved: (URL) -> Void = { [weak self] in self?.copyRecordingToClipboard(url: $0, ifUnchangedSince: clipboard) }
         guard let directory = SaveDirectoryAccess.resolveRecordingDirectoryIfAccessible()
             ?? SaveDirectoryAccess.resolveIfAccessible() else {
             promptToSaveRecording(tmpURL: tmpURL, revealInFinder: false, onSuccess: copySaved)
@@ -3772,7 +4182,10 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         panel.prompt = L("Save")
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
+        // The panel can wait for its answer longer than the cleanup waits.
+        let hold = ScratchHold(tmpURL)
         panel.begin { [weak self] response in
+            defer { withExtendedLifetime(hold) {} }
             guard response == .OK, let destination = panel.url else { return }
             self?.saveRecordingCopy(source: tmpURL, destination: destination, avoidCollisions: false,
                                    revealInFinder: revealInFinder, onSuccess: onSuccess) { [weak self] error in
@@ -3787,6 +4200,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                                    subfoldersBelow root: URL? = nil,
                                    onSuccess: ((URL) -> Void)? = nil,
                                    onFailure: @escaping (Error) -> Void) {
+        // The take stays where it is while it is read.
+        let hold = ScratchHold(source)
         var publishedURL = destination
         let job = MediaExportCoordinator.shared.start(title: destination.lastPathComponent, status: L("Saving..."),
             operation: { cancellation, progress in
@@ -3813,7 +4228,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                     return selectedURL
                 }
             }, completion: { result in
-                withExtendedLifetime(access) {}
+                withExtendedLifetime((access, hold)) {}
                 switch result {
                 case .success:
                     if revealInFinder { NSWorkspace.shared.activateFileViewerSelecting([publishedURL]) }
@@ -3824,7 +4239,13 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         MediaExportProgressController.show(for: job)
     }
 
-    private func copyRecordingToClipboard(url: URL) {
+    /// Something copied since `moment` stays, and the recording is offered.
+    private func copyRecordingToClipboard(url: URL, ifUnchangedSince moment: ClipboardMoment? = nil) {
+        if let moment, !moment.isCurrent {
+            VideoExportToasts.offer(L("Recording not copied: the clipboard changed in the meantime."),
+                                    actionTitle: L("Copy")) { [weak self] in self?.copyRecordingToClipboard(url: url) }
+            return
+        }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
 
@@ -3845,6 +4266,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             // MP4: write file URL (apps like Slack/Discord accept file drops)
             pasteboard.writeObjects([pasteURL as NSURL])
         }
+        ClipboardFile.keep(pasteURL)
         playCopySound()
     }
 
@@ -3853,191 +4275,68 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         recordingHUDPanel = nil
         selectionBorderOverlay?.close()
         selectionBorderOverlay = nil
-        mouseHighlightOverlay?.stopMonitoring()
-        mouseHighlightOverlay?.close()
-        mouseHighlightOverlay = nil
-        keystrokeOverlay?.stopMonitoring()
-        keystrokeOverlay?.close()
-        keystrokeOverlay = nil
+        closeMouseHighlightOverlay()
+        closeKeystrokeOverlay()
         webcamOverlay?.stopPreview()
         webcamOverlay?.close()
         webcamOverlay = nil
+        HotkeyManager.shared.releaseTakeHotkeys()
+        currentTake = nil
+        takeDisposition = .deliver
         recordingEngine = nil
         recordingOverlayController = nil
         recordingScreenRect = .zero
         recordingScreen = nil
+        refreshOutdatedCapturePath()
         exitRecordingMenuBarMode()
         // The floating previews held off screen for the take come back.
         for tc in thumbnailControllers { tc.releaseOffScreenHold() }
+        leftOutWindows.takeEnded()
         updateToastVisibility()
     }
 
+    private func closeMouseHighlightOverlay() {
+        mouseHighlightOverlay?.stopMonitoring()
+        mouseHighlightOverlay?.close()
+        mouseHighlightOverlay = nil
+    }
+
+    private func closeKeystrokeOverlay() {
+        keystrokeOverlay?.stopMonitoring()
+        keystrokeOverlay?.close()
+        keystrokeOverlay = nil
+    }
+
     func overlayDidRequestScrollCapture(_ controller: OverlayWindowController, rect: NSRect, screen: NSScreen) {
-        if !AXIsProcessTrusted() {
-            dismissOverlays()
-            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary
-            AXIsProcessTrustedWithOptions(opts)
-            let alert = NSAlert()
-            alert.messageText = L("Accessibility Access Required")
-            alert.informativeText = L("macshot needs Accessibility permission for scroll capture. Please grant access in System Settings, then try again.")
-            alert.alertStyle = .warning
-            alert.addButton(withTitle: L("Open Settings"))
-            alert.addButton(withTitle: L("Cancel"))
-            let response = alert.runModal()
-            if response == .alertFirstButtonReturn {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                    NSWorkspace.shared.open(url)
-                }
-            }
-            return
-        }
-
-        scrollCaptureOverlayController = controller
-
-        scrollCaptureCopyRequested = false
-        let scc = ScrollCaptureController(captureRect: rect, screen: screen)
-        scc.excludedWindowIDs = overlayControllers.map { $0.windowNumber }
-        scrollCaptureController = scc
-
-        // Read max height for the overlay HUD progress bar
-        let maxH = UserDefaults.standard.object(forKey: "scrollMaxHeight") as? Int ?? 30000
-
-        // Tell the triggering overlay to enter scroll capture mode
-        controller.setScrollCaptureState(isActive: true, maxHeight: maxH)
-
-        // Create live preview panel if there's space beside the capture region
-        let overlayLevel = 257  // matches overlay window level
-        if let previewPanel = ScrollCapturePreviewPanel(captureRect: rect, screen: screen, overlayLevel: overlayLevel) {
-            previewPanel.orderFront(nil)
-            scrollCapturePreviewPanel = previewPanel
-        }
-
-        scc.onStripAdded = { [weak self, weak controller] count in
-            guard let self = self, let scc = self.scrollCaptureController else { return }
-            controller?.updateScrollCaptureProgress(
-                stripCount: count, pixelSize: scc.stitchedPixelSize,
-                autoScrolling: scc.autoScrollActive)
-        }
-        scc.onPreviewUpdated = { [weak self] image in
-            self?.scrollCapturePreviewPanel?.updatePreview(image: image)
-        }
-        scc.onAutoScrollStarted = { [weak self, weak controller] in
-            guard let self = self, let scc = self.scrollCaptureController else { return }
-            controller?.updateScrollCaptureProgress(
-                stripCount: scc.stripCount, pixelSize: scc.stitchedPixelSize,
-                autoScrolling: true)
-        }
-        scc.onSessionDone = { [weak self] finalImage in
-            self?.handleScrollCaptureCompleted(finalImage: finalImage)
-        }
-
-        Task { await scc.startSession() }
+        guard scrollCaptureSession.begin(on: controller, rect: rect, screen: screen) else { return }
+        ColorCopyToastController.dismiss()
+        // The other displays are the user's again while this one is scrolled,
+        // and a display whose screenshot still lands gets no overlay any more.
+        captureSessionID &+= 1
+        for other in overlayControllers where other !== controller { other.dismiss() }
+        overlayControllers = [controller]
     }
 
-    func overlayDidRequestStopScrollCapture(_ controller: OverlayWindowController) {
-        scrollCaptureController?.stopSession()
-        // onSessionDone fires asynchronously via handleScrollCaptureCompleted
-    }
+    func overlayDidRequestStopScrollCapture(_ controller: OverlayWindowController) { scrollCaptureSession.stop() }
 
-    func overlayDidRequestCopyScrollCapture(_ controller: OverlayWindowController) {
-        guard scrollCaptureController != nil else { return }
-        scrollCaptureCopyRequested = true
-        scrollCaptureController?.stopSession()
-    }
+    func overlayDidRequestCopyScrollCapture(_ controller: OverlayWindowController) { scrollCaptureSession.stop(copying: true) }
 
-    func overlayDidRequestCancelScrollCapture(_ controller: OverlayWindowController) {
-        // Esc cancels scroll capture: tear down WITHOUT delivering an image
-        // (cancelSession never fires onSessionDone), so nothing is saved, copied,
-        // or added to history. Mirrors the Accessibility-denied teardown block.
-        let captureController = scrollCaptureController
-        scrollCaptureController = nil
-        // Detach callbacks first so even an already-in-flight initial capture
-        // cannot report completion after cancellation.
-        captureController?.onStripAdded = nil
-        captureController?.onPreviewUpdated = nil
-        captureController?.onAutoScrollStarted = nil
-        captureController?.onSessionDone = nil
-        captureController?.cancelSession()
-        scrollCapturePreviewPanel?.close()
-        scrollCapturePreviewPanel = nil
-        scrollCaptureOverlayController?.setScrollCaptureState(isActive: false)
-        scrollCaptureOverlayController = nil
-        dismissOverlays()
-    }
+    func overlayDidRequestCancelScrollCapture(_ controller: OverlayWindowController) { scrollCaptureSession.cancel() }
+
+    func overlayDidRequestToggleAutoScroll(_ controller: OverlayWindowController) { scrollCaptureSession.toggleAutoScroll() }
+
+    func overlayDidRequestUndoScrollPart(_ controller: OverlayWindowController) { scrollCaptureSession.undoLastPart() }
+
+    func overlayDidInterruptScrollCapture(_ controller: OverlayWindowController) { scrollCaptureSession.interrupt() }
 
     func overlayDidRequestAccessibilityPermission(_ controller: OverlayWindowController) {
         dismissOverlays()
-        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary
-        AXIsProcessTrustedWithOptions(opts)
-        let alert = NSAlert()
-        alert.messageText = L("Accessibility Access Required")
-        alert.informativeText = L("macshot needs Accessibility permission to snap to individual interface elements. Please grant access in System Settings, then try again.")
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: L("Open Settings"))
-        alert.addButton(withTitle: L("Cancel"))
-        let response = alert.runModal()
-        if response == .alertFirstButtonReturn {
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                NSWorkspace.shared.open(url)
-            }
-        }
+        MissingPermission.elementSnapping.explain()
     }
 
     func overlayDidRequestInputMonitoringPermission(_ controller: OverlayWindowController) {
         dismissOverlays()
-        KeystrokeOverlay.requestInputMonitoringPermission()
-        let alert = NSAlert()
-        alert.messageText = L("Input Monitoring Required")
-        alert.informativeText = L("macshot needs Input Monitoring permission to highlight mouse clicks or show keystrokes during recording. Please grant access in System Settings, then try again.")
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: L("Open Settings"))
-        alert.addButton(withTitle: L("Cancel"))
-        let response = alert.runModal()
-        if response == .alertFirstButtonReturn {
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
-                NSWorkspace.shared.open(url)
-            }
-        }
-    }
-
-    func overlayDidRequestToggleAutoScroll(_ controller: OverlayWindowController) {
-        guard let scc = scrollCaptureController else { return }
-
-        // If turning on, check Accessibility permission first
-        if !scc.autoScrollActive {
-            if !AXIsProcessTrusted() {
-                // Cancel session without delivering a result, then dismiss overlays
-                scc.cancelSession()
-                scrollCaptureController = nil
-                scrollCapturePreviewPanel?.close()
-                scrollCapturePreviewPanel = nil
-                scrollCaptureOverlayController?.setScrollCaptureState(isActive: false)
-                scrollCaptureOverlayController = nil
-                dismissOverlays()
-
-                let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary
-                AXIsProcessTrustedWithOptions(opts)
-                let alert = NSAlert()
-                alert.messageText = L("Accessibility Access Required")
-                alert.informativeText = L("macshot needs Accessibility permission to auto-scroll other apps. Please grant access in System Settings, then try again.")
-                alert.alertStyle = .warning
-                alert.addButton(withTitle: L("Open Settings"))
-                alert.addButton(withTitle: L("Cancel"))
-                let response = alert.runModal()
-                if response == .alertFirstButtonReturn {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
-                return
-            }
-        }
-
-        scc.toggleAutoScroll()
-        let autoScrolling = scc.isActive && scc.autoScrollActive
-        controller.updateScrollCaptureProgress(
-            stripCount: scc.stripCount, pixelSize: scc.stitchedPixelSize,
-            autoScrolling: autoScrolling)
+        MissingPermission.inputOverlays.explain()
     }
 
     func overlayDidBeginSelection(_ controller: OverlayWindowController) {
@@ -4124,22 +4423,21 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
     }
 
-    private func handleScrollCaptureCompleted(finalImage: NSImage?) {
-        if finalImage != nil { scrollCaptureOverlayController?.rememberSelection() }
-        scrollCapturePreviewPanel?.close()
-        scrollCapturePreviewPanel = nil
-        scrollCaptureOverlayController?.setScrollCaptureState(isActive: false)
-        scrollCaptureOverlayController = nil
-        scrollCaptureController = nil
-        let copyRequested = scrollCaptureCopyRequested
-        scrollCaptureCopyRequested = false
+    /// - Parameter overlay: nil when it went away first, with a change of Space
+    ///   or because another capture started. That one is left alone.
+    private func scrollCaptureEnded(with result: ScrollCaptureCoordinator.Result?, overlay: OverlayWindowController?) {
+        if let overlay {
+            if result != nil { overlay.rememberSelection() }
+            dismissOverlays()
+        }
+        guard let result else { return }
+        deliverWhenNotCapturing { [weak self] in self?.deliverScrollCapture(result) }
+    }
 
-        dismissOverlays()
-
-        guard let image = finalImage else { return }
-
+    private func deliverScrollCapture(_ result: ScrollCaptureCoordinator.Result) {
+        let image = result.image
         let entryID = ScreenshotHistory.shared.add(image: image)
-        let delivery = QuickCaptureMode.current.scrollCaptureDelivery(copyRequested: copyRequested)
+        let delivery = QuickCaptureMode.current.scrollCaptureDelivery(copyRequested: result.copyRequested)
         if delivery.copyImage {
             ImageEncoder.copyToClipboard(image)
         }
@@ -4148,20 +4446,18 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
         playCopySound()
         showFloatingThumbnail(image: image, historyEntryID: entryID)
+        if case .limit(let limit) = result.ending {
+            showNoticeToast {
+                limit.isSetting ? L("The scroll capture ended at the max height set in Settings.")
+                    : L("The scroll capture ended because the image can't get any longer.")
+            }
+        }
 
         if UserDefaults.standard.bool(forKey: "quickCaptureOpenEditor") {
             DetachedEditorWindowController.open(image: image, historyEntryID: entryID, disableBeautify: true)
         }
     }
 
-}
-
-// MARK: - PinWindowControllerDelegate
-
-extension AppDelegate: PinWindowControllerDelegate {
-    func pinWindowDidClose(_ controller: PinWindowController) {
-        pinControllers.removeAll { $0 === controller }
-    }
 }
 
 // MARK: - Menu validation
@@ -4186,6 +4482,7 @@ extension AppDelegate: NSMenuDelegate {
         // menuNeedsUpdate). Dismiss any active modal before the menu shows, and
         // pre-warm ScreenCaptureKit content while the user browses.
         guard menu === statusBarMenu else { return }
+        statusMenuHotkeys.menuWillOpen(menu)
         if isReadyForScreenCapture {
             ScreenCaptureManager.prewarm()
         }
@@ -4195,43 +4492,24 @@ extension AppDelegate: NSMenuDelegate {
         }
     }
 
+    func menuDidClose(_ menu: NSMenu) {
+        statusMenuHotkeys.menuDidClose(menu)
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         // Only rebuild the history submenu, not the main status bar menu
         guard menu === historyMenu else { return }
-
-        menu.removeAllItems()
-
-        let entries = ScreenshotHistory.shared.entries
-        if entries.isEmpty {
-            let emptyItem = NSMenuItem(title: L("No recent captures"), action: nil, keyEquivalent: "")
-            emptyItem.isEnabled = false
-            menu.addItem(emptyItem)
-            return
-        }
-
-        for (i, entry) in entries.enumerated() {
-            let title = "\(entry.pixelWidth) \u{00D7} \(entry.pixelHeight)  ·  \(entry.timeAgoString)"
-            let item = NSMenuItem(title: title, action: #selector(copyHistoryEntry(_:)), keyEquivalent: "")
-            item.target = self
-            item.tag = i
-            item.image = ScreenshotHistory.shared.loadThumbnail(for: entry)
-            menu.addItem(item)
-        }
-
-        menu.addItem(NSMenuItem.separator())
-
-        let clearItem = NSMenuItem(title: L("Clear History"), action: #selector(clearHistory), keyEquivalent: "")
-        clearItem.target = self
-        clearItem.tag = 9000
-        menu.addItem(clearItem)
+        let history = ScreenshotHistory.shared
+        RecentCapturesMenu.fill(menu, with: history.entries, target: self,
+                                actions: .init(copy: #selector(copyHistoryEntry(_:)), showPanel: #selector(showHistoryOverlay),
+                                               clear: #selector(clearHistory)),
+                                thumbnail: history.loadThumbnail)
     }
 
     @objc private func copyHistoryEntry(_ sender: NSMenuItem) {
-        let index = sender.tag
-        let entries = ScreenshotHistory.shared.entries
-        guard index >= 0, index < entries.count else { return }
-        let entry = entries[index]
-        guard let image = ScreenshotHistory.shared.loadImage(for: entry) else { return }
+        let history = ScreenshotHistory.shared
+        guard let entry = RecentCapturesMenu.entry(for: sender, in: history.entries),
+              let image = history.loadImage(for: entry) else { return NSSound.beep() }
 
         ImageEncoder.copyToClipboard(image)
         showFloatingThumbnail(image: image, historyEntryID: entry.id)

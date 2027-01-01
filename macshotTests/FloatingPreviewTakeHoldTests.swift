@@ -10,11 +10,11 @@ final class FloatingPreviewTakeHoldTests: XCTestCase {
     /// Runs `body` with a preview that is on screen. It opens just past the
     /// screen's edge, where every preview slides in from, and the test never
     /// runs the event loop that would slide it in.
-    private func withShownPreview(whileEditing: ThumbnailEditBehavior = .dismiss,
+    private func withShownPreview(whileEditing: ThumbnailEditBehavior = .dismiss, leavesAfter seconds: Int = 0,
                                   _ body: (FloatingThumbnailController) throws -> Void) throws {
         guard let screen = NSScreen.preferred else { throw XCTSkip("no screen in this environment") }
         try withDefaults([ThumbnailEditBehavior.userDefaultsKey: whileEditing.rawValue,
-                          "thumbnailAutoDismiss": 0]) {
+                          "thumbnailAutoDismiss": seconds]) {
             let preview = FloatingThumbnailController(image: ImageProbe.solidImage())
             preview.show(at: NSPoint(x: screen.visibleFrame.maxX, y: screen.visibleFrame.minY), corner: .bottomRight)
             defer { preview.dismiss() }
@@ -32,6 +32,34 @@ final class FloatingPreviewTakeHoldTests: XCTestCase {
             preview.releaseOffScreenHold()
             XCTAssertFalse(preview.isHeldOffScreen)
             XCTAssertTrue(preview.isOnScreen)
+        }
+    }
+
+    /// It used to be gone after any take longer than its few seconds.
+    func testAPreviewDoesNotExpireDuringATake() throws {
+        try withShownPreview(leavesAfter: 60) { preview in
+            XCTAssertTrue(preview.isCountingDown)
+            preview.holdOffScreen()
+            XCTAssertFalse(preview.isCountingDown)
+            // An open editor's Copy gives the card its time again.
+            preview.restartAutoDismiss()
+            XCTAssertFalse(preview.isCountingDown)
+
+            preview.releaseOffScreenHold()
+            XCTAssertTrue(preview.isCountingDown, "it has its full time once it can be seen")
+        }
+    }
+
+    /// The capture starts in the same moment. A card that fades out would
+    /// still be in it.
+    func testAPreviewLeavesTheScreenAtOnce() throws {
+        try withShownPreview { preview in
+            let id = try XCTUnwrap(preview.windowNumber)
+            CATransaction.flush()
+            try XCTSkipUnless(WindowServerProbe.shows(id), "windows can't be shown in this environment")
+            preview.hideWindow()
+            CATransaction.flush()
+            XCTAssertFalse(WindowServerProbe.shows(id))
         }
     }
 

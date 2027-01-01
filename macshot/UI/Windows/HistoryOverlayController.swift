@@ -16,12 +16,20 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
     var onDismiss: (() -> Void)?
 
     // Quick Look state
-    private var quickLookEntryIndex: Int = -1
+    private var quickLookEntryID: String?
+
+    /// What an open editor would copy, when it asked for captures to go beside it.
+    private var editorPicture: CombinableCapture?
+
+    /// The capture the open context menu is for. A capture saved meanwhile
+    /// moves every index, and Delete would take away the wrong one.
+    private var contextEntryID: String?
 
     private static let panelHeight: CGFloat = 240
     private static let animationDuration: TimeInterval = 0.12
 
-    func show() {
+    /// With `picture`, from an open editor, it is for choosing the captures that go beside it.
+    func show(combiningWith picture: CombinableCapture? = nil) {
         guard let screen = NSScreen.main else { return }
 
         // Transparent click-catching backdrop (dismisses on click)
@@ -69,6 +77,8 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
         let view = HistoryPanelView(
             frame: NSRect(origin: .zero, size: startFrame.size))
         view.controller = self
+        view.marks.isForEditor = picture != nil
+        editorPicture = picture
         win.contentView = view
         win.orderFront(nil)
 
@@ -195,6 +205,7 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
                     image: editable.rawImage,
                     annotations: editable.annotations,
                     historyEntryID: entryID,
+                    isFaintlyCovered: editable.isFaintlyCovered,
                     editState: editable.editState
                 )
             }
@@ -215,12 +226,14 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
         guard index >= 0, index < entries.count else { return }
         guard let image = ScreenshotHistory.shared.loadImage(for: entries[index]) else { return }
         dismiss()
-        // Post notification so AppDelegate handles pin creation (it owns pinControllers)
+        // Post notification so AppDelegate handles pin creation (it owns the pin board)
         NotificationCenter.default.post(name: .init("macshot.pinFromHistory"), object: image)
     }
 
     func quickLook(index: Int) {
-        quickLookEntryIndex = index
+        let entries = ScreenshotHistory.shared.entries
+        guard index >= 0, index < entries.count else { return }
+        quickLookEntryID = entries[index].id
         dismiss()
         guard let qlPanel = QLPreviewPanel.shared() else { return }
         qlPanel.dataSource = self
@@ -239,8 +252,9 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
         let base = FilenameFormatter.format(template: template, date: entry.timestamp)
         ImageSaveService.showSavePanel(
             for: image,
-            suggestedFilename: "\(base).\(ImageEncoder.fileExtension)",
-            panelLevel: .floating
+            suggestedName: base,
+            panelLevel: .floating,
+            faintCovers: ScreenshotHistory.shared.isFaintlyCovered(id: entry.id) ? nil : []
         )
     }
 
@@ -292,95 +306,109 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
         service.perform(withItems: [fileURL])
     }
 
+    /// Opens the window that arranges these captures in one picture.
+    func combine(ids: [String]) {
+        let entries = ScreenshotHistory.shared.entries
+        let chosen = ids.compactMap { id in entries.first { $0.id == id } }
+        let picture = editorPicture
+        dismiss()
+        DispatchQueue.main.async { CombineWindowController.show(chosen, after: picture) }
+    }
+
     // MARK: - Context Menu
 
     func showContextMenu(for globalIndex: Int, at point: NSPoint, in view: NSView) {
         let entries = ScreenshotHistory.shared.entries
         guard globalIndex >= 0, globalIndex < entries.count else { return }
-        let fileURL = ScreenshotHistory.shared.fileURL(for: entries[globalIndex])
+        let entry = entries[globalIndex]
+        contextEntryID = entry.id
+        let fileURL = ScreenshotHistory.shared.fileURL(for: entry)
 
         let menu = NSMenu()
 
         let copyItem = ImageContextMenu.item(title: L("Copy"), symbolName: "doc.on.doc", action: #selector(contextCopy(_:)), target: self, keyEquivalent: "c")
         copyItem.keyEquivalentModifierMask = [.command]
-        copyItem.tag = globalIndex
         menu.addItem(copyItem)
 
         let saveItem = ImageContextMenu.item(title: L("Save As..."), symbolName: "square.and.arrow.down", action: #selector(contextSave(_:)), target: self, keyEquivalent: "s")
         saveItem.keyEquivalentModifierMask = [.command]
-        saveItem.tag = globalIndex
         menu.addItem(saveItem)
 
         menu.addItem(NSMenuItem.separator())
 
         let editorItem = ImageContextMenu.item(title: L("Open in Editor"), symbolName: "pencil", action: #selector(contextOpenEditor(_:)), target: self, keyEquivalent: "e")
         editorItem.keyEquivalentModifierMask = [.command]
-        editorItem.tag = globalIndex
         menu.addItem(editorItem)
 
         let pinItem = ImageContextMenu.item(title: L("Pin to Screen"), symbolName: "pin.fill", action: #selector(contextPin(_:)), target: self)
-        pinItem.tag = globalIndex
         menu.addItem(pinItem)
 
         #if !OFFLINE
         let uploadItem = ImageContextMenu.item(title: L("Upload"), symbolName: "icloud.and.arrow.up", action: #selector(contextUpload(_:)), target: self)
-        uploadItem.tag = globalIndex
         menu.addItem(uploadItem)
         #endif
 
         let qlItem = ImageContextMenu.item(title: L("Quick Look"), symbolName: "eye", action: #selector(contextQuickLook(_:)), target: self, keyEquivalent: " ")
         qlItem.keyEquivalentModifierMask = []
-        qlItem.tag = globalIndex
         menu.addItem(qlItem)
 
         let ocrItem = ImageContextMenu.item(title: L("Run OCR & QR"), symbolName: "text.viewfinder", action: #selector(contextOCR(_:)), target: self)
-        ocrItem.tag = globalIndex
         menu.addItem(ocrItem)
 
+        if HistoryMarks.canMark(entry) {
+            menu.addItem(ImageContextMenu.item(title: L("Combine..."), symbolName: "rectangle.on.rectangle", action: #selector(contextCombine(_:)), target: self))
+        }
+
         menu.addItem(NSMenuItem.separator())
-        ImageContextMenu.addTransformItems(to: menu, target: self, action: #selector(contextTransform(_:)), representedObject: globalIndex)
+        ImageContextMenu.addTransformItems(to: menu, target: self, action: #selector(contextTransform(_:)))
 
         menu.addItem(NSMenuItem.separator())
         let openWith = ImageContextMenu.openWithItem(fileURL: fileURL, target: self, action: #selector(contextOpenWith(_:)))
-        openWith.submenu?.items.forEach { $0.tag = globalIndex }
         menu.addItem(openWith)
 
         let share = ImageContextMenu.shareItem(fileURL: fileURL, target: self, action: #selector(contextShare(_:)))
-        share.submenu?.items.forEach { $0.tag = globalIndex }
         menu.addItem(share)
 
         menu.addItem(NSMenuItem.separator())
 
         let deleteItem = ImageContextMenu.item(title: L("Delete"), symbolName: "trash", action: #selector(contextDelete(_:)), target: self, keyEquivalent: "\u{8}")
         deleteItem.keyEquivalentModifierMask = []
-        deleteItem.tag = globalIndex
         menu.addItem(deleteItem)
 
         NSMenu.popUpContextMenu(menu, with: NSApp.currentEvent!, for: view)
     }
 
-    @objc private func contextCopy(_ sender: NSMenuItem) { copyAndDismiss(index: sender.tag) }
-    @objc private func contextSave(_ sender: NSMenuItem) { saveToFile(index: sender.tag) }
-    @objc private func contextOpenEditor(_ sender: NSMenuItem) { openInEditor(index: sender.tag) }
-    @objc private func contextPin(_ sender: NSMenuItem) { pinToScreen(index: sender.tag) }
+    /// Runs a context menu action on its capture, wherever that is in the
+    /// history by now.
+    private func onContextEntry(_ action: (Int) -> Void) {
+        guard let index = ScreenshotHistory.shared.entries.firstIndex(where: { $0.id == contextEntryID }) else {
+            return NSSound.beep()
+        }
+        action(index)
+    }
+
+    @objc private func contextCopy(_ sender: NSMenuItem) { onContextEntry { copyAndDismiss(index: $0) } }
+    @objc private func contextSave(_ sender: NSMenuItem) { onContextEntry { saveToFile(index: $0) } }
+    @objc private func contextOpenEditor(_ sender: NSMenuItem) { onContextEntry { openInEditor(index: $0) } }
+    @objc private func contextPin(_ sender: NSMenuItem) { onContextEntry { pinToScreen(index: $0) } }
     #if !OFFLINE
-    @objc private func contextUpload(_ sender: NSMenuItem) { uploadEntry(index: sender.tag) }
+    @objc private func contextUpload(_ sender: NSMenuItem) { onContextEntry { uploadEntry(index: $0) } }
     #endif
-    @objc private func contextQuickLook(_ sender: NSMenuItem) { quickLook(index: sender.tag) }
-    @objc private func contextOCR(_ sender: NSMenuItem) { runOCR(index: sender.tag) }
-    @objc private func contextDelete(_ sender: NSMenuItem) { deleteEntry(index: sender.tag) }
+    @objc private func contextQuickLook(_ sender: NSMenuItem) { onContextEntry { quickLook(index: $0) } }
+    @objc private func contextOCR(_ sender: NSMenuItem) { onContextEntry { runOCR(index: $0) } }
+    @objc private func contextCombine(_ sender: NSMenuItem) { contextEntryID.map { contentView?.beginMarking(with: $0) } }
+    @objc private func contextDelete(_ sender: NSMenuItem) { onContextEntry { deleteEntry(index: $0) } }
     @objc private func contextTransform(_ sender: NSMenuItem) {
-        guard let index = sender.representedObject as? Int,
-              let transform = ImageContextTransform(rawValue: sender.tag) else { return }
-        transformEntry(index: index, transform: transform)
+        guard let transform = ImageContextTransform(rawValue: sender.tag) else { return }
+        onContextEntry { transformEntry(index: $0, transform: transform) }
     }
     @objc private func contextOpenWith(_ sender: NSMenuItem) {
         guard let appURL = sender.representedObject as? URL else { return }
-        openEntry(index: sender.tag, with: appURL)
+        onContextEntry { openEntry(index: $0, with: appURL) }
     }
     @objc private func contextShare(_ sender: NSMenuItem) {
         guard let service = sender.representedObject as? NSSharingService else { return }
-        shareEntry(index: sender.tag, service: service)
+        onContextEntry { shareEntry(index: $0, service: service) }
     }
 
     // MARK: - QLPreviewPanelDataSource
@@ -388,10 +416,9 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { 1 }
 
     func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
-        let entries = ScreenshotHistory.shared.entries
-        guard quickLookEntryIndex >= 0, quickLookEntryIndex < entries.count else { return nil }
-        let entry = entries[quickLookEntryIndex]
-        return ScreenshotHistory.shared.fileURL(for: entry) as NSURL?
+        let history = ScreenshotHistory.shared
+        guard let entry = history.entries.first(where: { $0.id == quickLookEntryID }) else { return nil }
+        return history.fileURL(for: entry) as NSURL?
     }
 }
 
@@ -468,6 +495,9 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
     /// from whatever the mouse is pointing at. Hint overlay is keyed off
     /// `hoveredIndex` separately. -1 until loadEntries lands a default.
     private var selectedIndex: Int = -1
+    /// Captures marked to be combined.
+    var marks = HistoryMarks() { didSet { if marks != oldValue { marksChanged() } } }
+    private lazy var combineButton = HistoryMarks.button(target: self, action: #selector(combineMarked))
     private var activeFilter: HistoryFilter = .all
     private var filterTabRects: [NSRect] = []
 
@@ -512,7 +542,7 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
 
     func loadEntries() {
         let updated = ScreenshotHistory.shared.entries
-        let updatedByID = Dictionary(uniqueKeysWithValues: updated.map { ($0.id, $0) })
+        let updatedByID = Dictionary(updated.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let changedIDs = Set(entries.compactMap { old -> String? in
             guard let new = updatedByID[old.id],
                   new.revision == old.revision else { return old.id }
@@ -524,6 +554,7 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
         }
         previewLRU.removeAll { changedIDs.contains($0) }
         entries = updated
+        marks.keep(Set(updated.map(\.id)))
         applyFilter()
         // Previews are loaded lazily as cards become visible — see
         // requestPreviewIfNeeded(for:) and prefetchPreviewsAroundVisible().
@@ -631,7 +662,7 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
     private func prefetchPreviewsAroundVisible() {
         let ids = currentVisibleAndPrefetchIDs()
         guard !ids.isEmpty else { return }
-        let entriesByID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+        let entriesByID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for id in ids {
             if let entry = entriesByID[id] {
                 requestPreviewIfNeeded(for: entry)
@@ -708,7 +739,8 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
             // when the mouse moves over a different card than the arrow-key
             // selection.
             let isSelected = (fi == selectedIndex)
-            drawCard(entry: entry, rect: rect, isHovered: isHovered, isSelected: isSelected)
+            drawCard(entry: entry, rect: rect, isHovered: isHovered && !marks.isActive, isSelected: isSelected)
+            if marks.isActive { marks.drawMark(of: entry, in: rect) }
         }
 
         drawScrollFades(in: cardClip)
@@ -1051,8 +1083,8 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
             return rect.contains(point)
         }) ?? -1
 
-        // If clicked outside any card, dismiss immediately
-        if mouseDownCardIndex < 0 {
+        // If clicked outside any card, dismiss immediately, but not when that would lose marks
+        if mouseDownCardIndex < 0, marks.ids.isEmpty {
             controller?.dismiss()
         }
     }
@@ -1073,8 +1105,12 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
         guard !isDragging, mouseDownCardIndex >= 0,
               mouseDownCardIndex < filteredIndices.count else { return }
 
-        // Click — copy to clipboard
         let globalIndex = filteredIndices[mouseDownCardIndex]
+        if marks.isActive || !event.modifierFlags.isDisjoint(with: [.command, .shift]) {
+            return mark(entries[globalIndex], andBetween: event.modifierFlags.contains(.shift))
+        }
+
+        // Click — copy to clipboard
         controller?.copyAndDismiss(index: globalIndex)
     }
 
@@ -1090,6 +1126,38 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
         guard clickedCard >= 0, clickedCard < filteredIndices.count else { return }
         let globalIndex = filteredIndices[clickedCard]
         controller?.showContextMenu(for: globalIndex, at: point, in: self)
+    }
+
+    // MARK: - Marking
+
+    /// Marks or unmarks a capture, or marks all between it and the last marked one.
+    private func mark(_ entry: HistoryEntry, andBetween: Bool = false) {
+        guard HistoryMarks.canMark(entry) else { return NSSound.beep() }
+        if andBetween {
+            marks.extend(to: entry.id, in: filteredIndices.map { entries[$0] }.filter { HistoryMarks.canMark($0) }.map(\.id))
+        } else {
+            marks.toggle(entry.id)
+        }
+    }
+
+    func beginMarking(with id: String) {
+        if marks.number(of: id) == nil { marks.toggle(id) }
+    }
+
+    private func marksChanged() {
+        if combineButton.superview == nil { addSubview(combineButton) }
+        marks.show(on: combineButton)
+        // Left of the filters, which are in the middle.
+        let end = filterTabRects.first?.minX ?? bounds.midX - 160
+        combineButton.frame = NSRect(x: Self.sidePadding, y: 13 + (26 - combineButton.frame.height) / 2,
+                                     width: min(combineButton.frame.width, end - Self.sidePadding - 12),
+                                     height: combineButton.frame.height)
+        needsDisplay = true
+    }
+
+    @objc private func combineMarked() {
+        guard marks.isEnough else { return NSSound.beep() }
+        controller?.combine(ids: marks.ids)
     }
 
     // MARK: - Keyboard
@@ -1112,15 +1180,15 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
 
         switch event.keyCode {
         case 53: // ESC
-            controller?.dismiss()
+            if marks.ids.isEmpty { controller?.dismiss() } else { marks.clear() }
         case 123: // Left arrow
             moveSelection(by: -1)
         case 124: // Right arrow
             moveSelection(by: +1)
         case 36, 76: // Return / Enter
-            activateSelectedForCopy()
+            if marks.isActive { combineMarked() } else { activateSelectedForCopy() }
         case 49 where !cmd: // Space
-            activateSelectedForQuickLook()
+            if marks.isActive { markSelected() } else { activateSelectedForQuickLook() }
         case 51, 117: // Delete / Forward-Delete
             activateSelectedForDelete()
         default:
@@ -1165,6 +1233,10 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
     private func globalIndexForSelected() -> Int? {
         guard selectedIndex >= 0, selectedIndex < filteredIndices.count else { return nil }
         return filteredIndices[selectedIndex]
+    }
+
+    private func markSelected() {
+        globalIndexForSelected().map { mark(entries[$0]) }
     }
 
     private func activateSelectedForCopy() {

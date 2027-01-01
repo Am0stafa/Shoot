@@ -1,5 +1,5 @@
 // Isolated encoder probe; creates synthetic pixels and removes its own output.
-// Build: swiftc -O -parse-as-library macshot/Capture/GIFEncoder.swift scripts/benchmark-gif-encoding.swift -o /tmp/macshot-gif-benchmark
+// Build: swiftc -O -parse-as-library macshot/Capture/{GIFEncoder,GIFFile,VideoColor}.swift scripts/benchmark-gif-encoding.swift -o /tmp/macshot-gif-benchmark
 // Run: /tmp/macshot-gif-benchmark 300 640 360 changing
 // Patterns: static, cursor, changing. A fifth argument copies the generated GIF
 // to that path for independent decoding; an existing file is never replaced.

@@ -86,7 +86,7 @@ final class VideoTimelineMediaTests: XCTestCase {
                 renderSize: size, duration: built.composition.duration, frameDuration: built.frameDuration)
         }
         let destination = directory.appendingPathComponent(UUID().uuidString + ".mp4")
-        try await VideoTranscoder.export(.init(asset: built.composition, videoTrack: built.videoTrack,
+        try await ExportFixture.write(.init(asset: built.composition, videoTrack: built.videoTrack,
             audioTracks: built.audioTracks, composition: composition,
             timeRange: CMTimeRange(start: .zero, duration: built.composition.duration), outputURL: destination,
             videoSettings: VideoEncodingSettings.outputSettings(width: 64, height: 64, fps: 30, codec: .h264, quality: .high),
@@ -114,7 +114,7 @@ final class VideoTimelineMediaTests: XCTestCase {
             renderSize: composition.renderSize, baseTransform: .identity, timeMap: built.timeMap,
             zoomSegments: [], censorSegments: [])]
         let destination = directory.appendingPathComponent("timeline.mp4")
-        try await VideoTranscoder.export(.init(asset: built.composition, videoTrack: built.videoTrack,
+        try await ExportFixture.write(.init(asset: built.composition, videoTrack: built.videoTrack,
             audioTracks: built.audioTracks, composition: composition,
             timeRange: CMTimeRange(start: .zero, duration: built.composition.duration), outputURL: destination,
             videoSettings: VideoEncodingSettings.outputSettings(width: 64, height: 64, fps: 30, codec: .h264, quality: .high),
@@ -266,7 +266,7 @@ final class VideoTimelineMediaTests: XCTestCase {
         XCTAssertEqual(writer.status, .completed)
         let ntsc = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let sourceFrames = try frameIDs(ntsc)
-        XCTAssertEqual(sourceFrames.count, 19)
+        XCTAssertEqual(sourceFrames.map(\.1), Array(0..<19), "the fixture")
         for (index, frame) in sourceFrames.enumerated() {
             XCTAssertEqual(frame.0, Double(index) * 1001 / 30_000, accuracy: 0.000001,
                            "The input fixture itself must have genuine NTSC timestamps")
@@ -276,21 +276,18 @@ final class VideoTimelineMediaTests: XCTestCase {
                            compositionDuration: ntsc.duration.seconds)], includeAudio: false)
         XCTAssertEqual(CMTimeCompare(built.composition.duration, ntsc.duration), 0)
         XCTAssertEqual(built.frameDuration.seconds, 1001.0 / 30_000, accuracy: 0.00000001)
-        let customOutput = try await exportPlain(built)
         let highURL = directory.appendingPathComponent("ntsc-high.mp4")
-        let highSession = try XCTUnwrap(AVAssetExportSession(asset: built.composition,
-            presetName: AVAssetExportPresetHighestQuality))
-        highSession.outputURL = highURL; highSession.outputFileType = .mp4
-        highSession.videoComposition = try VideoCompositionRendering.scaleComposition(track: built.videoTrack,
+        let highComposition = try VideoCompositionRendering.scaleComposition(track: built.videoTrack,
             renderSize: CGSize(width: 64, height: 64), duration: built.composition.duration, frameDuration: built.frameDuration)
-        await highSession.export()
-        XCTAssertEqual(highSession.status, .completed)
-        for output in [customOutput, AVAsset(url: highURL)] {
+        try await VideoEditorExporter.mp4Job(processed: built, composition: highComposition, plan: ExportFixture.plan(.high),
+            frameDuration: built.frameDuration, sourceLease: nil, outputURL: highURL).export(to: highURL)
+        for (name, output) in [("the built-in compositor", try await exportPlain(built)),
+                               ("the editor's compositor", try await exportPlain(built, usingEffects: true)),
+                               ("High", AVAsset(url: highURL))] {
             let frames = try frameIDs(output)
-            XCTAssertEqual(frames.count, 19)
+            XCTAssertEqual(frames.map(\.1), Array(0..<19), name)
             for (index, frame) in frames.enumerated() {
-                XCTAssertEqual(frame.0, Double(index) * 1001 / 30_000, accuracy: 0.000001)
-                XCTAssertEqual(frame.1, index)
+                XCTAssertEqual(frame.0, Double(index) * 1001 / 30_000, accuracy: 0.000001, name)
             }
         }
     }
@@ -315,7 +312,7 @@ final class VideoTimelineMediaTests: XCTestCase {
         let asset = AVAsset(url: source)
         let video = try XCTUnwrap(asset.tracks(withMediaType: .video).first)
         let destination = directory.appendingPathComponent("long-export.mp4")
-        try await VideoTranscoder.export(.init(asset: asset, videoTrack: video, audioTracks: [], composition: nil,
+        try await ExportFixture.write(.init(asset: asset, videoTrack: video, audioTracks: [], composition: nil,
             timeRange: CMTimeRange(start: .zero, duration: asset.duration), outputURL: destination,
             videoSettings: VideoEncodingSettings.outputSettings(width: 64, height: 64, fps: 30, codec: .h264, quality: .low),
             decodedSize: nil, outputTransform: .identity))
@@ -336,11 +333,12 @@ final class VideoTimelineMediaTests: XCTestCase {
     }
 
     func testDraggingVisualItemsIsNotATimingChange() {
-        for selection: VideoSelection in [.zoom(UUID()), .censor(UUID()), .text(UUID()), .caption(UUID())] {
+        for selection: VideoSelection in [.zoom(UUID()), .censor(UUID()), .text(UUID()), .caption(UUID()), .overlay(UUID())] {
             XCTAssertFalse(VideoTimelineView.dragChange(for: selection).contains(.timing), "\(selection)")
             XCTAssertTrue(VideoTimelineView.dragChange(for: selection).contains(.render), "\(selection)")
         }
-        for selection: VideoSelection in [.cut(UUID()), .speed(UUID()), .freeze(UUID())] {
+        // A drawing can carry the freeze that holds the video while it shows.
+        for selection: VideoSelection in [.cut(UUID()), .speed(UUID()), .freeze(UUID()), .annotation(UUID())] {
             XCTAssertTrue(VideoTimelineView.dragChange(for: selection).contains(.timing), "\(selection)")
         }
     }

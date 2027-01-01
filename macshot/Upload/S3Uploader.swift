@@ -27,6 +27,9 @@ final class S3Uploader {
         let publicURLBase: String // e.g. "https://cdn.example.com" — used for the final link
         let pathPrefix: String    // e.g. "screenshots/{year}/{month}/{day}/" — optional prefix within bucket
         let publicRead: Bool      // send `x-amz-acl: public-read` so the object is world-readable
+        /// The bucket is part of the host, "bucket.host/key", instead of the path,
+        /// "host/bucket/key". Some services accept nothing else.
+        var usesVirtualHost = false
 
         var isValid: Bool {
             !endpoint.isEmpty && !bucket.isEmpty && !accessKeyID.isEmpty
@@ -40,6 +43,20 @@ final class S3Uploader {
         var effectiveRegion: String {
             let trimmed = region.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? "auto" : trimmed
+        }
+
+        /// Where the bucket is on `host`, the endpoint's: the host to ask, which is also the one
+        /// that is signed, and what comes before the key in the path.
+        func address(on host: String) throws -> (host: String, path: String) {
+            guard usesVirtualHost else { return (host, "/" + bucket) }
+            // Some services show the address of a bucket with its name in front already.
+            if host.lowercased().hasPrefix(bucket.lowercased() + ".") { return (host, "") }
+            // An IP address has no such names, and a host has no capitals and few signs.
+            let letters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz")
+            let isName = !host.contains(":") && host.lowercased().rangeOfCharacter(from: letters) != nil
+            let allowed = letters.union(CharacterSet(charactersIn: "0123456789-."))
+            guard isName, bucket.rangeOfCharacter(from: allowed.inverted) == nil else { throw S3Error.noVirtualHost }
+            return (bucket + "." + host, "")
         }
 
         /// Expand only {year}, {month} and {day} using the local upload date.
@@ -69,7 +86,8 @@ final class S3Uploader {
             secretAccessKey: ud.string(forKey: "s3SecretAccessKey") ?? "",
             publicURLBase: ud.string(forKey: "s3PublicURLBase") ?? "",
             pathPrefix: ud.string(forKey: "s3PathPrefix") ?? "",
-            publicRead: ud.bool(forKey: "s3PublicRead")
+            publicRead: ud.bool(forKey: "s3PublicRead"),
+            usesVirtualHost: ud.bool(forKey: "s3VirtualHostAddressing")
         )
     }
 
@@ -87,9 +105,7 @@ final class S3Uploader {
 
     func uploadVideo(url: URL, progress: (@MainActor @Sendable (Double) -> Void)? = nil,
                      completion: @escaping (Result<String, Error>) -> Void) {
-        let types = ["gif": "image/gif", "mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm"]
-        upload(payload: .file(url), filename: url.lastPathComponent,
-               contentType: types[url.pathExtension.lowercased()] ?? "application/octet-stream",
+        upload(payload: .file(url), filename: url.lastPathComponent, contentType: UploadPayload.mediaType(of: url),
                progress: progress, completion: completion)
     }
 
@@ -114,13 +130,15 @@ final class S3Uploader {
                   let host = endpoint.host, !host.isEmpty,
                   endpoint.user == nil, endpoint.password == nil,
                   endpoint.query == nil, endpoint.fragment == nil else { throw S3Error.invalidEndpoint }
+            let address = try cfg.address(on: host)
+            if address.host != host { endpoint.host = address.host }
             let basePath = endpoint.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            endpoint.percentEncodedPath = Self.uriEncode((basePath.isEmpty ? "" : "/" + basePath) + "/" + cfg.bucket + "/" + key)
+            endpoint.percentEncodedPath = Self.uriEncode((basePath.isEmpty ? "" : "/" + basePath) + address.path + "/" + key)
             guard let url = endpoint.url else { throw S3Error.invalidEndpoint }
             var request = URLRequest(url: url)
             request.httpMethod = "PUT"
             request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-            request.setValue(host + (endpoint.port.map { ":\($0)" } ?? ""), forHTTPHeaderField: "Host")
+            request.setValue(address.host + (endpoint.port.map { ":\($0)" } ?? ""), forHTTPHeaderField: "Host")
             let body = try await MediaExportIO.perform { try PreparedUploadBody(payload: payload) }
             request.setValue(String(body.byteCount), forHTTPHeaderField: "Content-Length")
             if cfg.publicRead { request.setValue("public-read", forHTTPHeaderField: "x-amz-acl") }
@@ -234,6 +252,7 @@ final class S3Uploader {
     enum S3Error: LocalizedError {
         case notConfigured
         case invalidEndpoint
+        case noVirtualHost
         case encodingFailed
         case fileReadFailed
         case noResponse
@@ -243,6 +262,7 @@ final class S3Uploader {
             switch self {
             case .notConfigured: return "S3 not configured. Check Settings."
             case .invalidEndpoint: return "Invalid S3 endpoint URL"
+            case .noVirtualHost: return L("The bucket can't be part of this endpoint's host. Choose the path instead.")
             case .encodingFailed: return "Failed to encode image"
             case .fileReadFailed: return "Failed to read file"
             case .noResponse: return "No response from server"

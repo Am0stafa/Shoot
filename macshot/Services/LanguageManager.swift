@@ -97,6 +97,15 @@ final class LanguageManager {
         bundle.localizedString(forKey: key, value: nil, table: nil)
     }
 
+    #if DEBUG
+    /// Test seam: shows one of the app's languages, which the test process has in
+    /// the test bundle. nil: the keys again.
+    func useForTesting(_ language: String?) {
+        let path = language.flatMap { Bundle(for: LanguageManager.self).path(forResource: $0, ofType: "lproj") }
+        bundle = path.flatMap { Bundle(path: $0) } ?? .main
+    }
+    #endif
+
     private func reload() {
         let lang = resolvedLanguage
         if let path = Bundle.main.path(forResource: lang, ofType: "lproj"),

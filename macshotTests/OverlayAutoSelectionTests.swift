@@ -122,6 +122,20 @@ final class OverlayAutoSelectionTests: XCTestCase {
         }
     }
 
+    /// Overlays are pooled. A selection that follows the pointer must not go on
+    /// in the next capture when this one is called off, as by a change of Space.
+    func testAnchoredSelectionEndsWithItsCapture() {
+        withDefaults(snapOff) {
+            let (view, _) = makeOverlay()
+            view.rightMouseDown(with: mouseEvent(.rightMouseDown, at: NSPoint(x: 20, y: 20)))
+            view.reset()
+            view.screenshotImage = ImageProbe.quadrantImage(width: 400, height: 300)
+            view.mouseMoved(with: mouseEvent(.mouseMoved, at: NSPoint(x: 200, y: 150)))
+            XCTAssertEqual(view.state, .idle)
+            XCTAssertEqual(view.selectionRect, .zero)
+        }
+    }
+
     func testFullScreenKeyRunsOCR() {
         withDefaults(snapOn) {
             let (view, delegate) = makeOverlay()
@@ -273,7 +287,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         controller.overlayViewDidRequestOCR()
         XCTAssertNotNil(finish)
 
-        finish?(OCRScanResult(text: "hello", qrCodes: []))
+        finish?(OCRScanResult(lines: [OCRTextLine(text: "hello", frame: nil)], qrCodes: []))
         drainMainQueue()
         XCTAssertFalse(controller.hasSelection, "the result closes the overlay it was started from")
     }
@@ -296,7 +310,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         controller.setScreenshot(try screenshot(of: controller.screen))
         controller.applySelection(next)
 
-        finish?(OCRScanResult(text: "late", qrCodes: []))
+        finish?(OCRScanResult(lines: [OCRTextLine(text: "late", frame: nil)], qrCodes: []))
         drainMainQueue()
         XCTAssertEqual(controller.selectionRect, next, "a stale result must not dismiss the next capture")
     }

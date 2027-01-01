@@ -1,3 +1,4 @@
+import Accelerate
 import AVFoundation
 
 /// Finds the moments in a video where something visibly changes on screen, so
@@ -111,23 +112,27 @@ nonisolated enum ScreenChangeDetector {
         let columns = (region.x.count + block - 1) / block
         let rows = (region.y.count + block - 1) / block
         var luma8 = [UInt8](repeating: 0, count: columns * rows)
-        var sums = [Int](repeating: 0, count: columns)
-        var counts = [Int](repeating: 0, count: columns)
+        // Whole rows at a time: every frame of an hour may come through here.
+        // The sums are whole numbers far below 2^24, which a Float holds exactly.
+        let size = region.x.count, whole = size / block
+        let line = UnsafeMutablePointer<Float>.allocate(capacity: size), sums = UnsafeMutablePointer<Float>.allocate(capacity: size)
+        defer { line.deallocate(); sums.deallocate() }
+        let ones = [Float](repeating: 1, count: block)
+        var blocks = [Float](repeating: 0, count: columns)
         for row in 0..<rows {
-            for i in 0..<columns { sums[i] = 0; counts[i] = 0 }
-            let top = region.y.lowerBound + row * block
-            for y in top..<min(top + block, region.y.upperBound) {
-                let line = luma + y * bytesPerRow
-                for column in 0..<columns {
-                    let left = region.x.lowerBound + column * block
-                    let right = min(left + block, region.x.upperBound)
-                    var sum = 0
-                    for x in left..<right { sum += Int(line[x]) }
-                    sums[column] += sum
-                    counts[column] += right - left
-                }
+            let top = region.y.lowerBound + row * block, bottom = min(top + block, region.y.upperBound)
+            vDSP_vclr(sums, 1, vDSP_Length(size))
+            for y in top..<bottom {
+                vDSP_vfltu8(luma + y * bytesPerRow + region.x.lowerBound, 1, line, 1, vDSP_Length(size))
+                vDSP_vadd(line, 1, sums, 1, sums, 1, vDSP_Length(size))
             }
-            for column in 0..<columns { luma8[row * columns + column] = UInt8(sums[column] / max(1, counts[column])) }
+            vDSP_desamp(sums, vDSP_Stride(block), ones, &blocks, vDSP_Length(whole), vDSP_Length(block))
+            // What is left over is a narrower block.
+            if whole < columns { vDSP_sve(sums + whole * block, 1, &blocks[whole], vDSP_Length(size - whole * block)) }
+            for column in 0..<columns {
+                let count = (bottom - top) * (column < whole ? block : size - whole * block)
+                luma8[row * columns + column] = UInt8(Int(blocks[column]) / count)
+            }
         }
         return Thumbnail(width: columns, height: rows, luma: luma8)
     }
@@ -165,13 +170,16 @@ nonisolated enum ScreenChangeDetector {
     /// Source times of the frames in `request.spans` (and the `memory`
     /// before each) that show a change. Throws if the video can't be read,
     /// so a caller never mistakes an unreadable video for a still one.
+    /// - Parameter progress: How much of the spans was read, 0 to 1, for a
+    ///   long recording. Called on the reading thread, at most once a percent.
     static func changeTimes(_ request: Request,
-                            cancellation: MediaExportCancellation = MediaExportCancellation()) async throws -> [Double] {
+                            cancellation: MediaExportCancellation = MediaExportCancellation(),
+                            progress: (@Sendable (Double) -> Void)? = nil) async throws -> [Double] {
         try Task.checkCancellation()
         return try await withTaskCancellationHandler(operation: {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[Double], Error>) in
                 DispatchQueue.global(qos: .userInitiated).async {
-                    continuation.resume(with: Result { try scan(request, cancellation: cancellation) })
+                    continuation.resume(with: Result { try scan(request, cancellation: cancellation, progress: progress) })
                 }
             }
         }, onCancel: { cancellation.cancel() })
@@ -191,10 +199,14 @@ nonisolated enum ScreenChangeDetector {
         return result
     }
 
-    private static func scan(_ request: Request, cancellation: MediaExportCancellation) throws -> [Double] {
+    private static func scan(_ request: Request, cancellation: MediaExportCancellation,
+                             progress: (@Sendable (Double) -> Void)?) throws -> [Double] {
         defer { withExtendedLifetime(request.lease) {} }
         var changes: [Double] = []
-        for span in readSpans(for: request.spans) {
+        let spans = readSpans(for: request.spans)
+        let length = spans.reduce(0) { $0 + $1.1 - $1.0 }
+        var read = 0.0, reported = 0.0
+        for span in spans {
             try cancellation.check()
             let reader = try AVAssetReader(asset: request.asset)
             reader.timeRange = CMTimeRange(start: CMTime(seconds: span.0, preferredTimescale: 600),
@@ -216,12 +228,18 @@ nonisolated enum ScreenChangeDetector {
                     guard time.isFinite, let pixels = sample.imageBuffer else { return false }
                     guard let thumbnail = thumbnail(of: pixels, crop: request.crop) else { throw ScanError.unreadable }
                     if tracker.isChange(thumbnail, at: time) { changes.append(time) }
+                    let share = (read + min(max(time, span.0), span.1) - span.0) / length
+                    if share >= reported + 0.01 {
+                        reported = share
+                        progress?(share)
+                    }
                     return false
                 }
                 if finished { break }
             }
             try cancellation.check()
             guard reader.status == .completed else { throw reader.error ?? ScanError.unreadable }
+            read += span.1 - span.0
         }
         return changes.sorted()
     }

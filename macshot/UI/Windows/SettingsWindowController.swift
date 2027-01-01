@@ -35,6 +35,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         #if !OFFLINE
         tabs.append(TabDef(id: "uploads", label: "Uploads", symbolName: "icloud.and.arrow.up", legacyImageName: NSImage.preferencesGeneralName))
         #endif
+        tabs.append(TabDef(id: "permissions", label: "Permissions", symbolName: "hand.raised", legacyImageName: NSImage.preferencesGeneralName))
         tabs.append(TabDef(id: "about", label: "About", symbolName: "info.circle", legacyImageName: NSImage.preferencesGeneralName))
         return tabs
     }
@@ -57,9 +58,13 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var savePathField: NSTextField!
     private var saveActionPopup: NSPopUpButton!
     private var copyPathAfterSaveCheckbox: NSButton!
+    private var markAsScreenshotCheckbox: NSButton!
     private var ocrActionPopup: NSPopUpButton!
+    private var ocrJoinLinesCheckbox: NSButton!
     private var pinPlacementPopup: NSPopUpButton!
+    private var keepPinsCheckbox: NSButton!
     private var copySoundCheckbox: NSButton!
+    private var magnifierModePopup: NSPopUpButton!
     private let soundVolumeSlider = NSSlider()
     private let soundVolumeLabel = NSTextField(labelWithString: "")
     // rememberSelectionCheckbox removed — selection is always saved for "Capture Last Area"
@@ -75,6 +80,8 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var thumbnailLetterboxCheckbox: NSButton!
     private var historyUnlimitedCheckbox: NSButton!
     private var historyOrderByLastEditCheckbox: NSButton!
+    private let redactionSettings = RedactionSettings()
+    private let recordingLibrarySettings = RecordingLibrarySettings()
     private var thumbnailScaleLabel: NSTextField!
     private var launchAtLoginCheckbox: NSButton!
     /// Says why macOS won't open macshot at login although it is turned on.
@@ -98,7 +105,9 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var browserElementSnapCheckbox: NSButton!
     private var captureCursorCheckbox: NSButton!
     private var overlayPointerDisplayOnlyCheckbox: NSButton!
+    private var windowShadowCheckbox: NSButton!
     private var doubleClickToCopyCheckbox: NSButton!
+    private var doubleClickActionPopup: NSPopUpButton!
     private var hideCaptureInstructionsCheckbox: NSButton!
     private var disableSelectionShadowCheckbox: NSButton!
     private var filenameTemplateField: NSTextField!
@@ -139,6 +148,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var s3EndpointField: NSTextField!
     private var s3RegionField: NSTextField!
     private var s3BucketField: NSTextField!
+    private var s3AddressingPopup: NSPopUpButton!
     private var s3AccessKeyField: NSTextField!
     private var s3SecretKeyField: NSSecureTextField!
     private var s3PublicURLField: NSTextField!
@@ -150,6 +160,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     // Recording tab controls
     private var recordingFPSPopup: NSPopUpButton!
     private var recordingOnStopPopup: NSPopUpButton!
+    private var startingLookPopup: VideoLookStartPopup?
+    private var autoZoomCheckbox: NSButton?
+    private var recordingAudioMergePopup: NSPopUpButton!
+    /// The microphone's volume in the merged track, then the system audio's.
+    private var mergeVolumeControls: [(slider: NSSlider, percent: NSTextField)] = []
     private var recSavePathField: NSTextField!
     // Webcam controls
     private var webcamPositionPopup: NSPopUpButton!
@@ -215,6 +230,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         // toggle-grid columns so Polish/German/Dutch labels fit on one
         // line instead of wrapping.
         window.setContentSize(NSSize(width: 620, height: 520))
+        Self.widen(window, toShowEveryItemOf: toolbar)
 
         // Build all tab content views up front (preserves existing behavior — nothing lazy-created)
         tabContentViews["general"]   = makeGeneralTabView()
@@ -225,6 +241,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         #if !OFFLINE
         tabContentViews["uploads"] = makeUploadsTabView()
         #endif
+        tabContentViews["permissions"] = makePermissionsTabView()
         tabContentViews["about"]     = makeAboutTabView()
 
         // Container that swaps content views
@@ -285,6 +302,20 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         // Show initial tab
         showTab(id: "general")
+    }
+
+    /// An item that does not fit goes into the toolbar's overflow menu, where
+    /// nobody looks for a tab. A few languages have names that need more than
+    /// the usual width.
+    static func widen(_ window: NSWindow, toShowEveryItemOf toolbar: NSToolbar, limit: CGFloat = 760) {
+        func hidesItems() -> Bool {
+            window.contentView?.superview?.layoutSubtreeIfNeeded()
+            guard let shown = toolbar.visibleItems, !shown.isEmpty else { return false }
+            return shown.count < toolbar.items.count
+        }
+        while hidesItems(), let size = window.contentView?.frame.size, size.width < limit {
+            window.setContentSize(NSSize(width: size.width + 10, height: size.height))
+        }
     }
 
     private func showTab(id: String) {
@@ -761,6 +792,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         #if !OFFLINE
         tabContentViews["uploads"] = makeUploadsTabView()
         #endif
+        tabContentViews["permissions"] = makePermissionsTabView()
         tabContentViews["about"] = makeAboutTabView()
         // The new controls start out blank, like at init: fill them from the
         // imported values (checkboxes, popups, refused shortcuts in red), or
@@ -842,6 +874,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         pinPlacementPopup.action = #selector(pinPlacementChanged(_:))
 
         stack.addArrangedSubview(labeledRow(L("Pin position:"), controls: [pinPlacementPopup]))
+        stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
+
+        keepPinsCheckbox = NSButton(checkboxWithTitle: L("Keep pins after restart"), target: self, action: #selector(keepPinsChanged(_:)))
+        keepPinsCheckbox.toolTip = L("Pins come back where you left them the next time macshot starts. Their pictures are stored on this Mac until you close them. The 20 newest are kept.")
+        stack.addArrangedSubview(indented(keepPinsCheckbox))
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
 
         // OCR & QR action dropdown
@@ -855,6 +892,31 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         ocrActionPopup.action = #selector(ocrActionChanged(_:))
 
         stack.addArrangedSubview(labeledRow(L("OCR & QR Capture:"), controls: [ocrActionPopup]))
+        stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
+        ocrJoinLinesCheckbox = NSButton(checkboxWithTitle: L("Join lines of the same paragraph"), target: self, action: #selector(ocrJoinLinesChanged(_:)))
+        stack.addArrangedSubview(indented(ocrJoinLinesCheckbox))
+        stack.setCustomSpacing(12, after: stack.arrangedSubviews.last!)
+
+        // Color picker magnifier
+        magnifierModePopup = NSPopUpButton()
+        let magnifierModes: [(MagnifierMode, String)] = [
+            (.off, L("Off")),
+            (.optionToggle, L("Press ⌥ Option")),
+            (.always, L("Always")),
+        ]
+        for (mode, title) in magnifierModes {
+            magnifierModePopup.addItem(withTitle: title)
+            magnifierModePopup.lastItem?.representedObject = mode.rawValue
+        }
+        magnifierModePopup.target = self
+        magnifierModePopup.action = #selector(magnifierModeChanged(_:))
+
+        stack.addArrangedSubview(labeledRow(L("Color picker magnifier:"), controls: [magnifierModePopup]))
+        stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
+        let magnifierNote = NSTextField(wrappingLabelWithString: L("While the magnifier is visible: press C to copy the color, Shift to switch format."))
+        magnifierNote.font = NSFont.systemFont(ofSize: 10)
+        magnifierNote.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(indented(magnifierNote))
         stack.setCustomSpacing(12, after: stack.arrangedSubviews.last!)
 
         // Checkboxes
@@ -874,7 +936,15 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             checkboxWithTitle: L("Show capture overlay only on the display under the pointer"),
             target: self,
             action: #selector(overlayPointerDisplayOnlyChanged(_:)))
-        doubleClickToCopyCheckbox = NSButton(checkboxWithTitle: L("Double-click selection to copy"), target: self, action: #selector(doubleClickToCopyChanged(_:)))
+        windowShadowCheckbox = NSButton(checkboxWithTitle: L("Include shadow in window captures"), target: self, action: #selector(windowShadowChanged(_:)))
+        doubleClickToCopyCheckbox = NSButton(checkboxWithTitle: L("Double-click selection to finish capture"), target: self, action: #selector(doubleClickToCopyChanged(_:)))
+        doubleClickActionPopup = NSPopUpButton()
+        for action in DoubleClickAction.allCases {
+            doubleClickActionPopup.addItem(withTitle: action.title)
+            doubleClickActionPopup.lastItem?.representedObject = action.rawValue
+        }
+        doubleClickActionPopup.target = self
+        doubleClickActionPopup.action = #selector(doubleClickActionChanged(_:))
         hideCaptureInstructionsCheckbox = NSButton(checkboxWithTitle: L("Hide capture instructions"), target: self, action: #selector(hideCaptureInstructionsChanged(_:)))
         disableSelectionShadowCheckbox = NSButton(checkboxWithTitle: L("Disable shadow outside selection"), target: self, action: #selector(disableSelectionShadowChanged(_:)))
         filenameTemplateField = NSTextField()
@@ -1008,6 +1078,9 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(indented(browserElementSnapNote))
         stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
 
+        stack.addArrangedSubview(indented(windowShadowCheckbox))
+        stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
+
         stack.addArrangedSubview(indented(captureCursorCheckbox))
         stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
 
@@ -1015,6 +1088,8 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
 
         stack.addArrangedSubview(indented(doubleClickToCopyCheckbox))
+        stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
+        stack.addArrangedSubview(indented(labeledRow(L("  Double-click action:"), controls: [doubleClickActionPopup])))
         stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
 
         stack.addArrangedSubview(indented(hideCaptureInstructionsCheckbox))
@@ -1057,6 +1132,15 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             action: #selector(copyPathAfterSaveChanged(_:))
         )
         stack.addArrangedSubview(indented(copyPathAfterSaveCheckbox))
+        stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
+
+        markAsScreenshotCheckbox = NSButton(
+            checkboxWithTitle: L("Mark saved images as screenshots"),
+            target: self,
+            action: #selector(markAsScreenshotChanged(_:))
+        )
+        markAsScreenshotCheckbox.toolTip = L("Adds the same metadata macOS gives its own screenshots, so Spotlight and screenshot tools recognize the files.")
+        stack.addArrangedSubview(indented(markAsScreenshotCheckbox))
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
 
         // Filename template
@@ -1176,6 +1260,15 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         orderNote.font = NSFont.systemFont(ofSize: 10)
         orderNote.textColor = .tertiaryLabelColor
         stack.addArrangedSubview(indented(orderNote))
+        stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
+
+        stack.addArrangedSubview(indented(redactionSettings.makeHistoryCheckbox()))
+        stack.setCustomSpacing(2, after: stack.arrangedSubviews.last!)
+
+        let redactedNote = NSTextField(wrappingLabelWithString: redactionSettings.historyNote)
+        redactedNote.font = NSFont.systemFont(ofSize: 10)
+        redactedNote.textColor = .tertiaryLabelColor
+        stack.addArrangedSubview(indented(redactedNote))
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
         // ── Translation ──────────────────────────────────────
@@ -1409,6 +1502,12 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         note.font = NSFont.systemFont(ofSize: 10)
         note.textColor = .secondaryLabelColor
         stack.addArrangedSubview(indented(note))
+        stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
+
+        let takeNote = NSTextField(wrappingLabelWithString: String(format: L("Pause, restart, discard and Mark Moment work only while recording. Once a recording is longer than %d seconds, press restart or discard twice."), TakeConfirmation.longTakeSeconds))
+        takeNote.font = NSFont.systemFont(ofSize: 10)
+        takeNote.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(indented(takeNote))
 
         // ── Undo / Redo command shortcuts ───────────────────
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
@@ -1838,7 +1937,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             (.rectangle, L("Rectangle")),
             (.ellipse, L("Ellipse")), (.marker, L("Marker")), (.text, L("Text")),
             (.number, L("Number / Counter")), (.pixelate, L("Censor")),
-            (.highlight, L("Highlight (Spotlight)")),
+            (.highlight, L("Highlight (Spotlight)")), (.moveArea, L("Move Area")),
             (.loupe, L("Magnify (Loupe)")), (.stamp, L("Stamp / Emoji")), (.colorSampler, L("Color Picker")), (.measure, L("Measure")),
         ]
         let enabledTools = UserDefaults.standard.array(forKey: "enabledTools") as? [Int]
@@ -1846,6 +1945,20 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
                                        defaultsKey: "enabledTools", enabledValues: enabledTools)
         stack.addArrangedSubview(toolsGrid)
         toolsGrid.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
+        stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
+
+        // ── Automatic Redaction ──────────────────────────────
+        stack.addArrangedSubview(sectionHeader(L("Automatic Redaction")))
+        stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
+
+        let coverNote = NSTextField(wrappingLabelWithString: redactionSettings.coverNote)
+        coverNote.font = NSFont.systemFont(ofSize: 11)
+        coverNote.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(coverNote)
+        coverNote.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
+        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
+
+        stack.addArrangedSubview(redactionSettings.makeCoverRow())
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
         // ── Bottom Toolbar Actions ───────────────────────────
@@ -1955,6 +2068,16 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(labeledRow(L("Frame rate:"), controls: [recordingFPSPopup]))
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
 
+        stack.addArrangedSubview(labeledRow(L("Video codec:"), controls: [RecordingCodecPopup()]))
+        stack.setCustomSpacing(2, after: stack.arrangedSubviews.last!)
+        stack.addArrangedSubview(indented(NSTextField.settingsNote(L("Some browsers and apps can't play HEVC. The editor can still export H.264."))))
+        stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
+
+        stack.addArrangedSubview(indented(RecordRetinaAt1xCheckbox()))
+        stack.setCustomSpacing(2, after: stack.arrangedSubviews.last!)
+        stack.addArrangedSubview(indented(NSTextField.settingsNote(L("Half the width and height: smaller files, but text is less sharp when you zoom in."))))
+        stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
+
         recSavePathField = NSTextField()
         recSavePathField.isEditable = false
         recSavePathField.isSelectable = false
@@ -2012,16 +2135,31 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(labeledRow(L("When done:"), controls: [recordingOnStopPopup]))
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
 
+        addAudioMergeRows(to: stack)
+
         let editableCheckbox = NSButton(checkboxWithTitle: L("Editable pointer, clicks and keystrokes"),
                                         target: self, action: #selector(editablePointerChanged(_:)))
         editableCheckbox.state = AppDelegate.recordsEditablePointer ? .on : .off
         stack.addArrangedSubview(indented(editableCheckbox))
-        let editableNote = NSTextField(wrappingLabelWithString: L("When recordings open in the editor, the pointer is recorded separately so you can smooth, resize, restyle or hide it, and add zooms that follow it."))
-        editableNote.font = NSFont.systemFont(ofSize: 10)
-        editableNote.textColor = .secondaryLabelColor
-        editableNote.preferredMaxLayoutWidth = 420
+        let editableNote = NSTextField.settingsNote(L("When recordings open in the editor, the pointer is recorded separately so you can smooth, resize, restyle or hide it, and add zooms that follow it."))
         stack.addArrangedSubview(indented(editableNote))
         stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
+
+        // The same two choices are in the video editor's Background panel.
+        let startingLook = VideoLookStartPopup()
+        startingLookPopup = startingLook
+        // As wide as its longest name otherwise, past the edge of the tab.
+        startingLook.widthAnchor.constraint(lessThanOrEqualToConstant: 260).isActive = true
+        stack.addArrangedSubview(labeledRow(L("Look of new recordings:"), controls: [startingLook]))
+        stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
+        let autoZoom = NSButton(checkboxWithTitle: L("Auto Zoom new recordings"),
+                                target: self, action: #selector(autoZoomNewRecordingsChanged(_:)))
+        autoZoomCheckbox = autoZoom
+        stack.addArrangedSubview(indented(autoZoom))
+        let autoZoomNote = NSTextField.settingsNote(L("Place zooms automatically the first time a recording opens."))
+        stack.addArrangedSubview(indented(autoZoomNote))
+        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
+        refreshVideoLookRows()
 
         let hideHUDCheckbox = NSButton(checkboxWithTitle: L("Hide recording controls"), target: self, action: #selector(hideRecordingHUDChanged(_:)))
         hideHUDCheckbox.state = UserDefaults.standard.bool(forKey: "hideRecordingHUD") ? .on : .off
@@ -2031,6 +2169,12 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         hideHUDNote.font = NSFont.systemFont(ofSize: 10)
         hideHUDNote.textColor = .secondaryLabelColor
         stack.addArrangedSubview(indented(hideHUDNote))
+        stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
+
+        // ── Clean recording ──────────────────────────────────
+        stack.addArrangedSubview(sectionHeader(L("Clean recording")))
+        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
+        stack.addArrangedSubview(indented(CleanRecordingSettingsView()))
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
         // ── Webcam ───────────────────────────────────────────
@@ -2073,6 +2217,8 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
                                       target: self, action: #selector(webcamSnapChanged(_:)))
         stack.addArrangedSubview(webcamSnapCheckbox)
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
+
+        addRecordingLibraryRows(to: stack)
 
         // ── Scroll Capture ────────────────────────────────────
         stack.addArrangedSubview(sectionHeader(L("Scroll Capture")))
@@ -2133,6 +2279,65 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         ])
 
         return scroll
+    }
+
+    /// The recordings macshot keeps, and the optional clean-up.
+    private func addRecordingLibraryRows(to stack: NSStackView) {
+        func add(_ row: NSView, spacing: CGFloat) {
+            stack.addArrangedSubview(row)
+            stack.setCustomSpacing(spacing, after: row)
+        }
+        func note(_ label: NSTextField) -> NSView {
+            label.font = .systemFont(ofSize: 10)
+            label.textColor = .secondaryLabelColor
+            label.preferredMaxLayoutWidth = NSTextField.settingsNoteWidth
+            return indented(label)
+        }
+        let settings = recordingLibrarySettings
+        add(sectionHeader(L("Recordings")), spacing: 10)
+        add(indented(settings.libraryButton), spacing: 4)
+        add(note(NSTextField(wrappingLabelWithString: settings.libraryNote)), spacing: 10)
+        add(indented(settings.cleanupCheckbox), spacing: 8)
+        add(labeledRow(L("Older than:"), controls: [settings.daysPopup]), spacing: 8)
+        add(indented(settings.editedCheckbox), spacing: 4)
+        add(note(NSTextField(wrappingLabelWithString: settings.cleanupNote)), spacing: 4)
+        add(note(settings.statusLabel), spacing: 20)
+    }
+
+    /// What happens to a take with microphone and system audio that isn't
+    /// opened in the editor, and how loud each one is in the merged track.
+    private func addAudioMergeRows(to stack: NSStackView) {
+        recordingAudioMergePopup = NSPopUpButton()
+        // In the order of RecordingAudioMergeMode.allCases.
+        recordingAudioMergePopup.addItems(withTitles: [
+            L("Merge into one track"), L("Ask each time"), L("Keep separate tracks"),
+        ])
+        recordingAudioMergePopup.target = self
+        recordingAudioMergePopup.action = #selector(recordingAudioMergeChanged(_:))
+        stack.addArrangedSubview(labeledRow(L("Audio tracks:"), controls: [recordingAudioMergePopup]))
+        stack.setCustomSpacing(2, after: stack.arrangedSubviews.last!)
+        let note = NSTextField.settingsNote(L("For recordings with microphone and system audio that aren't opened in the editor. Most players and websites play only the first track."))
+        stack.addArrangedSubview(indented(note))
+        stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
+
+        mergeVolumeControls = [L("Microphone:"), L("System audio:")].map { title in
+            let slider = NSSlider(value: 1, minValue: 0, maxValue: 1,
+                                  target: self, action: #selector(mergeVolumeChanged(_:)))
+            slider.controlSize = .small
+            slider.setAccessibilityLabel(title)
+            slider.translatesAutoresizingMaskIntoConstraints = false
+            slider.widthAnchor.constraint(equalToConstant: 160).isActive = true
+            let percent = NSTextField(labelWithString: "")
+            percent.font = UIFonts.monospacedDigit(ofSize: 11, weight: .regular)
+            percent.alignment = .right
+            percent.translatesAutoresizingMaskIntoConstraints = false
+            percent.widthAnchor.constraint(equalToConstant: 40).isActive = true
+            stack.addArrangedSubview(labeledRow(title, controls: [slider, percent]))
+            stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
+            return (slider, percent)
+        }
+        stack.setCustomSpacing(12, after: stack.arrangedSubviews.last!)
+        refreshAudioMergeControls()
     }
 
     #if !OFFLINE
@@ -2229,6 +2434,13 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         s3BucketField.target = self
         s3BucketField.action = #selector(s3FieldChanged(_:))
         stack.addArrangedSubview(labeledRow(L("Bucket:"), controls: [s3BucketField]))
+
+        s3AddressingPopup = NSPopUpButton()
+        s3AddressingPopup.addItems(withTitles: [L("Path (host/bucket)"), L("Virtual host (bucket.host)")])
+        s3AddressingPopup.selectItem(at: UserDefaults.standard.bool(forKey: "s3VirtualHostAddressing") ? 1 : 0)
+        s3AddressingPopup.target = self
+        s3AddressingPopup.action = #selector(s3AddressingChanged(_:))
+        stack.addArrangedSubview(labeledRow(L("Addressing:"), controls: [s3AddressingPopup]))
 
         s3AccessKeyField = NSTextField()
         s3AccessKeyField.placeholderString = "AKIAIOSFODNN7EXAMPLE"
@@ -2357,6 +2569,19 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     }
     #endif
 
+    // MARK: - Permissions Tab
+
+    private func makePermissionsTabView() -> NSView {
+        let (scroll, stack) = makeSettingsScrollStack()
+        stack.addArrangedSubview(sectionHeader(L("Permissions")))
+        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
+        let list = PermissionSettingsView()
+        stack.addArrangedSubview(list)
+        list.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
+        finalizeSettingsStack(scroll: scroll, stack: stack)
+        return scroll
+    }
+
     // MARK: - About Tab
 
     private func makeAboutTabView() -> NSView {
@@ -2399,7 +2624,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         versionLabel.textColor = .secondaryLabelColor
         versionLabel.isSelectable = true
         stack.addArrangedSubview(versionLabel)
-        stack.setCustomSpacing(20, after: versionLabel)
+        stack.setCustomSpacing(12, after: versionLabel)
+
+        let diagnostics = CopyDiagnosticsView()
+        stack.addArrangedSubview(diagnostics)
+        stack.setCustomSpacing(20, after: diagnostics)
 
         // Description
         let desc = NSTextField(wrappingLabelWithString: L("A free, open-source screenshot & screen recording tool for macOS.\nFully native, built with Swift and AppKit."))
@@ -2566,6 +2795,10 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         UserDefaults.standard.set(s3PathPrefixField.stringValue, forKey: "s3PathPrefix")
     }
 
+    @objc private func s3AddressingChanged(_ sender: NSPopUpButton) {
+        UserDefaults.standard.set(sender.indexOfSelectedItem == 1, forKey: "s3VirtualHostAddressing")
+    }
+
     @objc private func s3PublicReadChanged(_ sender: NSButton) {
         UserDefaults.standard.set(sender.state == .on, forKey: "s3PublicRead")
     }
@@ -2718,8 +2951,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private static let labelColumnWidth: CGFloat = 180
 
     /// A horizontal row: right-aligned label on the left, controls on the right.
+    /// A label longer than its column wraps: clipped, it lost its end.
     private func labeledRow(_ labelText: String, controls: [NSView]) -> NSView {
-        let lbl = NSTextField(labelWithString: labelText)
+        let lbl = NSTextField(wrappingLabelWithString: labelText)
+        lbl.isSelectable = false
+        lbl.preferredMaxLayoutWidth = Self.labelColumnWidth
         lbl.font = NSFont.systemFont(ofSize: 13)
         lbl.alignment = .right
         lbl.translatesAutoresizingMaskIntoConstraints = false
@@ -2840,10 +3076,12 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private func loadSettings(reconcilingLoginItem: Bool = true) {
         // Load shortcut fields
         refreshShortcutDisplaysForKeyboardLayout()
+        recordingLibrarySettings.load()
 
         savePathField.stringValue = SaveDirectoryAccess.displayPath
         selectSaveAction(SaveActionPreference.current)
         copyPathAfterSaveCheckbox.state = ImageSaveService.copyPathAfterSave ? .on : .off
+        markAsScreenshotCheckbox.state = ScreenCaptureMetadata.isEnabled ? .on : .off
 
         // Migrate legacy bool to new int setting
         if UserDefaults.standard.object(forKey: "ocrAction") == nil {
@@ -2851,7 +3089,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             UserDefaults.standard.set(legacyAutoCopy ? 0 : 1, forKey: "ocrAction")
         }
         ocrActionPopup.selectItem(at: UserDefaults.standard.integer(forKey: "ocrAction"))
+        magnifierModePopup.select(
+            magnifierModePopup.itemArray.first { $0.representedObject as? Int == MagnifierMode.current.rawValue })
+        ocrJoinLinesCheckbox.state = OCRScanResult.joinsLines ? .on : .off
         pinPlacementPopup.selectItem(at: pinPlacementPopup.indexOfItem(withRepresentedObject: PinPlacement.current.rawValue))
+        keepPinsCheckbox.state = UserDefaults.standard.bool(forKey: PinStore.userDefaultsKey) ? .on : .off
         captureMenuOrder = CaptureMenuItemID.orderedItems()
         rebuildCaptureMenuOrderRows()
 
@@ -2915,7 +3157,10 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         captureCursorCheckbox.state = UserDefaults.standard.bool(forKey: "captureCursor") ? .on : .off
         overlayPointerDisplayOnlyCheckbox.state = OverlayDisplayScope.pointerDisplayOnly ? .on : .off
+        windowShadowCheckbox.state = ScreenCaptureManager.windowCaptureIncludesShadow ? .on : .off
         doubleClickToCopyCheckbox.state = (UserDefaults.standard.object(forKey: "doubleClickToCopy") as? Bool ?? true) ? .on : .off
+        doubleClickActionPopup.selectItem(at: DoubleClickAction.allCases.firstIndex(of: .current) ?? 0)
+        doubleClickActionPopup.isEnabled = doubleClickToCopyCheckbox.state == .on
         hideCaptureInstructionsCheckbox.state = UserDefaults.standard.bool(forKey: "hideCaptureInstructions") ? .on : .off
         disableSelectionShadowCheckbox.state = UserDefaults.standard.bool(forKey: "disableSelectionOutsideShadow") ? .on : .off
         filenameTemplateField.stringValue = UserDefaults.standard.string(forKey: FilenameFormatter.userDefaultsKey) ?? FilenameFormatter.defaultTemplate
@@ -2986,6 +3231,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         case "save": recordingOnStopPopup.selectItem(at: 3)
         default: recordingOnStopPopup.selectItem(at: 0)
         }
+        refreshAudioMergeControls()
 
         recSavePathField.stringValue = SaveDirectoryAccess.recordingDisplayPath
 
@@ -3066,11 +3312,23 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     @objc private func ocrActionChanged(_ sender: NSPopUpButton) {
         UserDefaults.standard.set(sender.indexOfSelectedItem, forKey: "ocrAction")
     }
+    @objc private func magnifierModeChanged(_ sender: NSPopUpButton) {
+        guard let raw = sender.selectedItem?.representedObject as? Int,
+              let mode = MagnifierMode(rawValue: raw) else { return }
+        MagnifierMode.set(mode)
+    }
+    @objc private func ocrJoinLinesChanged(_ sender: NSButton) {
+        OCRScanResult.joinsLines = sender.state == .on
+    }
     @objc private func saveActionChanged(_ sender: NSPopUpButton) {
         guard let raw = sender.selectedItem?.representedObject as? Int,
               let action = SaveActionPreference(rawValue: raw) else { return }
         SaveActionPreference.current = action
     }
+    @objc private func keepPinsChanged(_ sender: NSButton) {
+        UserDefaults.standard.set(sender.state == .on, forKey: PinStore.userDefaultsKey)
+    }
+
     @objc private func pinPlacementChanged(_ sender: NSPopUpButton) {
         guard let raw = sender.selectedItem?.representedObject as? Int,
               let placement = PinPlacement(rawValue: raw) else { return }
@@ -3078,6 +3336,9 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     }
     @objc private func copyPathAfterSaveChanged(_ sender: NSButton) {
         ImageSaveService.copyPathAfterSave = sender.state == .on
+    }
+    @objc private func markAsScreenshotChanged(_ sender: NSButton) {
+        ScreenCaptureMetadata.isEnabled = sender.state == .on
     }
     @objc private func copySoundChanged(_ sender: NSButton) {
         UserDefaults.standard.set(sender.state == .on, forKey: "playCopySound")
@@ -3217,10 +3478,45 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         UserDefaults.standard.set(sender.state == .on, forKey: AppDelegate.editablePointerDefaultsKey)
     }
 
+    @objc private func autoZoomNewRecordingsChanged(_ sender: NSButton) {
+        VideoEditorDocument.autoZoomsNewRecordings = sender.state == .on
+    }
+
+    /// Looks and their default also change in the video editor.
+    private func refreshVideoLookRows() {
+        startingLookPopup?.reload()
+        autoZoomCheckbox?.state = VideoEditorDocument.autoZoomsNewRecordings ? .on : .off
+    }
+
     @objc private func recordingOnStopChanged(_ sender: NSPopUpButton) {
         let values = ["editor", "finder", "clipboard", "save"]
         UserDefaults.standard.set(values[sender.indexOfSelectedItem], forKey: "recordingOnStop")
     }
+
+    @objc private func recordingAudioMergeChanged(_ sender: NSPopUpButton) {
+        UserDefaults.standard.set(RecordingAudioMergeMode.allCases[sender.indexOfSelectedItem].rawValue,
+                                  forKey: RecordingAudioMergeMode.defaultsKey)
+        refreshAudioMergeControls()
+    }
+
+    @objc private func mergeVolumeChanged(_ sender: NSSlider) {
+        RecordingAudioVolumes(microphone: mergeVolumeControls[0].slider.doubleValue,
+                              systemAudio: mergeVolumeControls[1].slider.doubleValue).store()
+        refreshAudioMergeControls()
+    }
+
+    private func refreshAudioMergeControls() {
+        let mode = RecordingAudioMergeMode.stored()
+        recordingAudioMergePopup.selectItem(at: RecordingAudioMergeMode.allCases.firstIndex(of: mode) ?? 0)
+        let volumes = RecordingAudioVolumes.stored()
+        for (controls, volume) in zip(mergeVolumeControls, [volumes.microphone, volumes.systemAudio]) {
+            controls.slider.doubleValue = volume
+            controls.slider.isEnabled = mode != .separate
+            controls.percent.stringValue = "\(Int((volume * 100).rounded()))%"
+            controls.percent.textColor = mode == .separate ? .tertiaryLabelColor : .secondaryLabelColor
+        }
+    }
+
     @objc private func hideRecordingHUDChanged(_ sender: NSButton) {
         UserDefaults.standard.set(sender.state == .on, forKey: "hideRecordingHUD")
     }
@@ -3287,7 +3583,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     @objc private func toggleItemChanged(_ sender: NSButton) {
         let key = sender.identifier?.rawValue ?? "enabledTools"
         let allTools: [AnnotationTool] = [.select, .pencil, .line, .arrow, .rectangle,
-                                          .ellipse, .marker, .text, .number, .pixelate, .highlight, .loupe, .stamp,
+                                          .ellipse, .marker, .text, .number, .pixelate, .highlight, .moveArea, .loupe, .stamp,
                                           .colorSampler, .measure]
         let defaultValues: [Int] = key == "enabledTools" ? allTools.map { $0.rawValue } : ToolbarActionPreferences.defaultEnabledRawValues
         var enabled = UserDefaults.standard.array(forKey: key) as? [Int] ?? defaultValues
@@ -3568,8 +3864,18 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     @objc private func overlayPointerDisplayOnlyChanged(_ sender: NSButton) {
         UserDefaults.standard.set(sender.state == .on, forKey: OverlayDisplayScope.userDefaultsKey)
     }
+    @objc private func windowShadowChanged(_ sender: NSButton) {
+        UserDefaults.standard.set(
+            sender.state == .on, forKey: ScreenCaptureManager.windowCaptureIncludesShadowKey)
+    }
     @objc private func doubleClickToCopyChanged(_ sender: NSButton) {
         UserDefaults.standard.set(sender.state == .on, forKey: "doubleClickToCopy")
+        doubleClickActionPopup.isEnabled = sender.state == .on
+    }
+    @objc private func doubleClickActionChanged(_ sender: NSPopUpButton) {
+        guard let value = sender.selectedItem?.representedObject as? Int,
+              let action = DoubleClickAction(rawValue: value) else { return }
+        DoubleClickAction.current = action
     }
     @objc private func hideBottomToolbarChanged(_ sender: NSButton) {
         UserDefaults.standard.set(sender.state == .on, forKey: OverlayView.hideBottomToolbarKey)
@@ -3697,6 +4003,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         let commands: [(String, String)] = [
             ("macshot://capture",             L("Start area capture")),
             ("macshot://capture-fullscreen",  L("Capture the full screen")),
+            ("macshot://capture-window",      L("Capture the active window")),
             ("macshot://capture-last",        L("Re-capture the last selected area")),
             ("macshot://quick-capture",       L("Quick capture (uses your Enter action)")),
             ("macshot://ocr",                 L("Capture area and read text/QR codes")),
@@ -3704,6 +4011,12 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             ("macshot://record",              L("Start area recording")),
             ("macshot://record-fullscreen",   L("Start full-screen recording")),
             ("macshot://stop-recording",      L("Stop the current recording")),
+            ("macshot://pause-recording",     L("Pause the current recording")),
+            ("macshot://resume-recording",    L("Resume the paused recording")),
+            ("macshot://toggle-pause-recording", L("Pause the recording, or resume it")),
+            ("macshot://restart-recording",   L("Move the current recording to the Trash and start over")),
+            ("macshot://discard-recording",   L("Stop the current recording and move it to the Trash")),
+            ("macshot://mark-moment",         L("Mark this moment for the editor")),
             ("macshot://scroll-capture",      L("Start scroll capture")),
             ("macshot://history",             L("Open the recent captures overlay")),
             ("macshot://settings",            L("Open this settings window")),
@@ -3745,11 +4058,18 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             grid.cell(atColumnIndex: 1, rowIndex: i).contentView = descLabel
         }
 
+        let takeNote = NSTextField(wrappingLabelWithString: String(format: L("Links restart or discard a recording only while it is at most %d seconds long. After that the recording controls ask, and only a click there confirms."), TakeConfirmation.longTakeSeconds))
+        takeNote.font = NSFont.systemFont(ofSize: 11)
+        takeNote.textColor = .secondaryLabelColor
+        takeNote.preferredMaxLayoutWidth = 440
+        takeNote.translatesAutoresizingMaskIntoConstraints = false
+
         let container = NSView()
         container.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(title)
         container.addSubview(subtitle)
         container.addSubview(grid)
+        container.addSubview(takeNote)
 
         let pad: CGFloat = 14
         NSLayoutConstraint.activate([
@@ -3764,7 +4084,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             grid.topAnchor.constraint(equalTo: subtitle.bottomAnchor, constant: 12),
             grid.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: pad),
             grid.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -pad),
-            grid.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -pad),
+
+            takeNote.topAnchor.constraint(equalTo: grid.bottomAnchor, constant: 12),
+            takeNote.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: pad),
+            takeNote.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -pad),
+            takeNote.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -pad),
         ])
 
         let vc = NSViewController()
@@ -3871,6 +4195,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     /// removing) macshot: show the login item as it is now.
     func windowDidBecomeKey(_ notification: Notification) {
         refreshLaunchAtLoginStatus()
+        refreshVideoLookRows()
     }
 }
 

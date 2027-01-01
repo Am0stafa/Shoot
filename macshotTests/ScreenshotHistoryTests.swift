@@ -84,6 +84,26 @@ final class ScreenshotHistoryTests: XCTestCase {
         XCTAssertEqual(restored[1].arrowStyle, .double)
     }
 
+    func testARedactedCaptureKeepsOnlyTheFlattenedImage() throws {
+        let image = ImageProbe.quadrantImage(width: 120, height: 90)
+        let history = makeHistory()
+        let censor = Annotation(tool: .pixelate, startPoint: NSPoint(x: 10, y: 10),
+                                endPoint: NSPoint(x: 50, y: 40), color: .black, strokeWidth: 1)
+        var state = CaptureEditState()
+        state.beautifyEnabled = true
+        withDefaults(["historySize": 10, "historyUnlimited": false]) {
+            history.add(image: image, rawImage: image, annotations: annotations() + [censor], editState: state)
+        }
+        waitForWrites(history, entryCount: 1)
+
+        let reloaded = makeHistory()
+        let entry = try XCTUnwrap(reloaded.entries.first)
+        XCTAssertNotNil(reloaded.loadImage(for: entry), "the flattened capture must stay")
+        XCTAssertNil(reloaded.loadRawImage(for: entry), "the raw image would undo the redaction")
+        XCTAssertFalse(entry.hasAnnotations)
+        XCTAssertNil(reloaded.loadEditableCapture(for: entry), "the capture reopens flattened")
+    }
+
     func testEditStateSurvivesTheRoundTrip() throws {
         var state = CaptureEditState()
         state.beautifyEnabled = true
@@ -324,5 +344,20 @@ final class ScreenshotHistoryTests: XCTestCase {
         let untouched = HistoryEntry(id: "y", fileExtension: "png", timestamp: created, lastEditedAt: nil,
                                      pixelWidth: 1, pixelHeight: 1, hasAnnotations: false, thumbnail: nil)
         XCTAssertEqual(untouched.effectiveSortDate, created)
+    }
+
+    /// "Edit Last Capture" opens the newest capture, even when the history is
+    /// ordered by last edit and an older capture was edited more recently.
+    func testNewestIsTheLatestCaptureNotTheLatestEdit() {
+        func entry(_ id: String, taken: TimeInterval, edited: TimeInterval?) -> HistoryEntry {
+            HistoryEntry(id: id, fileExtension: "png", timestamp: Date(timeIntervalSince1970: taken),
+                         lastEditedAt: edited.map { Date(timeIntervalSince1970: $0) },
+                         pixelWidth: 1, pixelHeight: 1, hasAnnotations: false, thumbnail: nil)
+        }
+        let editedOld = entry("old", taken: 1_000, edited: 5_000)
+        let newest = entry("new", taken: 2_000, edited: nil)
+        XCTAssertEqual(HistoryEntry.newest(in: [editedOld, newest])?.id, "new")
+        XCTAssertEqual(HistoryEntry.newest(in: [newest, editedOld])?.id, "new")
+        XCTAssertNil(HistoryEntry.newest(in: []))
     }
 }

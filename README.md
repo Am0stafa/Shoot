@@ -40,7 +40,7 @@
 ### Why macshot?
 
 - **Capture & annotate in one flow** — select a region, draw arrows/text/shapes/blur, copy to clipboard. One hotkey, zero friction.
-- **Screen recording with built-in editor** — record any area or full screen as MP4/GIF with system audio + microphone. Audio merge dialog with per-track volume control. Trim and export without leaving the app.
+- **Screen recording with a video editor (Studio)** — record any area or full screen with system audio, microphone and webcam, then cut, speed up, zoom, add titles, clips, music, a voiceover, drawings and captions, and export as MP4, ProRes or GIF, without leaving the app.
 - **Scroll capture** — select a region and scroll. macshot stitches it into one seamless tall (or wide) image automatically.
 - **Upload anywhere** — one-click upload to Google Drive, imgbb, or any S3-compatible service (Cloudflare R2, AWS S3, MinIO, etc.). Link copied to clipboard instantly.
 - **Lightweight & native** — lives in your menu bar. Built with Swift and AppKit, not a web browser in disguise.
@@ -88,7 +88,9 @@ macOS ties Screen Recording and the other permissions to the app's signature. `-
 
 ### Capture
 - **Instant capture** — global hotkey freezes your screen, select any region
-- **Window snap** — hover over a window and click to capture it exactly; `Tab` toggles snap, `F` for full screen
+- **Window snap** — hover over a window and click to capture it by itself, with its macOS shadow and transparent corners, even when another window covers it; `Tab` toggles snap, `F` for full screen
+- **Pixel magnifier** — tap `Option` during a capture to see single pixels and the color under the pointer; `C` copies it, `Shift` changes the format, the arrow keys move by one pixel
+- **Capture without the overlay** — shortcuts for the active window and for the full screen take the picture at once and finish like Quick Capture
 - **Resolution & aspect presets** — set an exact pixel size or lock an aspect ratio (1:1, 4:3, 16:9, 9:16, …) before or after selecting; editable width/height fields
 - **Boundary snap** — selection edges snap to strong color edges (UI lines, window borders) while dragging or resizing; hold `Option` to bypass
 - **Scroll capture** — start scrolling vertically or horizontally to choose the direction. Auto Scroll moves down by default. Scroll sideways first to have it move right. A live preview appears beside the capture region.
@@ -105,7 +107,7 @@ macOS ties Screen Recording and the other permissions to the app's signature. `-
 - **Pencil & Marker** — freeform drawing with optional smoothing; smart marker mode snaps to text lines via OCR
 - **Numbered markers** — auto-incrementing (1/I/A/a formats), with optional pointer cone
 - **Stamp / Emoji** — 21 quick emojis, 100+ in categorized picker, or load any image
-- **Censor (Pixelate / Blur / Solid / Erase)** — unified redaction tool with 4 modes: pixelate, Gaussian blur, solid color fill, or smart erase that samples surrounding colors for invisible content removal. Auto-redact PII (emails, phones, credit cards, SSNs, API keys), auto-detect faces and people, or draw in "Text Only" mode to censor just the text in a region
+- **Censor (Solid / Erase / Scramble / Pixelate / Blur)** — a solid color by default, a smart erase that continues the background, random tiles, pixelate or blur; a tooltip says what each leaves of the original. Automatic redaction covers all text, faces, people, or what looks sensitive (tokens, keys, passwords, cards, contacts), and no output leaves before it has finished
 - **Measure** — pixel ruler with px/pt toggle; hold `1` or `2` for auto-measure
 - **Loupe** — 2x magnifier
 - **Highlight (spotlight)** — drag a region to keep it bright while dimming the rest; adjustable dim strength and solid/dashed border
@@ -120,7 +122,7 @@ macOS ties Screen Recording and the other permissions to the app's signature. `-
 - **Microphone recording** — record voice narration alongside screen capture (permission requested on first use)
 - **Mouse click highlights** — visual ripple on clicks during recording
 - **Selection border** — visible capture region outline during recording
-- **Menu bar stop button** — stop recording from the menu bar icon (appears even if icon is hidden)
+- **Recording bar and menu bar item** — pause, mark a moment, restart or discard from the bar, with a level meter for the microphone; the menu bar shows the elapsed time, and a click there stops the recording
 - **Quick settings popover** — change format, FPS, and post-recording action on the fly without opening Preferences
 - **Video editor** — trim timeline, mute/strip audio, play/pause, save (with Save As), upload, reveal in Finder
 
@@ -136,7 +138,7 @@ macOS ties Screen Recording and the other permissions to the app's signature. `-
 - Standalone resizable window with full annotation tools, beautify preview
 - **Add Capture** — capture additional screen regions and compose them into a single image, drag to reposition
 - **Paste image** — `Cmd+V` drops a clipboard image into the canvas as a draggable layer
-- Crop (with rule-of-thirds grid), flip H/V, zoom 0.1x–8x
+- Crop (with rule-of-thirds grid), rotate by quarter turns, flip H/V, zoom 0.1x–8x
 - Top bar with pixel dimensions, zoom dropdown (presets, fit canvas, zoom in/out)
 
 ### Beautify
@@ -150,7 +152,7 @@ macOS ties Screen Recording and the other permissions to the app's signature. `-
 - Live preview in the overlay
 
 ### Other
-- **OCR & QR** — extract text with Apple Vision (auto-detects all languages on macOS 13+), auto-copy to clipboard, translate to 30+ languages, Google AI Search; also reads QR codes with open/copy/scan actions
+- **OCR & QR** — extract text with Apple Vision (auto-detects all languages on macOS 13+), auto-copy to clipboard, optionally join the lines of a paragraph, translate to 30+ languages, Google AI Search; also reads QR codes with open/copy/scan actions
 - **Invert colors** — one-click color inversion, apply twice to revert
 - **Background removal** — Apple Vision foreground mask (macOS 14+)
 - **Pin to screen** — floating always-on-top window
@@ -188,6 +190,8 @@ If macOS refuses to register a shortcut (macOS 15.0 and 15.1 refuse ones that us
 | Shortcut | Action |
 |---|---|
 | `Enter` | Confirm (save or copy based on preference) |
+| Double-click the selection | Copy, or the same as `Enter` (Settings › Capture) |
+| `Option` (tapped) | Pixel magnifier |
 | `Cmd+C` | Copy to clipboard |
 | `Cmd+S` | Save to file |
 | `Cmd+Z` / `Cmd+Shift+Z` | Undo / Redo |
@@ -212,7 +216,7 @@ If macOS refuses to register a shortcut (macOS 15.0 and 15.1 refuse ones that us
 | `O` | Ellipse |
 | `T` | Text |
 | `N` | Number |
-| `B` | Censor (Pixelate/Blur) |
+| `B` | Censor (solid, erase, scramble, pixelate, blur) |
 | `H` | Highlight (spotlight) |
 | `I` | Color Sampler |
 | `G` | Stamp / Emoji |

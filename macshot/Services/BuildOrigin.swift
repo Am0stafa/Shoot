@@ -40,6 +40,20 @@ nonisolated enum BuildOrigin {
         nonEmptyInfoValue(sourceRevisionKey, in: bundle)
     }
 
+    /// The commit alone, "19fd309b2e" or "19fd309b2e-dirty". A branch can be named
+    /// after anything, so what leaves this Mac or goes into a log uses this.
+    static func sourceCommit(of bundle: Bundle) -> String? {
+        sourceRevision(of: bundle)?.split(separator: "@").last.map(String.init)
+    }
+
+    /// "5.2.0 (1058)", or "5.2.0 (1058, 19fd309b2e)" for a build made from
+    /// source: those share their version and build number.
+    static func versionText(of bundle: Bundle) -> String {
+        let numbers = [nonEmptyInfoValue("CFBundleVersion", in: bundle) ?? "?", sourceCommit(of: bundle)]
+        return (nonEmptyInfoValue("CFBundleShortVersionString", in: bundle) ?? "?")
+            + " (" + numbers.compactMap { $0 }.joined(separator: ", ") + ")"
+    }
+
     /// The build number as About shows it, inside "Version %@ (%@)": "1058"
     /// for a release, "1058, production-ready@19fd309b2e" for a build made
     /// from source.
@@ -79,6 +93,36 @@ nonisolated enum BuildOrigin {
         // this cheap enough to run during startup.
         let flags = SecCSFlags(rawValue: kSecCSDoNotValidateResources)
         return SecStaticCodeCheckValidity(staticCode, flags, requirement) == errSecSuccess
+    }
+
+    /// How a copy is signed, without naming anybody: a certificate and a team
+    /// are called after their owner.
+    enum Signing: Sendable {
+        case developerID, apple, local, adHoc, unsigned
+
+        var description: String {
+            switch self {
+            case .developerID: return "a Developer ID certificate"
+            case .apple: return "another certificate from Apple"
+            case .local: return "a certificate made on a Mac"
+            case .adHoc: return "no certificate (ad hoc)"
+            case .unsigned: return "nothing"
+            }
+        }
+    }
+
+    static func signing(of bundleURL: URL) -> Signing {
+        var staticCode: SecStaticCode?
+        var information: CFDictionary?
+        guard SecStaticCodeCreateWithPath(bundleURL as CFURL, [], &staticCode) == errSecSuccess, let staticCode,
+              SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &information) == errSecSuccess,
+              let info = information as? [String: Any], info[kSecCodeInfoIdentifier as String] != nil else { return .unsigned }
+        guard let chain = info[kSecCodeInfoCertificates as String] as? [SecCertificate], !chain.isEmpty else { return .adHoc }
+        if isDeveloperIDSigned(bundleURL) { return .developerID }
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString("anchor apple generic" as CFString, [], &requirement) == errSecSuccess else { return .local }
+        let flags = SecCSFlags(rawValue: kSecCSDoNotValidateResources)
+        return SecStaticCodeCheckValidity(staticCode, flags, requirement) == errSecSuccess ? .apple : .local
     }
 
     private static func nonEmptyInfoValue(_ key: String, in bundle: Bundle) -> String? {

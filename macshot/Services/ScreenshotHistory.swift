@@ -1,4 +1,5 @@
 import Cocoa
+import os
 
 struct HistoryEntry {
     let id: String           // UUID filename (without extension)
@@ -15,6 +16,20 @@ struct HistoryEntry {
     /// The time used for "order by last edit": the most recent of edit/creation.
     var effectiveSortDate: Date { lastEditedAt ?? timestamp }
 
+    /// The most recently taken capture, whatever order the history is shown in.
+    static func newest(in entries: [HistoryEntry]) -> HistoryEntry? {
+        entries.max { $0.timestamp < $1.timestamp }
+    }
+
+    private static let captureDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = .autoupdatingCurrent
+        formatter.calendar = .autoupdatingCurrent
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.dateFormat = "MMM d, HH:mm"
+        return formatter
+    }()
+
     var timeAgoString: String {
         guard timestamp.timeIntervalSinceReferenceDate.isFinite,
               timestamp >= .distantPast, timestamp <= .distantFuture else { return "-" }
@@ -25,9 +40,7 @@ struct HistoryEntry {
         if minutes < 60 { return String(format: L("%dm ago"), minutes) }
         let hours = minutes / 60
         if hours < 24 { return String(format: L("%dh ago"), hours) }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMM d, HH:mm"
-        return formatter.string(from: timestamp)
+        return Self.captureDateFormatter.string(from: timestamp)
     }
 }
 
@@ -38,7 +51,12 @@ final class ScreenshotHistory {
     private(set) var entries: [HistoryEntry] = []
     private let historyDir: URL
     private let storage: HistoryStorage
-    private var committedRecords: [HistoryRecord]
+    private var committedRecords: [HistoryRecord] {
+        didSet { indexCommittedRecords() }
+    }
+    /// `committedRecords` by id: a menu or panel looks up every row it shows.
+    private var recordsByID: [String: HistoryRecord] = [:]
+    private let thumbnails = NSCache<NSURL, NSImage>()
     private var pendingRecords: [String: HistoryRecord] = [:]
     private var hiddenIDs: [String: UUID] = [:]
     private var activeWrites = 0
@@ -49,7 +67,7 @@ final class ScreenshotHistory {
     private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     var hasPendingWrites: Bool { activeWrites > 0 }
     func containsEntry(id: String) -> Bool {
-        hiddenIDs[id] == nil && (pendingRecords[id] != nil || committedRecords.contains { $0.id == id })
+        hiddenIDs[id] == nil && (pendingRecords[id] != nil || recordsByID[id] != nil)
     }
 
     var maxEntries: Int {
@@ -82,6 +100,8 @@ final class ScreenshotHistory {
         }
         storage = HistoryStorage(directory: root, records: committedRecords, queue: writeQueue,
                                  beforeIndexPublication: beforeIndexPublication)
+        indexCommittedRecords()
+        thumbnails.countLimit = 64
         publishEntries()
         let indexedIDs = complete.map { Set($0.map(\.id)) }
         let cutoff = Date()
@@ -91,9 +111,11 @@ final class ScreenshotHistory {
 
     /// Return the reserved identifier directly. It must never be inferred from
     /// entries.first: saving is asynchronous, and history may be disabled.
+    /// `isFaintlyCovered`: Pixelate or Blur is painted into the picture below `annotations`.
     @discardableResult
     func add(image: NSImage, rawImage: NSImage? = nil, annotations: [Annotation]? = nil,
-             editState: CaptureEditState? = nil, completion: ((Bool) -> Void)? = nil) -> String? {
+             editState: CaptureEditState? = nil, isFaintlyCovered: Bool = false,
+             completion: ((Bool) -> Void)? = nil) -> String? {
         let limit = maxEntries
         guard limit > 0 else { completion?(false); return nil }
         do {
@@ -102,7 +124,8 @@ final class ScreenshotHistory {
                                                     annotations: annotations, editState: editState)
             let record = HistoryRecord(id: UUID().uuidString, fileExtension: "png", timestamp: Date(),
                 pixelWidth: snapshot.composited.pixels.width, pixelHeight: snapshot.composited.pixels.height,
-                hasAnnotations: snapshot.isEditable ? true : nil, lastEditedAt: nil, revision: UUID().uuidString)
+                hasAnnotations: snapshot.isEditable ? true : nil, lastEditedAt: nil, revision: UUID().uuidString,
+                faintCovers: Self.faintCovers(annotations, isPaintedIn: isFaintlyCovered, isEditable: snapshot.isEditable))
             try save(record, snapshot: snapshot, maximum: limit, completion: completion)
             return record.id
         } catch {
@@ -112,19 +135,31 @@ final class ScreenshotHistory {
         }
     }
 
+    /// A picture as an overlay or a preview hands it over. `isFaintlyCovered` is about `image` itself,
+    /// which is all there is when no annotations come with it.
+    @discardableResult
+    func add(image: NSImage, annotationData: CaptureAnnotationData?, isFaintlyCovered: Bool) -> String? {
+        add(image: image, rawImage: annotationData?.rawImage, annotations: annotationData?.annotations,
+            editState: annotationData?.editState, isFaintlyCovered: annotationData?.isFaintlyCovered ?? isFaintlyCovered)
+    }
+
+    /// `isFaintlyCovered`: as for `add`. Nil when the finished picture itself was changed, with all
+    /// that is painted into it.
     func updateEntry(id: String, compositedImage: NSImage, rawImage: NSImage?, annotations: [Annotation]?,
-                     editState: CaptureEditState? = nil, completion: ((Bool) -> Void)? = nil) {
+                     editState: CaptureEditState? = nil, isFaintlyCovered: Bool? = nil, completion: ((Bool) -> Void)? = nil) {
         guard maxEntries > 0, hiddenIDs[id] == nil,
-              let previous = pendingRecords[id] ?? committedRecords.first(where: { $0.id == id }) else {
+              let previous = pendingRecords[id] ?? recordsByID[id] else {
             completion?(false); return
         }
         do {
             try checkSaveCapacity()
             let snapshot = try HistoryImageSnapshot(image: compositedImage, rawImage: rawImage,
                                                     annotations: annotations, editState: editState)
+            let isPaintedIn = isFaintlyCovered ?? (faintCovers(of: previous) != .none)
             let record = HistoryRecord(id: id, fileExtension: "png", timestamp: previous.timestamp,
                 pixelWidth: snapshot.composited.pixels.width, pixelHeight: snapshot.composited.pixels.height,
-                hasAnnotations: snapshot.isEditable ? true : nil, lastEditedAt: Date(), revision: UUID().uuidString)
+                hasAnnotations: snapshot.isEditable ? true : nil, lastEditedAt: Date(), revision: UUID().uuidString,
+                faintCovers: Self.faintCovers(annotations, isPaintedIn: isPaintedIn, isEditable: snapshot.isEditable))
             try save(record, snapshot: snapshot, maximum: maxEntries, completion: completion)
         } catch { report(error); completion?(false) }
     }
@@ -194,7 +229,13 @@ final class ScreenshotHistory {
     }
 
     private func report(_ error: Error) {
+        Log.history.error("History was not saved: \(Log.describe(error), privacy: .public)")
         ImageSaveService.reportFailure(L("Could not save the screenshot to history.") + " " + error.localizedDescription)
+    }
+
+    /// Loading removes duplicate rows; one that got past it must not trap here.
+    private func indexCommittedRecords() {
+        recordsByID = Dictionary(committedRecords.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     private func publishEntries() {
@@ -232,7 +273,7 @@ final class ScreenshotHistory {
     }
 
     private func record(for entry: HistoryEntry) -> HistoryRecord {
-        committedRecords.first(where: { $0.id == entry.id }) ?? HistoryRecord(id: entry.id,
+        recordsByID[entry.id] ?? HistoryRecord(id: entry.id,
             fileExtension: entry.fileExtension, timestamp: entry.timestamp, pixelWidth: entry.pixelWidth,
             pixelHeight: entry.pixelHeight, hasAnnotations: entry.hasAnnotations,
             lastEditedAt: entry.lastEditedAt, revision: entry.revision)
@@ -244,6 +285,26 @@ final class ScreenshotHistory {
         ImageEncoder.copyToClipboard(image)
     }
     func loadImage(for entry: HistoryEntry) -> NSImage? { image(at: fileURL(for: entry)) }
+    /// Whether something in the finished picture is covered that can still be made out, see
+    /// `FaintCovers.swift`. Also true for one that isn't here any more, as nobody knows.
+    func isFaintlyCovered(id: String?) -> Bool {
+        guard let id, let record = pendingRecords[id] ?? recordsByID[id] else { return true }
+        return faintCovers(of: record) != .none
+    }
+    private func faintCovers(of record: HistoryRecord) -> HistoryRecord.FaintCovers {
+        if let faintCovers = record.faintCovers { return faintCovers }
+        // Older versions didn't say what they painted into a picture that they turned.
+        guard record.hasAnnotations == true else { return record.lastEditedAt == nil ? .none : .picture }
+        let url = record.url(in: historyDir, suffix: "_annotations.json")
+        guard FileManager.default.fileExists(atPath: url.path) else { return .none }
+        guard let annotations = (try? Data(contentsOf: url)).flatMap({ AnnotationSerializer.decode($0, requireAll: true) }) else { return .picture }
+        return Self.faintCovers(annotations, isPaintedIn: false, isEditable: true)
+    }
+    private static func faintCovers(_ annotations: [Annotation]?, isPaintedIn: Bool, isEditable: Bool) -> HistoryRecord.FaintCovers {
+        if isPaintedIn { return .picture }
+        guard annotations?.faintCovers.isEmpty == false else { return .none }
+        return isEditable ? .annotations : .picture
+    }
     func loadRawImage(for entry: HistoryEntry) -> NSImage? {
         guard record(for: entry).hasAnnotations == true else { return nil }
         return image(at: sidecarURL(for: entry, suffix: "_raw.png"))
@@ -262,6 +323,8 @@ final class ScreenshotHistory {
         let rawImage: NSImage
         let annotations: [Annotation]
         let editState: CaptureEditState?
+        /// `rawImage` has Pixelate or Blur painted into it.
+        let isFaintlyCovered: Bool
     }
 
     /// Reopen the editable parts together. Missing optional legacy sidecars are
@@ -286,10 +349,19 @@ final class ScreenshotHistory {
             if restored.customBeautifyBackgroundPNG != nil && restored.customBeautifyBackground == nil { return nil }
             editState = restored
         } else { editState = nil }
-        return EditableCapture(rawImage: rawImage, annotations: annotations, editState: editState)
+        return EditableCapture(rawImage: rawImage, annotations: annotations, editState: editState,
+                               isFaintlyCovered: faintCovers(of: record(for: entry)) == .picture)
     }
+    /// The small image Recent Captures shows. Reopening the menu reads no file
+    /// again: an edit is written to a new folder, so what is cached for a file
+    /// never goes out of date.
     func loadThumbnail(for entry: HistoryEntry) -> NSImage? {
-        image(at: sidecarURL(for: entry, suffix: "_thumb.png"))
+        guard containsEntry(id: entry.id) else { return nil }
+        let url = sidecarURL(for: entry, suffix: "_thumb.png")
+        if let cached = thumbnails.object(forKey: url as NSURL) { return cached }
+        guard let thumbnail = image(at: url) else { return nil }
+        thumbnails.setObject(thumbnail, forKey: url as NSURL)
+        return thumbnail
     }
     func loadPreview(for entry: HistoryEntry) -> NSImage? {
         guard let pixels = HistoryImageSnapshot.preview(at: previewURLs(for: entry)) else { return nil }

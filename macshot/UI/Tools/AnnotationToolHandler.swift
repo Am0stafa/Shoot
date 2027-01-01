@@ -13,6 +13,7 @@ protocol AnnotationCanvas: AnyObject {
     var arrowReversed: Bool { get }
     var currentRectFillStyle: RectFillStyle { get }
     var currentRectCornerRadius: CGFloat { get }
+    var currentCensorMode: CensorMode { get }
     var currentMeasureInPoints: Bool { get }
     var currentMeasureClampToSelection: Bool { get }
     /// Image-wide real-world scale new measure lines are labelled with.
@@ -60,6 +61,14 @@ protocol AnnotationCanvas: AnyObject {
 
     /// The original screenshot image.
     var screenshotImage: NSImage? { get }
+    /// The same with the moved areas where they are now, for tools that read text from it.
+    var pictureToRead: NSImage? { get }
+    var movedPixels: [CensorFill.Moved] { get }
+    /// Adds the frame of an area to move and selects it.
+    func selectFramedArea(_ area: Annotation)
+
+    /// Covers the text in `rect`, once it has been read.
+    func censorText(in rect: NSRect, mode: CensorMode, color: NSColor)
 
     /// Composited image of screenshot + committed annotations (for pixelate/blur source).
     func compositedImage() -> NSImage?

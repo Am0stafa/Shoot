@@ -251,4 +251,28 @@ final class ScrollFrameMatcherTests: XCTestCase {
         XCTAssertEqual(result?.shift, 50)
         XCTAssertGreaterThanOrEqual(result?.staticBottomRows ?? 0, 70)
     }
+
+    /// Wikipedia's contents column at the top of the page: on the first
+    /// scroll it stops following the page and sticks, so its columns change
+    /// in the top third like a box floating over content. Between its items
+    /// its rows are blank except for its border, unchanged in place, and
+    /// that one line made them look like a banner's rows: 854 of 1,320 rows
+    /// were held back, Auto Scroll's steps shrank to a third, and the end of
+    /// the image came out of one frame, contents and all.
+    func testASidebarThatSticksIsNotMistakenForAPinnedBanner() {
+        let border = 100, header = 90
+        let result = match(40, 110) { context, scroll in
+            self.drawPage(context, scroll: scroll, columns: 110..<self.width)
+            let top = max(0, header - scroll)
+            // Entries reaching across the column up to its border.
+            for item in 0..<8 {
+                context.setFillColor(CGColor(gray: 0.2, alpha: 1))
+                context.fill(CGRect(x: 4, y: top + 12 + item * 38, width: border - 4, height: 10))
+            }
+            context.setFillColor(CGColor(gray: 0.85, alpha: 1))
+            context.fill(CGRect(x: border, y: top, width: 2, height: self.height - top))
+        }
+        XCTAssertEqual(result?.shift, 70)
+        XCTAssertLessThanOrEqual(result?.staticBottomRows ?? .max, 32)
+    }
 }

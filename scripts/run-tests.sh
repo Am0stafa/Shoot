@@ -15,6 +15,10 @@ test_args=(
   -resultBundlePath "$test_result"
   # Tests temporarily change preferences in the same xctest domain.
   -parallel-testing-enabled NO
+  # Many tests compare whole films and pages pixel by pixel. Without the
+  # optimizer some of them take a hundred times as long.
+  SWIFT_OPTIMIZATION_LEVEL="${SWIFT_OPTIMIZATION_LEVEL:--O}"
+  SWIFT_ENFORCE_EXCLUSIVE_ACCESS=on
   # A fresh checkout (a sync worktree) resolves its packages first; Xcode's
   # own Git client can stall on a keychain prompt doing that.
   -scmProvider system

@@ -14,17 +14,6 @@ struct QRCodePayload: Equatable, Sendable {
     }
 }
 
-struct OCRScanResult: Sendable {
-    let text: String
-    let qrCodes: [QRCodePayload]
-
-    var copyText: String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty { return text }
-        return qrCodes.map(\.value).joined(separator: "\n")
-    }
-}
-
 // Compiled into both the app and the macshotOCR XPC service. The entry points
 // that choose between them (performTextRecognition and friends) are app-only,
 // in VisionOCR+Routing.swift.
@@ -32,9 +21,10 @@ enum VisionOCR {
 
     /// The pre-service recovery path: accurate, then fast, in this process.
     /// Used when the OCR service isn't embedded (unit tests) or can't launch.
+    /// `isAccurate` says whether the accurate model had the last word.
     nonisolated static func performTextRecognitionInProcess(
         cgImage: CGImage,
-        completionHandler: @escaping ([OCRTextObservation], Error?) -> Void
+        completionHandler: @escaping ([OCRTextObservation], Error?, _ isAccurate: Bool) -> Void
     ) {
         OCRRecognitionSession(timeout: 10, startAttempt: { level, completion in
             startTextRecognition(cgImage: cgImage, recognitionLevel: level, completion: completion)
@@ -236,13 +226,15 @@ final class OCRRecognitionSession: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.sw33tlie.macshot.ocr", qos: .userInitiated)
     private let timeout: TimeInterval
     nonisolated(unsafe) private let startAttempt: StartAttempt
-    nonisolated(unsafe) private var completion: (([OCRTextObservation], Error?) -> Void)?
+    nonisolated(unsafe) private var completion: (([OCRTextObservation], Error?, _ isAccurate: Bool) -> Void)?
     nonisolated(unsafe) private var generation = 0
     nonisolated(unsafe) private var deadline: DispatchSourceTimer?
     nonisolated(unsafe) private var cancelAttempt: (() -> Void)?
+    /// The accurate attempt ended without an error, and without any text.
+    nonisolated(unsafe) private var foundNothing = false
 
     nonisolated init(timeout: TimeInterval, startAttempt: @escaping StartAttempt,
-         completion: @escaping ([OCRTextObservation], Error?) -> Void) {
+         completion: @escaping ([OCRTextObservation], Error?, _ isAccurate: Bool) -> Void) {
         self.timeout = timeout
         self.startAttempt = startAttempt
         self.completion = completion
@@ -284,25 +276,27 @@ final class OCRRecognitionSession: @unchecked Sendable {
         if case .failure(let error) = result, error is Failure { cancellation?() }
         switch result {
         case .success(let observations):
-            if level == .accurate,
-               !observations.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            let isEmpty = !observations.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            if level == .accurate, isEmpty {
+                foundNothing = true
                 begin(level: .fast)
             } else {
-                finish(observations, error: nil)
+                // Where neither model sees text, there is none.
+                finish(observations, error: nil, isAccurate: level == .accurate || foundNothing && isEmpty)
             }
         case .failure(let error):
             if level == .accurate {
                 begin(level: .fast)
             } else {
-                finish([], error: error)
+                finish([], error: error, isAccurate: false)
             }
         }
     }
 
-    nonisolated private func finish(_ observations: [OCRTextObservation], error: Error?) {
+    nonisolated private func finish(_ observations: [OCRTextObservation], error: Error?, isAccurate: Bool) {
         let callback = completion
         completion = nil
         // Consumer work (QR detection, annotation rendering) cannot block deadlines.
-        DispatchQueue.global(qos: .userInitiated).async { callback?(observations, error) }
+        DispatchQueue.global(qos: .userInitiated).async { callback?(observations, error, isAccurate) }
     }
 }

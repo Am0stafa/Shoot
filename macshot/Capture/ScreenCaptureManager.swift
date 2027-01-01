@@ -1,4 +1,5 @@
 import Cocoa
+import os
 import ScreenCaptureKit
 
 struct ScreenCapture {
@@ -33,6 +34,7 @@ final class ScreenRecordingPermission: @unchecked Sendable {
 
     private let lock = NSLock()
     private var denied = false
+    private var worked = false
 
     var wasDenied: Bool {
         lock.lock()
@@ -41,13 +43,31 @@ final class ScreenRecordingPermission: @unchecked Sendable {
     }
 
     func noteDenied() {
+        Log.capture.error("macOS refused Screen Recording")
         lock.lock()
         denied = true
+        worked = false
         lock.unlock()
     }
 
-    /// A ScreenCaptureKit capture worked again (the grant applied without a
-    /// relaunch), or the user chose to retry.
+    /// Whether ScreenCaptureKit captured something since macshot started, or
+    /// since it last refused. That proves the grant; the preflight can still
+    /// say no.
+    var captureWorked: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return worked
+    }
+
+    /// Also forgets a refusal: the grant applied without a relaunch.
+    func noteCaptureWorked() {
+        lock.lock()
+        denied = false
+        worked = true
+        lock.unlock()
+    }
+
+    /// The user chose to retry.
     func clearDenial() {
         lock.lock()
         denied = false
@@ -90,6 +110,12 @@ class ScreenCaptureManager {
         let mainHeight: CGFloat
         let mouseLocation: NSPoint
         let cursor: CursorCapture?
+
+        /// The same moment, for one display.
+        func limited(to screen: NSScreen) -> ImmediateCaptureContext {
+            ImmediateCaptureContext(
+                screens: [screen], mainHeight: mainHeight, mouseLocation: mouseLocation, cursor: cursor)
+        }
     }
 
     struct CursorCapture {
@@ -217,8 +243,10 @@ class ScreenCaptureManager {
     /// batch with `permissionDenied` set must not fall back: the fallback would
     /// silently capture macOS's privacy-blurred desktop instead of the user's
     /// screen.
+    /// `only` names the displays a capture needs when that isn't all of them.
     @available(macOS 14.0, *)
     static func captureAllScreensImmediatelySCK(
+        only: [NSScreen]? = nil,
         priorityScreen: NSScreen? = nil,
         timing: (@Sendable (String) -> Void)? = nil,
         onCapture: ((ScreenCapture) -> Void)? = nil
@@ -237,6 +265,7 @@ class ScreenCaptureManager {
         if #available(macOS 26.0, *) {
             if let batch = await captureAllScreensImmediatelySCKRect(
                 showsCursor: showsCursor,
+                only: only,
                 priorityScreen: priorityScreen,
                 timing: timing,
                 onCapture: deliver
@@ -266,7 +295,7 @@ class ScreenCaptureManager {
         // Paired in NSScreen.screens order, the order the rect path uses.
         let screens = NSScreen.screens
         var pairs: [(SCDisplay, NSScreen)] = []
-        for screen in screens {
+        for screen in screens where only?.contains(screen) ?? true {
             let screenNumber =
                 screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
                 as? CGDirectDisplayID
@@ -305,7 +334,7 @@ class ScreenCaptureManager {
                     captured += 1
                     deliver(ScreenCapture(screen: screen, image: image))
                 } catch {
-                    timing?("SCK immediate capture failed display=\(index) error=\(error.localizedDescription)")
+                    timing?("SCK immediate capture failed display=\(index) error=\(Log.describe(error))")
                     failures.append(error)
                     // No point asking for the other displays again.
                     if ScreenRecordingPermission.isUserDeclined(error) { break }
@@ -331,7 +360,7 @@ class ScreenCaptureManager {
                             timing?("SCK immediate capture end display=\(index) pixels=\(image.width)x\(image.height)")
                             return (ScreenCapture(screen: screen, image: image), nil)
                         } catch {
-                            timing?("SCK immediate capture failed display=\(index) error=\(error.localizedDescription)")
+                            timing?("SCK immediate capture failed display=\(index) error=\(Log.describe(error))")
                             return (nil, error)
                         }
                     }
@@ -395,11 +424,14 @@ class ScreenCaptureManager {
 
     /// The order displays are captured in, one at a time: the display under
     /// the pointer first, then the others in their given order, leaving out
-    /// the ones already delivered. Returns indices into `displays`.
+    /// the ones already delivered and any the capture doesn't need (`only`).
+    /// Returns indices into `displays`.
     nonisolated static func captureOrder<Display: Equatable>(
-        of displays: [Display], pointerDisplay: Display?, delivered: [Display] = []
+        of displays: [Display], only: [Display]? = nil, pointerDisplay: Display?, delivered: [Display] = []
     ) -> [Int] {
-        var order = displays.indices.filter { !delivered.contains(displays[$0]) }
+        var order = displays.indices.filter {
+            !delivered.contains(displays[$0]) && (only?.contains(displays[$0]) ?? true)
+        }
         if let pointerDisplay,
            let hit = order.firstIndex(where: { displays[$0] == pointerDisplay }), hit != 0 {
             let first = order.remove(at: hit)
@@ -411,6 +443,7 @@ class ScreenCaptureManager {
     @available(macOS 26.0, *)
     private static func captureAllScreensImmediatelySCKRect(
         showsCursor: Bool,
+        only: [NSScreen]? = nil,
         priorityScreen: NSScreen? = nil,
         timing: (@Sendable (String) -> Void)? = nil,
         onCapture: ((ScreenCapture) -> Void)? = nil
@@ -437,7 +470,11 @@ class ScreenCaptureManager {
         // Capture the cursor's display first and hand each capture back through
         // onCapture the moment it lands, so the overlay on the display the user
         // is looking at goes interactive after ONE capture, not after all of them.
-        let order = captureOrder(of: screens, pointerDisplay: priorityScreen)
+        let order = captureOrder(of: screens, only: only, pointerDisplay: priorityScreen)
+        guard !order.isEmpty else {
+            timing?("SCK rect immediate: no requested screen — fallback")
+            return nil
+        }
         if let first = order.first, first != 0 {
             timing?("SCK rect: prioritised cursor display index=\(first)")
         }
@@ -466,7 +503,7 @@ class ScreenCaptureManager {
                 let output = result.output,
                 let image = output.sdrImage ?? output.hdrImage
             else {
-                let reason = result.error?.localizedDescription ?? "no image returned"
+                let reason = result.error.map(Log.describe) ?? "no image returned"
                 timing?("SCK rect capture failed screen=\(index) error=\(reason)")
                 // A refusal is not a transient failure: the fallback would return
                 // a blurred desktop, so stop at the first one (the other displays
@@ -493,8 +530,8 @@ class ScreenCaptureManager {
             onCapture?(capture)
         }
 
-        guard captures.count == screens.count else {
-            timing?("SCK rect immediate: partial captures \(captures.count)/\(screens.count) — fallback")
+        guard captures.count == order.count else {
+            timing?("SCK rect immediate: partial captures \(captures.count)/\(order.count) — fallback")
             return nil
         }
 
@@ -730,10 +767,8 @@ class ScreenCaptureManager {
 
                 await MainActor.run { completion(captures) }
             } catch {
-                timing?("captureAllScreens error \(error.localizedDescription)")
-                #if DEBUG
-                    NSLog("macshot: screen capture error: \(error.localizedDescription)")
-                #endif
+                timing?("captureAllScreens error \(Log.describe(error))")
+                Log.capture.error("The displays were not captured: \(Log.describe(error), privacy: .public)")
                 await MainActor.run { completion([]) }
             }
         }
@@ -741,55 +776,156 @@ class ScreenCaptureManager {
 
     // MARK: - Single window capture (with transparency)
 
-    /// Captures a single window by its CGWindowID, returning an image with transparent corners.
-    /// On macOS 14+, uses `desktopIndependentWindow` filter for clean transparent background.
-    /// On macOS 12–13, uses `CGWindowListCreateImage` targeting the specific window.
-    static func captureWindow(windowID: CGWindowID, screen: NSScreen) async -> CGImage? {
-        func captureViaWindowList() -> CGImage? {
-            CGWindowListCreateImage(.null, .optionIncludingWindow, windowID, .bestResolution)
-        }
+    /// A window captured on its own: transparent outside its rounded corners
+    /// and, when asked for, carrying its system shadow.
+    nonisolated struct WindowCapture {
+        let image: CGImage
+        /// The window frame in CG global coordinates (top-left origin, points).
+        let frame: CGRect
+        /// How far the shadow in `image` reaches past `frame`, in points.
+        let shadowInsets: WindowShadowInsets
+        /// Pixels per point of `image`.
+        let scale: CGFloat
+    }
 
-        if #available(macOS 14.0, *) {
-            guard
-                let content = try? await SCShareableContent.excludingDesktopWindows(
+    enum WindowCaptureResult {
+        case captured(WindowCapture)
+        /// The window is gone or nothing could capture it.
+        case failed
+        /// Screen Recording isn't granted (`ScreenRecordingPermission`).
+        case permissionDenied
+    }
+
+    /// UserDefaults key for Settings > "Include shadow in window captures".
+    static let windowCaptureIncludesShadowKey = "windowCaptureIncludesShadow"
+
+    static var windowCaptureIncludesShadow: Bool {
+        UserDefaults.standard.object(forKey: windowCaptureIncludesShadowKey) as? Bool ?? true
+    }
+
+    /// Longest wait for one window's capture. ScreenCaptureKit answers in
+    /// about a tenth of a second, but while replayd is stuck it never does,
+    /// and nothing it was asked can be cancelled.
+    static let windowCaptureDeadline: TimeInterval = 2
+
+    /// Transparent room on every side of a shadowed window's canvas. The
+    /// filter's content rect excludes the shadow (up to 74 pt below the key
+    /// window, see `WindowShadowGeometry`), and a canvas the shadow doesn't
+    /// fit makes ScreenCaptureKit shrink the window. The unused room is trimmed.
+    static let windowShadowCanvasPadding: CGFloat = 128
+
+    /// Captures one window by its CGWindowID. A shadowed capture whose window
+    /// can't be located in the pixels falls back to the window alone, and one with
+    /// a hole in it (`isFilled`) to the next way to get it. May never return: wait
+    /// for it with `windowCaptureDeadline`.
+    static func captureWindow(
+        windowID: CGWindowID, scale: CGFloat, includeShadow: Bool
+    ) async -> WindowCaptureResult {
+        let attempts = includeShadow ? [true, false] : [false]
+        if #available(macOS 14.2, *) {
+            do {
+                let content = try await SCShareableContent.excludingDesktopWindows(
                     false, onScreenWindowsOnly: true)
-            else { return captureViaWindowList() }
-            guard
-                let scWindow = content.windows.first(where: { CGWindowID($0.windowID) == windowID })
-            else { return captureViaWindowList() }
-
-            let filter: SCContentFilter
-            if #available(macOS 14.2, *) {
-                filter = SCContentFilter(desktopIndependentWindow: scWindow)
-            } else {
-                guard
-                    let display = content.displays.first(where: {
-                        let screenID =
-                            screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
-                            as? CGDirectDisplayID
-                        return screenID != nil && $0.displayID == screenID!
-                    }) ?? content.displays.first
-                else { return captureViaWindowList() }
-                let otherWindows = content.windows.filter { CGWindowID($0.windowID) != windowID }
-                filter = SCContentFilter(display: display, excludingWindows: otherWindows)
+                if let window = content.windows.first(where: { CGWindowID($0.windowID) == windowID }) {
+                    let filter = SCContentFilter(desktopIndependentWindow: window)
+                    // One that lies on two displays can have the pixels of the other.
+                    let isOnTwoDisplays = content.displays.filter { $0.frame.intersects(window.frame) }.count > 1
+                    let own = CGFloat(filter.pointPixelScale)
+                    let scale = isOnTwoDisplays && own > 0 ? own : scale
+                    for shadow in attempts {
+                        if let capture = try await captureIndependentWindow(
+                            filter: filter, frame: window.frame, scale: scale, includeShadow: shadow) {
+                            return .captured(capture)
+                        }
+                    }
+                }
+            } catch where ScreenRecordingPermission.classify(
+                error: error, preflight: CGPreflightScreenCaptureAccess()) == .permissionDenied {
+                // The window list would only return the wallpaper behind the window.
+                ScreenRecordingPermission.shared.noteDenied()
+                return .permissionDenied
+            } catch {
+                Log.capture.error("The window was not captured: \(Log.describe(error), privacy: .public)")
             }
-
-            let config = SCStreamConfiguration()
-            let scale = Int(screen.backingScaleFactor)
-            config.width = Int(scWindow.frame.width) * scale
-            config.height = Int(scWindow.frame.height) * scale
-            config.showsCursor = false
-            config.captureResolution = .best
-
-            guard
-                let image = try? await SCScreenshotManager.captureImage(
-                    contentFilter: filter, configuration: config
-                )
-            else { return captureViaWindowList() }
-            return image
-        } else {
-            // macOS 12.3–13.x: CGWindowListCreateImage targeting the specific window
-            return captureViaWindowList()
         }
+        for shadow in attempts {
+            if let capture = await captureWindowViaWindowList(
+                windowID: windowID, scale: scale, includeShadow: shadow) {
+                return .captured(capture)
+            }
+        }
+        return .failed
+    }
+
+    /// Nil when a shadowed window can't be located in its pixels, or when one
+    /// without its shadow has a hole.
+    @available(macOS 14.2, *)
+    private static func captureIndependentWindow(
+        filter: SCContentFilter, frame: CGRect, scale: CGFloat, includeShadow: Bool
+    ) async throws -> WindowCapture? {
+        let padding = includeShadow ? windowShadowCanvasPadding : 0
+        let config = SCStreamConfiguration()
+        config.ignoreShadowsSingleWindow = !includeShadow
+        config.ignoreGlobalClipSingleWindow = true  // all of a window that hangs off the screen
+        config.width = Int(((frame.width + padding * 2) * scale).rounded())
+        config.height = Int(((frame.height + padding * 2) * scale).rounded())
+        config.scalesToFit = false
+        config.showsCursor = false
+        config.captureResolution = .best
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        guard includeShadow else {
+            guard isFilled(image) else { return nil }
+            return WindowCapture(image: image, frame: frame, shadowInsets: .zero, scale: scale)
+        }
+        return await isolatedWindowCapture(image, frame: frame, scale: scale)
+    }
+
+    /// macOS 12.3–14.1, or ScreenCaptureKit failed. Without framing the image is
+    /// exactly the window; with it, the window's shadow bounds.
+    private static func captureWindowViaWindowList(
+        windowID: CGWindowID, scale: CGFloat, includeShadow: Bool
+    ) async -> WindowCapture? {
+        guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], windowID)
+                as? [[String: Any]])?.first,
+              let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds),
+              let image = CGWindowListCreateImage(
+                .null, .optionIncludingWindow, windowID,
+                includeShadow ? [.bestResolution] : [.boundsIgnoreFraming, .bestResolution])
+        else { return nil }
+        guard includeShadow else {
+            guard isFilled(image) else { return nil }
+            // Its own resolution: the window may be on a display of another scale.
+            return WindowCapture(image: image, frame: frame, shadowInsets: .zero,
+                                 scale: frame.width > 0 ? CGFloat(image.width) / frame.width : scale)
+        }
+        return await isolatedWindowCapture(image, frame: frame, scale: scale)
+    }
+
+    /// Whether a window's capture without its shadow shows anything past the first
+    /// three quarters of its width or height. ScreenCaptureKit never scales up: a
+    /// window it has at 1x fills the top left quarter of a 2x picture. And of a
+    /// clear helper window, or one that keeps itself out of captures, there is
+    /// nothing at all.
+    nonisolated static func isFilled(_ image: CGImage) -> Bool {
+        [CGRect(x: image.width * 3 / 4, y: 0, width: 1, height: image.height),
+         CGRect(x: 0, y: image.height * 3 / 4, width: image.width, height: 1)].contains {
+            image.cropping(to: $0).flatMap(WindowShadowGeometry.alphaBounds) != nil
+        }
+    }
+
+    /// Off the main actor: it reads every pixel of the capture.
+    private static func isolatedWindowCapture(
+        _ image: CGImage, frame: CGRect, scale: CGFloat
+    ) async -> WindowCapture? {
+        await Task.detached(priority: .userInitiated) {
+            let windowPixelSize = CGSize(
+                width: (frame.width * scale).rounded(), height: (frame.height * scale).rounded())
+            guard let isolated = WindowShadowGeometry.isolateWindow(
+                in: image, windowPixelSize: windowPixelSize)
+            else { return nil }
+            return WindowCapture(image: isolated.image, frame: frame,
+                                 shadowInsets: isolated.insets.scaled(by: 1 / scale), scale: scale)
+        }.value
     }
 }

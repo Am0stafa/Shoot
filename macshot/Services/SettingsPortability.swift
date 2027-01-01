@@ -65,6 +65,15 @@ enum SettingsPortability {
         // The copy of macshot (path + signature) last registered as a login item
         // (LoginItemPolicy.registeredCopyKey, macOS 13+ only).
         "launchAtLoginRegisteredCopy",
+        // The speaker notes: what they say is private, and where their window was
+        // is tied to this machine's displays.
+        SpeakerNotesStore.textKey, SpeakerNotesStore.frameKey,
+        // Hidden, for hunting a slow capture on one Mac. Nothing in Settings shows
+        // it, so nobody would find out that an import had turned it on.
+        CaptureTimingTrace.enabledKey,
+        // The clean-up of old recordings (RecordingCleanup): a settings file from
+        // elsewhere must not start moving this Mac's recordings to the Trash.
+        "recordingCleanupEnabled", "recordingCleanupDays", "recordingCleanupIncludesEdited",
         // Account PII / history that isn't credential-named but shouldn't leave the machine.
         "gdriveUserEmail",
         "imgbbUploads",   // uploaded image links + delete URLs

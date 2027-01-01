@@ -49,7 +49,8 @@ enum OverlayDisplayScope {
     static func screens(
         from screens: [NSScreen],
         pointer: NSPoint,
-        preferredFrame: NSRect?
+        preferredFrame: NSRect?,
+        pointerDisplayOnly: Bool = OverlayDisplayScope.pointerDisplayOnly
     ) -> [NSScreen] {
         displayIndices(
             frames: screens.map(\.frame),

@@ -36,10 +36,12 @@ final class RecordingSessionStoreTests: XCTestCase {
     }
 
     /// A finalization failure can leave a session without its movie. The
-    /// camera recording, its placement track and the pointer data are still
-    /// the take's: only a folder holding nothing but its manifest goes.
+    /// camera recording, its placement track, the pointer data and the marked
+    /// moments are still the take's: only a folder holding nothing but its
+    /// manifest goes.
     func testCameraPlacementOrPointerDataKeepsAFolderWithoutAMovie() throws {
-        for sidecar in [VideoCameraRecorder.filename, CameraPlacementTrack.filename, CursorTelemetry.filename, "Take.mp4"] {
+        for sidecar in [VideoCameraRecorder.filename, CameraPlacementTrack.filename, CursorTelemetry.filename,
+                        RecordingMarkers.filename, "Take.mp4"] {
             let session = try RecordingSessionStore(filename: "Take", root: root)
             let file = session.directoryURL.appendingPathComponent(sidecar)
             try Data("recorded".utf8).write(to: file)
@@ -63,24 +65,30 @@ final class RecordingSessionStoreTests: XCTestCase {
         for step in 0..<50 { // the pointer moved while the stream never delivered a frame
             CursorTelemetry.encode(.move(time: 100 + Double(step) / 125, x: 0.5, y: Float(step) / 50), into: &sampled)
         }
-        for pointerData in [try CursorTelemetry.encodeHeader(header), sampled] {
+        let marks = Data(#"{"version": 1, "markers": [{"time": 0}]}"#.utf8)
+        for files in [[CursorTelemetry.filename: try CursorTelemetry.encodeHeader(header)],
+                      [CursorTelemetry.filename: sampled],
+                      // Marked in the instant between the writer's start and its failure.
+                      [CursorTelemetry.filename: sampled, RecordingMarkers.filename: marks], [RecordingMarkers.filename: marks]] {
             let session = try RecordingSessionStore(filename: "Take", root: root)
-            try pointerData.write(to: session.directoryURL.appendingPathComponent(CursorTelemetry.filename))
+            for (name, data) in files { try data.write(to: session.directoryURL.appendingPathComponent(name)) }
             session.close(status: RecordingSessionStore.Status.interrupted, error: MP4WriterSession.WriterError.noFrames)
             XCTAssertFalse(FileManager.default.fileExists(atPath: session.directoryURL.path))
         }
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
     }
 
-    /// Anything besides pointer data keeps the folder whole, pointer data included.
+    /// Anything that was recorded keeps the folder whole, with what describes it.
     func testClosingATakeKeepsEverythingItRecorded() throws {
         for kept in ["Take.mp4", VideoCameraRecorder.filename] {
             let session = try RecordingSessionStore(filename: "Take", root: root)
-            let pointerData = session.directoryURL.appendingPathComponent(CursorTelemetry.filename)
-            try Data("pointer".utf8).write(to: pointerData)
+            let described = [CursorTelemetry.filename, RecordingMarkers.filename]
+            for name in described { try Data(name.utf8).write(to: session.directoryURL.appendingPathComponent(name)) }
             try Data("recorded".utf8).write(to: session.directoryURL.appendingPathComponent(kept))
             session.close(status: RecordingSessionStore.Status.undelivered, error: nil)
-            XCTAssertEqual(try Data(contentsOf: pointerData), Data("pointer".utf8), kept)
+            for name in described {
+                XCTAssertEqual(try Data(contentsOf: session.directoryURL.appendingPathComponent(name)), Data(name.utf8), kept)
+            }
             XCTAssertEqual(RecordingSessionStore.manifest(in: session.directoryURL)?.status, "undelivered", kept)
         }
     }
@@ -195,5 +203,220 @@ final class RecordingSessionStoreTests: XCTestCase {
             let metadata = try XCTUnwrap(PropertyListSerialization.propertyList(from: manifest, format: nil) as? [String: Any])
             XCTAssertEqual(metadata["filename"] as? String, session.mediaURL.lastPathComponent)
         }
+    }
+
+    // MARK: Names the user gives
+
+    private func fields(in folder: URL) throws -> [String: Any] {
+        let data = try Data(contentsOf: folder.appendingPathComponent(RecordingSessionStore.manifestFilename))
+        return try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+    }
+
+    /// Older versions find the movie, the project and everything else by the
+    /// files' names, so a name goes into the manifest and nowhere else.
+    func testANameIsKeptBesideTheTakeAndChangesNothingElse() throws {
+        let session = try RecordingSessionStore(filename: "Take", root: root)
+        try Data("movie".utf8).write(to: session.mediaURL)
+        try session.update(status: RecordingSessionStore.Status.complete, error: nil)
+        let before = try fields(in: session.directoryURL)
+        XCTAssertNil(RecordingSessionStore.manifest(in: session.directoryURL)?.name)
+        XCTAssertEqual(RecordingSessionStore.displayName(forMovie: session.mediaURL, root: root), "Take")
+
+        try RecordingSessionStore.setName("  Demo: v2/final\nfor Ana ", in: session.directoryURL)
+        XCTAssertEqual(RecordingSessionStore.manifest(in: session.directoryURL)?.name, "Demo: v2/final for Ana")
+        XCTAssertEqual(RecordingSessionStore.displayName(forMovie: session.mediaURL, root: root), "Demo: v2/final for Ana")
+        XCTAssertEqual(RecordingSessionStore.suggestedFileName(forMovie: session.mediaURL, root: root), "Demo- v2-final for Ana")
+        var after = try fields(in: session.directoryURL)
+        after["name"] = nil
+        XCTAssertEqual(after as NSDictionary, before as NSDictionary)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: session.directoryURL.path).sorted(),
+                       [RecordingSessionStore.manifestFilename, "Take.mp4"].sorted())
+
+        for nothing in [nil, "", " \n "] {
+            try RecordingSessionStore.setName("Something", in: session.directoryURL)
+            try RecordingSessionStore.setName(nothing, in: session.directoryURL)
+            XCTAssertEqual(try fields(in: session.directoryURL) as NSDictionary, before as NSDictionary)
+        }
+    }
+
+    /// The engine ends a take on its own queue, whatever the user does to it.
+    func testATakeNamedWhileItIsBeingRecordedKeepsItsName() throws {
+        let session = try RecordingSessionStore(filename: "Take", root: root)
+        try Data("movie".utf8).write(to: session.mediaURL)
+        try RecordingSessionStore.setName("Launch video", in: session.directoryURL)
+        session.close(status: RecordingSessionStore.Status.complete, error: nil)
+        XCTAssertEqual(RecordingSessionStore.manifest(in: session.directoryURL)?.name, "Launch video")
+
+        DispatchQueue.concurrentPerform(iterations: 60) { index in
+            if index.isMultiple(of: 2) {
+                try? session.update(status: RecordingSessionStore.Status.complete, error: nil)
+            } else {
+                try? RecordingSessionStore.setPlayable(true, in: session.directoryURL)
+            }
+        }
+        XCTAssertEqual(RecordingSessionStore.manifest(in: session.directoryURL)?.name, "Launch video")
+        XCTAssertEqual(RecordingSessionStore.manifest(in: session.directoryURL)?.isPlayable, true)
+    }
+
+    func testANameThatIsNoFileNameFallsBackToTheMovies() throws {
+        let session = try RecordingSessionStore(filename: "Take", root: root)
+        for name in ["...", ". ."] {
+            try RecordingSessionStore.setName(name, in: session.directoryURL)
+            XCTAssertEqual(RecordingSessionStore.displayName(forMovie: session.mediaURL, root: root), name)
+            XCTAssertEqual(RecordingSessionStore.suggestedFileName(forMovie: session.mediaURL, root: root), "Take")
+        }
+        let long = String(repeating: "🎬", count: 500)
+        try RecordingSessionStore.setName(long, in: session.directoryURL)
+        XCTAssertEqual(RecordingSessionStore.manifest(in: session.directoryURL)?.name?.count, RecordingSessionStore.maximumNameLength)
+        let suggested = RecordingSessionStore.suggestedFileName(forMovie: session.mediaURL, root: root)
+        XCTAssertLessThanOrEqual(suggested.utf8.count, 200)
+        XCTAssertTrue(long.hasPrefix(suggested))
+    }
+
+    /// Only takes have names of their own: the name in a manifest beside some
+    /// other video says nothing about it.
+    func testAVideoOutsideTheLibraryIsCalledWhatItsFileIs() throws {
+        let session = try RecordingSessionStore(filename: "Take", root: root)
+        try RecordingSessionStore.setName("Named", in: session.directoryURL)
+        let elsewhere = root.appendingPathComponent("elsewhere", isDirectory: true)
+        XCTAssertEqual(RecordingSessionStore.displayName(forMovie: session.mediaURL, root: elsewhere), "Take")
+        let odd = URL(fileURLWithPath: "/tmp/a:b.mov")
+        XCTAssertEqual(RecordingSessionStore.suggestedFileName(forMovie: odd, root: root), "a:b")
+    }
+
+    func testADamagedManifestIsNotReplacedByAName() throws {
+        let session = try RecordingSessionStore(filename: "Take", root: root)
+        let url = session.directoryURL.appendingPathComponent(RecordingSessionStore.manifestFilename)
+        let damaged = Data("not a property list".utf8)
+        try damaged.write(to: url)
+        XCTAssertThrowsError(try RecordingSessionStore.setName("Named", in: session.directoryURL))
+        XCTAssertEqual(try Data(contentsOf: url), damaged)
+        XCTAssertThrowsError(try RecordingSessionStore.setName("Named", in: root.appendingPathComponent("gone")))
+    }
+
+    // MARK: Which movies macshot opens on its own
+
+    func testAMovieIsOpenedUnaskedOnlyWhenNothingSpeaksAgainstIt() {
+        typealias Status = RecordingSessionStore.Status
+        func may(_ status: String, _ playable: Bool?) -> Bool {
+            RecordingSessionStore.Manifest(status: status, filename: "Take.mp4", createdAt: nil, isPlayable: playable).mayOpenMovie
+        }
+        XCTAssertTrue(may(Status.complete, nil))
+        XCTAssertTrue(may(Status.undelivered, nil))
+        XCTAssertFalse(may(Status.interrupted, nil), "recovery marks a take before it opens the movie; this one may have taken macshot down")
+        XCTAssertTrue(may(Status.interrupted, true))
+        for status in [Status.complete, Status.undelivered, Status.interrupted] { XCTAssertFalse(may(status, false), status) }
+        for playable in [nil, true, false] as [Bool?] { XCTAssertFalse(may(Status.recording, playable), "it is being written") }
+        XCTAssertFalse(may("somethingNewer", nil))
+    }
+
+    /// The writer finished this movie, so nothing is wrong with opening it.
+    func testATakeHandedOverWithAWarningIsKnownToPlay() throws {
+        let session = try RecordingSessionStore(filename: "Take", root: root)
+        try Data("movie".utf8).write(to: session.mediaURL)
+        session.close(status: RecordingSessionStore.Status.interrupted, error: MP4WriterSession.WriterError.audioOverload)
+        XCTAssertEqual(RecordingSessionStore.manifest(in: session.directoryURL)?.isPlayable, true)
+
+        let without = try RecordingSessionStore(filename: "Take", root: root)
+        try Data("camera".utf8).write(to: without.directoryURL.appendingPathComponent(VideoCameraRecorder.filename))
+        without.close(status: RecordingSessionStore.Status.interrupted, error: MP4WriterSession.WriterError.noFrames)
+        XCTAssertNil(RecordingSessionStore.manifest(in: without.directoryURL)?.isPlayable)
+    }
+
+    func testOpeningACutOffTakeClearsIt() throws {
+        let session = try RecordingSessionStore(filename: "Take", root: root)
+        RecordingSessionStore.noteMovieOpened(session.mediaURL, root: root)
+        XCTAssertNil(RecordingSessionStore.manifest(in: session.directoryURL)?.isPlayable, "still being recorded")
+        try session.update(status: RecordingSessionStore.Status.interrupted, error: nil)
+        RecordingSessionStore.noteMovieOpened(session.directoryURL.appendingPathComponent("Take (mixed).mp4"), root: root)
+        XCTAssertNil(RecordingSessionStore.manifest(in: session.directoryURL)?.isPlayable, "another movie opened")
+        RecordingSessionStore.noteMovieOpened(session.mediaURL, root: root)
+        XCTAssertEqual(RecordingSessionStore.manifest(in: session.directoryURL)?.mayOpenMovie, true)
+        XCTAssertEqual(RecordingSessionStore.manifest(in: session.directoryURL)?.status, RecordingSessionStore.Status.interrupted)
+    }
+
+    /// What it means is only that the clean-up leaves the take alone.
+    func testTheCleanupsNoteChangesNothingElse() throws {
+        let folder = try LibraryFixture.take(in: root, fields: ["name": "Demo", "addedByANewerVersion": 7])
+        let before = try fields(in: folder), date = Date(timeIntervalSince1970: 1_700_000_500)
+        try RecordingSessionStore.setCleanedUp(date, in: folder)
+        XCTAssertEqual(RecordingSessionStore.manifest(in: folder)?.cleanedUpAt, date)
+        try RecordingSessionStore.setCleanedUp(nil, in: folder)
+        XCTAssertEqual(try fields(in: folder) as NSDictionary, before as NSDictionary)
+        let odd = try LibraryFixture.take(in: root, fields: ["cleanedUpAt": "yesterday"])
+        XCTAssertNil(try XCTUnwrap(RecordingSessionStore.manifest(in: odd)).cleanedUpAt)
+    }
+
+    // MARK: Which take is being recorded
+
+    private func isBeingRecorded(_ folder: URL, others: Set<pid_t> = []) -> Bool {
+        RecordingSessionStore.isBeingRecorded(folder, copies: RunningCopies { others })
+    }
+
+    /// A full disk doesn't take the last change of the manifest. Here the
+    /// folder takes none.
+    func testATakeIsOverEvenIfItsManifestCannotSayIt() throws {
+        let ends: [(String, (RecordingSessionStore) -> Void)] = [
+            ("closed", { $0.close(status: RecordingSessionStore.Status.complete, error: nil) }),
+            ("updated", { try? $0.update(status: RecordingSessionStore.Status.complete, error: nil) }),
+            ("setup was cancelled", { $0.removeIfEmpty() }),
+        ]
+        for (what, end) in ends {
+            let session = try RecordingSessionStore(filename: "Take", root: root), folder = session.directoryURL
+            try Data("movie".utf8).write(to: session.mediaURL)
+            XCTAssertTrue(isBeingRecorded(folder), what)
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+            let ended = expectation(forNotification: RecordingSessionStore.recordingDidEnd, object: nil)
+            end(session)
+            wait(for: [ended], timeout: 10)
+            XCTAssertEqual(RecordingSessionStore.manifest(in: folder)?.status, RecordingSessionStore.Status.recording, what)
+            XCTAssertFalse(isBeingRecorded(folder), what)
+        }
+    }
+
+    func testATakeRunsAsLongAsSomebodyCanFinishIt() throws {
+        var session: RecordingSessionStore? = try RecordingSessionStore(filename: "Take", root: root)
+        let folder = try XCTUnwrap(session).directoryURL
+        try FileManager.default.removeItem(at: folder.appendingPathComponent(RecordingSessionStore.manifestFilename))
+        XCTAssertTrue(isBeingRecorded(folder), "whatever becomes of its manifest")
+        try session?.update(status: RecordingSessionStore.Status.recording, error: nil)
+        XCTAssertTrue(isBeingRecorded(folder))
+        session = nil
+        XCTAssertEqual(RecordingSessionStore.manifest(in: folder)?.status, RecordingSessionStore.Status.recording)
+        XCTAssertFalse(isBeingRecorded(folder), "nobody is left to finish it")
+    }
+
+    /// Two copies run for a while when macshot restarts.
+    func testATakeOfAnotherCopyRunsAsLongAsThatCopyDoes() throws {
+        let session = try RecordingSessionStore(filename: "Take", root: root)
+        XCTAssertEqual(try fields(in: session.directoryURL)["process"] as? Int, Int(getpid()))
+        XCTAssertEqual(RecordingSessionStore.manifest(in: session.directoryURL)?.process, getpid())
+        try session.update(status: RecordingSessionStore.Status.undelivered, error: nil)
+        XCTAssertNil(try fields(in: session.directoryURL)["process"], "nobody records it any more")
+
+        func take(_ fields: [String: Any]) throws -> URL {
+            try LibraryFixture.take(in: root, status: RecordingSessionStore.Status.recording, fields: fields)
+        }
+        let theirs = try take(["process": 4711])
+        XCTAssertTrue(isBeingRecorded(theirs, others: [4711]))
+        XCTAssertFalse(isBeingRecorded(theirs, others: [815]))
+        XCTAssertFalse(isBeingRecorded(theirs))
+        for unknown in try [take([:]), take(["process": "somebody"]), take(["process": Int.max])] {
+            XCTAssertTrue(isBeingRecorded(unknown, others: [815]), "an earlier version, which didn't say who it is")
+            XCTAssertFalse(isBeingRecorded(unknown))
+        }
+        try RecordingSessionStore.setStatus(RecordingSessionStore.Status.interrupted, note: nil, in: theirs)
+        XCTAssertFalse(isBeingRecorded(theirs, others: [4711]))
+        XCTAssertNil(try fields(in: theirs)["process"])
+    }
+
+    /// Studio showed it, so it plays and no launch has to offer it.
+    func testOpeningATakeWhoseEndWasNeverWrittenDownSettlesIt() throws {
+        let folder = try LibraryFixture.take(in: root, status: RecordingSessionStore.Status.recording, fields: ["process": Int(getpid())])
+        RecordingSessionStore.noteMovieOpened(folder.appendingPathComponent("Take.mp4"), root: root)
+        let manifest = try XCTUnwrap(RecordingSessionStore.manifest(in: folder))
+        XCTAssertEqual(manifest.status, RecordingSessionStore.Status.interrupted)
+        XCTAssertTrue(manifest.mayOpenMovie)
     }
 }

@@ -1,637 +1,568 @@
 import Cocoa
-import ScreenCaptureKit
+import os
 
-// MARK: - ScrollCaptureController
+/// What the HUD shows of a running scroll capture.
+struct ScrollCaptureStatus: Equatable {
 
-/// Scroll capture engine:
+    /// The one thing the user has to know right now.
+    enum Message: Equatable, CaseIterable {
+        /// Another app's window is over the page.
+        case covered
+        /// The page moved further at once than a frame shows, or a part was
+        /// taken back and the page is still beyond it.
+        case lost
+        case cannotScroll
+        case needsPermission
+        case nearLimit
+    }
+
+    /// The image if it were finished now.
+    var pixelSize = CGSize.zero
+    var isAutoScrolling = false
+    var canUndo = false
+    var message: Message?
+
+    /// What keeps the capture from going on comes first.
+    static func message(isCovered: Bool, isLost: Bool, note: Message?, isNearLimit: Bool) -> Message? {
+        if isCovered { return .covered }
+        if isLost { return .lost }
+        return note ?? (isNearLimit ? .nearLimit : nil)
+    }
+}
+
+/// One scroll capture, from its first frame to the finished image.
 ///
-/// - **`CGWindowListCreateImage`** for on-demand frame capture — each grab is a
-///   complete, compositor-finished snapshot. No stream management, no stale frames.
-/// - **Bounded settling** — use matching TIFFs when possible and pass the
-///   last usable frame to the matcher when the page keeps animating.
-/// - **Incremental stitching** — `ScrollStitcher` appends only the new rows of
-///   each frame, keeping memory bounded (no storing all raw strips).
-/// - **Row matching that ignores what doesn't scroll** — `ScrollFrameMatcher`
-///   aligns only the columns that move, cancels fixed backgrounds and leaves out
-///   navbars (opaque or translucent) and pinned banners.
-/// - **Bounded retries** — stop auto-scroll when repeated frames add nothing.
-/// - **Programmatic scrolling** via `CGEventCreateScrollWheelEvent2`.
-/// - **Sticky content appears once** — new rows are taken from just above a
-///   pinned bottom banner, so headers stay at the top and banners at the end;
-///   fixed sidebars beside the scrolling column are cropped away.
-/// - **Continuous grabs while scrolling** — frames are taken every 50 ms during
-///   a scroll, so a mouse wheel's large silent jumps can't outrun the overlap.
-/// - **Either axis** — `ScrollCaptureStitcher` measures each frame vertically
-///   and (transposed) horizontally until the first strip is appended, then
-///   locks to that axis; auto-scroll follows a horizontal lock.
-/// - **Max length: 30,000 pixels** along the scroll axis (configurable via
-///   UserDefaults, `scrollMaxHeight`).
+/// - `ScrollCaptureEngine` places every frame to the pixel and adds what is new.
+///   A frame it can't place is left out, never guessed at.
+/// - While the user scrolls, a frame is taken every 50 ms: a mouse wheel moves
+///   the page long after its event, and rows that no frame shows are lost.
+/// - Auto Scroll goes one step at a time (`AutoScrollPlan`): scroll, wait until
+///   the page rests, see how far it went. The wait is bounded, because a page
+///   with something playing never rests.
+/// - Nothing is taken or scrolled while another app's window is over the page.
 @MainActor
 final class ScrollCaptureController {
 
-    // MARK: - Public state
+    deinit {}  // as in Annotation: goes with the capture
 
-    private(set) var stripCount: Int = 0
-    private(set) var stitchedPixelSize: CGSize = .zero
-    private(set) var isActive: Bool = false
-    private var isCancelled: Bool = false
+    /// Why the capture ended.
+    enum Ending: Equatable {
+        case stopped
+        /// Auto Scroll got there.
+        case endOfPage
+        /// The image is as long as it may get.
+        case limit(ScrollCaptureLimit)
+    }
 
-    // MARK: - Callbacks
-
-    var onStripAdded:  ((Int) -> Void)?
-    var onSessionDone: ((NSImage?) -> Void)?
-    var onAutoScrollStarted: (() -> Void)?
+    var onStatus: ((ScrollCaptureStatus) -> Void)?
     var onPreviewUpdated: ((NSImage) -> Void)?
+    /// How many times taller than wide the preview can be.
+    var tallestPreview: CGFloat = 5
+    /// Called once, unless the capture is cancelled. Nil when nothing was captured.
+    var onSessionDone: ((NSImage?) -> Void)?
+    /// The HUD on screen, where Auto Scroll leaves the pointer.
+    var hudFrame: () -> NSRect? = { nil }
 
-    // MARK: - Config
+    private(set) var ending = Ending.stopped
+    private(set) var status = ScrollCaptureStatus()
+    var isActive: Bool { phase == .active }
+    private(set) var autoScrollActive = false
 
-    var excludedWindowIDs: [CGWindowID] = []
-
-    // MARK: - Settings
-
-    private var autoScrollEnabled: Bool = false
-    private var autoScrollSpeed: Int = 3
-    private var maxScrollHeight: Int = 30000
-    private var frozenDetectionEnabled: Bool = true
-
-    // MARK: - Private
+    private enum Phase { case starting, active, finishing, ended }
+    private var phase = Phase.starting
 
     private let captureRect: NSRect
-    private let screen: NSScreen
     private let backingScale: CGFloat
+    /// The captured area in screen points from the top left.
+    private let area: CGRect
+    private let environment: ScrollCaptureEnvironment
+    private var settings: ScrollCaptureSettings
+    private let engine = ScrollCaptureEngine()
+    private var progress = ScrollCaptureEngine.Progress()
+    private var limit = ScrollCaptureLimit(setting: 0, breadth: 1)
+    private var target: ScrollCaptureTarget?
 
-    // Dedicated serial queue for capture-and-compare (off main thread)
-    private let captureQueue = DispatchQueue(label: "macshot.scrollcapture", qos: .userInitiated)
-
-    // Frame state
-    private var stitcher: ScrollCaptureStitcher?
-
-    // Match tracking
-    private var matchNotFoundCount: Int = 0
-    private let maxMatchNotFound: Int = 8  // stop after 8 consecutive failures
-    private var didReportFirstMatch: Bool = false
-    private var hasScrolledOnce: Bool = false
-    private var consecutiveZeroShifts: Int = 0
-    private let maxZeroShiftsBeforeStop: Int = 6
-
-    // Scroll monitors (for manual scroll)
-    private var scrollMonitorGlobal: Any?
-    private var scrollMonitorLocal:  Any?
-
-    // Auto-scroll
-    private(set) var autoScrollActive: Bool = false
-    private var autoScrollTask: Task<Void, Never>?
-    /// The wheel the auto-scroll posts on: horizontal only when the capture was
-    /// already locked horizontal (by manual scrolling) when auto-scroll began.
-    private var autoScrollAxis: ScrollAxis = .vertical
-
-    // Scroll event direction, accumulated until the stitcher decides the axis
-    private var scrolledX: CGFloat = 0
-    private var scrolledY: CGFloat = 0
-
-    // Manual scroll throttle
-    private let manualCaptureInterval: TimeInterval = 0.05
-    private var lastScrollEventTime: TimeInterval = 0
-    private var burstTimer: Timer?
-    /// Keep grabbing this long after the last scroll event: a mouse wheel's
-    /// smooth-scroll animation keeps moving the page without further events.
-    private let burstTail: TimeInterval = 0.6
-    private var pendingCaptureTask: Task<Void, Never>?
-    private var settlementTimer: Timer?
-    private let settlementInterval: TimeInterval = 0.25
-
-    // Guard: only one capture at a time
-    private var isCapturing: Bool = false
-
-    // Target app for scroll events
-    private var targetAppPID: pid_t = 0
-
-    // CGWindowList capture config
-    private var targetWindowID: CGWindowID = kCGNullWindowID
-    private var captureRectCG: CGRect = .zero  // CG coordinates (top-left origin)
-
-    // MARK: - Init
-
-    init(captureRect: NSRect, screen: NSScreen) {
-        self.captureRect = captureRect
-        self.screen      = screen
-        self.backingScale = screen.backingScaleFactor
-    }
+    /// Following the user's scrolling, Auto Scroll, or finishing. One at a time.
+    private(set) var work: Task<Void, Never>?
+    /// Undoes what watches for scrolling and for windows over the page.
+    private var watches: [() -> Void] = []
 
     // MARK: - Session
 
-    func startSession() async {
-        guard !isActive, !isCancelled else { return }
-
-        let ud = UserDefaults.standard
-        autoScrollEnabled = ud.object(forKey: "scrollAutoScrollEnabled") as? Bool ?? false
-        autoScrollSpeed = ud.object(forKey: "scrollAutoScrollSpeed") as? Int ?? 3
-        maxScrollHeight = ud.object(forKey: "scrollMaxHeight") as? Int ?? 30000
-        frozenDetectionEnabled = ud.object(forKey: "scrollFrozenDetection") as? Bool ?? true
-
-        // Convert AppKit coords to CG coords (top-left origin) for CGWindowListCreateImage
-        let primaryScreenH = NSScreen.screens.first?.frame.height ?? screen.frame.height
-        captureRectCG = CGRect(
-            x: captureRect.origin.x,
-            y: primaryScreenH - captureRect.maxY,
-            width: captureRect.width,
-            height: captureRect.height
-        )
-
-        // Find the target window under the capture region
-        resolveTargetWindow()
-        resolveTargetApp()
-
-        // Capture first settled frame
-        guard let firstFrame = await captureSettledFrame() else {
-            if !isCancelled { stopSession() }
-            return
-        }
-        guard !isCancelled else { return }
-
-        isActive = true
-        stitcher = ScrollCaptureStitcher(firstFrame: firstFrame, handlesPinnedContent: frozenDetectionEnabled)
-        scrolledX = 0
-        scrolledY = 0
-        matchNotFoundCount = 0
-        didReportFirstMatch = false
-        hasScrolledOnce = false
-        consecutiveZeroShifts = 0
-        stripCount = 1
-
-        stitchedPixelSize = CGSize(width: CGFloat(firstFrame.width), height: CGFloat(firstFrame.height))
-        emitPreview()
-        onStripAdded?(stripCount)
-
-        if autoScrollEnabled {
-            startAutoScroll()
-        } else {
-            startManualScrollMonitors()
-        }
+    /// - Parameters:
+    ///   - captureRect: the captured area in AppKit screen coordinates.
+    ///   - anchor: macshot's overlay over that area (`ScrollCaptureEnvironment.live`).
+    init(captureRect: NSRect, screen: NSScreen, anchor: CGWindowID = kCGNullWindowID,
+         environment: ScrollCaptureEnvironment? = nil, settings: ScrollCaptureSettings = .stored()) {
+        self.captureRect = captureRect
+        backingScale = screen.backingScaleFactor
+        area = Self.fromTopLeft(captureRect, screenHeight: NSScreen.screens.first?.frame.height ?? screen.frame.height)
+        self.environment = environment ?? .live(area: area, anchor: anchor)
+        self.settings = settings
     }
 
-    private var didDeliver = false
+    static func fromTopLeft(_ rect: NSRect, screenHeight: CGFloat) -> CGRect {
+        CGRect(x: rect.minX, y: screenHeight - rect.maxY, width: rect.width, height: rect.height)
+    }
 
-    func stopSession() {
-        // The HUD (and its Stop button) is on screen before `isActive` becomes
-        // true — startSession first awaits a settled frame, which can take a
-        // couple of seconds on a page with a blinking caret or a clock. A stop
-        // in that window used to do nothing at all, and the session then
-        // installed its scroll monitors anyway.
-        // Delivers at most once: Stop, Return and ⌘C can all arrive for the
-        // same session, and a second stop must not report an empty result.
-        guard !didDeliver, isActive || !isCancelled else { return }
-        didDeliver = true
-        guard isActive else {
-            isCancelled = true
+    func startSession() async {
+        guard phase == .starting else { return }
+        await bringPageToFront()
+        guard phase == .starting else { return }
+        watches = [environment.watchScrolling { [weak self] in self?.pageWasScrolled(deltaX: $0, deltaY: $1) }]
+        guard let firstFrame = await firstFrame() else { return finish(.stopped) }
+        let progress = await engine.begin(with: firstFrame, findsPinnedContent: settings.findsPinnedContent,
+                                          maximumLength: settings.maximumLength)
+        guard phase == .starting else { return }
+        phase = .active
+        limit = ScrollCaptureLimit(setting: settings.maximumLength, breadth: firstFrame.width)
+        watches.append(environment.every(0.5) { [weak self] in self?.lookAtThePage() })
+        show(progress, imageChanged: true)
+        if settings.startsAutoScroll { startAutoScroll(asking: false) }
+        if work == nil, wasScrolled { follow() }
+    }
+
+    /// The app of the page gets the scrolling and the keys without a click
+    /// first. Its window looks different while it isn't the active one.
+    private func bringPageToFront() async {
+        guard let page = ScrollCaptureTarget(in: environment.windows(), area: area, ownProcess: getpid()) else { return }
+        if !environment.isActive(page.processID) {
+            environment.activate(page.processID)
+            let deadline = environment.now() + 0.6
+            while phase == .starting, environment.now() < deadline, !environment.isActive(page.processID) {
+                await environment.sleep(0.03)
+            }
+        }
+        // What is over it now is in the first frame, and part of the picture.
+        target = ScrollCaptureTarget(in: environment.windows(), area: area, ownProcess: getpid()) ?? page
+    }
+
+    private func firstFrame() async -> CGImage? {
+        while phase == .starting {
+            // One that is scrolled already begins as it was before that. With something playing
+            // on it, waiting for it to rest would skip what goes by meanwhile.
+            if let frame = await settledFrame(timeout: 2.4, capture: grabPage, until: { [self] in wasScrolled }) { return frame }
+            // Without a window in the way there is just nothing to see.
+            guard isCovered else { return nil }
+        }
+        return nil
+    }
+
+    /// Finishes the image and delivers it. It delivers at most once: Done,
+    /// Return and ⌘C can all arrive for one capture. Before the first frame has
+    /// been taken, which takes a while on a page that keeps moving, there is
+    /// nothing to deliver, but the capture still ends.
+    func stopSession() { finish(.stopped) }
+
+    /// The page is gone from the screen. What was captured beyond the first
+    /// frame is still delivered.
+    func interruptSession() {
+        guard phase == .starting || phase == .active else { return }
+        guard phase == .active, progress.hasStrips else {
+            cancelSession()
             onSessionDone?(nil)
             return
         }
-        isActive = false
-
-        autoScrollTask?.cancel(); autoScrollTask = nil
-        settlementTimer?.invalidate(); settlementTimer = nil
-        burstTimer?.invalidate(); burstTimer = nil
-        pendingCaptureTask?.cancel(); pendingCaptureTask = nil
-        if let m = scrollMonitorGlobal { NSEvent.removeMonitor(m); scrollMonitorGlobal = nil }
-        if let m = scrollMonitorLocal  { NSEvent.removeMonitor(m); scrollMonitorLocal  = nil }
-        autoScrollActive = false
-
-        // Deliver final image
-        let finalImage: NSImage?
-        if let cg = stitcher?.finish() {
-            let ptSize = CGSize(width: CGFloat(cg.width) / backingScale,
-                                height: CGFloat(cg.height) / backingScale)
-            finalImage = NSImage(cgImage: cg, size: ptSize)
-        } else {
-            finalImage = nil
-        }
-        onSessionDone?(finalImage)
+        finish(.stopped, lookingAgain: false)
     }
 
+    private func finish(_ ending: Ending, lookingAgain: Bool = true) {
+        if phase == .starting {
+            phase = .ended
+            stopWork()
+            onSessionDone?(nil)
+            return
+        }
+        guard phase == .active else { return }
+        // Done can come before the last bit of scrolling was looked at.
+        let last = lookingAgain && ending == .stopped ? grabPage() : nil
+        let pointer = last.flatMap(pointerRect), axis = preferredAxis
+        // Or while the page is on its way back from beyond its end.
+        let isMoving = environment.now() - lastScrolled < Self.glidingTime
+        self.ending = ending
+        phase = .finishing
+        Log.capture.info("Scroll capture finished: \(String(describing: ending), privacy: .public), \(self.progress.length) px")
+        stopWork()
+        work = Task {
+            if let last {
+                _ = await engine.add(last, pointer: pointer, preferredAxis: axis)
+                if isMoving, let rest = await settledFrame(timeout: 0.6, capture: grabPage) {
+                    _ = await engine.add(rest, pointer: pointerRect(in: rest), preferredAxis: axis)
+                }
+                if wentBack == nil { _ = await engine.dropOverscroll() }
+            }
+            let image = await engine.finish()
+            guard phase == .finishing else { return }
+            phase = .ended
+            onSessionDone?(image.map(sized))
+        }
+    }
+
+    /// Ends the capture without a result.
     func cancelSession() {
-        // Cancellation is also valid while the initial settled frame is being
-        // captured, before `isActive` becomes true. The cancelled flag keeps
-        // that asynchronous startup from installing monitors after the UI has
-        // already been dismissed.
-        isCancelled = true
-        isActive = false
+        guard phase != .ended else { return }
+        phase = .ended
+        stopWork()
+    }
 
-        autoScrollTask?.cancel(); autoScrollTask = nil
-        settlementTimer?.invalidate(); settlementTimer = nil
-        burstTimer?.invalidate(); burstTimer = nil
-        pendingCaptureTask?.cancel(); pendingCaptureTask = nil
-        if let m = scrollMonitorGlobal { NSEvent.removeMonitor(m); scrollMonitorGlobal = nil }
-        if let m = scrollMonitorLocal  { NSEvent.removeMonitor(m); scrollMonitorLocal  = nil }
+    private func stopWork() {
+        work?.cancel()
+        work = nil
         autoScrollActive = false
+        watches.forEach { $0() }
+        watches = []
     }
 
-    // MARK: - Target window/app management
+    private func sized(_ image: CGImage) -> NSImage {
+        NSImage(cgImage: image, size: CGSize(width: CGFloat(image.width) / backingScale, height: CGFloat(image.height) / backingScale))
+    }
 
-    /// Finds the window ID under the capture region center for targeted capture.
-    private func resolveTargetWindow() {
-        let centerX = captureRectCG.midX
-        let centerY = captureRectCG.midY
+    // MARK: - Frames
 
-        guard let windowList = CGWindowListCopyWindowInfo(
-            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
-        ) as? [[String: Any]] else { return }
+    /// The page as it looks now, or nil while something is over it. That is
+    /// checked after taking the frame, so one with a window that just came up is
+    /// left out; one that just went away counts for a moment longer.
+    private func grabPage() -> CGImage? {
+        if isCovered, pageIsCovered() { return nil }
+        guard let frame = environment.grab(), !pageIsCovered() else { return nil }
+        return frame
+    }
 
-        let excluded = Set(excludedWindowIDs)
-        for info in windowList {
-            guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
-                  let boundsDict = info[kCGWindowBounds as String] as? [String: CGFloat],
-                  let winID = info[kCGWindowNumber as String] as? Int,
-                  !excluded.contains(CGWindowID(winID))
-            else { continue }
+    private var isCovered = false
+    private var lastCovered = -TimeInterval.infinity
+    /// How long a window may still be seen after it left the window list.
+    private static let uncoveringTime: TimeInterval = 0.3
 
-            let x = boundsDict["X"] ?? 0
-            let y = boundsDict["Y"] ?? 0
-            let w = boundsDict["Width"] ?? 0
-            let h = boundsDict["Height"] ?? 0
-            let cgRect = CGRect(x: x, y: y, width: w, height: h)
-
-            if cgRect.contains(CGPoint(x: centerX, y: centerY)) {
-                targetWindowID = CGWindowID(winID)
-                return
-            }
+    /// Whether something is over the page, or was until a moment ago. The HUD follows.
+    private func pageIsCovered() -> Bool {
+        let now = environment.now()
+        if let target, target.isCovered(in: environment.windows(), area: area, ownProcess: getpid()) { lastCovered = now }
+        let covered = now - lastCovered < Self.uncoveringTime
+        if covered != isCovered {
+            isCovered = covered
+            pointerNeedsPlace = true
+            Log.capture.info("Scroll capture: page \(covered ? "covered" : "back", privacy: .public)")
+            showStatus()
         }
+        return covered
     }
 
-    private func resolveTargetApp() {
-        let centerX = captureRectCG.midX
-        let centerY = captureRectCG.midY
+    /// Whether the page's window can still be seen, on whichever Space the displays show now.
+    var pageIsOnScreen: Bool { target?.isOnScreen(in: environment.windows(), area: area, ownProcess: getpid()) ?? false }
 
-        guard let windowList = CGWindowListCopyWindowInfo(
-            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
-        ) as? [[String: Any]] else { return }
+    /// How far apart two looks at the page are at least: two refreshes of a 60 Hz
+    /// display. Closer together they can show the same one while the page glides.
+    private static let shortestLook: TimeInterval = 0.035
 
-        let excluded = Set(excludedWindowIDs)
-        for info in windowList {
-            guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
-                  let boundsDict = info[kCGWindowBounds as String] as? [String: CGFloat],
-                  let winID = info[kCGWindowNumber as String] as? Int,
-                  let pid = info[kCGWindowOwnerPID as String] as? pid_t,
-                  !excluded.contains(CGWindowID(winID))
-            else { continue }
-
-            let x = boundsDict["X"] ?? 0
-            let y = boundsDict["Y"] ?? 0
-            let w = boundsDict["Width"] ?? 0
-            let h = boundsDict["Height"] ?? 0
-            let cgRect = CGRect(x: x, y: y, width: w, height: h)
-
-            if cgRect.contains(CGPoint(x: centerX, y: centerY)) {
-                targetAppPID = pid
-                return
-            }
-        }
-    }
-
-    private func activateTargetApp() {
-        guard targetAppPID != 0 else { return }
-        NSRunningApplication(processIdentifier: targetAppPID)?.activate(options: [])
-    }
-
-    // MARK: - Frame capture via CGWindowListCreateImage
-
-    /// Captures the screen region using CGWindowListCreateImage.
-    /// Returns a complete, compositor-finished snapshot — no stream management needed.
-    private func captureFrame() -> CGImage? {
-        let excludeSet = Set(excludedWindowIDs)
-        let listOption: CGWindowListOption = [.optionOnScreenBelowWindow]
-        let windowID = excludeSet.isEmpty ? kCGNullWindowID : (excludeSet.first ?? kCGNullWindowID)
-
-        let imageOption: CGWindowImageOption = [.boundsIgnoreFraming]
-
-        guard let image = CGWindowListCreateImage(
-            captureRectCG, listOption, windowID, imageOption
-        ) else { return nil }
-
-        return image
-    }
-
-    /// Captures a settled frame: grabs frames until two consecutive TIFF representations
-    /// match byte-for-byte. Animation may prevent an exact match, so offer the
-    /// last usable frame to the matcher instead of treating movement as failure.
-    private func captureSettledFrame(automatic: Bool = false) async -> CGImage? {
-        await settledFrame(timeout: isActive ? 0.45 : 2.4) {
-            guard !self.isCancelled, !automatic || (self.isActive && self.autoScrollActive) else { return nil }
-            return self.captureFrame()
-        }
-    }
-
-    func settledFrame(timeout: TimeInterval, capture: () -> CGImage?) async -> CGImage? {
-        let deadline = ProcessInfo.processInfo.systemUptime + timeout
-        var previousTIFF: Data? = nil
-        var previousCG: CGImage? = nil
-        var waitNs: UInt64 = 10_000_000  // 10ms
-
-        for _ in 0..<30 {
-            guard !isCancelled, !Task.isCancelled else { return nil }
-            if ProcessInfo.processInfo.systemUptime >= deadline { break }
-            guard let cg = capture() else {
-                try? await Task.sleep(nanoseconds: 30_000_000)
-                continue
-            }
-
-            let tiffData: Data? = await withCheckedContinuation { cont in
-                captureQueue.async {
-                    let bitmapRep = NSBitmapImageRep(cgImage: cg)
-                    cont.resume(returning: bitmapRep.tiffRepresentation)
+    /// The page once two looks at it are the same. One that keeps moving by
+    /// itself never is: then it is what it showed last.
+    /// - Parameter isEnough: Ends the wait with the last look there is.
+    func settledFrame(timeout: TimeInterval, capture: () -> CGImage?, until isEnough: () -> Bool = { false }) async -> CGImage? {
+        let deadline = environment.now() + timeout
+        var previous: CGImage?, wait = Self.shortestLook
+        while phase != .ended, !Task.isCancelled, environment.now() < deadline, previous == nil || !isEnough() {
+            if let frame = capture() {
+                if let previous, await engine.isSame(previous, frame) {
+                    return phase != .ended && !Task.isCancelled ? frame : nil
                 }
+                previous = frame
             }
-            guard !isCancelled, !Task.isCancelled else { return nil }
-            guard let currentTIFF = tiffData else {
-                try? await Task.sleep(nanoseconds: waitNs)
-                waitNs = min(waitNs * 3 / 2, 80_000_000)
-                continue
-            }
-
-            if let prevTIFF = previousTIFF, currentTIFF == prevTIFF {
-                return cg
-            }
-
-            previousTIFF = currentTIFF
-            previousCG = cg
-            try? await Task.sleep(nanoseconds: waitNs)
-            waitNs = min(waitNs * 3 / 2, 80_000_000)
+            await environment.sleep(wait)
+            wait = min(wait * 1.5, 0.08)
         }
-
-        return isCancelled || Task.isCancelled ? nil : previousCG
+        return phase != .ended && !Task.isCancelled ? previous : nil
     }
 
-    // MARK: - Auto-scroll
-
-    /// Starts posting synthetic scroll-wheel events at the capture region and
-    /// stitching after each burst. Warps the pointer to the region's centre and
-    /// activates the target app so the events reach it. Scrolls right instead
-    /// of down when the capture is already locked horizontal; otherwise down,
-    /// keeping that wheel even if the frames then lock horizontal (the page
-    /// evidently maps it sideways). No return value; runs until stopped, the
-    /// length limit is reached or matching keeps failing.
-    private func startAutoScroll() {
-        pendingCaptureTask?.cancel()
-        consecutiveZeroShifts = 0
-        matchNotFoundCount = 0
-        autoScrollActive = true
-        autoScrollAxis = stitcher?.axis ?? .vertical
-        onAutoScrollStarted?()
-
-        let primaryScreenH = NSScreen.screens.first?.frame.height ?? screen.frame.height
-        let cursorX = captureRect.midX
-        let cursorY = primaryScreenH - captureRect.midY
-        CGWarpMouseCursorPosition(CGPoint(x: cursorX, y: cursorY))
-
-        activateTargetApp()
-
-        let linesPerTick: Int32
-        switch autoScrollSpeed {
-        case 1: linesPerTick = 1
-        case 2: linesPerTick = 1
-        case 4: linesPerTick = 2
-        default: linesPerTick = 1
-        }
-
-        let burstCount: Int
-        switch autoScrollSpeed {
-        case 1: burstCount = 1
-        case 2: burstCount = 2
-        case 4: burstCount = 4
-        default: burstCount = 3
-        }
-
-        autoScrollTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            guard let self = self, self.isActive, self.autoScrollActive else { return }
-            await self.autoScrollLoop(linesPerTick: linesPerTick, burstCount: burstCount)
-        }
-    }
-
-    /// Core auto-scroll loop: scroll → captureAndCompare → repeat, on the
-    /// `autoScrollAxis` wheel. Stops the session (delivering the image) after
-    /// too many failed matches, at the length limit, or when the page stops
-    /// moving. No return value.
-    /// - Parameters:
-    ///   - linesPerTick: lines per synthetic wheel event.
-    ///   - burstCount: wheel events posted before each settled capture.
-    private func autoScrollLoop(linesPerTick: Int32, burstCount: Int) async {
-        while isActive && autoScrollActive && !Task.isCancelled {
-            // captureAndCompare: settle, capture, compare, stitch.
-            // `isCapturing` serializes this against a manual settledCapture
-            // that may still be running — both mutate the stitcher and
-            // stripCount around their suspension points.
-            if isCapturing {
-                try? await Task.sleep(nanoseconds: 20_000_000)
-                continue
-            }
-            // Post scroll event(s): wheel 1 is vertical (negative scrolls
-            // down), wheel 2 horizontal (negative scrolls right).
-            let horizontal = autoScrollAxis == .horizontal
-            for _ in 0..<burstCount {
-                if let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: horizontal ? 2 : 1,
-                                       wheel1: horizontal ? 0 : -linesPerTick,
-                                       wheel2: horizontal ? -linesPerTick : 0, wheel3: 0) {
-                    // Post at the session tap, not the HID tap. Mouse utilities
-                    // such as Mac Mouse Fix and LinearMouse rewrite wheel
-                    // events at the HID tap and would apply the user's "reverse
-                    // direction" setting to this synthetic event too, scrolling
-                    // the page up instead of down, or left instead of right (#186).
-                    event.post(tap: .cgSessionEventTap)
-                }
-            }
-
-            isCapturing = true
-            let success = await captureAndCompare(automatic: true)
-            isCapturing = false
-
-            guard isActive, autoScrollActive, !Task.isCancelled else { return }
-            if !success {
-                matchNotFoundCount += 1
-                if matchNotFoundCount >= maxMatchNotFound {
-                    stopSession()
-                    return
-                }
-            } else {
-                matchNotFoundCount = 0
-            }
-
-            // Check max length along the scroll axis
-            if let stitcher, maxScrollHeight > 0, stitcher.length >= maxScrollHeight {
-                stopSession()
-                return
-            }
-
-            // Small breathing room
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-    }
-
-    /// Stop detection uses actual image growth, even when a blinking
-    /// cursor or spinner keeps the page from becoming pixel-identical.
-    private func captureAndCompare(automatic: Bool) async -> Bool {
-        try? await Task.sleep(nanoseconds: 50_000_000)
-        guard let currentFrame = await captureSettledFrame(automatic: automatic),
-              isActive, autoScrollActive == automatic, !Task.isCancelled else { return false }
-        switch process(currentFrame) {
-        case .appended:
-            consecutiveZeroShifts = 0
-            return true
-        case .noMovement:
-            // A manual gesture normally ends with the same frame the burst
-            // just captured. Pauses between gestures must never end a session.
-            guard automatic else { return false }
-            consecutiveZeroShifts += 1
-            if hasScrolledOnce && consecutiveZeroShifts >= maxZeroShiftsBeforeStop {
-                stopSession()
-            }
-            return false
-        case .pending, .noMatch:
-            return false
-        }
-    }
-
-    // MARK: - Stitching
-
-    /// The mouse pointer's area in a captured frame (pixels, top-left origin),
-    /// generous enough for the large accessibility pointer sizes.
+    /// Where the pointer is in a frame, generous enough for the largest
+    /// accessibility pointer: what it hovers looks different.
     private func pointerRect(in frame: CGImage) -> CGRect? {
-        let mouse = NSEvent.mouseLocation
-        guard captureRect.insetBy(dx: -40, dy: -40).contains(mouse) else { return nil }
-        let scale = CGFloat(frame.width) / max(1, captureRect.width)
-        let x = (mouse.x - captureRect.minX) * scale, y = (captureRect.maxY - mouse.y) * scale
+        let pointer = environment.pointer()
+        guard area.insetBy(dx: -40, dy: -40).contains(pointer), hudArea?.contains(pointer) != true else { return nil }
+        let scale = CGFloat(frame.width) / max(1, area.width)
         // The hotspot is the arrow's tip: the pointer extends down and right.
-        return CGRect(x: x - 8 * scale, y: y - 8 * scale, width: 48 * scale, height: 56 * scale)
+        return CGRect(x: (pointer.x - area.minX - 8) * scale, y: (pointer.y - area.minY - 8) * scale, width: 48 * scale, height: 56 * scale)
     }
 
-    /// The axis the user's scrolling points to, for the stitcher's tie-break
-    /// while the axis is undecided: the auto-scroll wheel while it runs,
-    /// otherwise whichever of the accumulated manual deltas is larger. Nil
-    /// before any scroll event.
+    private var hudArea: CGRect? {
+        hudFrame().map { Self.fromTopLeft($0, screenHeight: area.maxY + captureRect.minY) }
+    }
+
+    /// Hands a frame to the engine and shows what came of it.
+    /// - Returns: Whether the page is somewhere else now.
+    @discardableResult
+    private func add(_ frame: CGImage) async -> Bool {
+        let taken = environment.now(), before = progress.offset
+        let progress = await engine.add(frame, pointer: pointerRect(in: frame), preferredAxis: preferredAxis)
+        guard phase == .active else { return false }
+        if progress.outcome == .appended, let wentBack, wentBack < taken { self.wentBack = nil }
+        show(progress, imageChanged: progress.outcome == .appended)
+        return abs(progress.offset - before) > 1
+    }
+
+    // MARK: - Showing it
+
+    /// What stopped Auto Scroll, until something else happens.
+    private var note: ScrollCaptureStatus.Message?
+
+    private func show(_ progress: ScrollCaptureEngine.Progress, imageChanged: Bool) {
+        self.progress = progress
+        if imageChanged { updatePreview() }
+        showStatus()
+        if limit.isReached(at: progress.length) || progress.isFull { finish(.limit(limit)) }
+    }
+
+    private func showStatus() {
+        let screen = progress.scrollingLength(along: progress.axis ?? .vertical)
+        // The warning stays until the HUD goes.
+        let isNearLimit = limit.isClose(at: progress.length, screen: screen) || limit.isReached(at: progress.length)
+        let status = ScrollCaptureStatus(
+            pixelSize: progress.pixelSize, isAutoScrolling: autoScrollActive, canUndo: progress.canUndo,
+            message: ScrollCaptureStatus.message(isCovered: isCovered, isLost: progress.isLost, note: note,
+                                                 isNearLimit: isNearLimit))
+        guard status != self.status else { return }
+        self.status = status
+        onStatus?(status)
+    }
+
+    private var previewTask: Task<Void, Never>?
+    private var previewIsOld = false
+
+    /// At most ten times a second: scaling a long image costs more than a strip.
+    private func updatePreview() {
+        previewIsOld = true
+        guard onPreviewUpdated != nil, previewTask == nil else { return }
+        previewTask = Task { [weak self] in
+            while let self, self.previewIsOld, self.phase == .active {
+                self.previewIsOld = false
+                if let image = await self.engine.preview(tallest: self.tallestPreview), self.phase == .active {
+                    self.onPreviewUpdated?(self.sized(image))
+                }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            self?.previewTask = nil
+        }
+    }
+
+    // MARK: - The user scrolls
+
+    private var lastScrolled = -TimeInterval.infinity
+    private var wasScrolled: Bool { lastScrolled > -.infinity }
+    /// A page glides on silently for so long after the last event of a mouse wheel.
+    private static let glidingTime: TimeInterval = 0.6
+    /// When the page last went back, up or to the left, unless something new was added since. What
+    /// the image has below it then was captured, and isn't what shows beyond the page's end.
+    private var wentBack: TimeInterval?
+    /// How far was scrolled each way before the page shows which one it moves.
+    private var scrolledX: CGFloat = 0
+    private var scrolledY: CGFloat = 0
+
+    private func pageWasScrolled(deltaX: CGFloat, deltaY: CGFloat) {
+        guard phase == .starting || phase == .active, !autoScrollActive, deltaX != 0 || deltaY != 0 else { return }
+        if progress.axis == nil {
+            scrolledX += abs(deltaX)
+            scrolledY += abs(deltaY)
+        }
+        let delta = progress.axis == .horizontal || (progress.axis == nil && abs(deltaX) > abs(deltaY)) ? deltaX : deltaY
+        if delta > 0 { wentBack = environment.now() }
+        lastScrolled = environment.now()
+        if note != nil { note = nil; showStatus() }
+        if phase == .active, work == nil { follow() }
+    }
+
+    private func follow() { work = Task { [weak self] in await self?.followScrolling() } }
+
+    /// Every half a second. Keys and the scroller move a page without an event that macshot hears.
+    private func lookAtThePage() {
+        guard isActive, !pageIsCovered(), work == nil, let frame = environment.grab() else { return }
+        let seen = lastScrolled
+        work = Task { [weak self] in
+            guard let self else { return }
+            let hasMoved = await self.engine.hasMoved(in: frame)
+            guard self.isActive, !Task.isCancelled else { return }
+            if hasMoved {
+                // Nobody knows which way.
+                (self.lastScrolled, self.wentBack) = (self.environment.now(), self.environment.now())
+                if self.note != nil { self.note = nil; self.showStatus() }
+            }
+            guard hasMoved || self.lastScrolled != seen else { return self.work = nil }
+            await self.followScrolling()
+        }
+    }
+
+    /// Which way the page probably scrolls, for the first frames: a page of
+    /// equal rows and columns can look moved either way.
     private var preferredAxis: ScrollAxis? {
         if autoScrollActive { return autoScrollAxis }
         guard scrolledX + scrolledY > 0 else { return nil }
         return scrolledX > scrolledY ? .horizontal : .vertical
     }
 
-    /// Feeds a frame to the stitcher and reports new strips: on an append it
-    /// updates `stripCount` and the stitched image/size, emits a preview and
-    /// calls `onStripAdded`.
-    /// - Parameter frame: a just-captured frame of the capture region.
-    /// - Returns: the stitcher's outcome; `.noMatch` before the session starts.
-    private func process(_ frame: CGImage) -> ScrollStitcher.Outcome {
-        guard let stitcher else { return .noMatch }
-        let outcome = stitcher.add(frame, pointer: pointerRect(in: frame), preferredAxis: preferredAxis)
-        if outcome == .appended {
-            hasScrolledOnce = true
-            stripCount += 1
-            didReportFirstMatch = true
-            stitchedPixelSize = stitcher.pixelSize
-            emitPreview()
-            onStripAdded?(stripCount)
-            if maxScrollHeight > 0, stitcher.length >= maxScrollHeight {
-                stopSession()
+    /// Takes frames until the page has come to rest after the user's scrolling.
+    private func followScrolling() async {
+        while isActive, !Task.isCancelled {
+            // A wheel sends one event per notch and the page glides on silently (#484), and a key
+            // that is held down sends none at all.
+            while isActive, !Task.isCancelled, environment.now() - lastScrolled <= Self.glidingTime {
+                if let frame = grabPage(), await add(frame) { lastScrolled = environment.now() }
+                await environment.sleep(0.05)
+            }
+            let seen = lastScrolled
+            await environment.sleep(0.25)
+            guard isActive, !Task.isCancelled else { return }
+            if lastScrolled == seen, let frame = await settledFrame(timeout: 0.45, capture: grabPage) {
+                await add(frame)
+                // Pulled past its end the page showed what isn't part of it. It is back now.
+                if lastScrolled == seen, wentBack == nil, isActive, let progress = await engine.dropOverscroll(), isActive {
+                    show(progress, imageChanged: true)
+                }
+            }
+            guard isActive, !Task.isCancelled else { return }
+            if lastScrolled == seen {
+                await engine.endPart()
+                if lastScrolled == seen { break }
             }
         }
-        return outcome
+        if !Task.isCancelled { work = nil }
     }
 
-    private func stopAutoScroll() {
-        autoScrollActive = false
-        autoScrollTask?.cancel(); autoScrollTask = nil
-    }
+    // MARK: - Auto Scroll
+
+    private var autoScrollAxis = ScrollAxis.vertical
+    /// Whether Auto Scroll itself has moved the page. Only then does standing
+    /// still mean that the page is at its end.
+    private var autoScrollWorks = false
+    private var pointerNeedsPlace = true
 
     func toggleAutoScroll() {
-        if autoScrollActive {
-            stopAutoScroll()
-            startManualScrollMonitors()
-        } else {
-            if let m = scrollMonitorGlobal { NSEvent.removeMonitor(m); scrollMonitorGlobal = nil }
-            if let m = scrollMonitorLocal  { NSEvent.removeMonitor(m); scrollMonitorLocal  = nil }
-            settlementTimer?.invalidate(); settlementTimer = nil
-            burstTimer?.invalidate(); burstTimer = nil
-            startAutoScroll()
+        switch phase {
+        case .starting: settings.startsAutoScroll.toggle()
+        case .active: if autoScrollActive { stopAutoScroll() } else { startAutoScroll(asking: true) }
+        case .finishing, .ended: break
         }
     }
 
-    // MARK: - Manual scroll
-
-    /// Watches scroll-wheel events in every app (and macshot itself, passing
-    /// them on unchanged) to drive grabs while the user scrolls. No return value.
-    private func startManualScrollMonitors() {
-        scrollMonitorGlobal = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-            self?.onManualScrollEvent(event)
-        }
-        scrollMonitorLocal = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-            self?.onManualScrollEvent(event)
-            return event
-        }
-    }
-
-    /// A trackpad sends a stream of scroll events, but a mouse wheel sends one
-    /// per notch and then animates the page silently. Grabbing only on events
-    /// let a fast wheel move the page past the overlap between grabs (#484), so
-    /// keep grabbing on a timer until the page has been still for a moment.
-    /// - Parameter event: the scroll event; until the stitcher decides the
-    ///   axis its deltas are accumulated as the tie-break for `preferredAxis`
-    ///   (Shift + wheel and sideways trackpad swipes arrive as X deltas).
-    private func onManualScrollEvent(_ event: NSEvent) {
+    /// - Parameter asking: whether macOS may ask the user for the permission now.
+    private func startAutoScroll(asking: Bool) {
         guard isActive, !autoScrollActive else { return }
-        if stitcher?.axis == nil {
-            scrolledX += abs(event.scrollingDeltaX)
-            scrolledY += abs(event.scrollingDeltaY)
+        guard environment.access() != .missing else {
+            // The capture goes on with the user's own scrolling.
+            if asking { environment.requestAccess() }
+            note = .needsPermission
+            return showStatus()
         }
-        pendingCaptureTask?.cancel()
-        lastScrollEventTime = ProcessInfo.processInfo.systemUptime
-        settlementTimer?.invalidate(); settlementTimer = nil
-        guard burstTimer == nil else { return }
-        grabAndProcess()
-        guard isActive else { return }
-        burstTimer = Timer.scheduledTimer(withTimeInterval: manualCaptureInterval, repeats: true) { [weak self] timer in
-            MainActor.assumeIsolated {
-                guard let self, self.isActive else { timer.invalidate(); return }
-                if ProcessInfo.processInfo.systemUptime - self.lastScrollEventTime > self.burstTail {
-                    timer.invalidate()
-                    self.burstTimer = nil
-                    // After scrolling stops, a final settled capture.
-                    self.settlementTimer = Timer.scheduledTimer(withTimeInterval: self.settlementInterval,
-                                                                repeats: false) { [weak self] _ in
-                        MainActor.assumeIsolated {
-                            guard let self else { return }
-                            self.pendingCaptureTask = Task { @MainActor in await self.settledCapture() }
-                        }
-                    }
-                    return
-                }
-                self.grabAndProcess()
+        note = nil
+        autoScrollActive = true
+        autoScrollAxis = progress.axis ?? .vertical
+        pointerNeedsPlace = true
+        showStatus()
+        let before = work
+        before?.cancel()
+        work = Task { [weak self] in
+            await before?.value
+            await self?.autoScroll()
+        }
+    }
+
+    private func stopAutoScroll(_ note: ScrollCaptureStatus.Message? = nil) {
+        guard autoScrollActive else { return }
+        autoScrollActive = false
+        work?.cancel()
+        work = nil
+        self.note = note
+        showStatus()
+    }
+
+    private func autoScroll() async {
+        let scale = progress.pixelSize.width / max(1, area.width)
+        var plan = AutoScrollPlan(speed: settings.speed, area: progress.scrollingLength(along: autoScrollAxis),
+                                  scale: scale, hasMoved: autoScrollWorks)
+        if let target, !environment.isActive(target.processID) {
+            environment.activate(target.processID)
+            await environment.sleep(0.3)
+        }
+        while autoScrollActive, !Task.isCancelled {
+            guard await pageIsInFront() else { return }
+            let before = progress.offset
+            switch plan.next() {
+            case .stop(let reason):
+                return autoScrollEnded(reason)
+            case .lookAgain:
+                await environment.sleep(0.25)
+            case .scroll(let amount, let unit):
+                let resting = environment.grab()
+                environment.scroll(amount, unit, autoScrollAxis, ScrollCaptureInput.scrollPoint(in: area))
+                await waitForMovement(from: resting)
             }
+            guard let frame = await restingFrame() else {
+                guard autoScrollActive, !Task.isCancelled else { return }
+                plan.record(moved: nil)
+                continue
+            }
+            await add(frame)
+            guard autoScrollActive, !Task.isCancelled else { return }
+            plan.limitArea(to: progress.scrollingLength(along: autoScrollAxis))
+            plan.record(moved: progress.outcome == .noMatch ? nil : progress.offset - before)
+            if progress.offset > before { autoScrollWorks = true }
+            await engine.endPart()
         }
     }
 
-    /// Immediate frame grab + process during active scrolling.
-    private func grabAndProcess() {
-        guard isActive, !isCapturing else { return }
-        isCapturing = true
-        defer { isCapturing = false }
-        guard let currentFrame = captureFrame() else { return }
-        _ = process(currentFrame)
+    private func autoScrollEnded(_ reason: AutoScrollPlan.Stop) {
+        Log.capture.info("Auto Scroll stopped: \(String(describing: reason), privacy: .public)")
+        switch reason {
+        case .endOfPage: finish(.endOfPage)
+        case .lostPage: stopAutoScroll(.lost)
+        case .cannotScroll: stopAutoScroll(environment.access() == .allowed ? .cannotScroll : .needsPermission)
+        }
     }
 
-    /// Final settled capture after manual scrolling stops.
-    private func settledCapture() async {
-        guard isActive, !isCapturing, !Task.isCancelled else { return }
-        isCapturing = true
-        defer { isCapturing = false }
-
-        _ = await captureAndCompare(automatic: false)
+    /// Waits until nothing is over the page, then gets the pointer out of the way.
+    /// - Returns: false when Auto Scroll was stopped meanwhile.
+    private func pageIsInFront() async -> Bool {
+        while autoScrollActive, !Task.isCancelled, pageIsCovered() { await environment.sleep(0.2) }
+        guard autoScrollActive, !Task.isCancelled else { return false }
+        guard pointerNeedsPlace else { return true }
+        pointerNeedsPlace = false
+        if let place = ScrollCaptureInput.restingPlace(for: environment.pointer(), area: area,
+                                                       window: target?.frame(in: environment.windows()), hud: hudArea) {
+            environment.movePointer(place)
+            await environment.sleep(0.15)
+        }
+        return autoScrollActive && !Task.isCancelled
     }
 
-    // MARK: - Preview
+    /// An app can take a while to react, and a page that loads more at its end
+    /// takes longer still.
+    private func waitForMovement(from resting: CGImage?) async {
+        guard let resting else { return await environment.sleep(0.1) }
+        let deadline = environment.now() + 0.6
+        while autoScrollActive, !Task.isCancelled, environment.now() < deadline {
+            await environment.sleep(0.03)
+            if let frame = environment.grab(), await !engine.isSame(resting, frame) { return }
+        }
+    }
 
-    private func emitPreview() {
-        guard let callback = onPreviewUpdated, let cg = stitcher?.preview else { return }
-        let ptSize = CGSize(width: CGFloat(cg.width) / backingScale,
-                            height: CGFloat(cg.height) / backingScale)
-        callback(NSImage(cgImage: cg, size: ptSize))
+    /// The page at rest with nothing over it.
+    private func restingFrame() async -> CGImage? {
+        while await pageIsInFront() {
+            if let frame = await settledFrame(timeout: 0.45, capture: grabPage) { return frame }
+            guard isCovered else { return nil }
+        }
+        return nil
+    }
+
+    // MARK: - Undo
+
+    /// Takes back what the last scroll added. Auto Scroll stops, or it would
+    /// capture the same again at once.
+    func undoLastPart() {
+        guard isActive, progress.canUndo else { return }
+        stopAutoScroll()
+        note = nil
+        Task {
+            let progress = await engine.undoPart()
+            guard isActive else { return }
+            show(progress, imageChanged: true)
+        }
     }
 }

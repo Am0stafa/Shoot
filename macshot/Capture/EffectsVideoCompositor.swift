@@ -33,6 +33,12 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         /// pass-through. 2.0 means the range plays at 2× (2s of source
         /// in 1s of composition); 0.5 means half speed.
         let factor: Double
+        /// The `VideoInsertSegment` playing during this piece, if any.
+        var insertID: UUID? = nil
+        /// Source time of the frame the recording holds under an insert,
+        /// when it isn't `sourceStart` (`VideoSpeeds.Piece.heldTime`): the
+        /// scene has to be drawn for the frame that is really there.
+        var heldTime: Double? = nil
 
         /// Convenience for call sites that still think in terms of a
         /// scalar offset (used for pure cuts where factor == 1).
@@ -44,10 +50,14 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
     let enablePostProcessing: Bool = false
     let containsTweening: Bool = true
     var requiredSourceTrackIDs: [NSValue]? {
-        if let webcamTrackID = scene?.webcam?.trackID {
-            return [NSNumber(value: videoTrackID), NSNumber(value: webcamTrackID)]
+        var ids = [NSNumber(value: videoTrackID)]
+        if let webcamTrackID = scene?.webcam?.trackID { ids.append(NSNumber(value: webcamTrackID)) }
+        for overlay in scene?.overlays ?? [] {
+            if let trackID = overlay.trackID { ids.append(NSNumber(value: trackID)) }
         }
-        return [NSNumber(value: videoTrackID)]
+        // Clips share a few tracks, so most of these repeat.
+        for trackID in Set((scene?.inserts ?? []).compactMap(\.trackID)) { ids.append(NSNumber(value: trackID)) }
+        return ids
     }
     let passthroughTrackID: CMPersistentTrackID = kCMPersistentTrackID_Invalid
 
@@ -64,10 +74,14 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
     /// shaping or NSAttributedString work — we just composite the cached
     /// image. Built on the main actor at snapshot time and never mutated.
     let textSnapshots: [TextSnapshot]
+    /// Animated screenshot-style annotation layers (see `AnnotationLayerSnapshot`).
+    let annotationLayers: [AnnotationLayerSnapshot]
     /// Framed scene (background, camera, cursor…). When present `renderSize`
     /// is the canvas size and `baseTransform` yields the upright source at
     /// its natural size.
     let scene: VideoSceneSnapshot?
+    /// Fade of the whole edit, over everything the scene draws.
+    let fade: VideoEditFade?
 
     /// Pre-rasterized text overlay paired with timing/positioning.
     /// `image` extent is in pixels; the compositor scales it to the segment's
@@ -90,6 +104,127 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         }
     }
 
+    /// One animated layer of a `VideoAnnotationSegment`'s drawing: either the
+    /// full-frame picture of its censors or its spotlight (`reveal == nil`,
+    /// never more than a plain fade) or one user annotation rasterized alone and cropped to
+    /// its own alpha bounds, in drawing (z) order.
+    ///
+    /// `image`'s extent is the layer's own small pixel rect, not the full
+    /// canvas — `rect` places it in content-normalized (top-left) space the
+    /// same way a `TextSnapshot` places its box, and `reveal`'s points/center
+    /// are already expressed in `image`'s own pixel coordinates (bottom-left,
+    /// CIImage convention) so the reveal mask lines up with it directly.
+    struct AnnotationLayerSnapshot: Sendable {
+        /// Shape a `draw` entrance/exit reveals, in this layer's own pixel
+        /// space (matches `Annotation.RevealGeometry`, just re-expressed
+        /// after the per-annotation crop).
+        enum Reveal: Sendable {
+            case path(points: [CGPoint], width: CGFloat)
+            case sweep(center: CGPoint, rotation: CGFloat)
+        }
+
+        let segmentID: UUID
+        let startTime: Double
+        let endTime: Double
+        let rect: CGRect
+        let image: CIImage
+        /// Position among the segment's per-annotation layers in drawing
+        /// order (0 for the base layer, which isn't staggered).
+        let layerIndex: Int
+        let fadeIn: Double
+        let fadeOut: Double
+        let entrance: VideoAnnotationSegment.Animation
+        let exit: VideoAnnotationSegment.Animation
+        let stagger: Double
+        let reveal: Reveal?
+        /// Segment-level direct-manipulation transform (`VideoAnnotationSegment.offset/scale/rotation`),
+        /// duplicated onto every layer of the segment exactly like `fadeIn`/
+        /// `entrance` already are. Default (identity) values mean callers
+        /// that don't care about the stage transform — every existing test,
+        /// and any segment saved before it existed — get today's placement
+        /// unchanged.
+        let pivot: CGPoint
+        let offset: CGPoint
+        let scale: Double
+        let rotation: Double
+        /// Animated transform (`VideoAnnotationSegment.keyframes`), duplicated
+        /// onto every layer of the segment exactly like `offset`/`scale`/
+        /// `rotation` already are. Sampled at segment-local *source* time
+        /// (`time - startTime`) by `VideoSceneRenderer.placeAnnotationLayer`;
+        /// when it yields a value it replaces `offset`/`scale`/`rotation` for
+        /// that frame and its opacity multiplies the layer's own. Empty (the
+        /// default) means every existing call site — and any segment saved
+        /// before keyframing existed — renders exactly as before.
+        let keyframes: [VideoKeyframe]
+        /// Hides what is under it: it covers every frame of the segment, whatever
+        /// `entrance` and `exit` are, because what it hides would show through a
+        /// fade. Like Studio's own censors (`VideoCensorSegment`).
+        let isCover: Bool
+        /// From when to when a cover covers.
+        let covers: CoverTimes
+
+        /// Explicit (rather than the synthesized memberwise) initializer:
+        /// giving a stored `let` a default value drops it from Swift's
+        /// synthesized init entirely rather than making it optional, so the
+        /// four stage-transform fields need this to stay optional at every
+        /// existing call site (tests included).
+        init(segmentID: UUID, startTime: Double, endTime: Double, rect: CGRect, image: CIImage, layerIndex: Int,
+             fadeIn: Double, fadeOut: Double, entrance: VideoAnnotationSegment.Animation,
+             exit: VideoAnnotationSegment.Animation, stagger: Double, reveal: Reveal?,
+             pivot: CGPoint = CGPoint(x: 0.5, y: 0.5), offset: CGPoint = .zero, scale: Double = 1, rotation: Double = 0,
+             keyframes: [VideoKeyframe] = [], isCover: Bool = false, covers: CoverTimes? = nil) {
+            self.segmentID = segmentID
+            self.startTime = startTime
+            self.endTime = endTime
+            self.rect = rect
+            self.image = image
+            self.layerIndex = layerIndex
+            self.fadeIn = fadeIn
+            self.fadeOut = fadeOut
+            self.entrance = entrance
+            self.exit = exit
+            self.stagger = stagger
+            self.reveal = reveal
+            self.pivot = pivot
+            self.offset = offset
+            self.scale = scale
+            self.rotation = rotation
+            self.keyframes = keyframes
+            self.isCover = isCover
+            self.covers = covers ?? CoverTimes(start: startTime, end: endTime)
+        }
+
+        /// Effective entrance/exit + reveal geometry pre-resolved: `draw`
+        /// with no reveal geometry falls back to `pop`, decided once here so
+        /// `VideoAnnotationMotion` stays pure animation math with no
+        /// knowledge of which tools have something to trace.
+        nonisolated func motionState(at t: Double) -> VideoAnnotationMotion.State {
+            guard !isCover else {
+                return .init(opacity: covers.opacity(at: t))
+            }
+            let effectiveEntrance = (entrance == .draw && reveal == nil) ? .pop : entrance
+            let effectiveExit = (exit == .draw && reveal == nil) ? .pop : exit
+            return VideoAnnotationMotion.state(t: t, segmentStart: startTime, segmentEnd: endTime,
+                                               layerIndex: layerIndex, stagger: stagger,
+                                               entrance: effectiveEntrance, exit: effectiveExit,
+                                               fadeIn: fadeIn, fadeOut: fadeOut)
+        }
+    }
+
+    /// When a requested frame plays, kept inside the timeline: a request for the
+    /// very end shows the last moment, with everything that runs to the end.
+    nonisolated func compositionTime(of request: AVAsynchronousVideoCompositionRequest) -> Double {
+        min(CMTimeGetSeconds(request.compositionTime), (timeMap.last?.compEnd ?? .infinity) - 0.000_01)
+    }
+
+    /// Whether an insert hides the whole scene of a requested frame.
+    nonisolated func insertHidesScene(of request: AVAsynchronousVideoCompositionRequest) -> Bool {
+        guard let inserts = scene?.inserts, !inserts.isEmpty else { return false }
+        return VideoInsertRenderer.hidesScene(at: compositionTime(of: request), layers: inserts) {
+            request.sourceFrame(byTrackID: $0) != nil
+        }
+    }
+
     init(timeRange: CMTimeRange,
          videoTrackID: CMPersistentTrackID,
          naturalSize: CGSize,
@@ -99,7 +234,9 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
          zoomSegments: [VideoZoomSnapshot],
          censorSegments: [VideoCensorSnapshot],
          textSnapshots: [TextSnapshot] = [],
-         scene: VideoSceneSnapshot? = nil) {
+         annotationLayers: [AnnotationLayerSnapshot] = [],
+         scene: VideoSceneSnapshot? = nil,
+         fade: VideoEditFade? = nil) {
         self.timeRange = timeRange
         self.videoTrackID = videoTrackID
         self.naturalSize = naturalSize
@@ -109,7 +246,9 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         self.zoomSegments = zoomSegments
         self.censorSegments = censorSegments
         self.textSnapshots = textSnapshots
+        self.annotationLayers = annotationLayers
         self.scene = scene
+        self.fade = fade
         super.init()
     }
 }
@@ -145,7 +284,10 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
 
     // MARK: - Rendering context
 
+    /// Read by the editor to know which frame a paused preview shows.
+    let drawn = DrawnTimes()
     private let renderQueue = CancellableRenderQueue()
+    private let cameraMatte = CameraMatteFeed()
     private lazy var ciContext: CIContext = {
         // Blur/pixelate filters do per-pixel math and must happen in a linear
         // color space to avoid gamma shifts (sRGB working space "washes out"
@@ -170,6 +312,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
     // MARK: - Request handling
 
     func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
+        cameraMatte.prepare(request)
         renderQueue.submit(work: { [weak self] in
             guard let self else { request.finishCancelledRequest(); return }
             autoreleasepool {
@@ -190,6 +333,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
                 }
                 self.render(request: request, instruction: instruction,
                             sourceBuffer: sourceBuffer, outBuf: outBuf)
+                self.drawn.add(request.compositionTime)
             }
         }, onCancel: {
             request.finishCancelledRequest()
@@ -197,6 +341,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
     }
 
     func cancelAllPendingVideoCompositionRequests() {
+        cameraMatte.cancel()
         renderQueue.cancelAll()
     }
 
@@ -206,14 +351,14 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
                          instruction: EffectsCompositionInstruction,
                          sourceBuffer: CVPixelBuffer,
                          outBuf: CVPixelBuffer) {
-        let compTime = CMTimeGetSeconds(request.compositionTime)
+        let compTime = instruction.compositionTime(of: request)
         // Map composition time → source-asset time via the segmented time map.
         // `sourceTime = entry.sourceStart + (compTime - entry.compStart) * factor`.
         // Falls back to `compTime` unchanged if no entry matches (shouldn't
         // happen in practice, but keeps rendering sensible instead of black).
         let assetTime: Double = {
             for entry in instruction.timeMap where compTime >= entry.compStart && compTime < entry.compEnd {
-                return entry.sourceStart + (compTime - entry.compStart) * entry.factor
+                return entry.heldTime ?? entry.sourceStart + (compTime - entry.compStart) * entry.factor
             }
             // Clamp to last entry if we're past its end by a tiny epsilon so
             // zoom/censor ramps at the tail don't suddenly snap back to 0.
@@ -268,7 +413,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
             let opacity = censor.opacity(at: assetTime)
             guard opacity > 0.001 else { continue }
             let censorRect = censorOutputRect(
-                normalizedRect: censor.rect,
+                normalizedRect: censor.place(at: assetTime),
                 renderSize: renderSize,
                 naturalSize: naturalSize,
                 zoomLevel: zoomLevel,
@@ -323,6 +468,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
         // happens when blur causes Core Image to pipe everything through a
         // working space then re-tag the output differently.
         let sourceColorSpace = CVImageBufferGetColorSpace(sourceBuffer)?.takeUnretainedValue()
+            ?? VideoColor.space(of: sourceBuffer)
             ?? CGColorSpace(name: CGColorSpace.sRGB)
             ?? CGColorSpaceCreateDeviceRGB()
         ciContext.render(image, to: outBuf, bounds: renderRect, colorSpace: sourceColorSpace)
@@ -336,21 +482,49 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
                              sourceBuffer: CVPixelBuffer, outBuf: CVPixelBuffer, assetTime: Double) {
         let content = CIImage(cvPixelBuffer: sourceBuffer).transformed(by: instruction.baseTransform)
         var webcamFrame: CIImage?
-        if let webcam = scene.webcam, let buffer = request.sourceFrame(byTrackID: webcam.trackID) {
-            webcamFrame = CIImage(cvPixelBuffer: buffer).transformed(by: webcam.uprightTransform)
+        if let webcam = scene.webcam, !instruction.insertHidesScene(of: request),
+           let buffer = request.sourceFrame(byTrackID: webcam.trackID) {
+            do { webcamFrame = try webcam.picture(buffer, time: assetTime) } catch is CancellationError {
+                request.finishCancelledRequest()
+                return
+            } catch {
+                request.finish(with: error)
+                return
+            }
         }
+        // A missing/exhausted overlay track (media shorter than its duration,
+        // or unreadable) just yields no frame for that instant — the overlay
+        // is skipped this frame rather than failing the whole render.
+        var overlayFrames: [UUID: CIImage] = [:]
+        for overlay in scene.overlays {
+            guard let trackID = overlay.trackID, let buffer = request.sourceFrame(byTrackID: trackID) else { continue }
+            overlayFrames[overlay.id] = CIImage(cvPixelBuffer: buffer).transformed(by: overlay.uprightTransform)
+        }
+        var insertFrames: [CMPersistentTrackID: CIImage] = [:]
+        for trackID in Set(scene.inserts.compactMap(\.trackID)) {
+            guard let buffer = request.sourceFrame(byTrackID: trackID) else { continue }
+            insertFrames[trackID] = CIImage(cvPixelBuffer: buffer)
+        }
+        let compTime = instruction.compositionTime(of: request)
         var image = VideoSceneRenderer.render(content: content, time: assetTime, scene: scene,
                                               censors: instruction.censorSegments, texts: instruction.textSnapshots,
-                                              webcamFrame: webcamFrame)
+                                              compositionTime: compTime, overlayFrames: overlayFrames,
+                                              annotationLayers: instruction.annotationLayers,
+                                              webcamFrame: webcamFrame,
+                                              insertFrames: insertFrames,
+                                              captionClock: CaptionClock(entries: instruction.timeMap))
         let canvas = scene.layout.canvasSize
         let outW = CGFloat(CVPixelBufferGetWidth(outBuf)), outH = CGFloat(CVPixelBufferGetHeight(outBuf))
         if abs(outW - canvas.width) > 0.5 || abs(outH - canvas.height) > 0.5, canvas.width > 0, canvas.height > 0 {
             image = image.transformed(by: CGAffineTransform(scaleX: outW / canvas.width, y: outH / canvas.height))
         }
         let bounds = CGRect(x: 0, y: 0, width: outW, height: outH)
+        image = image.cropped(to: bounds)
+        if let fade = instruction.fade { image = fade.apply(to: image, at: compTime) }
         let colorSpace = CVImageBufferGetColorSpace(sourceBuffer)?.takeUnretainedValue()
+            ?? VideoColor.space(of: sourceBuffer)
             ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        ciContext.render(image.cropped(to: bounds), to: outBuf, bounds: bounds, colorSpace: colorSpace)
+        ciContext.render(image, to: outBuf, bounds: bounds, colorSpace: colorSpace)
         request.finish(withComposedVideoFrame: outBuf)
     }
 

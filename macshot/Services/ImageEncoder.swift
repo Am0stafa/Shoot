@@ -12,6 +12,8 @@ enum ImageEncoder {
         case heic = "heic"
         case webp = "webp"
         case avif = "avif"
+        /// Only for a file that is saved on its own, see `SaveOptionsView`.
+        case pdf = "pdf"
 
         nonisolated var fileExtension: String {
             switch self {
@@ -20,6 +22,7 @@ enum ImageEncoder {
             case .heic: return "heic"
             case .webp: return "webp"
             case .avif: return "avif"
+            case .pdf: return "pdf"
             }
         }
 
@@ -30,12 +33,25 @@ enum ImageEncoder {
             case .heic: return .heic
             case .webp: return .webP
             case .avif: return UTType("public.avif") ?? .image
+            case .pdf: return .pdf
             }
         }
 
+        /// How many pixels a picture can have in one direction. ImageIO puts HEIC and AVIF together
+        /// from tiles. A long scroll capture has more than the others can hold.
+        nonisolated var longestSide: Int? {
+            switch self {
+            case .jpeg: return 65_535
+            case .webp: return webPMaximumDimension
+            case .png, .heic, .avif, .pdf: return nil
+            }
+        }
+
+        nonisolated func holds(_ size: PictureSize) -> Bool { size.longSide <= longestSide ?? .max }
+
         nonisolated var hasQuality: Bool {
             switch self {
-            case .png: return false
+            case .png, .pdf: return false
             case .jpeg, .heic, .webp, .avif: return true
             }
         }
@@ -47,6 +63,7 @@ enum ImageEncoder {
             case .heic: return "HEIC"
             case .webp: return "WebP"
             case .avif: return "AVIF"
+            case .pdf: return "PDF"
             }
         }
     }
@@ -76,6 +93,7 @@ enum ImageEncoder {
     static var fileExtension: String { format.fileExtension }
     static var utType: UTType { format.utType }
 
+    /// The ones an image can have everywhere: in files, uploads and on the clipboard.
     nonisolated static var availableFormats: [Format] {
         Format.allCases.filter { isFormatAvailable($0) }
     }
@@ -84,6 +102,8 @@ enum ImageEncoder {
         switch format {
         case .png, .jpeg, .heic, .webp:
             return true
+        case .pdf:
+            return false
         case .avif:
             // Native ImageIO AVIF encode support is OS-provided. Keep the UI and
             // saved default gated so older supported macOS versions never expose
@@ -98,31 +118,45 @@ enum ImageEncoder {
     /// output. AppKit stays on the main actor; encoding can run on a worker.
     struct PreparedImage: Sendable {
         let image: HistoryImageSnapshot.Image
-        let format: Format
+        var format: Format
         let quality: CGFloat
         let downscaleRetina: Bool
+        /// The size picked for this one file in the save panel.
+        var outputSize: PictureSize?
 
         @MainActor init(_ source: NSImage) throws {
             image = try HistoryImageSnapshot.Image(source)
             format = ImageEncoder.format
             quality = ImageEncoder.quality
             downscaleRetina = ImageEncoder.downscaleRetina
+            // Better another format than no file.
+            if !format.holds(size) { format = .png }
+        }
+
+        /// What is written, in pixels.
+        nonisolated var size: PictureSize {
+            if let outputSize { return outputSize }
+            let pixels = image.pixels
+            guard downscaleRetina, Double(pixels.width) > image.pointSize.width,
+                  Double(pixels.height) > image.pointSize.height else {
+                return PictureSize(width: pixels.width, height: pixels.height)
+            }
+            // Clamp before converting to Int; malformed point sizes must not
+            // trap, overflow a row stride or allocate an enormous bitmap.
+            return PictureSize(width: max(1, Int(min(Double(pixels.width), image.pointSize.width))),
+                               height: max(1, Int(min(Double(pixels.height), image.pointSize.height))))
         }
 
         nonisolated func pixelsForEncoding() throws -> CGImage {
-            let pixels = image.pixels
-            guard downscaleRetina, Double(pixels.width) > image.pointSize.width,
-                  Double(pixels.height) > image.pointSize.height else { return pixels }
-            // Clamp before converting to Int; malformed point sizes must not
-            // trap, overflow a row stride or allocate an enormous bitmap.
-            let width = max(1, Int(min(Double(pixels.width), image.pointSize.width)))
-            let height = max(1, Int(min(Double(pixels.height), image.pointSize.height)))
-            return try HistoryImageSnapshot.Image.render(pixels, width: width, height: height)
+            let pixels = image.pixels, size = size
+            if size == PictureSize(width: pixels.width, height: pixels.height) { return pixels }
+            return try HistoryImageSnapshot.Image.render(pixels, width: size.width, height: size.height)
         }
 
-        nonisolated func encode() -> Data? {
+        /// `words`: what can be selected in a PDF.
+        nonisolated func encode(words: [PDFImage.Word] = []) -> Data? {
             guard let pixels = try? pixelsForEncoding() else { return nil }
-            return encode(pixels: pixels)
+            return encode(pixels: pixels, words: words)
         }
 
         /// Pixel density of `pixels` (the output of `pixelsForEncoding`) at the
@@ -131,7 +165,7 @@ enum ImageEncoder {
             ImageEncoder.dpi(pixelWidth: pixels.width, pixelHeight: pixels.height, pointSize: image.pointSize)
         }
 
-        nonisolated func encode(pixels: CGImage) -> Data? {
+        nonisolated func encode(pixels: CGImage, words: [PDFImage.Word] = []) -> Data? {
             let dpi = dpi(for: pixels)
             // JPEG is the only output format without alpha. Matte every
             // translucent pixel (a shadow on a clear beautify canvas, a
@@ -145,6 +179,7 @@ enum ImageEncoder {
             case .avif: return ImageEncoder.encodeWithCGImageDestination(cgImage: pixels, type: "public.avif", lossyQuality: quality, dpi: dpi)
             // libwebp writes no resolution field; WebP readers assume 72.
             case .webp: return ImageEncoder.encodeWebP(cgImage: pixels, quality: quality)
+            case .pdf: return PDFImage.data(pixels, dpi: dpi, words: words)
             }
         }
     }
@@ -168,8 +203,13 @@ enum ImageEncoder {
         dpi(pixelWidth: image.pixels.width, pixelHeight: image.pixels.height, pointSize: image.pointSize)
     }
 
-    static func encode(_ image: NSImage) -> Data? {
-        (try? PreparedImage(image))?.encode()
+    static func encode(_ image: NSImage) -> Data? { encodeFile(image)?.data }
+
+    /// The same with the ending of the file it belongs into: a picture that is too large for the
+    /// configured format is a PNG.
+    static func encodeFile(_ image: NSImage) -> (data: Data, fileExtension: String)? {
+        guard let prepared = try? PreparedImage(image), let data = prepared.encode() else { return nil }
+        return (data, prepared.format.fileExtension)
     }
 
     /// Encode WebP via Swift-WebP (libwebp).
@@ -178,8 +218,8 @@ enum ImageEncoder {
     nonisolated private static func encodeWebP(cgImage srcImage: CGImage, quality: CGFloat) -> Data? {
         let w = srcImage.width
         let h = srcImage.height
-        // WebP cannot exceed 16383 px per side; refuse before allocating.
-        guard w > 0, h > 0, w <= webPMaximumDimension, h <= webPMaximumDimension else { return nil }
+        // Refuse before allocating.
+        guard w > 0, h > 0, Format.webp.holds(PictureSize(width: w, height: h)) else { return nil }
         let stride = w * 4
         let (byteCount, overflow) = stride.multipliedReportingOverflow(by: h)
         // Fallible allocation: a huge capture must fail the save, not the app.
@@ -203,6 +243,7 @@ enum ImageEncoder {
         return try? WebPEncoder().encode(RGBA: pixels, config: config, originWidth: w, originHeight: h, stride: stride)
     }
 
+    /// WebP cannot exceed 16383 px per side.
     nonisolated static let webPMaximumDimension = 16_383
 
     /// Converts premultiplied RGBA8 to straight alpha in place, rounding to nearest.
@@ -217,6 +258,33 @@ enum ImageEncoder {
                 }
             }
             index += 4
+        }
+    }
+
+    static var jpegTransparencyWarning: String { L("JPEG has no transparency. Transparent areas will be white.") }
+
+    /// Why a picture can't be saved in `format`, or nil when it can.
+    static func sizeWarning(for format: Format, _ size: PictureSize) -> String? {
+        guard !format.holds(size), let longest = format.longestSide else { return nil }
+        return String(format: L("%@ can't hold more than %@ pixels in one direction. Choose a smaller size or another format."),
+                      format.displayName, NumberFormatter.localizedString(from: longest as NSNumber, number: .decimal))
+    }
+
+    /// Whether anything can be seen through `image`, even faintly.
+    nonisolated static func isSeeThrough(_ image: CGImage) -> Bool {
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return false
+        default: break
+        }
+        guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue),
+              let data = context.data else { return false }
+        context.setBlendMode(.copy)
+        context.interpolationQuality = .none
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return (0..<image.height).contains { row in
+            UnsafeRawBufferPointer(start: data + row * context.bytesPerRow, count: image.width).contains { $0 != 255 }
         }
     }
 
@@ -275,6 +343,9 @@ enum ImageEncoder {
     // MARK: - Clipboard
 
     private nonisolated static let clipboardGeneration = ClipboardCopyGeneration()
+
+    /// How many copies were asked for since launch, finished or not.
+    nonisolated static var copiesStarted: Int { clipboardGeneration.current }
 
     /// No file URL: it points into our sandbox, which Teams/RDP/web apps prefer but can't read (#309, #393).
     /// Opt-in: also offer the configured format (e.g. AVIF) to apps that read it (#373).
@@ -377,6 +448,8 @@ enum ImageEncoder {
             value += 1
             return value
         }
+
+        var current: Int { lock.withLock { value } }
 
         func isCurrent(_ generation: Int) -> Bool {
             lock.lock()

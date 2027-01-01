@@ -18,13 +18,16 @@ final class AudioMergeController: NSObject {
     /// Merge the audio tracks and call completion with the final URL.
     /// If the user skips merging, completion is called with the original URL.
     func show(url: URL, completion: @escaping (URL) -> Void) {
-        let asset = AVAsset(url: url)
-        let audioTracks = asset.tracks(withMediaType: .audio)
-        guard audioTracks.count >= 2 else {
-            completion(url)
-            return
+        Task {
+            if await RecordingAudioMerge.hasSeparateTracks(url) {
+                present(url: url, completion: completion)
+            } else {
+                completion(url)
+            }
         }
+    }
 
+    private func present(url: URL, completion: @escaping (URL) -> Void) {
         let panelW: CGFloat = 380
         let panelH: CGFloat = 160
 
@@ -44,6 +47,7 @@ final class AudioMergeController: NSObject {
         panel.appearance = NSAppearance(named: .darkAqua)
 
         let content = NSView(frame: NSRect(x: 0, y: 0, width: panelW, height: panelH))
+        let volumes = RecordingAudioVolumes.stored()
 
         // Title label
         let title = NSTextField(labelWithString: L("Adjust volume for each audio track:"))
@@ -58,7 +62,7 @@ final class AudioMergeController: NSObject {
         micLabel.frame = NSRect(x: 20, y: panelH - 62, width: 90, height: 18)
         content.addSubview(micLabel)
 
-        micSlider = NSSlider(value: 1.0, minValue: 0.0, maxValue: 1.0, target: nil, action: nil)
+        micSlider = NSSlider(value: volumes.microphone, minValue: 0.0, maxValue: 1.0, target: nil, action: nil)
         micSlider.frame = NSRect(x: 115, y: panelH - 64, width: panelW - 155, height: 22)
         micSlider.isContinuous = true
         micSlider.setAccessibilityLabel(L("Microphone:"))
@@ -70,7 +74,7 @@ final class AudioMergeController: NSObject {
         sysLabel.frame = NSRect(x: 20, y: panelH - 92, width: 90, height: 18)
         content.addSubview(sysLabel)
 
-        systemSlider = NSSlider(value: 1.0, minValue: 0.0, maxValue: 1.0, target: nil, action: nil)
+        systemSlider = NSSlider(value: volumes.systemAudio, minValue: 0.0, maxValue: 1.0, target: nil, action: nil)
         systemSlider.frame = NSRect(x: 115, y: panelH - 94, width: panelW - 155, height: 22)
         systemSlider.isContinuous = true
         systemSlider.setAccessibilityLabel(L("System audio:"))
@@ -113,14 +117,13 @@ final class AudioMergeController: NSObject {
 
     @objc private func mergeClicked() {
         guard mergeJob == nil, let source = _url else { return }
-        let volumes = [Float(micSlider.doubleValue), Float(systemSlider.doubleValue)]
-        let destination = source.deletingLastPathComponent().appendingPathComponent(
-            source.deletingPathExtension().lastPathComponent + "_mixed_" + UUID().uuidString + ".mp4")
+        let volumes = RecordingAudioVolumes(microphone: micSlider.doubleValue, systemAudio: systemSlider.doubleValue)
+        volumes.store()
         micSlider.isEnabled = false
         systemSlider.isEnabled = false
         mergeButton?.isEnabled = false
         skipButton?.title = L("Cancel")
-        titleLabel?.stringValue = L("Exporting...") + " 0%"
+        titleLabel?.stringValue = L("Merging audio…") + " 0%"
         let indicator = NSProgressIndicator(frame: NSRect(x: 20, y: 116, width: 340, height: 8))
         indicator.style = .bar
         indicator.isIndeterminate = false
@@ -129,31 +132,24 @@ final class AudioMergeController: NSObject {
         window?.contentView?.addSubview(indicator)
         progressIndicator = indicator
 
-        let job = MediaExportCoordinator.shared.start(title: source.lastPathComponent, status: L("Exporting..."),
-            operation: { cancellation, progress in
-                try await AudioTrackMixer.export(source: source, destination: destination,
-                    volumes: volumes, cancellation: cancellation, progress: progress)
-            }, completion: { [weak self] result in
-                self?.mergeJob = nil
-                switch result {
-                case .success:
-                    self?.deliverAndClose(destination)
-                case .failure(let error):
-                    if !(error is CancellationError) {
-                        (NSApp.delegate as? AppDelegate)?.showFailureToast(L("Export failed") + ": " + error.localizedDescription)
-                    }
-                    self?.deliverAndClose(source)
+        let job = RecordingAudioMerge.start(source: source, volumes: volumes) { [weak self] result in
+            self?.mergeJob = nil
+            switch result {
+            case .success(let merged):
+                self?.deliverAndClose(merged)
+            case .failure(let error):
+                if !(error is CancellationError) {
+                    (NSApp.delegate as? AppDelegate)?.showFailureToast(L("Export failed") + ": " + error.localizedDescription)
                 }
-            })
+                self?.deliverAndClose(source)
+            }
+        }
         mergeJob = job
-        job.onChange = { [weak self, weak job] in
+        job.observe { [weak self, weak job] in
             guard let self, let job, !job.isFinished else { return }
             self.skipButton?.isEnabled = job.canCancel
-            self.titleLabel?.stringValue = job.isCancelling ? L("Cancelling...") : job.status
-            if let fraction = job.progress, !job.isCancelling {
-                self.progressIndicator?.doubleValue = fraction
-                self.titleLabel?.stringValue += " \(Int(fraction * 100))%"
-            }
+            self.titleLabel?.stringValue = job.statusText
+            if let fraction = job.progress, !job.isCancelling { self.progressIndicator?.doubleValue = fraction }
         }
     }
 

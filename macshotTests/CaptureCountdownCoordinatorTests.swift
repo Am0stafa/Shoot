@@ -46,7 +46,7 @@ final class CaptureCountdownCoordinatorTests: XCTestCase {
         let screen = try XCTUnwrap(NSScreen.main ?? NSScreen.screens.first, "no display in this environment")
         return TakeRequest(rect: NSRect(x: 40, y: 30, width: 320, height: 180), screen: screen,
                            fpsOverride: 30, onStopOverride: "clipboard",
-                           existingWebcam: webcam, hideHUD: hideHUD)
+                           existingWebcam: webcam, hideHUD: hideHUD, microphone: .off)
     }
 
     @discardableResult

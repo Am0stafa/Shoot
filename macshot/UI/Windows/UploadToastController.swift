@@ -1,4 +1,5 @@
 import Cocoa
+import os
 
 class UploadToastController {
 
@@ -203,6 +204,8 @@ class UploadToastController {
     /// that aren't uploads (a save that couldn't be written, a recording that
     /// produced nothing) pass false and supply their own wording.
     func showError(message: String, asUploadFailure: Bool = true) {
+        // The app logs the other failures it shows here (`showFailureToast`).
+        if asUploadFailure { Log.export.error("Upload failed: \(Log.scrub(message), privacy: .public)") }
         spinner?.stopAnimation(nil)
         spinner?.removeFromSuperview()
         spinner = nil
@@ -210,6 +213,8 @@ class UploadToastController {
 
         guard let panel = window, let contentView = panel.contentView else { return }
 
+        // A server's answer can be longer than the screen is high.
+        let message = message.count > 400 ? message.prefix(400) + "…" : message
         let fullMessage = asUploadFailure ? String(format: L("Upload failed: %@"), message) : message
         let maxLabelW = toastWidth - 66  // 50 left pad + 16 right pad
         // Update label to wrap

@@ -90,7 +90,8 @@ final class SettingsPortabilityTests: XCTestCase {
             "historySize", "enabledTools", "beautifyEnabled", "beautifyStyleIndex",
             "currentStrokeWidth", "filenameTemplate", "appLanguage", "autoCopyToClipboard",
             "overlayToolShortcuts", "hotkeyKeyCode", "hotkeyModifiers",
-            "presetColors",
+            "presetColors", VideoLookPresets.defaultsKey, VideoLookPresets.startingKey, VideoEditorDocument.autoZoomKey,
+            DoubleClickAction.userDefaultsKey, "ocrJoinLines",
         ]
         for key in settings {
             XCTAssertTrue(SettingsPortability.isPortable(key), "`\(key)` is a normal setting and should transfer")

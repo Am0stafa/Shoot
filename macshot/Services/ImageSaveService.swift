@@ -80,6 +80,32 @@ enum QuickCaptureMode: Int, CaseIterable {
     }
 }
 
+/// What double-clicking the selection does (#512). A missing or unknown value
+/// keeps the original copy; "Same as Enter" follows `QuickCaptureMode`.
+enum DoubleClickAction: Int, CaseIterable {
+    case copyImage = 0
+    case sameAsEnter = 1
+
+    static let userDefaultsKey = "doubleClickAction"
+
+    static var current: DoubleClickAction {
+        get {
+            guard let value = UserDefaults.standard.object(forKey: userDefaultsKey) as? Int else {
+                return .copyImage
+            }
+            return DoubleClickAction(rawValue: value) ?? .copyImage
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: userDefaultsKey) }
+    }
+
+    var title: String {
+        switch self {
+        case .copyImage: return QuickCaptureMode.copyImage.title
+        case .sameAsEnter: return L("Same as Enter")
+        }
+    }
+}
+
 enum ImageSaveService {
     typealias Completion = (Bool) -> Void
 
@@ -101,6 +127,9 @@ enum ImageSaveService {
         DispatchQueue.main.async { onFailure?(message) }
     }
 
+    /// Called with something to know about a file that was saved. AppDelegate shows it.
+    static var onNotice: ((String) -> Void)?
+
     /// Writes a screenshot into `directory` without overwriting an existing
     /// file. Exposed for tests; the app goes through `save`.
     static func writeImageForTesting(_ image: NSImage, toDirectory directory: URL,
@@ -120,6 +149,7 @@ enum ImageSaveService {
         panelLevel: NSWindow.Level? = nil,
         sheetWindow: NSWindow? = nil,
         activateApp: Bool = true,
+        faintCovers: [CGRect]? = nil,
         copyPathToClipboard: Bool? = nil,
         completion: Completion? = nil
     ) {
@@ -142,6 +172,7 @@ enum ImageSaveService {
                 panelLevel: panelLevel,
                 sheetWindow: sheetWindow,
                 activateApp: activateApp,
+                faintCovers: faintCovers,
                 copyPathToClipboard: copyPathToClipboard,
                 completion: completion)
         }
@@ -180,21 +211,28 @@ enum ImageSaveService {
         }
     }
 
+    /// `faintCovers`: where text under Pixelate and Blur could still be read, see
+    /// `OverlayView.faintCovers(on:)`. A PDF gets no text from there, and none at all when nobody
+    /// knows (nil).
     static func showSavePanel(
         for image: NSImage,
-        suggestedFilename: String? = nil,
+        suggestedName: String? = nil,
         windowTitle: String? = nil,
         appName: String? = nil,
         panelLevel: NSWindow.Level? = nil,
         sheetWindow: NSWindow? = nil,
         activateApp: Bool = true,
+        faintCovers: [CGRect]? = nil,
         copyPathToClipboard: Bool? = nil,
         completion: Completion? = nil
     ) {
         guard let prepared = prepare(image, completion: completion) else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [prepared.format.utType]
-        panel.nameFieldStringValue = suggestedFilename
+        let options = SaveOptionsView(prepared, faintCovers: faintCovers)
+        options.onFormat = { [weak panel] in panel?.allowedContentTypes = [$0.utType] }
+        panel.accessoryView = options
+        panel.nameFieldStringValue = suggestedName.map { "\($0).\(prepared.format.fileExtension)" }
             ?? (defaultRelativePath(windowTitle: windowTitle, appName: appName, format: prepared.format) as NSString).lastPathComponent
         panel.directoryURL = SaveDirectoryAccess.directoryHint()
         panel.canCreateDirectories = true
@@ -206,11 +244,12 @@ enum ImageSaveService {
         let handler: (NSApplication.ModalResponse) -> Void = { response in
             // Cancelling the panel is not a failure — don't report it.
             guard response == .OK, let url = panel.url else {
+                options.reading?.text.cancel()
                 completionOnMain(completion, false)
                 return
             }
             let accessing = url.startAccessingSecurityScopedResource()
-            writePreparedImage(prepared, to: url, chooseAvailableName: false,
+            writePreparedImage(options.output, text: options.reading, to: url, chooseAvailableName: false,
                                lease: SaveDirectoryLease(alreadyAccessing: accessing ? url : nil),
                                copyPathToClipboard: copyPathToClipboard, completion: completion)
         }
@@ -245,28 +284,34 @@ enum ImageSaveService {
     /// `subfoldersBelow`: an existing save folder under which missing template
     /// subfolders ({yyyy}/{MM}/...) may be created. The folder itself is never
     /// recreated: a vanished save folder must fail and be reported.
-    static func writePreparedImage(_ prepared: ImageEncoder.PreparedImage, to url: URL,
+    /// `text`: what can be selected in a PDF, if it is recognized in time.
+    static func writePreparedImage(_ prepared: ImageEncoder.PreparedImage, text reading: PDFImage.Reading? = nil,
+                                   to url: URL,
                                    chooseAvailableName: Bool, lease: SaveDirectoryLease? = nil,
                                    subfoldersBelow root: URL? = nil,
                                    copyPathToClipboard: Bool? = nil,
                                    completion: Completion?) {
         let shouldCopyPath = copyPathToClipboard ?? copyPathAfterSave
+        let markAsScreenshot = ScreenCaptureMetadata.isEnabled
         MediaExportCoordinator.shared.start(title: url.lastPathComponent, status: L("Saving..."), operation: { cancellation, _ in
+            let text = await PDFImage.text(of: reading)
             let savedURL = try await MediaExportIO.perform {
                 defer { withExtendedLifetime(lease) {} }
                 return try autoreleasepool {
                     try cancellation.check()
-                    guard let data = prepared.encode() else { throw CocoaError(.fileWriteUnknown) }
+                    guard let data = prepared.encode(words: text.words) else { throw CocoaError(.fileWriteUnknown) }
                     if chooseAvailableName {
                         try createSubfolders(for: url, below: root)
                         return try writeWithoutOverwriting(
                             data,
                             in: url.deletingLastPathComponent(),
                             filename: url.lastPathComponent,
+                            markAsScreenshot: markAsScreenshot,
                             beforePublish: cancellation.beginPublication)
                     } else {
                         let transaction = try AtomicMediaSave(destinationURL: url)
                         try data.write(to: transaction.stagingURL)
+                        if markAsScreenshot { ScreenCaptureMetadata.mark(transaction.stagingURL) }
                         try transaction.commit(beforePublish: cancellation.beginPublication)
                         return url
                     }
@@ -275,14 +320,52 @@ enum ImageSaveService {
             if shouldCopyPath {
                 copyFilePathToClipboard(savedURL)
             }
-        }, completion: { result in
-            switch result {
-            case .success: completion?(true)
-            case .failure(let error):
-                reportFailure(String(format: L("Could not save the screenshot: %@"), error.localizedDescription))
-                completion?(false)
+            if !text.isComplete {
+                onNotice?(String(format: L("Some of the text in %@ can't be selected. Save it again to try once more."), savedURL.lastPathComponent))
             }
-        })
+        }, completion: { finish($0, completion) })
+    }
+
+    private static func finish(_ result: Result<Void, Error>, _ completion: Completion?) {
+        switch result {
+        case .success: completion?(true)
+        case .failure(let error):
+            reportFailure(String(format: L("Could not save the screenshot: %@"), error.localizedDescription))
+            completion?(false)
+        }
+    }
+
+    /// Save All: each image gets a name of its own in `directory`, and no file
+    /// that is already there is replaced. An image that can't be written is
+    /// reported and doesn't stop the others.
+    static func saveAll(_ images: [NSImage], in directory: URL, completion: Completion?) {
+        let configured = UserDefaults.standard.string(forKey: FilenameFormatter.userDefaultsKey)
+            ?? FilenameFormatter.defaultTemplate
+        // Ensure batch writes don't collide when the template lacks {index}.
+        let template = configured.contains("{index}") ? configured : "\(configured)-{index}"
+        let date = Date()
+        let files = images.enumerated().map { index, image in
+            (name: FilenameFormatter.format(template: template, index: index + 1, date: date),
+             image: try? ImageEncoder.PreparedImage(image))
+        }
+        let markAsScreenshot = ScreenCaptureMetadata.isEnabled
+        MediaExportCoordinator.shared.start(title: directory.lastPathComponent, status: L("Saving..."), operation: { cancellation, _ in
+            try await MediaExportIO.perform {
+                try cancellation.beginPublication()
+                var failure: Error?
+                for file in files {
+                    autoreleasepool {
+                        do {
+                            guard let image = file.image, let data = image.encode() else { throw CocoaError(.fileWriteUnknown) }
+                            _ = try writeWithoutOverwriting(
+                                data, in: directory, filename: "\(file.name).\(image.format.fileExtension)",
+                                markAsScreenshot: markAsScreenshot, beforePublish: {})
+                        } catch { failure = error }
+                    }
+                }
+                if let failure { throw failure }
+            }
+        }, completion: { finish($0, completion) })
     }
 
     /// Creates the folders between an existing `root` and `url`'s parent.
@@ -359,6 +442,7 @@ enum ImageSaveService {
     nonisolated private static func writeWithoutOverwriting(_ data: Data,
                                                 in dirURL: URL,
                                                 filename: String,
+                                                markAsScreenshot: Bool = false,
                                                 beforePublish: () throws -> Void) throws -> URL {
         try beforePublish()
         let base = (filename as NSString).deletingPathExtension
@@ -370,6 +454,7 @@ enum ImageSaveService {
             do {
                 let transaction = try AtomicMediaSave(destinationURL: candidate)
                 try data.write(to: transaction.stagingURL)
+                if markAsScreenshot { ScreenCaptureMetadata.mark(transaction.stagingURL) }
                 // Exclusive rename arbitrates concurrent saves of the same name.
                 try transaction.commit(overwritingExisting: false)
                 return candidate

@@ -114,10 +114,24 @@ final class AudioTrackMixerTests: XCTestCase {
         XCTAssertLessThan(levels[0][1], levels[0][0] * 0.05, "Muted system tone must be absent")
         XCTAssertGreaterThan(levels[1][1], 0.1)
         XCTAssertLessThan(levels[1][0], levels[1][1] * 0.05, "Muted mic tone must be absent")
-        XCTAssertEqual(levels[2][0] / levels[0][0], 0.5, accuracy: 0.08)
-        XCTAssertEqual(levels[2][1] / levels[1][1], 0.5, accuracy: 0.08)
+        XCTAssertEqual(levels[2][0] / levels[0][0], 1, accuracy: 0.03, "each source keeps its level beside the other")
+        XCTAssertEqual(levels[2][1] / levels[1][1], 1, accuracy: 0.03)
         XCTAssertLessThan(levels[3].max() ?? 1, 0.0001)
         XCTAssertEqual(try Data(contentsOf: source), sourceBytes, "Mixing must retain the original take")
+    }
+
+    /// Two loud sources reach 1.6 together. Cut off there, 2 × 440 + 880 Hz
+    /// (and every other mix of the two) could be heard on top.
+    func testALoudMixIsTurnedDownInsteadOfCutOff() async throws {
+        let source = try await RecordingMediaFixture.mixedMovie(in: directory, amplitude: 0.8)
+        let destination = directory.appendingPathComponent("loud.mp4")
+        try await AudioTrackMixer.export(source: source, destination: destination, volumes: [1, 1])
+        let samples = try audio(destination)
+        XCTAssertLessThan(samples.lazy.map(abs).max() ?? 9, 1.02, "AAC adds a little")
+        let mic = amplitude(samples, frequency: 440), system = amplitude(samples, frequency: 880)
+        XCTAssertEqual(mic / system, 1, accuracy: 0.05, "both are turned down alike")
+        XCTAssertGreaterThan(mic, 0.45, "and no further than they have to be")
+        XCTAssertLessThan(amplitude(samples, frequency: 1760), mic * 0.05, "nothing is cut off")
     }
 
     func testCancellationAndInvalidVolumesDoNotPublishOrAlterTheOriginal() async throws {

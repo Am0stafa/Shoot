@@ -64,6 +64,25 @@ final class HistoryTransactionTests: XCTestCase {
         XCTAssertEqual(probes.map { ImageProbe.describePixel(bitmap: savedPixels, x: $0.x, y: $0.y) }, originalColors)
     }
 
+    func testRecentMenuThumbnailTracksEditsWhenCallerHoldsAnOlderEntry() async throws {
+        let history = history()
+        history.add(image: ImageProbe.quadrantImage(width: 80, height: 40))
+        await history.waitUntilIdle()
+        let entry = try XCTUnwrap(history.entries.first)
+        let first = try XCTUnwrap(history.loadThumbnail(for: entry))
+        XCTAssertIdentical(first, history.loadThumbnail(for: entry))
+        history.updateEntry(id: entry.id, compositedImage: ImageProbe.quadrantImage(width: 40, height: 80),
+                            rawImage: nil, annotations: nil)
+        await history.waitUntilIdle()
+        let edited = try XCTUnwrap(history.loadThumbnail(for: entry))
+        XCTAssertGreaterThan(first.size.width, first.size.height)
+        XCTAssertGreaterThan(edited.size.height, edited.size.width)
+        history.removeEntry(id: entry.id)
+        XCTAssertNil(history.loadThumbnail(for: entry), "a deleted capture is not shown from the cache")
+        await history.waitUntilIdle()
+        XCTAssertNil(history.loadThumbnail(for: entry))
+    }
+
     func testRetinaCaptureKeepsLogicalSizeAndSharpBoundedCaches() async throws {
         let history = history()
         let image = ImageProbe.quadrantImage(width: 960, height: 640)
@@ -295,7 +314,8 @@ final class HistoryTransactionTests: XCTestCase {
         let raw = ImageProbe.solidImage(width: 16, height: 16)
         let annotations = [annotation()]
         let snapshot = try HistoryImageSnapshot(image: image, rawImage: raw, annotations: annotations, editState: nil)
-        XCTAssertEqual(snapshot.retainedBytes, 32 * 32 * 4 + 16 * 16 * 4 + (snapshot.annotations?.count ?? 0))
+        let pixelBytes = (32 * 32 + 16 * 16) * 4
+        XCTAssertEqual(snapshot.retainedBytes, pixelBytes + (snapshot.annotations?.count ?? 0))
         let history = ScreenshotHistory(directory: directory, writeQueue: queue, maximumPendingBytes: 1_024)
         queue.suspend()
         let first = history.add(image: image, rawImage: raw, annotations: annotations)

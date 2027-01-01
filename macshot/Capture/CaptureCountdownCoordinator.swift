@@ -11,8 +11,13 @@ struct TakeRequest {
     let onStopOverride: String?
     /// The live preview from recording setup, reused so the camera doesn't
     /// restart. Whoever abandons the take closes it.
-    let existingWebcam: WebcamOverlay?
+    var existingWebcam: WebcamOverlay?
     let hideHUD: Bool
+    /// Settled when the take is requested, and again when it starts over: the
+    /// user answers for a microphone that isn't connected.
+    var microphone: TakeMicrophone
+    /// The take's countdown, 0 for none. A restart counts down again.
+    var countdownSeconds = 0
 }
 
 /// Owns the one pending delay countdown and routes everything that can end

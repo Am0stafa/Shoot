@@ -13,7 +13,7 @@ import Foundation
 /// stride as `width * 4` is wrong whenever the window server pads rows for
 /// alignment, and the error compounds row by row, so every sample after the
 /// first row lands in the wrong place.
-enum ScrollFrameAnalyzer {
+nonisolated enum ScrollFrameAnalyzer {
 
     /// SAD (sum of absolute differences) above which two samples count as
     /// different content rather than compression or antialiasing noise.
@@ -45,6 +45,12 @@ enum ScrollFrameAnalyzer {
             guard offset + 3 < CFDataGetLength(data) else { return nil }
             return offset
         }
+
+        /// Brightness (0...255) of a pixel, or nil outside the frame.
+        func luma(x: Int, y: Int) -> Int? {
+            guard let o = offset(x: x, y: y) else { return nil }
+            return (Int(bytes[o + redOffset]) * 299 + Int(bytes[o + greenOffset]) * 587 + Int(bytes[o + blueOffset]) * 114) / 1000
+        }
     }
 
     /// Wraps a `CGImage` for scanning. Returns nil for anything that isn't
@@ -75,6 +81,21 @@ enum ScrollFrameAnalyzer {
         return Frame(data: data, bytes: bytes, width: image.width,
                      height: image.height, bytesPerRow: image.bytesPerRow,
                      redOffset: rgb.0, greenOffset: rgb.1, blueOffset: rgb.2)
+    }
+
+    /// Whether two frames show exactly the same. Bytes that only pad a row for
+    /// alignment don't count: nobody says what is in them.
+    static func isSame(_ a: CGImage, _ b: CGImage) -> Bool {
+        if a === b { return true }
+        guard a.width == b.width, a.height == b.height, a.bitsPerPixel == b.bitsPerPixel, a.bitmapInfo == b.bitmapInfo,
+              let first = a.dataProvider?.data, let second = b.dataProvider?.data,
+              let firstBytes = CFDataGetBytePtr(first), let secondBytes = CFDataGetBytePtr(second) else { return false }
+        let used = (a.width * a.bitsPerPixel + 7) / 8
+        guard CFDataGetLength(first) >= (a.height - 1) * a.bytesPerRow + used,
+              CFDataGetLength(second) >= (b.height - 1) * b.bytesPerRow + used else { return false }
+        return (0..<a.height).allSatisfy { row in
+            memcmp(firstBytes + row * a.bytesPerRow, secondBytes + row * b.bytesPerRow, used) == 0
+        }
     }
 
     /// Absolute difference of the three colour channels at one pixel.

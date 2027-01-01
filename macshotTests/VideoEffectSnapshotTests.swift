@@ -57,6 +57,23 @@ final class VideoEffectSnapshotTests: XCTestCase {
         }
     }
 
+    /// Frame times come from a conversion between clocks, so "exactly at the
+    /// end" can be a rounding error away on either side.
+    func testEffectsPlacedBackToBackNeverShareAFrame() {
+        for boundary in [2, 2.6, 107 / 30.0, 3599.9] {
+            for error in [0, 4e-10, -4e-10] {
+                let frame = boundary + error
+                func opacity(_ start: Double, _ end: Double) -> CGFloat {
+                    VideoEffectTiming.opacity(at: frame, start: start, end: end, fadeIn: 0, fadeOut: 0)
+                }
+                XCTAssertEqual(opacity(boundary - 1, boundary), 0, "ends at \(boundary), off by \(error)")
+                XCTAssertEqual(opacity(boundary, boundary + 1), 1, "starts at \(boundary), off by \(error)")
+                XCTAssertEqual(VideoCensorSegment(startTime: boundary - 1, endTime: boundary, fadeIn: 0, fadeOut: 0).opacity(at: frame), 1,
+                               "a censor covers its last frame, off by \(error)")
+            }
+        }
+    }
+
     func testInvalidTimingDoesNotProduceNonfiniteOpacity() {
         for time in [Double.nan, .infinity, -.infinity] {
             XCTAssertEqual(VideoEffectTiming.opacity(at: time, start: 0, end: 1, fadeIn: 0, fadeOut: 0), 0)

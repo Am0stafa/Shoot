@@ -1,6 +1,19 @@
 import Foundation
 import Darwin
 
+extension FileManager {
+    /// The size a regular file has now; nil when there is none at `url`.
+    ///
+    /// `URL.resourceValues` keeps its first answer inside the URL, and every
+    /// copy of that URL shares it: a file written a second time at the same
+    /// path keeps the size of the first.
+    nonisolated func currentSize(ofFileAt url: URL) -> Int64? {
+        guard let attributes = try? attributesOfItem(atPath: url.path),
+              attributes[.type] as? FileAttributeType == .typeRegular else { return nil }
+        return (attributes[.size] as? NSNumber)?.int64Value
+    }
+}
+
 /// Builds the replacement on the destination's volume, then publishes it with
 /// one atomic rename. Call the I/O methods from a worker queue. A failed copy,
 /// export, or commit must leave the previous destination intact.
@@ -42,7 +55,9 @@ final class AtomicMediaSave: @unchecked Sendable {
         }
         let descriptor = try stagingURL.withUnsafeFileSystemRepresentation { path in
             guard let path else { throw CocoaError(.fileWriteInvalidFileName) }
-            return Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR)
+            // The usual permissions (the umask applies): a recording saved to
+            // a shared disk has to open for others, as a cloned one does.
+            return Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o666)
         }
         guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let output = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
@@ -77,8 +92,7 @@ final class AtomicMediaSave: @unchecked Sendable {
 
     nonisolated func commit(overwritingExisting: Bool = true, beforePublish: () throws -> Void = {}) throws {
         // A missing/empty output must never replace an existing recording.
-        let values = try stagingURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-        guard values.isRegularFile == true, let size = values.fileSize, size > 0 else {
+        guard let size = FileManager.default.currentSize(ofFileAt: stagingURL), size > 0 else {
             throw CocoaError(.fileWriteUnknown)
         }
         // Flush before publishing. This also surfaces a deferred disk-full/I/O

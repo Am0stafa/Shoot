@@ -6,6 +6,8 @@ import Vision
 /// Smart mode: detects text lines via Vision OCR and snaps the marker to cover them with a straight highlight.
 final class MarkerToolHandler: AnnotationToolHandler {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     let tool: AnnotationTool = .marker
 
     /// Shift-constrain direction for freeform drawing. 0 = undecided, 1 = horizontal, 2 = vertical.
@@ -16,6 +18,29 @@ final class MarkerToolHandler: AnnotationToolHandler {
     /// Cached OCR observations for the current selection, to avoid re-running OCR on every stroke.
     private var cachedObservations: [OCRTextObservation]?
     private var cachedSelectionRect: NSRect = .zero
+    private var cachedMovedPixels: [CensorFill.Moved] = []
+    /// Counts the images. Overlays are reused, so a reading can outlive the
+    /// capture it was started for.
+    private var imageGeneration = 0
+
+    /// Replaced in tests. Calls back on any queue.
+    var recognizeText: (CGImage, @escaping ([OCRTextObservation]) -> Void) -> Void = { image, completion in
+        DispatchQueue.global(qos: .userInitiated).async {
+            VisionOCR.performTextRecognition(cgImage: image) { lines, _ in completion(lines) }
+        }
+    }
+
+    /// The lines in the selection, if they were read from the picture as it is now.
+    private func cachedText(for canvas: AnnotationCanvas) -> [OCRTextObservation]? {
+        cachedSelectionRect == canvas.selectionRect && cachedMovedPixels == canvas.movedPixels ? cachedObservations : nil
+    }
+
+    /// The canvas shows another image, or none.
+    func forgetText() {
+        imageGeneration += 1
+        cachedObservations = nil
+        ocrInFlight = false
+    }
 
     var cursor: NSCursor? { nil }  // dot preview replaces system cursor in normal mode
 
@@ -132,11 +157,6 @@ final class MarkerToolHandler: AnnotationToolHandler {
     // MARK: - Smart marker OCR snapping
 
     private func snapToTextLines(annotation: Annotation, canvas: AnnotationCanvas) {
-        guard let screenshot = canvas.screenshotImage else {
-            commitAnnotation(annotation, canvas: canvas)
-            return
-        }
-
         let selectionRect = canvas.selectionRect
         let captureDrawRect = canvas.captureDrawRect
 
@@ -150,10 +170,15 @@ final class MarkerToolHandler: AnnotationToolHandler {
         let strokeY = firstPt.y  // horizontal line, Y is constant
 
         // Use cached observations if selection hasn't changed
-        if cachedObservations != nil && cachedSelectionRect == selectionRect {
-            applySmartSnap(annotation: annotation, observations: cachedObservations!,
+        if let observations = cachedText(for: canvas) {
+            applySmartSnap(annotation: annotation, observations: observations,
                            strokeMinX: minX, strokeMaxX: maxX, strokeY: strokeY,
                            selectionRect: selectionRect, canvas: canvas)
+            return
+        }
+
+        guard let screenshot = canvas.pictureToRead else {
+            commitAnnotation(annotation, canvas: canvas)
             return
         }
 
@@ -177,16 +202,22 @@ final class MarkerToolHandler: AnnotationToolHandler {
             return
         }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            VisionOCR.performTextRecognition(cgImage: cgImage) { [weak self, weak canvas] observations, _ in
-                guard let self = self, let canvas = canvas else { return }
-                DispatchQueue.main.async {
-                    self.cachedObservations = observations
-                    self.cachedSelectionRect = selectionRect
-                    self.applySmartSnap(annotation: annotation, observations: observations,
-                                        strokeMinX: minX, strokeMaxX: maxX, strokeY: strokeY,
-                                        selectionRect: selectionRect, canvas: canvas)
+        let generation = imageGeneration
+        let moved = canvas.movedPixels
+        recognizeText(cgImage) { [weak self, weak canvas] observations in
+            DispatchQueue.main.async {
+                guard let self, let canvas else { return }
+                guard self.imageGeneration == generation else {
+                    // The stroke belongs to an image that is gone.
+                    if canvas.activeAnnotation === annotation { canvas.activeAnnotation = nil }
+                    return
                 }
+                self.cachedObservations = observations
+                self.cachedSelectionRect = selectionRect
+                self.cachedMovedPixels = moved
+                self.applySmartSnap(annotation: annotation, observations: observations,
+                                    strokeMinX: minX, strokeMaxX: maxX, strokeY: strokeY,
+                                    selectionRect: selectionRect, canvas: canvas)
             }
         }
     }
@@ -247,7 +278,10 @@ final class MarkerToolHandler: AnnotationToolHandler {
         if let lastPt = annotation.points?.last {
             canvas.drawingCursorPoint = lastPt
         }
+        // The next stroke may have begun while the text was read.
+        let active = canvas.activeAnnotation
         commitAnnotation(annotation, canvas: canvas)
+        if active !== annotation { canvas.activeAnnotation = active }
     }
 
     // MARK: - Live text line height detection
@@ -257,9 +291,9 @@ final class MarkerToolHandler: AnnotationToolHandler {
     /// Eagerly start OCR if not already cached. Called on mouseMoved in smart marker mode.
     func ensureOCRCache(canvas: AnnotationCanvas) {
         let selectionRect = canvas.selectionRect
-        if cachedObservations != nil && cachedSelectionRect == selectionRect { return }
+        if cachedText(for: canvas) != nil { return }
         guard !ocrInFlight else { return }
-        guard let screenshot = canvas.screenshotImage else { return }
+        guard let screenshot = canvas.pictureToRead else { return }
 
         ocrInFlight = true
         let captureDrawRect = canvas.captureDrawRect
@@ -281,20 +315,22 @@ final class MarkerToolHandler: AnnotationToolHandler {
             return
         }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            VisionOCR.performTextRecognition(cgImage: cgImage) { [weak self] observations, _ in
-                DispatchQueue.main.async { [weak self] in
-                    self?.cachedObservations = observations
-                    self?.cachedSelectionRect = selectionRect
-                    self?.ocrInFlight = false
-                }
+        let generation = imageGeneration
+        let moved = canvas.movedPixels
+        recognizeText(cgImage) { [weak self] observations in
+            DispatchQueue.main.async {
+                guard let self, self.imageGeneration == generation else { return }
+                self.cachedObservations = observations
+                self.cachedSelectionRect = selectionRect
+                self.cachedMovedPixels = moved
+                self.ocrInFlight = false
             }
         }
     }
 
     /// Returns the text line height at the given canvas point, or nil if no text detected there.
     func textLineHeight(at point: NSPoint, canvas: AnnotationCanvas) -> CGFloat? {
-        guard let observations = cachedObservations else { return nil }
+        guard let observations = cachedText(for: canvas) else { return nil }
         let selectionRect = canvas.selectionRect
 
         var bestHeight: CGFloat?

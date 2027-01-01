@@ -39,6 +39,10 @@ struct HistoryImageSnapshot: Sendable {
         }
 
         nonisolated static func render(_ source: CGImage, width: Int, height: Int) throws -> CGImage {
+            if width != source.width || height != source.height, width > 0, height > 0,
+               let resized = PictureResampler.resample(source, to: PictureSize(width: width, height: height))?.makeImage() {
+                return resized
+            }
             let (stride, overflow) = width.multipliedReportingOverflow(by: 4)
             let colorSpace = source.colorSpace?.model == .rgb ? source.colorSpace : CGColorSpace(name: CGColorSpace.sRGB)
             guard width > 0, height > 0, !overflow, let colorSpace,
@@ -99,6 +103,13 @@ struct HistoryImageSnapshot: Sendable {
 
     @MainActor init(image: NSImage, rawImage: NSImage?, annotations: [Annotation]?, editState: CaptureEditState?) throws {
         composited = try Image(image)
+        // Kept as the finished picture only, see RedactedCapturePolicy.
+        if RedactedCapturePolicy.flattens(annotations) {
+            raw = nil
+            self.annotations = nil
+            self.editState = nil
+            return
+        }
         let needsAnnotations = !(annotations?.isEmpty ?? true)
         let needsEditState = editState?.hasEditableState == true
         if needsAnnotations || needsEditState {

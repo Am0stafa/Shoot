@@ -6,6 +6,8 @@ import Cocoa
 /// at the click point, the magnified lens follows the drag, connected by a line.
 final class LoupeToolHandler: AnnotationToolHandler {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     let tool: AnnotationTool = .loupe
 
     /// The point where the press started (the rooted source spot if the user drags).

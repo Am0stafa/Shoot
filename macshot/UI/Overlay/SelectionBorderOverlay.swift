@@ -24,6 +24,7 @@ class SelectionBorderOverlay: NSPanel {
         ignoresMouseEvents = true
         hidesOnDeactivate = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        takeRole = .never
 
         borderView.frame = NSRect(origin: .zero, size: screen.frame.size)
         borderView.autoresizingMask = [.width, .height]

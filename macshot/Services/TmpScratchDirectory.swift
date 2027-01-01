@@ -11,14 +11,16 @@ import Foundation
 /// *after* the callback in their own async handler).
 ///
 /// Solution: isolate these writes in a subfolder we 100% own, then let
-/// `LaunchCleanup.runAll()` sweep the whole folder. Anything older than
-/// a few minutes is definitely not being read any more.
+/// `LaunchCleanup` sweep the whole folder. A file stays for a day: an app can
+/// come back to it long after the drop, such as Mail for an open draft.
 enum TmpScratchDirectory {
+
+    nonisolated static let name = "macshot-share"
 
     /// Path to the scratch subfolder. Created lazily on first access.
     static let url: URL = {
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("macshot-share")
+            .appendingPathComponent(name)
         if !FileManager.default.fileExists(atPath: dir.path) {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }

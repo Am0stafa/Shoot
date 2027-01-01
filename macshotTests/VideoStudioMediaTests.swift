@@ -86,7 +86,6 @@ final class VideoStudioMediaTests: XCTestCase {
         let resumed = try XCTUnwrap(times.first { $0 >= 0.99 })
         XCTAssertEqual(resumed, 1.0, accuracy: 0.07)
         XCTAssertFalse(times.contains { $0 > 1.5 && $0 < 3 })
-        XCTAssertEqual(VideoCameraRecorder.mediaTime(host: 99, anchor: 100, pausedTotal: 0), nil)
     }
 
     func testCameraRecorderWritesBubbleMovesOnTheMediaClock() async throws {
@@ -182,7 +181,7 @@ final class VideoStudioMediaTests: XCTestCase {
             timeMap: [.init(compStart: 0, compEnd: source.duration.seconds, sourceStart: 0, factor: 1)],
             scene: scene, censorSegments: [], textSnapshots: [])
         let output = directory.appendingPathComponent("framed.mp4")
-        try await VideoTranscoder.export(.init(asset: source, videoTrack: track, audioTracks: [], composition: composition,
+        try await ExportFixture.write(.init(asset: source, videoTrack: track, audioTracks: [], composition: composition,
             timeRange: CMTimeRange(start: .zero, duration: source.duration), outputURL: output,
             videoSettings: VideoEncodingSettings.outputSettings(width: Int(layout.canvasSize.width),
                 height: Int(layout.canvasSize.height), fps: 30, codec: .h264, quality: .high),

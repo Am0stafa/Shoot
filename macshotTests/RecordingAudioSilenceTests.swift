@@ -14,6 +14,33 @@ final class RecordingAudioSilenceTests: XCTestCase {
         XCTAssertEqual(RecordingAudioSilence.target(boundary: start, progress: progress,
             hasQueuedAudio: false, siblingStalled: true), CMTime(value: 1019, timescale: 10))
     }
+    /// Clock jitter and drift join two buffers. Anything longer is an
+    /// interval, which is written as silence before the next buffer.
+    func testSilenceReachesTheNextBufferOnlyAcrossAnInterval() {
+        func target(_ written: Double?, _ next: Double) -> Double? {
+            RecordingAudioSilence.target(after: written.map { CMTime(seconds: $0, preferredTimescale: 48_000) } ?? .invalid,
+                                         before: CMTime(seconds: next, preferredTimescale: 48_000))?.seconds
+        }
+        XCTAssertNil(target(100, 99.99))
+        XCTAssertNil(target(100, 100))
+        XCTAssertNil(target(100, 100.019))
+        XCTAssertEqual(target(100, 100.02), 100.02)
+        XCTAssertEqual(target(100, 28_900), 28_900)
+        XCTAssertNil(target(nil, 100), "a track's first buffer keeps its time by itself")
+    }
+
+    func testAQuietIntervalIsFollowedASecondBehind() {
+        func target(_ written: Double?, _ progress: Double?) -> Double? {
+            func time(_ seconds: Double?) -> CMTime { seconds.map { CMTime(seconds: $0, preferredTimescale: 48_000) } ?? .invalid }
+            return RecordingAudioSilence.target(quietSince: time(written), progress: time(progress))?.seconds
+        }
+        XCTAssertNil(target(100, 102))
+        XCTAssertEqual(target(100, 102.5), 101.5)
+        XCTAssertEqual(target(100, 28_900), 28_899)
+        XCTAssertNil(target(nil, 200), "a source that never had a sound gets no track of silence")
+        XCTAssertNil(target(100, nil))
+    }
+
     func testAnEightHourGapAllocatesOnlyOneSmallOwnedPCMBuffer() throws {
         let format = try XCTUnwrap(RecordingAudioSilence.systemFormat())
         let sample = try XCTUnwrap(RecordingAudioSilence.buffer(from: CMTime(value: 100, timescale: 1),

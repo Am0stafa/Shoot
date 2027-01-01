@@ -23,10 +23,16 @@ nonisolated struct CursorTrack: Sendable {
     /// Where the smoothed path gives way to the real pointer around clicks.
     /// Empty without smoothing: the raw path is already exact.
     var clickSnap = CursorClickSnap()
+    /// Tells whether two tracks are the same one without comparing them.
+    var stamp = UUID()
+    /// The takes of a joined recording, each with a track of its own; empty
+    /// for an ordinary one.
+    var stretches: [Stretch] = []
 
     var isEmpty: Bool { rawTimes.isEmpty }
 
     func position(at t: Double) -> CGPoint? {
+        if !stretches.isEmpty { return track(at: t)?.position(at: t) }
         if !xs.isEmpty {
             let smoothed = sampled(at: t)
             let w = clickSnap.weight(at: t)
@@ -182,6 +188,9 @@ nonisolated enum CursorMotion {
     /// to a spring that kept trailing behind.
     static func buildTrack(from recording: CursorRecording, smoothing: Double,
                            isCancelled: () -> Bool) -> CursorTrack? {
+        if recording.stretches.count > 1 {
+            return joinedTrack(from: recording, smoothing: smoothing, isCancelled: isCancelled)
+        }
         let (starts, ends) = bursts(times: recording.times, xs: recording.xs, ys: recording.ys)
         guard smoothing > 0.001, recording.times.count > 1,
               let first = recording.times.first, let last = recording.times.last, last > first else {
@@ -318,7 +327,8 @@ nonisolated enum CursorClickEffect {
     static let duration: Double = 0.5
 
     /// Progress 0…1 of the most recent click's pulse at `t`, and that click.
-    static func activeClick(at t: Double, clicks: [CursorRecording.Click]) -> (click: CursorRecording.Click, progress: Double)? {
+    static func activeClick(at t: Double, clicks: [CursorRecording.Click], duration: Double = duration)
+        -> (click: CursorRecording.Click, progress: Double)? {
         guard !clicks.isEmpty else { return nil }
         var lo = 0, hi = clicks.count - 1
         guard clicks[0].time <= t else { return nil }

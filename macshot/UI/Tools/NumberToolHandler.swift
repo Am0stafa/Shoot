@@ -4,6 +4,8 @@ import Cocoa
 /// Click-to-place with drag support. Always commits (even zero-size).
 final class NumberToolHandler: AnnotationToolHandler {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     let tool: AnnotationTool = .number
 
     func start(at point: NSPoint, canvas: AnnotationCanvas) -> Annotation? {

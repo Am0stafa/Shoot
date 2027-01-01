@@ -24,6 +24,12 @@ enum VideoEditorStyle {
     static let text = NSColor(srgbRed: 1.0, green: 0.72, blue: 0.20, alpha: 1)
     static let censor = NSColor(srgbRed: 0.96, green: 0.42, blue: 0.30, alpha: 1)
     static let caption = NSColor(srgbRed: 0.55, green: 0.62, blue: 0.72, alpha: 1)
+    static let annotation = NSColor(srgbRed: 0.42, green: 0.82, blue: 0.42, alpha: 1)
+    static let overlay = NSColor(srgbRed: 0.90, green: 0.36, blue: 0.66, alpha: 1)
+    static let insert = NSColor(srgbRed: 0.20, green: 0.66, blue: 0.90, alpha: 1)
+    static let audio = NSColor(srgbRed: 0.24, green: 0.76, blue: 0.48, alpha: 1)
+    static let cameraLayout = NSColor(srgbRed: 0.98, green: 0.56, blue: 0.24, alpha: 1)
+    static let marker = NSColor(srgbRed: 1.0, green: 0.80, blue: 0.28, alpha: 1)
 
     static func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
         .systemFont(ofSize: size, weight: weight)
@@ -223,7 +229,7 @@ final class VideoPillButton: NSButton {
     override func mouseExited(with event: NSEvent) { hovering = false }
 
     override func draw(_ dirtyRect: NSRect) {
-        let color = !isEnabled ? fill.withAlphaComponent(0.4) : (hovering ? fill.blended(withFraction: 0.12, of: .white) ?? fill : fill)
+        let color = !isEnabled ? fill.withAlphaComponent(fill.alphaComponent * 0.4) : (hovering ? fill.blended(withFraction: 0.12, of: .white) ?? fill : fill)
         color.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
         super.draw(dirtyRect)
@@ -479,19 +485,27 @@ final class ColorSwatchButton: NSButton {
     }
 
     @objc private func open() {
+        let picker = makePicker()
+        PopoverHelper.show(picker, size: picker.frame.size, relativeTo: bounds, of: self, preferredEdge: .maxX)
+    }
+
+    /// In Studio's panel a drag through the picker is one undo step, as it is
+    /// with a slider. The picker keeps this button: the panel can be rebuilt
+    /// while it is open.
+    func makePicker() -> ColorPickerView {
         let picker = ColorPickerView()
         picker.setColor(color.withAlphaComponent(1), opacity: color.alphaComponent)
-        picker.onColorChanged = { [weak self] c in
-            guard let self else { return }
-            self.color = c.withAlphaComponent(self.color.alphaComponent)
-            self.onChange?(self.color)
+        picker.onColorChanged = { [self] c in
+            color = c.withAlphaComponent(color.alphaComponent)
+            onChange?(color)
         }
-        picker.onOpacityChanged = { [weak self] alpha in
-            guard let self else { return }
-            self.color = self.color.withAlphaComponent(alpha)
-            self.onChange?(self.color)
+        picker.onOpacityChanged = { [self] alpha in
+            color = color.withAlphaComponent(alpha)
+            onChange?(color)
         }
-        PopoverHelper.show(picker, size: picker.frame.size, relativeTo: bounds, of: self, preferredEdge: .maxX)
+        let document = sequence(first: self as NSView, next: \.superview).lazy.compactMap { ($0 as? VideoInspectorView)?.document }.first
+        picker.onDrag = { $0 ? document?.beginGesture() : document?.endGesture() }
+        return picker
     }
 }
 

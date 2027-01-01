@@ -4,6 +4,8 @@ import Cocoa
 /// Shift-constrains to circle. Applies fill style and line style.
 final class EllipseToolHandler: AnnotationToolHandler {
 
+    deinit {}  // as in Annotation: goes with the overlay
+
     let tool: AnnotationTool = .ellipse
 
     func start(at point: NSPoint, canvas: AnnotationCanvas) -> Annotation? {

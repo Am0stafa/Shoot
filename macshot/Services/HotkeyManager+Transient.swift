@@ -1,8 +1,6 @@
 import Carbon
 import Cocoa
-import os.log
-
-private let transientHotkeyLog = OSLog(subsystem: "com.sw33tlie.macshot.macshot", category: "hotkey")
+import os
 
 /// A key bound only while something short-lived is on screen, such as Escape
 /// while a capture countdown runs. Carbon delivers it while another app is
@@ -24,8 +22,7 @@ struct CarbonHotkeyCalls {
             guard status == noErr, let ref else {
                 // The caller falls back to a local monitor, which hears the
                 // key only while macshot is active; leave a trace of why.
-                os_log("RegisterEventHotKey refused transient key=%{public}u modifiers=%{public}u status=%{public}d",
-                       log: transientHotkeyLog, type: .error, keyCode, modifiers, status)
+                Log.hotkeys.error("RegisterEventHotKey refused transient key=\(keyCode) modifiers=\(modifiers) status=\(status)")
                 return nil
             }
             return ref

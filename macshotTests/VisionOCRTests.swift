@@ -1,6 +1,5 @@
 import AppKit
 import CoreText
-import IOKit
 import Vision
 import XCTest
 
@@ -8,26 +7,6 @@ final class VisionOCRTests: XCTestCase {
     private func line(_ text: String) -> OCRTextObservation {
         OCRTextObservation(text: text, boundingBox: CGRect(x: 0.1, y: 0.2, width: 0.8, height: 0.3))
     }
-
-    /// macOS 27 builds the accurate text model for the Neural Engine only, so
-    /// a Mac without one, such as the virtual machines GitHub's macOS 27
-    /// runners are, fails every accurate request with unknownError ("No
-    /// available backends on platform [universal] for compute units ane").
-    /// That says nothing about macshot: those tests skip there, but only while
-    /// no accurate request has succeeded in this run. Where the model loads, a
-    /// later failure is still a failure (the first-succeeds-then-fails bug), and
-    /// on a Mac with a Neural Engine every failure is.
-    private static let accurateModelMayBeMissing: Bool = {
-        var inVirtualMachine: Int32 = 0
-        var size = MemoryLayout<Int32>.size
-        let isVirtual = sysctlbyname("kern.hv_vmm_present", &inVirtualMachine, &size, nil, 0) == 0
-            && inVirtualMachine == 1
-        let neuralEngine = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("H11ANEIn"))
-        defer { if neuralEngine != 0 { IOObjectRelease(neuralEngine) } }
-        return isVirtual || neuralEngine == 0
-    }()
-    /// Set once an accurate request succeeds: the model runs here.
-    private static var accurateModelLoaded = false
 
     /// One accurate request through `startTextRecognition`, which has no
     /// deadline or fast fallback, waited for; nil if it timed out (the wait
@@ -48,22 +27,19 @@ final class VisionOCRTests: XCTestCase {
         }
         // Cold accurate model compilation can still take >30s on macOS 27.
         wait(for: [done], timeout: 60)
-        if case .success = outcome { Self.accurateModelLoaded = true }
+        if let outcome { AccurateTextModel.note(outcome) }
         return outcome
     }
 
     /// The lines an accurate request recognized, or nil after reporting its
-    /// failure; skips where the model can't run (`accurateModelMayBeMissing`).
+    /// failure; skips where the model can't run (`AccurateTextModel`).
     private func accurateLines(_ image: CGImage, preferredLanguages: [String]? = nil,
                                _ description: String) throws -> [OCRTextObservation]? {
         switch accurateResult(image, preferredLanguages: preferredLanguages, description) {
         case .success(let lines)?:
             return lines
-        case .failure(let error)?:
-            if Self.accurateModelMayBeMissing && !Self.accurateModelLoaded {
-                throw XCTSkip("The accurate text model can't run on this Mac (no Neural Engine): \(error)")
-            }
-            XCTFail("\(description) failed: \(error)")
+        case .failure?:
+            try AccurateTextModel.reportFailure(description)
             return nil
         case nil:
             return nil
@@ -175,8 +151,9 @@ final class VisionOCRTests: XCTestCase {
             levels.append(level)
             callback(level == .accurate ? firstResult : .success([self.line("Recovered")]))
             return {}
-        }, completion: { observations, error in
+        }, completion: { observations, error, isAccurate in
             XCTAssertNil(error)
+            XCTAssertFalse(isAccurate, "a caller must be able to tell a rough answer")
             XCTAssertEqual(observations.map(\.text), ["Recovered"])
             XCTAssertEqual(levels, [.accurate, .fast])
             done.fulfill()
@@ -190,7 +167,8 @@ final class VisionOCRTests: XCTestCase {
             XCTAssertEqual(level, .accurate)
             callback(.success([self.line("Recognized")]))
             return {}
-        }, completion: { lines, error in
+        }, completion: { lines, error, isAccurate in
+            XCTAssertTrue(isAccurate)
             XCTAssertNil(error)
             XCTAssertEqual(lines.map(\.text), ["Recognized"])
             done.fulfill()
@@ -215,7 +193,8 @@ final class VisionOCRTests: XCTestCase {
             callback(.success([self.line("Fast")]))
             callback(.success([self.line("Duplicate")]))
             return {}
-        }, completion: { lines, error in
+        }, completion: { lines, error, isAccurate in
+            XCTAssertFalse(isAccurate)
             XCTAssertNil(error)
             XCTAssertEqual(lines.map(\.text), ["Fast"])
             done.fulfill()
@@ -234,7 +213,8 @@ final class VisionOCRTests: XCTestCase {
         let started = Date()
         OCRRecognitionSession(timeout: 0.03, startAttempt: { _, _ in
             return { cancelled.fulfill() }
-        }, completion: { lines, error in
+        }, completion: { lines, error, isAccurate in
+            XCTAssertFalse(isAccurate)
             XCTAssertTrue(lines.isEmpty)
             XCTAssertTrue(error is OCRRecognitionSession.Failure)
             XCTAssertLessThan(Date().timeIntervalSince(started), 1)
@@ -250,7 +230,8 @@ final class VisionOCRTests: XCTestCase {
             attempts += 1
             callback(.success([]))
             return {}
-        }, completion: { lines, error in
+        }, completion: { lines, error, isAccurate in
+            XCTAssertTrue(isAccurate, "both models see nothing")
             XCTAssertEqual(attempts, 2)
             XCTAssertNil(error)
             XCTAssertTrue(lines.isEmpty)
@@ -267,7 +248,8 @@ final class VisionOCRTests: XCTestCase {
             attempts += 1
             callback(.failure(failure))
             return {}
-        }, completion: { lines, error in
+        }, completion: { lines, error, isAccurate in
+            XCTAssertFalse(isAccurate)
             XCTAssertEqual(attempts, 2)
             XCTAssertTrue(lines.isEmpty)
             XCTAssertEqual(error as NSError?, failure)
@@ -286,7 +268,7 @@ final class VisionOCRTests: XCTestCase {
             done.fulfill()
         }
         wait(for: [done], timeout: 12)
-        XCTAssertEqual(OCRScanResult(text: "", qrCodes: [QRCodePayload(value: "https://example.com")]).copyText,
+        XCTAssertEqual(OCRScanResult(lines: [], qrCodes: [QRCodePayload(value: "https://example.com")]).copyText,
                        "https://example.com")
     }
 }

@@ -66,8 +66,12 @@ enum StampEmojis {
             return true
         }
         img.setName(emoji)
+        img.accessibilityDescription = emoji
         return img
     }
+
+    /// Whether `renderEmoji` drew it.
+    static func isEmoji(_ image: NSImage?) -> Bool { image?.accessibilityDescription != nil && image?.ownPixels == nil }
 
     /// Show a file picker to load a custom stamp image.
     static func loadStampImage(completion: @escaping (NSImage) -> Void) {
@@ -88,6 +92,8 @@ enum StampEmojis {
 /// Handles stamp (emoji/image) tool interaction.
 /// Click-to-place: creates a stamp annotation immediately on mouseDown.
 final class StampToolHandler: AnnotationToolHandler {
+
+    deinit {}  // as in Annotation: goes with the overlay
 
     let tool: AnnotationTool = .stamp
 

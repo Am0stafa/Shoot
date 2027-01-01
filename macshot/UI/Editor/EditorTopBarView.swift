@@ -1,13 +1,14 @@
 import Cocoa
 
 /// Real NSView top bar for the editor window. Pinned to top of container.
-/// Contains: pixel dimensions, crop/flip/add-capture buttons, drag-out handle, zoom dropdown.
+/// Contains: pixel dimensions, crop/rotate/flip/add-capture buttons, drag-out handle, zoom dropdown.
 class EditorTopBarView: NSView {
 
     weak var overlayView: OverlayView?
     /// Drags the current image into other apps; the editor controller supplies the image.
     let dragHandle = EditorDragHandleView()
-    private var sizeLabel: NSTextField!
+    /// The picture's size in pixels. A click resizes it.
+    private let sizeButton = NSButton()
     private var zoomButton: NSButton!
     private var doneButton: NSButton?
     private var toolButtons: [NSButton] = []
@@ -21,17 +22,31 @@ class EditorTopBarView: NSView {
         autoresizingMask = [.width, .minYMargin]  // pin to top, stretch width
         layer?.backgroundColor = ToolbarLayout.bgColor.cgColor
 
-        sizeLabel = makeLabel("")
-        sizeLabel.font = UIFonts.monospacedDigit(ofSize: 11, weight: .medium)
-        sizeLabel.textColor = ToolbarLayout.iconColor.withAlphaComponent(0.45)
+        sizeButton.bezelStyle = .recessed
+        sizeButton.isBordered = false
+        sizeButton.title = ""
+        sizeButton.font = UIFonts.monospacedDigit(ofSize: 11, weight: .medium)
+        sizeButton.contentTintColor = ToolbarLayout.iconColor.withAlphaComponent(0.45)
+        sizeButton.toolTip = L("Resize Image")
+        sizeButton.target = self
+        sizeButton.action = #selector(sizeClicked)
 
         let cropBtn = makeButton("crop", tooltip: L("Crop"), action: #selector(cropClicked))
+        let rotateLeftBtn = makeButton("rotate.left", tooltip: L("Rotate Left"), action: #selector(rotateLeftClicked))
+        let rotateRightBtn = makeButton("rotate.right", tooltip: L("Rotate Right"), action: #selector(rotateRightClicked))
         let flipHBtn = makeButton("arrow.left.and.right.righttriangle.left.righttriangle.right", tooltip: L("Flip Horizontal"), action: #selector(flipHClicked))
         let flipVBtn = makeButton("arrow.up.and.down.righttriangle.up.righttriangle.down", tooltip: L("Flip Vertical"), action: #selector(flipVClicked))
-        let addCaptureBtn = makeButton("rectangle.badge.plus", tooltip: L("Add Capture"), action: #selector(addCaptureClicked))
+        let addCaptureBtn = makeButton("rectangle.badge.plus",
+            tooltip: L("Add Capture. Right-click to combine with recent captures."), action: #selector(addCaptureClicked))
+        let captureMenu = NSMenu()
+        captureMenu.addItem(withTitle: L("Add Capture"), action: #selector(addCaptureClicked), keyEquivalent: "").target = self
+        // Answered by the window's controller, as in the File menu.
+        captureMenu.addItem(withTitle: L("Combine with Recent Captures..."),
+            action: #selector(DetachedEditorWindowController.combineWithRecentCaptures(_:)), keyEquivalent: "")
+        addCaptureBtn.menu = captureMenu
         let saveProjectBtn = makeButton("square.and.arrow.down.on.square",
             tooltip: L("Save as Editable Project (⇧⌘S)"), action: #selector(saveProjectClicked))
-        toolButtons = [cropBtn, flipHBtn, flipVBtn, addCaptureBtn, saveProjectBtn]
+        toolButtons = [cropBtn, rotateLeftBtn, rotateRightBtn, flipHBtn, flipVBtn, addCaptureBtn, saveProjectBtn]
 
         // Zoom dropdown button
         zoomButton = NSButton()
@@ -50,7 +65,8 @@ class EditorTopBarView: NSView {
         addSubview(border)
 
         // Layout with constraints
-        for v: NSView in [sizeLabel, cropBtn, flipHBtn, flipVBtn, addCaptureBtn, saveProjectBtn, dragHandle, zoomButton] {
+        for v: NSView in [sizeButton, cropBtn, rotateLeftBtn, rotateRightBtn, flipHBtn, flipVBtn,
+                          addCaptureBtn, saveProjectBtn, dragHandle, zoomButton] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -58,15 +74,25 @@ class EditorTopBarView: NSView {
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 32),
 
-            sizeLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            sizeLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            sizeButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            sizeButton.centerYAnchor.constraint(equalTo: centerYAnchor),
 
-            cropBtn.leadingAnchor.constraint(equalTo: sizeLabel.trailingAnchor, constant: 16),
+            cropBtn.leadingAnchor.constraint(equalTo: sizeButton.trailingAnchor, constant: 16),
             cropBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
             cropBtn.widthAnchor.constraint(equalToConstant: 24),
             cropBtn.heightAnchor.constraint(equalToConstant: 22),
 
-            flipHBtn.leadingAnchor.constraint(equalTo: cropBtn.trailingAnchor, constant: 4),
+            rotateLeftBtn.leadingAnchor.constraint(equalTo: cropBtn.trailingAnchor, constant: 4),
+            rotateLeftBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
+            rotateLeftBtn.widthAnchor.constraint(equalToConstant: 24),
+            rotateLeftBtn.heightAnchor.constraint(equalToConstant: 22),
+
+            rotateRightBtn.leadingAnchor.constraint(equalTo: rotateLeftBtn.trailingAnchor, constant: 4),
+            rotateRightBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
+            rotateRightBtn.widthAnchor.constraint(equalToConstant: 24),
+            rotateRightBtn.heightAnchor.constraint(equalToConstant: 22),
+
+            flipHBtn.leadingAnchor.constraint(equalTo: rotateRightBtn.trailingAnchor, constant: 4),
             flipHBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
             flipHBtn.widthAnchor.constraint(equalToConstant: 24),
             flipHBtn.heightAnchor.constraint(equalToConstant: 22),
@@ -115,10 +141,11 @@ class EditorTopBarView: NSView {
     }
 
     private func applyHUDColors() {
+        appearance = ToolbarLayout.appearance  // the title of Done takes its color from it
         layer?.backgroundColor = ToolbarLayout.bgColor.cgColor
         bottomBorder.layer?.backgroundColor = (ToolbarLayout.usesLightPalette
             ? NSColor(white: 0.82, alpha: 1.0) : NSColor(white: 0.25, alpha: 1.0)).cgColor
-        sizeLabel.textColor = ToolbarLayout.iconColor.withAlphaComponent(0.45)
+        sizeButton.contentTintColor = ToolbarLayout.iconColor.withAlphaComponent(0.45)
         zoomButton.contentTintColor = ToolbarLayout.iconColor.withAlphaComponent(0.45)
         for button in toolButtons {
             button.contentTintColor = ToolbarLayout.iconColor.withAlphaComponent(0.85)
@@ -142,16 +169,8 @@ class EditorTopBarView: NSView {
         return btn
     }
 
-    private func makeLabel(_ text: String) -> NSTextField {
-        let label = NSTextField(labelWithString: text)
-        label.isEditable = false
-        label.isBezeled = false
-        label.drawsBackground = false
-        return label
-    }
-
     func updateSizeLabel(width: Int, height: Int) {
-        sizeLabel.stringValue = "\(width) × \(height)"
+        sizeButton.title = "\(width) × \(height) ▾"
     }
 
     func updateZoom(_ magnification: CGFloat) {
@@ -215,17 +234,7 @@ class EditorTopBarView: NSView {
         updateZoom(newMag)
     }
 
-    @objc private func fitCanvasAction() {
-        guard let sv = overlayView?.enclosingScrollView, let doc = sv.documentView else { return }
-        let docUnscaledW = doc.frame.width / sv.magnification
-        let docUnscaledH = doc.frame.height / sv.magnification
-        guard docUnscaledW > 0, docUnscaledH > 0 else { return }
-        let clipSize = sv.contentView.bounds.size
-        let fitMag = min(clipSize.width / docUnscaledW, clipSize.height / docUnscaledH)
-        let clamped = max(sv.minMagnification, min(sv.maxMagnification, fitMag))
-        sv.magnification = clamped
-        updateZoom(clamped)
-    }
+    @objc func fitCanvasAction() { overlayView?.fitEditorCanvasToWindow() }
 
     @objc private func zoomPresetAction(_ sender: NSMenuItem) {
         let mag = CGFloat(sender.tag) / 100.0
@@ -264,10 +273,22 @@ class EditorTopBarView: NSView {
 
     @objc private func doneClicked() { onDone?() }
 
+    @objc private func sizeClicked() {
+        guard !PopoverHelper.toggleClosedIfOpen(), let size = overlayView?.pictureSize else { return }
+        let popover = ResizeImagePopoverView(size)
+        popover.onResize = { [weak self] size in
+            PopoverHelper.dismiss()
+            self?.overlayView?.resizePicture(to: size)
+        }
+        PopoverHelper.show(popover, size: popover.frame.size, relativeTo: sizeButton.bounds, of: sizeButton)
+    }
+
     @objc private func cropClicked() {
         overlayView?.handleToolbarAction(.tool(.crop))
     }
 
+    @objc private func rotateLeftClicked() { overlayView?.rotateImage(.left) }
+    @objc private func rotateRightClicked() { overlayView?.rotateImage(.right) }
     @objc private func flipHClicked() { overlayView?.flipImageHorizontally() }
     @objc private func flipVClicked() { overlayView?.flipImageVertically() }
     @objc private func saveProjectClicked() {
@@ -292,6 +313,9 @@ class EditorTopBarView: NSView {
 
     override func mouseEntered(with event: NSEvent) {
         overlayView?.clearDrawingCursorPreview()
+        // Read when the pointer comes in: the shortcut and whether tooltips
+        // show it can change in Settings while the editor is open.
+        toolButtons.first?.toolTip = overlayView?.toolbarTooltipText(for: .tool(.crop), base: L("Crop"))
         NSCursor.arrow.set()
     }
     override func mouseMoved(with event: NSEvent) {

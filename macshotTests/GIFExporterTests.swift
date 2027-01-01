@@ -22,6 +22,41 @@ final class GIFExporterTests: XCTestCase {
         XCTAssertEqual(result.loopCount, 0)
     }
 
+    /// A take always has even sides, but half of them can be odd. The check of
+    /// the finished file accepts exactly the size that was planned.
+    func testTheHotkeyConverterWritesOddSizesAsTheyArePlanned() async throws {
+        for (take, gif) in [(CGSize(width: 302, height: 202), CGSize(width: 151, height: 101)),
+                            (CGSize(width: 302, height: 200), CGSize(width: 151, height: 100)),
+                            (CGSize(width: 300, height: 202), CGSize(width: 150, height: 101))] {
+            let movie = try await RecordingMediaFixture.mixedMovie(in: directory, size: take, frameCount: 12)
+            let output = directory.appendingPathComponent("\(Int(gif.width))x\(Int(gif.height)).gif")
+            try await RecordingGIFConverter.convert(source: movie, to: output, fps: 15, scale: 0.5,
+                cancellation: MediaExportCancellation(), progress: { _ in })
+            let file = try XCTUnwrap(GIFFile(contentsOf: output))
+            XCTAssertEqual(CGSize(width: file.width, height: file.height), gif)
+            XCTAssertEqual(try GIFTestMedia.decode(output).size, gif)
+        }
+    }
+
+    /// The count in a file is of repeats after the first play, 0 for ever,
+    /// and a file that has none plays once.
+    @MainActor func testTheFileSaysHowOftenItPlays() async throws {
+        let document = try await ExportFixture.document(try await ExportFixture.movie(in: directory, frames: 6), in: directory)
+        let exporter = VideoEditorExporter(document: document)
+        for (loop, repeats) in [(GIFLoop.forever, 0), (.once, nil), (.threeTimes, 2)] as [(GIFLoop, Int?)] {
+            var settings = VideoExportSettings()
+            settings.format = .gif
+            settings.gifLoop = loop
+            let output = directory.appendingPathComponent("\(loop).gif")
+            try await GIFExporter.export(try exporter.gifRequest(settings, outputURL: output))
+            let data = try Data(contentsOf: output)
+            let extensions = data.range(of: Data("NETSCAPE2.0".utf8)).map { [UInt8](data[$0.upperBound..<($0.upperBound + 5)]) }
+            XCTAssertEqual(extensions, repeats.map { [3, 1, UInt8($0), 0, 0] }, "\(loop)")
+            XCTAssertEqual(try XCTUnwrap(GIFFile(contentsOf: output)).repeats, repeats, "\(loop)")
+            XCTAssertEqual(try GIFTestMedia.decode(output).delays.reduce(0, +), 0.2, accuracy: 0.011)
+        }
+    }
+
     private func request(_ built: VideoCompositionBuilder.Result, fps: Int = 30, custom: Bool = false,
                          censors: [VideoCensorSnapshot] = [], output: URL? = nil) throws -> GIFExporter.Request {
         let size = CGSize(width: 64, height: 64)

@@ -1,8 +1,6 @@
 import Cocoa
 import Carbon
-import os.log
-
-private let hotkeyLog = OSLog(subsystem: "com.sw33tlie.macshot.macshot", category: "hotkey-timing")
+import os
 
 class HotkeyManager {
 
@@ -23,6 +21,14 @@ class HotkeyManager {
         case pinFromClipboard = 11
         case clearHistory = 12
         case recordGIF = 13
+        case editLastCapture = 14
+        case captureActiveWindow = 15
+        case captureFullScreenInstant = 19
+        // Held only while a take runs (HotkeyManager+Take.swift).
+        case pauseResumeRecording = 16
+        case restartRecording = 17
+        case discardRecording = 18
+        case markMoment = 20
 
         var keyCodeKey: String {
             switch self {
@@ -39,6 +45,13 @@ class HotkeyManager {
             case .pinFromClipboard: return "hotkeyPinClipboardKeyCode"
             case .clearHistory: return "hotkeyClearHistoryKeyCode"
             case .recordGIF: return "hotkeyRecordGIFKeyCode"
+            case .editLastCapture: return "hotkeyEditLastCaptureKeyCode"
+            case .captureActiveWindow: return "hotkeyCaptureActiveWindowKeyCode"
+            case .captureFullScreenInstant: return "hotkeyCaptureFullScreenInstantKeyCode"
+            case .pauseResumeRecording: return "hotkeyPauseResumeRecordingKeyCode"
+            case .restartRecording: return "hotkeyRestartRecordingKeyCode"
+            case .discardRecording: return "hotkeyDiscardRecordingKeyCode"
+            case .markMoment: return "hotkeyMarkMomentKeyCode"
             }
         }
 
@@ -57,6 +70,13 @@ class HotkeyManager {
             case .pinFromClipboard: return "hotkeyPinClipboardModifiers"
             case .clearHistory: return "hotkeyClearHistoryModifiers"
             case .recordGIF: return "hotkeyRecordGIFModifiers"
+            case .editLastCapture: return "hotkeyEditLastCaptureModifiers"
+            case .captureActiveWindow: return "hotkeyCaptureActiveWindowModifiers"
+            case .captureFullScreenInstant: return "hotkeyCaptureFullScreenInstantModifiers"
+            case .pauseResumeRecording: return "hotkeyPauseResumeRecordingModifiers"
+            case .restartRecording: return "hotkeyRestartRecordingModifiers"
+            case .discardRecording: return "hotkeyDiscardRecordingModifiers"
+            case .markMoment: return "hotkeyMarkMomentModifiers"
             }
         }
 
@@ -79,6 +99,13 @@ class HotkeyManager {
             case .pinFromClipboard: return L("Pin from Clipboard")
             case .clearHistory: return L("Clear History")
             case .recordGIF: return "\(L("Record")) \(L("GIF"))"
+            case .editLastCapture: return L("Edit Last Capture")
+            case .captureActiveWindow: return L("Capture Active Window")
+            case .captureFullScreenInstant: return L("Capture Full Screen Instantly")
+            case .pauseResumeRecording: return L("Pause/Resume Recording")
+            case .restartRecording: return L("Restart Recording")
+            case .discardRecording: return L("Discard Recording")
+            case .markMoment: return L("Mark Moment")
             }
         }
 
@@ -97,6 +124,10 @@ class HotkeyManager {
             case .pinFromClipboard: return 0    // no default hotkey
             case .clearHistory: return 0        // no default hotkey
             case .recordGIF: return 0           // no default hotkey
+            case .editLastCapture: return 0     // no default hotkey
+            case .captureActiveWindow: return 0       // no default hotkey
+            case .captureFullScreenInstant: return 0  // no default hotkey
+            case .pauseResumeRecording, .restartRecording, .discardRecording, .markMoment: return 0
             }
         }
 
@@ -129,7 +160,7 @@ class HotkeyManager {
     }
 
     private var hotKeyRefs: [HotkeySlot: EventHotKeyRef] = [:]
-    private var callbacks: [HotkeySlot: () -> Void] = [:]
+    private(set) var callbacks: [HotkeySlot: () -> Void] = [:]
     /// While Settings records a shortcut, re-registration (menu reorder,
     /// settings import) only stores callbacks; `resume()` arms them.
     private(set) var isSuspended = false
@@ -187,13 +218,19 @@ class HotkeyManager {
             hotKeyRefs[slot] = ref
         } else {
             registrationFailures[slot] = status == noErr ? OSStatus(eventInternalErr) : status
-            os_log("RegisterEventHotKey refused slot=%{public}d key=%{public}u modifiers=%{public}u status=%{public}d",
-                   log: hotkeyLog, type: .error, slot.rawValue, keyCode, modifiers, status)
+            Log.hotkeys.error("RegisterEventHotKey refused slot=\(slot.rawValue) key=\(keyCode) modifiers=\(modifiers) status=\(status)")
         }
     }
 
+    /// Gives the slot's chord back and forgets its callback. A refusal stays on
+    /// record: Settings still marks the chord.
+    func unregister(slot: HotkeySlot) {
+        callbacks[slot] = nil
+        if let ref = hotKeyRefs.removeValue(forKey: slot) { UnregisterEventHotKey(ref) }
+    }
+
     /// Register all hotkeys with their callbacks.
-    func registerAll(captureArea: @escaping () -> Void, captureFullScreen: @escaping () -> Void, recordArea: @escaping () -> Void, recordScreen: @escaping () -> Void, historyOverlay: @escaping () -> Void, captureOCR: @escaping () -> Void, quickCapture: @escaping () -> Void, scrollCapture: @escaping () -> Void, openFromClipboard: @escaping () -> Void, captureLastArea: @escaping () -> Void, pinFromClipboard: @escaping () -> Void, clearHistory: @escaping () -> Void, recordGIF: @escaping () -> Void) {
+    func registerAll(captureArea: @escaping () -> Void, captureFullScreen: @escaping () -> Void, recordArea: @escaping () -> Void, recordScreen: @escaping () -> Void, historyOverlay: @escaping () -> Void, captureOCR: @escaping () -> Void, quickCapture: @escaping () -> Void, scrollCapture: @escaping () -> Void, openFromClipboard: @escaping () -> Void, captureLastArea: @escaping () -> Void, pinFromClipboard: @escaping () -> Void, clearHistory: @escaping () -> Void, recordGIF: @escaping () -> Void, editLastCapture: @escaping () -> Void, captureActiveWindow: @escaping () -> Void, captureFullScreenInstant: @escaping () -> Void) {
         unregisterAll()
         Self.resolveDuplicateHotkeys()
         defer { didRegister() }
@@ -210,6 +247,10 @@ class HotkeyManager {
         register(slot: .pinFromClipboard, callback: pinFromClipboard)
         register(slot: .clearHistory, callback: clearHistory)
         register(slot: .recordGIF, callback: recordGIF)
+        register(slot: .editLastCapture, callback: editLastCapture)
+        register(slot: .captureActiveWindow, callback: captureActiveWindow)
+        register(slot: .captureFullScreenInstant, callback: captureFullScreenInstant)
+        refreshTakeHotkeys()
     }
 
     func installEventHandler() {
@@ -232,18 +273,14 @@ class HotkeyManager {
                     return noErr
                 }
                 if let slot = HotkeySlot(rawValue: Int(hotkeyID.id)), let callback = mgr.callbacks[slot] {
-                    os_log("CARBON HANDLER ENTERED slot=%{public}d abs=%{public}.6f isMain=%{public}@",
-                           log: hotkeyLog, type: .info,
-                           slot.rawValue, CFAbsoluteTimeGetCurrent(),
-                           Thread.isMainThread ? "YES" : "NO")
+                    let isTimed = CaptureTimingTrace.isEnabled()
+                    if isTimed { Log.hotkeys.info("CARBON HANDLER ENTERED slot=\(slot.rawValue) abs=\(CFAbsoluteTimeGetCurrent(), format: .fixed(precision: 6)) isMain=\(Thread.isMainThread)") }
                     if NSApp.modalWindow != nil {
                         NSApp.stopModal()
                         NSApp.modalWindow?.close()
                     }
                     callback()
-                    os_log("CARBON HANDLER RETURNED slot=%{public}d abs=%{public}.6f",
-                           log: hotkeyLog, type: .info,
-                           slot.rawValue, CFAbsoluteTimeGetCurrent())
+                    if isTimed { Log.hotkeys.info("CARBON HANDLER RETURNED slot=\(slot.rawValue) abs=\(CFAbsoluteTimeGetCurrent(), format: .fixed(precision: 6))") }
                 }
                 return noErr
             },
@@ -293,8 +330,14 @@ class HotkeyManager {
         for (slot, callback) in callbacks {
             register(slot: slot, callback: callback)
         }
+        refreshTakeHotkeys()
         resumeTransients()
         didRegister()
+    }
+
+    /// Runs a slot's action, as pressing its hotkey does.
+    func trigger(_ slot: HotkeySlot) {
+        callbacks[slot]?()
     }
 
     private func didRegister() {

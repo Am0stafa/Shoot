@@ -35,7 +35,7 @@ echo "PROBE APP: $probe_bundle"
 # Sourced, build-local.sh only defines its functions.
 # shellcheck source=scripts/build-local.sh
 source scripts/build-local.sh
-bundle_id=$probe_id
+bundle_id=$probe_id app_name=macshot
 if app_is_running; then
   echo "A copy of the probe is already running; quit it and run this again." >&2
   exit 1

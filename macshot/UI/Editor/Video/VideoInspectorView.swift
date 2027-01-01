@@ -1,11 +1,16 @@
 import AppKit
+import AVFoundation
+import ImageIO
 import UniformTypeIdentifiers
 
 /// Left side of the editor: an icon rail choosing a panel, and the panel
 /// itself. Selecting a timeline item shows that item's settings instead.
+///
+/// Newer panels live in extensions (`VideoInspector+Audio.swift`, …) and
+/// build their rows with the internal helpers below.
 final class VideoInspectorView: NSView {
     enum Section: Int, CaseIterable {
-        case background, cursor, zoom, keystrokes, camera, captions
+        case background, cursor, zoom, keystrokes, camera, audio, captions, privacy, timeline
 
         var symbol: String {
             switch self {
@@ -14,7 +19,10 @@ final class VideoInspectorView: NSView {
             case .zoom: return "plus.magnifyingglass"
             case .keystrokes: return "keyboard"
             case .camera: return "person.crop.square"
+            case .audio: return "speaker.wave.2"
             case .captions: return "captions.bubble"
+            case .privacy: return "hand.raised"
+            case .timeline: return "timeline.selection"
             }
         }
 
@@ -25,23 +33,29 @@ final class VideoInspectorView: NSView {
             case .zoom: return L("Zoom")
             case .keystrokes: return L("Keystrokes")
             case .camera: return L("Camera")
+            case .audio: return L("Audio")
             case .captions: return L("Captions")
+            case .privacy: return L("Privacy")
+            case .timeline: return L("Speed & Markers")
             }
         }
     }
 
-    private let document: VideoEditorDocument
+    let document: VideoEditorDocument
     weak var controller: VideoEditorWindowController?
     private let rail = NSStackView()
     private var railButtons: [Section: VideoIconButton] = [:]
     private let scroll = NSScrollView()
     private let content = FlippedStackView()
-    private let titleLabel = VideoEditorStyle.label("", size: 15, weight: .semibold)
-    private var section: Section = .background
+    let titleLabel = VideoEditorStyle.label("", size: 15, weight: .semibold)
+    private(set) var section: Section = .background
     private var observerID: UUID?
-    private var refreshers: [() -> Void] = []
+    var refreshers: [() -> Void] = []
     private var shownSelection: VideoSelection?
     private var wallpaperThumbnails: [String: NSImage] = [:]
+    /// The captions as text. It outlives the panel around it: what is typed,
+    /// searched for and scrolled to stays when that is rebuilt.
+    lazy var captionList = CaptionListView(document: document, host: captionListHost())
 
     static let railWidth: CGFloat = 56
     static let panelWidth: CGFloat = 304
@@ -56,7 +70,12 @@ final class VideoInspectorView: NSView {
         observerID = document.observe { [weak self] change in
             guard let self else { return }
             if change.contains(.selection) {
-                self.rebuild()
+                // Undo changes everything but what is selected: stay where the user is.
+                if self.document.selection == self.shownSelection {
+                    self.rebuildInPlace()
+                } else if !self.followSelectedCaption() {
+                    self.rebuild()
+                }
             } else {
                 self.refreshers.forEach { $0() }
             }
@@ -69,6 +88,11 @@ final class VideoInspectorView: NSView {
     func tearDown() {
         if let observerID { document.removeObserver(observerID) }
     }
+
+    /// Re-runs every row's `get()` without rebuilding the panel — used while
+    /// scrubbing so an animated selection's sampled Scale/Rotation/Opacity,
+    /// Easing and keyframe-navigator state stay live at the playhead.
+    func refreshLiveValues() { refreshers.forEach { $0() } }
 
     // MARK: Structure
 
@@ -83,9 +107,18 @@ final class VideoInspectorView: NSView {
             button.tag = s.rawValue
             button.cornerRadius = 9
             button.widthAnchor.constraint(equalToConstant: 38).isActive = true
-            button.heightAnchor.constraint(equalToConstant: 38).isActive = true
+            // In a low window all of them get lower, so the last ones stay in
+            // reach. Weaker than the window's own size, which it must not hold.
+            let height = button.heightAnchor.constraint(equalToConstant: 38)
+            height.priority = .init(NSLayoutConstraint.Priority.dragThatCannotResizeWindow.rawValue - 1)
+            height.isActive = true
+            button.setContentHuggingPriority(.init(1), for: .vertical)
+            button.setContentCompressionResistancePriority(.init(1), for: .vertical)
             railButtons[s] = button
             rail.addArrangedSubview(button)
+            if let first = rail.arrangedSubviews.first, first !== button {
+                button.heightAnchor.constraint(equalTo: first.heightAnchor).isActive = true
+            }
         }
         addSubview(rail)
         let divider = NSBox()
@@ -97,6 +130,7 @@ final class VideoInspectorView: NSView {
         NSLayoutConstraint.activate([
             rail.leadingAnchor.constraint(equalTo: leadingAnchor),
             rail.topAnchor.constraint(equalTo: topAnchor),
+            rail.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
             rail.widthAnchor.constraint(equalToConstant: Self.railWidth),
             divider.leadingAnchor.constraint(equalTo: rail.trailingAnchor),
             divider.topAnchor.constraint(equalTo: topAnchor),
@@ -150,11 +184,28 @@ final class VideoInspectorView: NSView {
         if document.selection != nil { document.select(nil) } else { rebuild() }
     }
 
+    /// Captions are picked in the panel that lists them all, so going from one
+    /// to another, or to none, leaves the panel as it is.
+    private func followSelectedCaption() -> Bool {
+        func isInList(_ selection: VideoSelection?) -> Bool {
+            if case .caption = selection { return true }
+            return selection == nil && section == .captions
+        }
+        guard isInList(shownSelection), isInList(document.selection), !document.project.captions.isEmpty,
+              content.arrangedSubviews.contains(where: { $0 is CaptionListView }) else { return false }
+        shownSelection = document.selection
+        refreshLiveValues()
+        return true
+    }
+
     func rebuild() {
+        for case let list as CaptionListView in content.arrangedSubviews { list.finishEditing() }
         refreshers.removeAll()
         for view in content.arrangedSubviews { content.removeArrangedSubview(view); view.removeFromSuperview() }
-        let selection = document.selection
+        var selection = document.selection
         shownSelection = selection
+        // One caption is worked on in the list of all of them.
+        if case .caption = selection { section = .captions; selection = nil }
         for (s, button) in railButtons { button.isActive = selection == nil && s == section }
         if let selection {
             buildSelectionPanel(selection)
@@ -166,7 +217,10 @@ final class VideoInspectorView: NSView {
             case .zoom: buildZoomPanel()
             case .keystrokes: buildKeystrokePanel()
             case .camera: buildCameraPanel()
+            case .audio: buildAudioPanel()
             case .captions: buildCaptionsPanel()
+            case .privacy: buildPrivacyPanel()
+            case .timeline: buildTimelinePanel()
             }
         }
         for view in content.arrangedSubviews {
@@ -174,6 +228,21 @@ final class VideoInspectorView: NSView {
         }
         content.layoutSubtreeIfNeeded()
         scroll.contentView.scroll(to: .zero)
+        // Some of what lies on the picture belongs to a panel.
+        controller?.stage?.overlay.needsDisplay = true
+    }
+
+    /// Rebuilds the panel where it is scrolled to, for a control that changes
+    /// which others there are.
+    func rebuildInPlace() { stayInPlace { rebuild() } }
+
+    /// The panel stays where it is scrolled to, whatever `change` puts on it.
+    func stayInPlace(during change: () -> Void) {
+        let offset = scroll.contentView.bounds.minY
+        change()
+        let end = max(0, content.frame.height - scroll.contentView.bounds.height)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: min(offset, end)))
+        scroll.reflectScrolledClipView(scroll.contentView)
     }
 
     #if VIDEO_EDITOR_PROBE
@@ -183,12 +252,12 @@ final class VideoInspectorView: NSView {
     }
     #endif
 
-    private func add(_ views: NSView...) { views.forEach { content.addArrangedSubview($0) } }
+    func add(_ views: NSView...) { views.forEach { content.addArrangedSubview($0) } }
 
     // MARK: Editing helpers
 
     /// Edits the look; a whole slider drag is one undo step.
-    private func slider(_ title: String, _ range: ClosedRange<Double>, get: @escaping () -> Double,
+    func slider(_ title: String, _ range: ClosedRange<Double>, get: @escaping () -> Double,
                         format: @escaping (Double) -> String, change: VideoEditChange = [.render],
                         set: @escaping (VideoProject, Double) -> Void) -> InspectorSliderRow {
         let row = InspectorSliderRow(title: title, min: range.lowerBound, max: range.upperBound, value: get(), format: format,
@@ -204,7 +273,7 @@ final class VideoInspectorView: NSView {
         return row
     }
 
-    private func toggle(_ title: String, subtitle: String? = nil, get: @escaping () -> Bool,
+    func toggle(_ title: String, subtitle: String? = nil, get: @escaping () -> Bool,
                         change: VideoEditChange = [.render], set: @escaping (VideoProject, Bool) -> Void) -> InspectorSwitchRow {
         let row = InspectorSwitchRow(title: title, subtitle: subtitle, isOn: get()) { [weak self] on in
             self?.document.edit(change) { set($0, on) }
@@ -214,7 +283,7 @@ final class VideoInspectorView: NSView {
         return row
     }
 
-    private func segments(_ title: String?, _ labels: [String], symbols: [String?]? = nil, get: @escaping () -> Int,
+    func segments(_ title: String?, _ labels: [String], symbols: [String?]? = nil, get: @escaping () -> Int,
                           change: VideoEditChange = [.render], set: @escaping (VideoProject, Int) -> Void) -> InspectorSegmentRow {
         let row = InspectorSegmentRow(title: title, labels: labels, symbols: symbols, selected: get()) { [weak self] i in
             self?.document.edit(change) { set($0, i) }
@@ -224,7 +293,17 @@ final class VideoInspectorView: NSView {
         return row
     }
 
-    private func note(_ text: String, symbol: String = "info.circle") -> NSView {
+    func popup(_ title: String, _ labels: [String], get: @escaping () -> Int,
+                       change: VideoEditChange = [.render], set: @escaping (VideoProject, Int) -> Void) -> InspectorPopupRow {
+        let row = InspectorPopupRow(title: title, options: labels, selected: get()) { [weak self] i in
+            self?.document.edit(change) { set($0, i) }
+            self?.document.rememberLook()
+        }
+        refreshers.append { [weak row] in row?.setSelected(get()) }
+        return row
+    }
+
+    func note(_ text: String, symbol: String = "info.circle") -> NSView {
         let view = NSView()
         view.translatesAutoresizingMaskIntoConstraints = false
         view.wantsLayer = true
@@ -233,6 +312,7 @@ final class VideoInspectorView: NSView {
         let icon = NSImageView(image: VideoEditorStyle.symbol(symbol, size: 13) ?? NSImage())
         icon.contentTintColor = VideoEditorStyle.textSecondary
         icon.translatesAutoresizingMaskIntoConstraints = false
+        icon.setContentHuggingPriority(.required, for: .horizontal)
         let label = VideoEditorStyle.label(text, size: 11.5, color: VideoEditorStyle.textSecondary)
         label.lineBreakMode = .byWordWrapping
         label.maximumNumberOfLines = 0
@@ -251,7 +331,7 @@ final class VideoInspectorView: NSView {
         return view
     }
 
-    private func button(_ title: String, symbol: String?, primary: Bool = false, action: Selector) -> VideoPillButton {
+    func button(_ title: String, symbol: String?, primary: Bool = false, action: Selector) -> VideoPillButton {
         let button = VideoPillButton(title: title, symbol: symbol, target: self, action: action)
         if primary {
             button.fill = VideoEditorStyle.accent
@@ -261,14 +341,83 @@ final class VideoInspectorView: NSView {
         return button
     }
 
-    private var look: VideoLook { document.project.look }
+    var look: VideoLook { document.project.look }
+
+    // MARK: Keyframe animation (annotation + overlay Transform cards)
+
+    /// The current playhead, source-asset seconds.
+    var currentSourceTime: Double { controller?.playback.currentSourceTime ?? 0 }
+
+    private func annotationLocalTime(_ segment: VideoAnnotationSegment) -> Double {
+        VideoKeyframeEditing.drawingLocalTime(sourceTime: currentSourceTime, startTime: segment.startTime,
+                                              duration: segment.duration)
+    }
+
+    private func overlayLocalTime(_ segment: VideoOverlaySegment) -> Double {
+        controller?.playback.localTime(of: segment) ?? 0
+    }
+
+    /// "Stop Animating?" confirmation, shared by the Animate toggle's OFF
+    /// switch and by Reset (which also has to stop animating — otherwise the
+    /// values it resets stay overridden by the sampled keyframe transform).
+    private func confirmClearingKeyframes(then commit: @escaping () -> Void) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = L("Stop Animating?")
+        alert.informativeText = L("This removes its keyframes and keeps the current position as its transform.")
+        alert.addButton(withTitle: L("Stop Animating"))
+        alert.addButton(withTitle: L("Cancel"))
+        alert.alertStyle = .warning
+        alert.beginSheetModal(for: window) { [weak self] response in
+            // The switch that asked shows off, and nothing has changed.
+            guard response == .alertFirstButtonReturn else { self?.refreshLiveValues(); return }
+            commit()
+        }
+    }
+
+    /// "Easing ▾" popup for the keyframe at or before the playhead.
+    private func easingPopupRow(keyframes: @escaping () -> [VideoKeyframe], localTime: @escaping () -> Double,
+                                setKeyframes: @escaping (VideoProject, [VideoKeyframe]) -> Void) -> InspectorPopupRow {
+        let labels = [L("Linear"), L("Ease In"), L("Ease Out"), L("Ease In/Out"), L("Hold")]
+        let cases = VideoKeyframe.Easing.allCases
+        return popup(L("Easing"), labels, get: {
+            let easing = VideoKeyframeEditing.keyframeAtOrBefore(localTime(), in: keyframes())?.easing ?? .easeInOut
+            return cases.firstIndex(of: easing) ?? 0
+        }) { p, i in
+            setKeyframes(p, VideoKeyframeEditing.settingEasing(cases[i], forKeyframeAtOrBefore: localTime(), in: keyframes()))
+        }
+    }
+
+    /// "◀  ◆  ▶" navigator: previous/toggle/next keyframe around the playhead.
+    private func keyframeNavigatorRow(keyframes: @escaping () -> [VideoKeyframe], localTime: @escaping () -> Double,
+                                      seek: @escaping (Double) -> Void, toggle: @escaping () -> Void) -> KeyframeNavigatorRow {
+        let row = KeyframeNavigatorRow(
+            onPrev: { if let t = VideoKeyframeEditing.previousKeyframeTime(before: localTime(), in: keyframes()) { seek(t) } },
+            onToggle: toggle,
+            onNext: { if let t = VideoKeyframeEditing.nextKeyframeTime(after: localTime(), in: keyframes()) { seek(t) } })
+        refreshers.append { [weak row] in
+            guard let row else { return }
+            let t = localTime(), kfs = keyframes()
+            row.update(hasKeyframeHere: VideoKeyframeEditing.hasKeyframe(at: t, in: kfs),
+                      hasPrev: VideoKeyframeEditing.previousKeyframeTime(before: t, in: kfs) != nil,
+                      hasNext: VideoKeyframeEditing.nextKeyframeTime(after: t, in: kfs) != nil)
+        }
+        return row
+    }
 
     // MARK: Background
 
     private func buildBackgroundPanel() {
-        add(toggle(L("Frame the recording"), subtitle: L("Background, padding, rounded corners and shadow"),
-                   get: { [unowned self] in self.look.frame.enabled }) { p, on in p.look.frame.enabled = on })
+        add(lookCard())
+        fillRows().forEach { add($0) }
+        // A recording that fills the canvas has no frame. Its values stay for going back.
+        let isFramed = document.fillWindow == nil
+        if isFramed {
+            add(toggle(L("Frame the recording"), subtitle: L("Background, padding, rounded corners and shadow"),
+                       get: { [unowned self] in self.look.frame.enabled }) { p, on in p.look.frame.enabled = on })
+        }
         add(InspectorSectionHeader(L("Background")))
+        if !isFramed { add(note(L("Shows beside the camera and behind clips of another shape."))) }
         let kinds: [VideoBackgroundStyle.Kind] = [.gradient, .wallpaper, .color, .image]
         add(segments(nil, [L("Gradient"), L("Wallpaper"), L("Color"), L("Image")],
                      get: { [unowned self] in kinds.firstIndex(of: self.look.frame.background.kind) ?? 0 }) { [unowned self] p, i in
@@ -277,10 +426,12 @@ final class VideoInspectorView: NSView {
             if kinds[i] == .wallpaper, p.look.frame.background.imageName?.hasPrefix("/") != true {
                 p.look.frame.background.imageName = VideoWallpapers.all.first?.path
             }
-            DispatchQueue.main.async { self.rebuild() }
+            self.rebuildSoon()
         })
         switch look.frame.background.kind {
-        case .gradient: add(gradientGrid())
+        case .gradient:
+            add(gradientGrid())
+            customGradientRows().forEach { add($0) }
         case .wallpaper: add(wallpaperGrid())
         case .color: add(colorGrid())
         case .image:
@@ -288,21 +439,30 @@ final class VideoInspectorView: NSView {
         }
         add(slider(L("Background blur"), 0...1, get: { [unowned self] in self.look.frame.background.blur },
                    format: { "\(Int(($0 * 100).rounded()))%" }) { p, v in p.look.frame.background.blur = v })
-        add(InspectorSectionHeader(L("Frame")))
-        add(InspectorCard([
-            slider(L("Padding"), VideoFrameStyle.paddingRange, get: { [unowned self] in self.look.frame.padding },
-                   format: { "\(Int(($0 * 100).rounded()))%" }) { p, v in p.look.frame.padding = v; p.look.frame.enabled = true },
-            slider(L("Corner radius"), VideoFrameStyle.radiusRange, get: { [unowned self] in self.look.frame.cornerRadius },
-                   format: { "\(Int($0.rounded())) pt" }) { p, v in p.look.frame.cornerRadius = v; p.look.frame.enabled = true },
-            slider(L("Shadow"), 0...1, get: { [unowned self] in self.look.frame.shadow },
-                   format: { "\(Int(($0 * 100).rounded()))%" }) { p, v in p.look.frame.shadow = v; p.look.frame.enabled = true },
-            toggle(L("Edge highlight"), get: { [unowned self] in self.look.frame.border }) { p, on in p.look.frame.border = on },
-        ]))
+        if isFramed {
+            add(InspectorSectionHeader(L("Frame")))
+            add(InspectorCard(paddingRows() + [
+                slider(L("Corner radius"), VideoFrameStyle.radiusRange, get: { [unowned self] in self.look.frame.cornerRadius },
+                       format: { "\(Int($0.rounded())) pt" }) { p, v in p.look.frame.cornerRadius = v; p.look.frame.enabled = true },
+                slider(L("Shadow"), 0...1, get: { [unowned self] in self.look.frame.shadow },
+                       format: { "\(Int(($0 * 100).rounded()))%" }) { p, v in p.look.frame.shadow = v; p.look.frame.enabled = true },
+                shadowSizeRow(),
+                toggle(L("Edge highlight"), get: { [unowned self] in self.look.frame.border }) { [unowned self] p, on in
+                    p.look.frame.border = on
+                    self.rebuildSoon()
+                },
+            ] + borderRows()))
+        }
+        add(InspectorSectionHeader(L("Recording colors"), actionTitle: L("Reset"), target: self, action: #selector(resetRecordingColor)))
+        add(recordingColorCard())
+        add(InspectorSectionHeader(L("Fade")))
+        add(fadeCard())
     }
 
     private func gradientGrid() -> NSView {
         let styles = BeautifyRenderer.styles
-        let selected = look.frame.background.kind == .gradient
+        let custom = look.frame.background.shownCustomGradient != nil
+        let selected = look.frame.background.kind == .gradient && !custom
             ? VideoGradientCatalog.styleIndex(for: look.frame.background.gradientID) : -1
         let tiles: [VideoSwatchGrid.Tile] = styles.enumerated().map { index, style in
             .init(id: VideoGradientCatalog.id(forStyleIndex: index), draw: { rect in
@@ -326,6 +486,8 @@ final class VideoInspectorView: NSView {
                 p.look.frame.enabled = true
             }
             self?.document.rememberLook()
+            // The controls of the user's own gradient leave with it.
+            if custom { self?.rebuildSoon() }
         }
     }
 
@@ -427,6 +589,7 @@ final class VideoInspectorView: NSView {
                 p.look.frame.background.imageName = name
                 p.look.frame.enabled = true
             }
+            self.document.rememberLook()
         }
     }
 
@@ -441,6 +604,9 @@ final class VideoInspectorView: NSView {
             }
             return
         }
+        if document.recording?.showsPointerInPicture == true {
+            add(note(L("Some of the joined recordings already show the pointer in their picture. These settings change the others.")))
+        }
         add(toggle(L("Show pointer"), get: { [unowned self] in self.look.cursor.show }) { p, on in p.look.cursor.show = on })
         let appearances = VideoCursorStyle.Appearance.allCases
         add(segments(L("Style"), [L("macOS"), L("Dot"), L("Ring")],
@@ -450,6 +616,8 @@ final class VideoInspectorView: NSView {
         add(InspectorCard([
             slider(L("Size"), VideoCursorStyle.sizeRange, get: { [unowned self] in self.look.cursor.size },
                    format: { String(format: "%.1f×", $0) }) { p, v in p.look.cursor.size = v },
+            toggle(L("Keep size when zooming"), get: { [unowned self] in self.look.cursor.keepsSizeWhenZooming }) { p, on in
+                p.look.cursor.keepsSizeWhenZooming = on },
             slider(L("Smoothing"), 0...1, get: { [unowned self] in self.look.cursor.smoothing },
                    format: { $0 < 0.01 ? L("Off") : "\(Int(($0 * 100).rounded()))%" }) { p, v in p.look.cursor.smoothing = v },
             slider(L("Motion blur"), 0...1, get: { [unowned self] in self.look.cursor.motionBlur },
@@ -459,19 +627,12 @@ final class VideoInspectorView: NSView {
         ]))
         add(InspectorSectionHeader(L("Clicks")))
         let effects = VideoCursorStyle.ClickEffect.allCases
-        let clickRow = segments(nil, [L("None"), L("Ripple"), L("Spotlight"), L("Ring")],
-                                get: { [unowned self] in effects.firstIndex(of: self.look.cursor.clickEffect) ?? 0 }) { p, i in
+        let clickRow = popup(L("Style"), [L("None"), L("Ripple"), L("Spotlight"), L("Ring"), L("Pulse")],
+                             get: { [unowned self] in effects.firstIndex(of: self.look.cursor.clickEffect) ?? 0 }) { [unowned self] p, i in
             p.look.cursor.clickEffect = effects[i]
+            self.rebuildSoon()
         }
-        let colorRow = NSStackView()
-        colorRow.orientation = .horizontal
-        colorRow.addArrangedSubview(VideoEditorStyle.label(L("Click color"), size: 12))
-        colorRow.addArrangedSubview(NSView())
-        colorRow.addArrangedSubview(ColorSwatchButton(color: NSColor(look.cursor.clickColor)) { [weak self] color in
-            self?.document.edit([.render]) { $0.look.cursor.clickColor = color.videoRGBA }
-            self?.document.rememberLook()
-        })
-        add(InspectorCard([clickRow, colorRow,
+        add(InspectorCard([clickRow] + clickRows() + [
                            toggle(L("Press animation"), get: { [unowned self] in self.look.cursor.pressBounce }) { p, on in
                                p.look.cursor.pressBounce = on }]))
         add(InspectorSectionHeader(L("Visibility")))
@@ -499,6 +660,8 @@ final class VideoInspectorView: NSView {
         if document.project.zooms.contains(where: { $0.isAutomatic }) {
             add(button(L("Remove Automatic Zooms"), symbol: "trash", action: #selector(removeAutoZooms)))
         }
+        addRemoveAllZoomsButton()
+        addZoomNavigator()
         add(InspectorSectionHeader(L("Motion")))
         let transitions = VideoZoomStyle.Transition.allCases
         add(InspectorCard([
@@ -522,7 +685,11 @@ final class VideoInspectorView: NSView {
         }
     }
 
-    @objc private func autoZoom() { controller?.autoZoom() }
+    @objc private func autoZoom() {
+        controller?.autoZoom()
+        // Now there are zooms to remove and to go through.
+        rebuildSoon()
+    }
 
     @objc private func removeAutoZooms() {
         document.edit([.render, .segments]) { $0.zooms.removeAll { $0.isAutomatic } }
@@ -530,8 +697,9 @@ final class VideoInspectorView: NSView {
     }
 
     @objc private func applyZoomToAll() {
+        let level = document.defaultZoomLevel
         document.edit([.render, .segments]) { p in
-            for zoom in p.zooms { zoom.zoomLevel = CGFloat(p.look.zoom.defaultLevel) }
+            for zoom in p.zooms { zoom.zoomLevel = zoom.isAutomatic ? CGFloat(p.look.zoom.defaultLevel) : level }
         }
     }
 
@@ -543,6 +711,9 @@ final class VideoInspectorView: NSView {
                 ? L("Keystrokes in this recording are part of the video pixels.")
                 : L("Turn on Show Keystrokes before recording. macshot then records them separately so you can style them here.")))
             return
+        }
+        if document.recording?.showsOverlaysInPicture == true {
+            add(note(L("Some of the joined recordings already show keystrokes in their picture. These settings change the others.")))
         }
         add(toggle(L("Show keystrokes"), get: { [unowned self] in self.look.keystrokes.show }) { p, on in p.look.keystrokes.show = on })
         add(toggle(L("Shortcuts only"), subtitle: L("Hide ordinary typing, show key combinations"),
@@ -567,7 +738,8 @@ final class VideoInspectorView: NSView {
         add(positionGrid(get: { [unowned self] in self.look.keystrokes.position }) { p, pos in p.look.keystrokes.position = pos })
     }
 
-    private func positionGrid(get: @escaping () -> VideoOverlayPosition,
+    /// `get` returns `nil` when none of the nine applies.
+    func positionGrid(get: @escaping () -> VideoOverlayPosition?,
                               set: @escaping (VideoProject, VideoOverlayPosition) -> Void) -> NSView {
         let grid = VideoPositionGrid(selected: get()) { [weak self] position in
             self?.document.edit([.render]) { set($0, position) }
@@ -575,96 +747,6 @@ final class VideoInspectorView: NSView {
         }
         refreshers.append { [weak grid] in grid?.selected = get() }
         return grid
-    }
-
-    // MARK: Camera
-
-    private func buildCameraPanel() {
-        guard document.cameraURL != nil else {
-            add(note(L("Turn on the camera before recording. macshot records it separately so you can move, resize, restyle or hide it here, and shrink it during zooms.")))
-            return
-        }
-        add(toggle(L("Show camera"), get: { [unowned self] in self.look.camera.show }) { p, on in p.look.camera.show = on })
-        let shapes = VideoCameraStyle.Shape.allCases
-        add(segments(L("Shape"), [L("Circle"), L("Square"), L("Wide"), L("Tall")],
-                     get: { [unowned self] in shapes.firstIndex(of: self.look.camera.shape) ?? 0 }) { p, i in
-            p.look.camera.shape = shapes[i]
-        })
-        add(InspectorCard([
-            // Picking a size or position switches from the recorded placement to a fixed one.
-            slider(L("Size"), 0.08...0.6, get: { [unowned self] in self.look.camera.size },
-                   format: { "\(Int(($0 * 100).rounded()))%" }) { p, v in
-                p.look.camera.size = v
-                p.look.camera.followsRecording = false },
-            toggle(L("Mirror"), get: { [unowned self] in self.look.camera.mirror }) { p, on in p.look.camera.mirror = on },
-            toggle(L("Shrink during zooms"), get: { [unowned self] in self.look.camera.shrinkOnZoom }) { p, on in
-                p.look.camera.shrinkOnZoom = on },
-            toggle(L("Shadow"), get: { [unowned self] in self.look.camera.shadow }) { p, on in p.look.camera.shadow = on },
-        ]))
-        add(InspectorSectionHeader(L("Position")))
-        if document.cameraPlacement != nil {
-            // "Original": where the bubble was, including moves made while recording.
-            add(toggle(L("Original"), get: { [unowned self] in self.look.camera.followsRecording }) {
-                p, on in p.look.camera.followsRecording = on })
-        }
-        add(positionGrid(get: { [unowned self] in self.look.camera.position }) { p, pos in
-            p.look.camera.position = pos
-            p.look.camera.followsRecording = false })
-    }
-
-    // MARK: Captions
-
-    private func buildCaptionsPanel() {
-        if document.audioTrackCount == 0 {
-            add(note(L("This recording has no audio to transcribe.")))
-            return
-        }
-        let generate = button(document.project.captions.isEmpty ? L("Generate Captions") : L("Regenerate Captions"),
-                              symbol: "waveform", primary: document.project.captions.isEmpty, action: #selector(generateCaptions))
-        add(generate)
-        add(note(L("Captions are transcribed on this Mac. Nothing is uploaded."), symbol: "lock.shield"))
-
-        // Cut dead air and “um” / “uh” in one click.
-        add(InspectorSectionHeader(L("Pauses")))
-        let hasAutoCuts = document.project.cuts.contains { $0.isAutomatic }
-        let remove = button(hasAutoCuts ? L("Remove Pauses Again") : L("Remove Pauses & Filler Words"),
-                            symbol: "scissors", action: #selector(removePauses))
-        // One run at a time; the status line shows it working.
-        remove.isEnabled = controller?.isRemovingPauses != true
-        add(remove)
-        add(note(L("Cuts silences longer than 0.7 s and hesitations like “um”, keeping a little breathing room. Undo puts them back.")
-                 + "\n" + L("Moments where something moves or changes on screen are kept, and so are texts, zooms and freeze frames."),
-                 symbol: "waveform.badge.minus"))
-        if hasAutoCuts {
-            // Also stops a run in progress, which would bring cuts back.
-            add(button(L("Restore Removed Pauses"), symbol: "arrow.uturn.backward", action: #selector(restorePauses)))
-        }
-
-        guard !document.project.captions.isEmpty else { return }
-        add(InspectorSectionHeader(L("Captions")))
-        add(toggle(L("Show captions"), get: { [unowned self] in self.look.captions.show }) { p, on in p.look.captions.show = on })
-        add(InspectorCard([
-            slider(L("Size"), 16...120, get: { [unowned self] in self.look.captions.fontSize },
-                   format: { "\(Int($0.rounded())) pt" }) { p, v in p.look.captions.fontSize = v },
-            toggle(L("Background"), get: { [unowned self] in self.look.captions.background }) { p, on in
-                p.look.captions.background = on },
-        ]))
-        add(InspectorSectionHeader(L("Position")))
-        add(positionGrid(get: { [unowned self] in self.look.captions.position }) { p, pos in p.look.captions.position = pos })
-        add(button(L("Export Subtitles (.srt)…"), symbol: "doc.text", action: #selector(exportSRT)))
-        add(button(L("Remove Captions"), symbol: "trash", action: #selector(removeCaptions)))
-    }
-
-    @objc private func generateCaptions() { controller?.generateCaptions() }
-    @objc private func removePauses() { controller?.removePauses() }
-    @objc private func restorePauses() {
-        controller?.restorePauses()
-        rebuild()
-    }
-    @objc private func exportSRT() { controller?.exportSubtitles() }
-    @objc private func removeCaptions() {
-        document.edit([.render, .segments]) { $0.captions.removeAll() }
-        rebuild()
     }
 
     // MARK: Selected item
@@ -675,17 +757,18 @@ final class VideoInspectorView: NSView {
         case .zoom(let id):
             titleLabel.stringValue = L("Zoom")
             guard p.zooms.contains(where: { $0.id == id }) else { return }
+            addZoomNavigator(selected: id)
             func zoom(_ project: VideoProject) -> VideoZoomSegment? { project.zooms.first { $0.id == id } }
             add(slider(L("Zoom level"), Double(VideoZoomSegment.minZoom)...Double(VideoZoomSegment.maxZoom),
-                       get: { [unowned self] in Double(zoom(self.document.project)?.zoomLevel ?? 2) },
-                       format: { String(format: "%.1f×", $0) }, change: [.render, .segments]) { p, v in
-                zoom(p)?.zoomLevel = CGFloat(v)
+                       get: { [unowned self] in Double(zoom(self.document.project)?.shownLevel(in: self.document.fillWindow) ?? 2) },
+                       format: { String(format: "%.1f×", $0) }, change: [.render, .segments]) { [unowned self] p, v in
+                zoom(p)?.set(level: CGFloat(v), in: self.document.fillWindow)
             })
             let follow = segments(L("Focus"), [L("Fixed point"), L("Follow pointer")],
                                   get: { [unowned self] in zoom(self.document.project)?.followsCursor == true ? 1 : 0 },
-                                  change: [.render, .segments]) { p, i in
+                                  change: [.render, .segments]) { [unowned self] p, i in
                 zoom(p)?.followsCursor = i == 1
-                zoom(p)?.isAutomatic = false
+                zoom(p)?.takeOver(in: self.document.fillWindow)
             }
             follow.control.setEnabled(document.hasPointerData, forSegment: 1)
             add(follow)
@@ -696,6 +779,7 @@ final class VideoInspectorView: NSView {
                        format: { String(format: "%.2fs", $0) }) { p, v in zoom(p)?.fadeOut = v },
             ]))
             add(note(L("Drag the frame on the preview to choose where the zoom looks.")))
+            addZoomForAllButtons(id: id)
         case .censor(let id):
             titleLabel.stringValue = L("Blur")
             let styles: [VideoCensorSegment.Style] = [.blur, .pixelate, .solid]
@@ -703,9 +787,17 @@ final class VideoInspectorView: NSView {
                          get: { [unowned self] in styles.firstIndex(of: self.document.project.censors.first { $0.id == id }?.style ?? .blur) ?? 0 },
                          change: [.render, .segments]) { p, i in p.censors.first { $0.id == id }?.style = styles[i] })
             add(note(L("Use Solid to hide sensitive information: blur and pixelation can sometimes be reversed.")))
+            buildFollowingRows(id: id)
+            addSearchOfCover(id: id)
         case .text(let id):
             titleLabel.stringValue = L("Text")
             buildTextPanel(id: id)
+        case .annotation(let id):
+            titleLabel.stringValue = L("Annotation")
+            buildAnnotationPanel(id: id)
+        case .overlay(let id):
+            titleLabel.stringValue = L("Overlay")
+            buildOverlayPanel(id: id)
         case .cut(let id):
             titleLabel.stringValue = L("Cut")
             let length = p.cuts.first { $0.id == id }.map { $0.endTime - $0.startTime } ?? 0
@@ -717,7 +809,7 @@ final class VideoInspectorView: NSView {
                        get: { [unowned self] in self.document.project.speeds.first { $0.id == id }?.speedFactor ?? 2 },
                        format: { VideoTimelineView.speedLabel($0) }, change: [.render, .segments, .timing]) { p, v in
                 let snapped = [0.25, 0.5, 0.75, 1.5, 2, 3, 4, 5, 8, 10].min { abs($0 - v) < abs($1 - v) } ?? v
-                p.speeds.first { $0.id == id }?.speedFactor = abs(snapped - v) < 0.08 ? snapped : (v * 20).rounded() / 20
+                p.speeds.first { $0.id == id }?.chooseFactor(abs(snapped - v) < 0.08 ? snapped : (v * 20).rounded() / 20)
             })
         case .freeze(let id):
             titleLabel.stringValue = L("Freeze Frame")
@@ -726,30 +818,25 @@ final class VideoInspectorView: NSView {
                        format: { String(format: "%.1fs", $0) }, change: [.render, .segments, .timing]) { p, v in
                 p.freezes.first { $0.id == id }?.holdDuration = VideoFreezeSegment.clampDuration((v * 10).rounded() / 10)
             })
-        case .caption(let id):
-            titleLabel.stringValue = L("Caption")
-            let field = NSTextField(string: p.captions.first { $0.id == id }?.text ?? "")
-            field.translatesAutoresizingMaskIntoConstraints = false
-            field.lineBreakMode = .byWordWrapping
-            field.usesSingleLineMode = false
-            field.cell?.wraps = true
-            field.heightAnchor.constraint(equalToConstant: 64).isActive = true
-            field.target = self
-            field.action = #selector(captionEdited(_:))
-            field.identifier = NSUserInterfaceItemIdentifier(id.uuidString)
-            add(field)
+        case .caption:
+            break // In the Captions panel.
+        case .insert(let id):
+            titleLabel.stringValue = L("Insert")
+            buildInsertPanel(id: id)
+        case .audio(let id):
+            titleLabel.stringValue = L("Sound")
+            buildAudioClipPanel(id: id)
+        case .cameraLayout(let id):
+            titleLabel.stringValue = L("Camera Layout")
+            buildCameraLayoutPanel(id: id)
+        case .marker(let id):
+            titleLabel.stringValue = L("Timeline Marker")
+            buildMarkerPanel(id: id)
         }
         let delete = button(L("Delete"), symbol: "trash", action: #selector(deleteSelection))
         delete.textColor = NSColor(srgbRed: 1, green: 0.45, blue: 0.45, alpha: 1)
         add(delete)
-    }
-
-    @objc private func captionEdited(_ sender: NSTextField) {
-        guard let raw = sender.identifier?.rawValue, let id = UUID(uuidString: raw) else { return }
-        document.edit([.render, .segments]) { p in
-            guard let i = p.captions.firstIndex(where: { $0.id == id }) else { return }
-            p.captions[i].text = sender.stringValue
-        }
+        if case .marker = selection { buildMarkerList() }
     }
 
     @objc private func deleteSelection() { document.deleteSelection() }
@@ -836,13 +923,505 @@ final class VideoInspectorView: NSView {
                    format: { String(format: "%.2fs", $0) }) { p, v in segment(p)?.fadeOut = v },
         ]))
     }
+
+    // MARK: Annotation (pause-and-annotate drawing)
+
+    private func buildAnnotationPanel(id: UUID) {
+        // `document` shadowed locally so the `set` closures below (which run
+        // inside `document.edit`, not on a per-frame `refreshers` cycle) can
+        // reach it without capturing `self`.
+        let document = self.document
+        func segment(_ project: VideoProject) -> VideoAnnotationSegment? { project.annotations.first { $0.id == id } }
+        guard let seg = segment(document.project) else { return }
+        add(button(L("Edit Drawing…"), symbol: "scribble.variable", primary: true, action: #selector(editAnnotationDrawing)))
+
+        let animations = VideoAnnotationSegment.Animation.allCases
+        let entranceLabels = [L("None"), L("Fade"), L("Pop"), L("Draw In"), L("Slide Up"), L("Wipe")]
+        let exitLabels = [L("None"), L("Fade"), L("Pop"), L("Draw Out"), L("Slide"), L("Wipe")]
+
+        /// Edits of the entrance, the stagger and the exit can
+        /// move `holdTime`; keep an attached freeze with it in the same
+        /// undo step.
+        func withHoldFollow(_ p: VideoProject, _ change: (VideoAnnotationSegment) -> Void) {
+            guard let s = segment(p) else { return }
+            let oldHold = s.holdTime
+            change(s)
+            document.relocateAnnotationFreeze(in: p, from: oldHold, to: s.holdTime)
+        }
+
+        add(InspectorSectionHeader(L("Entrance")))
+        add(InspectorCard([
+            popup(L("Animation"), entranceLabels,
+                  get: { [unowned self] in animations.firstIndex(of: segment(self.document.project)?.entrance ?? .fade) ?? 0 },
+                  change: [.render, .segments, .timing]) { p, i in
+                withHoldFollow(p) { $0.entrance = animations[i] }
+                segment(p)?.rememberAnimationStyle()
+            },
+            slider(L("Duration"), 0.1...2,
+                   get: { [unowned self] in segment(self.document.project)?.fadeIn ?? VideoAnnotationSegment.defaultEntranceDuration },
+                   format: { String(format: "%.2fs", $0) }, change: [.render, .segments, .timing]) { p, v in
+                withHoldFollow(p) { $0.fadeIn = v }
+                segment(p)?.rememberAnimationStyle()
+            },
+        ]))
+
+        add(InspectorSectionHeader(L("Exit")))
+        add(InspectorCard([
+            popup(L("Animation"), exitLabels,
+                  get: { [unowned self] in animations.firstIndex(of: segment(self.document.project)?.exit ?? .fade) ?? 0 },
+                  change: [.render, .segments, .timing]) { p, i in
+                withHoldFollow(p) { $0.exit = animations[i] }
+                segment(p)?.rememberAnimationStyle()
+            },
+            slider(L("Duration"), 0.1...2,
+                   get: { [unowned self] in segment(self.document.project)?.fadeOut ?? VideoAnnotationSegment.defaultFade },
+                   format: { String(format: "%.2fs", $0) }, change: [.render, .segments, .timing]) { p, v in
+                withHoldFollow(p) { $0.fadeOut = v }
+                segment(p)?.rememberAnimationStyle()
+            },
+        ]))
+
+        add(InspectorSectionHeader(L("Timing")))
+        let staggerEnabled = seg.annotations.count >= 2
+        let staggerRow = slider(L("Stagger"), 0...VideoAnnotationSegment.maxStagger,
+               get: { [unowned self] in segment(self.document.project)?.stagger ?? 0 },
+               format: { String(format: "%.2fs", $0) }, change: [.render, .segments, .timing]) { p, v in
+            withHoldFollow(p) { $0.stagger = VideoAnnotationSegment.clampedStagger(v) }
+            segment(p)?.rememberAnimationStyle()
+        }
+        staggerRow.slider.isEnabled = staggerEnabled
+        add(InspectorCard([staggerRow]))
+        if !staggerEnabled {
+            add(note(L("Stagger only applies when the drawing has more than one item.")))
+        }
+        add(note(L("Draw In traces lines, arrows, freehand strokes and shape outlines as they enter; other items pop in.")))
+        if seg.annotations.contains(where: \.isRedaction) {
+            add(note(L("Censors and solid shapes hide what is under them from the first frame to the last: they have no entrance or exit."), symbol: "eye.slash"))
+        }
+
+        let holdRow = InspectorSwitchRow(title: L("Hold video while shown"), isOn: existingFreeze(atHoldOf: seg) != nil) { [weak self] on in
+            self?.setFreeze(forAnnotationID: id, on: on)
+        }
+        holdRow.toggle.isEnabled = !isHoldTimeBlockedByCut(seg)
+        add(holdRow)
+
+        add(InspectorSectionHeader(L("Transform")))
+        let isAnimated = VideoKeyframeEditing.isAnimated(seg.keyframes)
+        add(animateRow(keyframes: { [unowned self] in segment(self.document.project)?.keyframes ?? [] }) { [weak self] on in
+            self?.setAnnotationAnimated(id: id, on: on)
+        })
+        var transformRows: [NSView] = []
+        if isAnimated {
+            add(keyframeNavigatorRow(
+                keyframes: { [unowned self] in segment(self.document.project)?.keyframes ?? [] },
+                localTime: { [unowned self] in segment(self.document.project).map(self.annotationLocalTime) ?? 0 },
+                seek: { [unowned self] local in
+                    guard let s = segment(self.document.project) else { return }
+                    self.controller?.playback.seek(toSource: s.startTime + local)
+                },
+                toggle: { [unowned self] in
+                    guard let s = segment(self.document.project) else { return }
+                    let t = self.annotationLocalTime(s)
+                    self.document.edit([.render]) { project in
+                        project.annotations.first { $0.id == id }?.keyframes = VideoKeyframeEditing.togglingKeyframe(at: t, in: s.keyframes)
+                    }
+                }))
+            add(easingPopupRow(
+                keyframes: { [unowned self] in segment(self.document.project)?.keyframes ?? [] },
+                localTime: { [unowned self] in segment(self.document.project).map(self.annotationLocalTime) ?? 0 }) { p, kfs in
+                segment(p)?.keyframes = kfs
+            })
+            transformRows.append(slider(L("Opacity"), 0...1, get: { [unowned self] in
+                guard let s = segment(self.document.project) else { return 1 }
+                return VideoKeyframes.sample(s.keyframes, at: self.annotationLocalTime(s))?.opacity ?? 1
+            }, format: { "\(Int(($0 * 100).rounded()))%" }) { [unowned self] p, v in
+                guard let s = segment(p) else { return }
+                let t = self.annotationLocalTime(s)
+                s.keyframes = VideoKeyframeEditing.autoKeyed(s.keyframes, at: t) { $0.opacity = v }
+            })
+        }
+        transformRows.append(slider(L("Scale"), VideoAnnotationSegment.minScale...VideoAnnotationSegment.maxScale,
+               get: { [unowned self] in segment(self.document.project)?.transform(at: self.currentSourceTime).scale ?? 1 },
+               format: { "\(Int(($0 * 100).rounded()))%" }) { [unowned self] p, v in
+            guard let s = segment(p) else { return }
+            let newScale = VideoAnnotationSegment.clampedScale(v)
+            if VideoKeyframeEditing.isAnimated(s.keyframes) {
+                let t = self.annotationLocalTime(s)
+                s.keyframes = VideoKeyframeEditing.autoKeyed(s.keyframes, at: t) { $0.scale = newScale }
+            } else {
+                s.scale = newScale
+            }
+        })
+        transformRows.append(slider(L("Rotation"), -180...180,
+               get: { [unowned self] in (segment(self.document.project)?.transform(at: self.currentSourceTime).rotation ?? 0) * 180 / .pi },
+               format: { String(format: "%.0f°", $0) }) { [unowned self] p, v in
+            guard let s = segment(p) else { return }
+            let radians = v * .pi / 180
+            if VideoKeyframeEditing.isAnimated(s.keyframes) {
+                let t = self.annotationLocalTime(s)
+                s.keyframes = VideoKeyframeEditing.autoKeyed(s.keyframes, at: t) { $0.rotation = radians }
+            } else {
+                s.rotation = radians
+            }
+        })
+        add(InspectorCard(transformRows))
+        add(button(L("Reset Transform"), symbol: "arrow.counterclockwise", action: #selector(resetAnnotationTransform)))
+    }
+
+    private func setAnnotationAnimated(id: UUID, on: Bool) {
+        if on {
+            guard let seg = document.project.annotations.first(where: { $0.id == id }) else { return }
+            let t = annotationLocalTime(seg)
+            document.edit([.render]) { project in
+                project.annotations.first { $0.id == id }?.keyframes = VideoKeyframes.setting(seg.staticTransform, at: t, in: seg.keyframes)
+            }
+            rebuild()
+            return
+        }
+        confirmClearingKeyframes { [weak self] in
+            guard let self, let seg = self.document.project.annotations.first(where: { $0.id == id }) else { return }
+            let sampled = seg.transform(at: self.currentSourceTime)
+            self.document.edit([.render]) { project in
+                guard let seg = project.annotations.first(where: { $0.id == id }) else { return }
+                seg.offset = sampled.offset
+                seg.scale = VideoAnnotationSegment.clampedScale(sampled.scale)
+                seg.rotation = sampled.rotation
+                seg.keyframes = []
+            }
+            self.rebuild()
+        }
+    }
+
+    @objc private func resetAnnotationTransform() {
+        guard case .annotation(let id)? = document.selection else { return }
+        guard let seg = document.project.annotations.first(where: { $0.id == id }) else { return }
+        guard VideoKeyframeEditing.isAnimated(seg.keyframes) else {
+            document.edit([.render]) { project in
+                guard let seg = project.annotations.first(where: { $0.id == id }) else { return }
+                seg.offset = .zero
+                seg.scale = 1
+                seg.rotation = 0
+            }
+            return
+        }
+        // Animated: leaving keyframes in place would immediately override
+        // the reset, so this stops animating too — same confirmation as the
+        // Animate toggle's OFF switch.
+        confirmClearingKeyframes { [weak self] in
+            guard let self else { return }
+            self.document.edit([.render]) { project in
+                guard let seg = project.annotations.first(where: { $0.id == id }) else { return }
+                seg.offset = .zero
+                seg.scale = 1
+                seg.rotation = 0
+                seg.keyframes = []
+            }
+            self.rebuild()
+        }
+    }
+
+    @objc private func editAnnotationDrawing() {
+        guard case .annotation(let id)? = document.selection else { return }
+        controller?.editAnnotation(id: id)
+    }
+
+    private func existingFreeze(atHoldOf segment: VideoAnnotationSegment) -> VideoFreezeSegment? {
+        document.project.freezes.first { abs($0.atTime - segment.holdTime) <= document.freezeFrameTolerance }
+    }
+
+    private func isHoldTimeBlockedByCut(_ segment: VideoAnnotationSegment) -> Bool {
+        let t = segment.holdTime
+        return document.project.cuts.contains { $0.startTime <= t && t < $0.endTime }
+    }
+
+    /// Adds or removes the freeze that holds the video still while the
+    /// drawing is fully visible. The freeze sits at `holdTime`, not
+    /// `startTime`: the renderer evaluates overlay (and everything else)
+    /// opacity at *source* time, and a freeze holds source time constant —
+    /// parking it at `startTime` would freeze the frame while the drawing is
+    /// still fading in from 0% opacity, which looks like nothing happened.
+    private func setFreeze(forAnnotationID id: UUID, on: Bool) {
+        document.edit([.segments, .render, .timing]) { [weak self] project in
+            guard let self, let seg = project.annotations.first(where: { $0.id == id }) else { return }
+            if on {
+                guard self.existingFreeze(atHoldOf: seg) == nil, !self.isHoldTimeBlockedByCut(seg) else { return }
+                project.freezes.append(VideoFreezeSegment(atTime: seg.holdTime, holdDuration: 2.0))
+            } else {
+                let tolerance = self.document.freezeFrameTolerance
+                project.freezes.removeAll { abs($0.atTime - seg.holdTime) <= tolerance }
+            }
+        }
+        rebuild()
+    }
+
+    // MARK: Overlay (media clip)
+
+    private func buildOverlayPanel(id: UUID) {
+        func segment(_ p: VideoProject) -> VideoOverlaySegment? { p.overlays.first { $0.id == id } }
+        guard let seg = segment(document.project) else { return }
+        let url = document.overlayURL(for: seg)
+        let fileExists = url.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        if !fileExists {
+            add(note(L("The overlay file is missing. Replace it to bring the overlay back."), symbol: "exclamationmark.triangle"))
+        }
+        add(button(L("Replace Media…"), symbol: "arrow.triangle.2.circlepath", action: #selector(replaceOverlayMediaAction)))
+
+        add(InspectorSectionHeader(L("Media")))
+        var info = [seg.displayName, "\(Int(seg.mediaSize.width.rounded()))×\(Int(seg.mediaSize.height.rounded()))"]
+        if seg.kind == .video { info.append(String(format: "%.1fs", seg.mediaDuration)) }
+        if fileExists, let url, let alpha = mediaHasAlpha(seg, at: url) {
+            info.append(alpha ? L("Transparent") : L("Opaque"))
+        }
+        add(note(info.joined(separator: " · "), symbol: seg.kind == .video ? "film" : "photo"))
+
+        add(InspectorSectionHeader(L("Appearance")))
+        add(InspectorCard([
+            // The base opacity — unaffected by animation; a keyframe
+            // opacity (below, while animated) multiplies on top of it.
+            slider(L("Opacity"), 0...1, get: { [unowned self] in segment(self.document.project)?.opacity ?? 1 },
+                   format: { "\(Int(($0 * 100).rounded()))%" }) { p, v in segment(p)?.opacity = v },
+            slider(L("Size"), 0.05...0.95, get: { [unowned self] in
+                guard let s = segment(self.document.project) else { return 0.3 }
+                return Double(self.document.size(ofMedia: s.rect)) * s.transform(atLocal: self.overlayLocalTime(s)).scale
+            }, format: { "\(Int(($0 * 100).rounded()))%" }) { [unowned self] p, v in
+                guard let s = segment(p) else { return }
+                let size = max(0.0001, self.document.size(ofMedia: s.rect))
+                if VideoKeyframeEditing.isAnimated(s.keyframes) {
+                    let newScale = min(VideoKeyframes.maxScale, max(VideoKeyframes.minScale, v / Double(size)))
+                    let t = self.overlayLocalTime(s)
+                    s.keyframes = VideoKeyframeEditing.autoKeyed(s.keyframes, at: t) { $0.scale = newScale }
+                } else {
+                    s.rect = self.document.scaled(s.rect, by: CGFloat(v) / size)
+                }
+            },
+            slider(L("Rotation"), -180...180, get: { [unowned self] in
+                guard let s = segment(self.document.project) else { return 0 }
+                return s.transform(atLocal: self.overlayLocalTime(s)).rotation * 180 / .pi
+            }, format: { String(format: "%.0f°", $0) }) { [unowned self] p, v in
+                guard let s = segment(p) else { return }
+                let radians = v * .pi / 180
+                if VideoKeyframeEditing.isAnimated(s.keyframes) {
+                    let t = self.overlayLocalTime(s)
+                    s.keyframes = VideoKeyframeEditing.autoKeyed(s.keyframes, at: t) { $0.rotation = radians }
+                } else {
+                    s.rotation = radians
+                }
+            },
+        ]))
+        add(button(L("Reset Size"), symbol: "arrow.counterclockwise", action: #selector(resetOverlaySize)))
+
+        add(InspectorSectionHeader(L("Transform")))
+        let isAnimated = VideoKeyframeEditing.isAnimated(seg.keyframes)
+        add(animateRow(keyframes: { [unowned self] in segment(self.document.project)?.keyframes ?? [] }) { [weak self] on in
+            self?.setOverlayAnimated(id: id, on: on)
+        })
+        if isAnimated {
+            add(keyframeNavigatorRow(
+                keyframes: { [unowned self] in segment(self.document.project)?.keyframes ?? [] },
+                localTime: { [unowned self] in segment(self.document.project).map(self.overlayLocalTime) ?? 0 },
+                seek: { [unowned self] local in
+                    if let s = segment(self.document.project) { self.controller?.playback.seek(to: local, of: s) }
+                },
+                toggle: { [unowned self] in
+                    guard let s = segment(self.document.project) else { return }
+                    let t = self.overlayLocalTime(s)
+                    self.document.edit([.render]) { project in
+                        project.overlays.first { $0.id == id }?.keyframes = VideoKeyframeEditing.togglingKeyframe(at: t, in: s.keyframes)
+                    }
+                }))
+            add(easingPopupRow(
+                keyframes: { [unowned self] in segment(self.document.project)?.keyframes ?? [] },
+                localTime: { [unowned self] in segment(self.document.project).map(self.overlayLocalTime) ?? 0 }) { p, kfs in
+                segment(p)?.keyframes = kfs
+            })
+            add(InspectorCard([
+                slider(L("Opacity"), 0...1, get: { [unowned self] in
+                    guard let s = segment(self.document.project) else { return 1 }
+                    return s.transform(atLocal: self.overlayLocalTime(s)).opacity
+                }, format: { "\(Int(($0 * 100).rounded()))%" }) { [unowned self] p, v in
+                    guard let s = segment(p) else { return }
+                    let t = self.overlayLocalTime(s)
+                    s.keyframes = VideoKeyframeEditing.autoKeyed(s.keyframes, at: t) { $0.opacity = v }
+                },
+            ]))
+        }
+
+        add(InspectorSectionHeader(L("Timing")))
+        add(InspectorCard([
+            slider(L("Fade in"), 0...2, get: { [unowned self] in segment(self.document.project)?.fadeIn ?? 0 },
+                   format: { String(format: "%.2fs", $0) }) { p, v in segment(p)?.fadeIn = v },
+            slider(L("Fade out"), 0...2, get: { [unowned self] in segment(self.document.project)?.fadeOut ?? 0 },
+                   format: { String(format: "%.2fs", $0) }) { p, v in segment(p)?.fadeOut = v },
+        ]))
+    }
+
+    @objc private func replaceOverlayMediaAction() {
+        guard case .overlay(let id)? = document.selection else { return }
+        controller?.replaceOverlayMedia(id: id)
+    }
+
+    private func setOverlayAnimated(id: UUID, on: Bool) {
+        if on {
+            guard let seg = document.project.overlays.first(where: { $0.id == id }) else { return }
+            let t = overlayLocalTime(seg)
+            document.edit([.render]) { project in
+                project.overlays.first { $0.id == id }?.keyframes = VideoKeyframes.setting(seg.staticTransform, at: t, in: seg.keyframes)
+            }
+            rebuild()
+            return
+        }
+        confirmClearingKeyframes { [weak self] in
+            guard let self, let seg = self.document.project.overlays.first(where: { $0.id == id }) else { return }
+            let sampled = seg.transform(atLocal: self.overlayLocalTime(seg))
+            self.document.edit([.render]) { project in
+                guard let seg = project.overlays.first(where: { $0.id == id }) else { return }
+                seg.rect = VideoOverlaySegment.clampedRect(VideoOverlayEditing.transformedRect(seg.rect, offset: sampled.offset, scale: sampled.scale))
+                seg.rotation = sampled.rotation
+                seg.keyframes = []
+            }
+            self.rebuild()
+        }
+    }
+
+    @objc private func resetOverlaySize() {
+        guard case .overlay(let id)? = document.selection else { return }
+        guard let seg = document.project.overlays.first(where: { $0.id == id }) else { return }
+        let rect = document.usualRect(ofMedia:)
+        guard VideoKeyframeEditing.isAnimated(seg.keyframes) else {
+            document.edit([.render]) { project in
+                guard let seg = project.overlays.first(where: { $0.id == id }) else { return }
+                seg.rect = rect(seg.mediaSize)
+                seg.rotation = 0
+            }
+            return
+        }
+        // Animated: same stop-animating confirmation as "Reset Transform"
+        // and the Animate toggle — otherwise the reset would be invisible,
+        // immediately overridden by the sampled keyframe transform.
+        confirmClearingKeyframes { [weak self] in
+            guard let self else { return }
+            self.document.edit([.render]) { project in
+                guard let seg = project.overlays.first(where: { $0.id == id }) else { return }
+                seg.rect = rect(seg.mediaSize)
+                seg.rotation = 0
+                seg.keyframes = []
+            }
+            self.rebuild()
+        }
+    }
+
+    /// Re-derived on demand rather than persisted: cheap to read from the
+    /// file (image properties, or the video track's format description)
+    /// without decoding pixels, so the info line stays accurate even after a
+    /// "Replace Media…" swap.
+    private func mediaHasAlpha(_ seg: VideoOverlaySegment, at url: URL) -> Bool? {
+        switch seg.kind {
+        case .image:
+            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return nil }
+            return VideoOverlayEditing.hasAlpha(imageProperties: props)
+        case .video:
+            guard let track = AVURLAsset(url: url).tracks(withMediaType: .video).first else { return nil }
+            return VideoOverlayEditing.hasAlpha(formatDescriptions: (track.formatDescriptions as? [CMFormatDescription]) ?? [])
+        }
+    }
 }
 
-private final class PopupHandler: NSObject {
+final class PopupHandler: NSObject {
     static var key: UInt8 = 0
     let handler: (Int) -> Void
     init(_ handler: @escaping (Int) -> Void) { self.handler = handler }
     @objc func changed(_ sender: NSPopUpButton) { handler(sender.indexOfSelectedItem) }
+}
+
+/// "Label [popup ▾]" row — title above a full-width popup button, matching
+/// `InspectorSegmentRow`'s layout.
+final class InspectorPopupRow: NSView {
+    let popupButton = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let handler: PopupHandler
+
+    init(title: String, options: [String], selected: Int, onSelect: @escaping (Int) -> Void) {
+        handler = PopupHandler(onSelect)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        popupButton.controlSize = .small
+        popupButton.translatesAutoresizingMaskIntoConstraints = false
+        popupButton.addItems(withTitles: options)
+        popupButton.selectItem(at: selected)
+        popupButton.target = handler
+        popupButton.action = #selector(PopupHandler.changed(_:))
+        let label = VideoEditorStyle.label(title, size: 12)
+        addSubview(label)
+        addSubview(popupButton)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor),
+            label.topAnchor.constraint(equalTo: topAnchor),
+            popupButton.leadingAnchor.constraint(equalTo: leadingAnchor),
+            popupButton.trailingAnchor.constraint(equalTo: trailingAnchor),
+            popupButton.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 6),
+            popupButton.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    func setSelected(_ index: Int) { popupButton.selectItem(at: index) }
+
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+private final class KeyframeNavigatorHandler: NSObject {
+    static var key: UInt8 = 0
+    let onPrev: () -> Void, onToggle: () -> Void, onNext: () -> Void
+    init(onPrev: @escaping () -> Void, onToggle: @escaping () -> Void, onNext: @escaping () -> Void) {
+        self.onPrev = onPrev; self.onToggle = onToggle; self.onNext = onNext
+    }
+    @objc func prev() { onPrev() }
+    @objc func toggle() { onToggle() }
+    @objc func next() { onNext() }
+}
+
+/// "◀  ◆  ▶" row: seek to the previous/next keyframe, or add/remove one at
+/// the playhead. `update(...)` (driven by the inspector's `refreshers`) keeps
+/// the diamond's fill and the arrows' enabled state in sync with the playhead.
+private final class KeyframeNavigatorRow: NSView {
+    private let prevButton: VideoIconButton
+    private let toggleButton: VideoIconButton
+    private let nextButton: VideoIconButton
+    private let handler: KeyframeNavigatorHandler
+
+    init(onPrev: @escaping () -> Void, onToggle: @escaping () -> Void, onNext: @escaping () -> Void) {
+        prevButton = VideoIconButton(symbol: "chevron.left", size: 12, tooltip: L("Previous Keyframe"), target: nil, action: nil)
+        toggleButton = VideoIconButton(symbol: "diamond", size: 13, tooltip: L("Add Keyframe"), target: nil, action: nil)
+        nextButton = VideoIconButton(symbol: "chevron.right", size: 12, tooltip: L("Next Keyframe"), target: nil, action: nil)
+        handler = KeyframeNavigatorHandler(onPrev: onPrev, onToggle: onToggle, onNext: onNext)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        prevButton.target = handler; prevButton.action = #selector(KeyframeNavigatorHandler.prev)
+        toggleButton.target = handler; toggleButton.action = #selector(KeyframeNavigatorHandler.toggle)
+        nextButton.target = handler; nextButton.action = #selector(KeyframeNavigatorHandler.next)
+        for button in [prevButton, toggleButton, nextButton] {
+            button.widthAnchor.constraint(equalToConstant: 26).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        }
+        let stack = NSStackView(views: [prevButton, toggleButton, nextButton])
+        stack.orientation = .horizontal
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 30),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func update(hasKeyframeHere: Bool, hasPrev: Bool, hasNext: Bool) {
+        toggleButton.image = VideoEditorStyle.symbol(hasKeyframeHere ? "diamond.fill" : "diamond", size: 13)
+        toggleButton.toolTip = hasKeyframeHere ? L("Remove Keyframe") : L("Add Keyframe")
+        prevButton.isEnabled = hasPrev
+        nextButton.isEnabled = hasNext
+    }
 }
 
 // MARK: - Swatch grid
@@ -921,10 +1500,10 @@ final class VideoSwatchGrid: NSView {
 
 /// 3×3 anchor picker.
 final class VideoPositionGrid: NSView {
-    var selected: VideoOverlayPosition { didSet { needsDisplay = true } }
+    var selected: VideoOverlayPosition? { didSet { needsDisplay = true } }
     private let onSelect: (VideoOverlayPosition) -> Void
 
-    init(selected: VideoOverlayPosition, onSelect: @escaping (VideoOverlayPosition) -> Void) {
+    init(selected: VideoOverlayPosition?, onSelect: @escaping (VideoOverlayPosition) -> Void) {
         self.selected = selected
         self.onSelect = onSelect
         super.init(frame: .zero)

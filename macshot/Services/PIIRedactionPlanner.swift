@@ -1,23 +1,18 @@
 import Foundation
 import CoreGraphics
 
-/// The decisions made after OCR, separated from Vision and annotation drawing.
+/// What only the lines together show, on top of `SensitiveTextDetector`'s rules:
+/// cards read in pieces, a CVV beside its card, a secret beside or below its name,
+/// and the rest of a wrapped one.
 /// Bounds use image points, so proximity is relative to text height rather than
 /// a fixed fraction of the screenshot (which changes with the crop's shape).
-enum PIIRedactionPlanner {
-    struct Line {
-        let text: String
-        let bounds: CGRect
-    }
+nonisolated enum PIIRedactionPlanner {
+    typealias Line = SensitiveTextDetector.Line
+    typealias Match = SensitiveTextDetector.Match
 
-    struct Match {
-        let lineIndex: Int
-        let type: String
-        let range: Range<String.Index>
-    }
-
-    static func matches(in lines: [Line], enabledTypes: [String]?) -> [Match] {
-        func enabled(_ type: String) -> Bool { enabledTypes?.contains(type) ?? true }
+    static func matches(in lines: [Line], detector: SensitiveTextDetector) -> [Match] {
+        func enabled(_ kind: SensitiveTextDetector.Kind) -> Bool { detector.kinds.contains(kind) }
+        let cards = SensitiveTextDetector(kinds: [.creditCard])
         let valid = lines.indices.filter { validBounds(lines[$0].bounds) }
         var matches: [Match] = []
         var cardBounds: [CGRect] = []
@@ -27,29 +22,29 @@ enum PIIRedactionPlanner {
             // Several card patterns can identify the same range. Keep the
             // widest covering range instead of stacking redaction effects.
             if matches.contains(where: {
-                $0.lineIndex == match.lineIndex && $0.type == match.type &&
+                $0.lineIndex == match.lineIndex && $0.kind == match.kind &&
                     $0.range.lowerBound <= match.range.lowerBound && $0.range.upperBound >= match.range.upperBound
             }) { return }
             matches.removeAll {
-                $0.lineIndex == match.lineIndex && $0.type == match.type &&
+                $0.lineIndex == match.lineIndex && $0.kind == match.kind &&
                     match.range.lowerBound <= $0.range.lowerBound && match.range.upperBound >= $0.range.upperBound
             }
             matches.append(match)
         }
 
         for i in valid {
-            for match in AutoRedactor.sensitiveMatches(in: lines[i].text, enabledTypes: enabledTypes) {
-                append(Match(lineIndex: i, type: match.name, range: match.range))
+            for match in detector.matches(in: lines[i].text, lineIndex: i) {
+                append(match)
             }
             // Card context can identify a CVV even when only CVV is selected;
             // it must not also select the card number itself in that case.
-            if enabled("cvv"), AutoRedactor.containsSensitiveText(lines[i].text, enabledTypes: ["credit_card"]) {
+            if enabled(.cvv), !cards.matches(in: lines[i].text).isEmpty {
                 cardBounds.append(lines[i].bounds)
                 cardLines.insert(i)
             }
         }
 
-        if enabled("credit_card") || enabled("cvv") {
+        if enabled(.creditCard) || enabled(.cvv) {
             // Vision can split one card into several observations. Only join
             // adjacent numeric groups on the same text row. In particular,
             // neither two years nor numbers in distant columns form a card.
@@ -73,7 +68,7 @@ enum PIIRedactionPlanner {
                     spans.append((i, NSRange(location: joined.utf16.count, length: lines[i].text.utf16.count)))
                     joined += lines[i].text
                 }
-                for match in AutoRedactor.sensitiveMatches(in: joined, enabledTypes: ["credit_card"]) {
+                for match in cards.matches(in: joined) {
                     let text = String(joined[match.range])
                     guard let groups = numericGroups(text), groups.count >= 3,
                           (12...19).contains(groups.reduce(0, +)) else { continue }
@@ -91,7 +86,7 @@ enum PIIRedactionPlanner {
                     for (i, range) in covered {
                         bounds = bounds.union(lines[i].bounds)
                         cardLines.insert(i)
-                        if enabled("credit_card") { append(Match(lineIndex: i, type: "credit_card", range: range)) }
+                        if enabled(.creditCard) { append(Match(lineIndex: i, kind: .creditCard, range: range)) }
                     }
                     cardBounds.append(bounds)
                 }
@@ -113,7 +108,7 @@ enum PIIRedactionPlanner {
             }
         }
 
-        if enabled("cvv") {
+        if enabled(.cvv) {
             let labels = valid.filter {
                 let label = lines[$0].text.trimmingCharacters(in: .whitespacesAndNewlines)
                     .trimmingCharacters(in: CharacterSet(charactersIn: ":"))
@@ -127,9 +122,11 @@ enum PIIRedactionPlanner {
                       !cardLines.contains(i),
                       (labels + cardBounds).contains(where: { nearby($0, lines[i].bounds) }),
                       let range = text.range(of: trimmed) else { continue }
-                append(Match(lineIndex: i, type: "cvv", range: range))
+                append(Match(lineIndex: i, kind: .cvv, range: range))
             }
         }
+        for match in SecretLabels.matches(in: lines, kinds: detector.kinds) { append(match) }
+        for match in SecretContinuation.matches(after: matches, in: lines, detector: detector) { append(match) }
         return matches
     }
 
@@ -148,7 +145,7 @@ enum PIIRedactionPlanner {
             rect.width > 0 && rect.height > 0
     }
 
-    private static func sameRow(_ a: CGRect, _ b: CGRect) -> Bool {
+    static func sameRow(_ a: CGRect, _ b: CGRect) -> Bool {
         min(a.maxY, b.maxY) - max(a.minY, b.minY) >= min(a.height, b.height) * 0.6 &&
             max(a.height, b.height) <= min(a.height, b.height) * 2
     }

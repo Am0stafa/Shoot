@@ -1,8 +1,10 @@
 #!/bin/bash
 # Build the real editor in a private source copy and drive it through the
 # #497 workflows: Select tool, editing past the canvas edge, measure scale,
-# and .macshot projects, plus text still being typed. Renders only the
-# probe's own windows to PNGs.
+# and .macshot projects, plus text still being typed; and through the editor
+# extras: covers with round corners or a hole, resizing, Move Area, Option-drag,
+# label styles, a locked ratio, combined captures, and a PDF with its text.
+# Renders only the probe's own windows to PNGs.
 # Runs sandboxed with the shipping entitlements; touches no real preferences,
 # history or captures (separate bundle id and container).
 #
